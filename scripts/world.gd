@@ -42,6 +42,7 @@ var vault_body: Node3D
 var vault_leds: Array[MeshInstance3D] = []
 var vault_dial: Node3D
 var vault_signal: MeshInstance3D
+var collision_yard: Yard
 var defense_props: Dictionary = {}
 var worker_baton: Node3D
 var enemy_health: Sprite3D
@@ -185,7 +186,12 @@ func setup(yard: Yard) -> void:
 	is_setup = true
 	update_yard(yard,.05,-1,Vector2.ZERO)
 
+func _solid(at: Vector3,dims: Vector3,unlock: StringName = &"") -> void:
+	var size_ := Vector2(dims.x,dims.z)
+	collision_yard.add_solid(Rect2(Vector2(at.x,at.z)-size_*.5,size_),unlock)
+
 func _build(yard: Yard) -> void:
+	collision_yard = yard
 	_terrain()
 	_landmarks()
 	_build_crane()
@@ -209,6 +215,7 @@ func _build(yard: Yard) -> void:
 			_box(barrier,Vector3(-13.7+1.6*i_,.77,.079),Vector3(.24,.12,.021),ORANGE)
 		# Painted frames remain after opening; a gate reads as a place, not a lane.
 		for x: float in [-2.3,2.3]:
+			_solid(Vector3(x,0,z),Vector3(.28,0,.35))
 			_box(stage,Vector3(x,.69,z),Vector3(.28,1.39,.35),SAGE)
 			_box(stage,Vector3(x,1.43,z),Vector3(.31,.1,.38),ORANGE)
 	machine = CRUSHER.instantiate() as Node3D
@@ -217,6 +224,8 @@ func _build(yard: Yard) -> void:
 	machine.scale = Vector3.ONE*1.10
 	machine.rotation.y = 0.12
 	_repaint_press(machine)
+	# The rear body is solid; leave the front conveyor approach and plate walkable.
+	_solid(machine.position+Vector3(0,0,-.37),Vector3(2.40,0,1.04))
 	piston = machine.find_child("compression_piston",true,false) as Node3D
 	drum = machine.find_child("feed_drum",true,false) as Node3D
 	ready_light = machine.find_child("status_good",true,false) as Node3D
@@ -229,6 +238,7 @@ func _build(yard: Yard) -> void:
 	spotlight = _asset("yard-floodlight")
 	stage.add_child(spotlight)
 	spotlight.position = Vector3(-5.15,0,7.15)
+	_solid(spotlight.position,Vector3(.27,0,.27),&"lights")
 	spotlight.hide()
 	fence = Node3D.new()
 	stage.add_child(fence)
@@ -236,6 +246,7 @@ func _build(yard: Yard) -> void:
 		var rail := _asset("yard-fence")
 		fence.add_child(rail)
 		rail.position = Vector3(-5.55+i*1.72,0,10.38)
+		_solid(rail.position,Vector3(1.70,0,.18),&"fence")
 	fence.hide()
 	braces = Node3D.new()
 	stage.add_child(braces)
@@ -246,6 +257,7 @@ func _build(yard: Yard) -> void:
 	alarm = _asset("yard-alarm")
 	stage.add_child(alarm)
 	alarm.position = Vector3(-4.75,0,8.75)
+	_solid(alarm.position,Vector3(.36,0,.25),&"alarm")
 	alarm.hide()
 	for i in range(yard.sites.size()):
 		var d: Dictionary = yard.sites[i]
@@ -279,6 +291,9 @@ func _build(yard: Yard) -> void:
 		var pulse := _box(crate,Vector3(0,.41,.35),Vector3(.20,.08,.065),"#e2af6a")
 		pulse.material_override = _mat("#e2af6a",true)
 		crate_glow.append(pulse)
+		# The recover radius surrounds the crate even when its footprint is solid.
+		_solid(crate.position,Vector3(.95,0,.69))
+	collision_yard = null
 
 func _terrain() -> void:
 	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(86,.14,90),IRON)
@@ -317,6 +332,7 @@ func _terrain() -> void:
 		var x := 15.18*side+(sin(float(i))*1.12)
 		_boulder(Vector3(x,-.37,z),.38+(i%6)*.31,["#3c4947","#515c56","#6f6f5f"][i%3])
 		if i%2==0:
+			_solid(Vector3(-14.11,0,z),Vector3(.26,0,.26))
 			_cyl(stage,Vector3(-14.11,.22,z),.13,.53,"#384947",9)
 			_cyl(stage,Vector3(-14.11,.52,z),.14,.11,"#aaa083",9)
 	for i in range(24):
@@ -368,10 +384,12 @@ func _landmarks() -> void:
 			plate.rotation.z = -side*.29
 			_box(stage,Vector3(7.5+side*span*.51,1.27,z),Vector3(.13,.11,.98),OYSTER)
 		_box(stage,Vector3(7.5,.15,z),Vector3(span,.30,.96),"#343e38")
+		_solid(Vector3(7.5,0,z),Vector3(span,0,.96))
 	for i in range(4):
 		_barrel(Vector3(-10.2+i*.57,0,-30.7),i%2==0)
 
 func _shed(at: Vector3,dims: Vector3,col: String) -> void:
+	_solid(at,dims)
 	_box(stage,at+Vector3(0,dims.y*.5,0),dims,col)
 	for i in range(9):
 		_box(stage,at+Vector3(-dims.x*.45+i*dims.x*.11,dims.y*.49,dims.z*.51),Vector3(.034,dims.y*.91,.06),"#3e4a42")
@@ -380,6 +398,7 @@ func _shed(at: Vector3,dims: Vector3,col: String) -> void:
 	_box(stage,at+Vector3(-dims.x*.60,dims.y*.49,0),Vector3(.21,.08,dims.z*.57),OYSTER)
 
 func _barrel(at: Vector3,orange: bool) -> void:
+	_solid(at,Vector3(.44,0,.44))
 	_cyl(stage,at+Vector3(0,.31,0),.23,.61,ORANGE if orange else SAGE,12)
 	for y: float in [.12,.42,.60]:
 		_cyl(stage,at+Vector3(0,y,0),.238,.044,IRON,12)
@@ -389,6 +408,10 @@ func _van(at: Vector3) -> void:
 	stage.add_child(van)
 	van.position = at
 	van.rotation.y = -.28 if at.x<0 else .44
+	# Two small body sections follow the van angle without an oversized invisible corner.
+	for z: float in [-.63,.63]:
+		var middle := Basis(Vector3.UP,van.rotation.y)*Vector3(0,0,z)
+		_solid(at+middle,Vector3(1.32,0,1.31))
 	_box(van,Vector3(0,.48,0),Vector3(1.37,.64,2.7),OYSTER)
 	_box(van,Vector3(0,.96,-.42),Vector3(1.37,.64,1.8),"#747e68")
 	_box(van,Vector3(0,1.28,-.38),Vector3(1.44,.09,1.94),OYSTER)
@@ -400,6 +423,7 @@ func _van(at: Vector3) -> void:
 		_box(van,Vector3(side*.69,.92,-.10),Vector3(.04,.31,.52),"#303e3a")
 
 func _container(at: Vector3,length: float,col: String) -> void:
+	_solid(at,Vector3(1.38,0,length))
 	_box(stage,at+Vector3(0,.66,0),Vector3(1.38,1.32,length),col)
 	for i in range(10):
 		for side in [-1,1]:
@@ -418,6 +442,7 @@ func _build_crane() -> void:
 	var p := Vector3(Shore.CRANE.x,0,Shore.CRANE.y)
 	for sign_: float in [-1,1]:
 		var x := sign_*2.86
+		_solid(p+Vector3(x,0,-.62),Vector3(1.28,0,1.36))
 		_box(stage,p+Vector3(x,.22,-.62),Vector3(1.28,.44,1.36),IRON)
 		_box(stage,p+Vector3(x,2.20,-.62),Vector3(.38,4.18,.48),ORANGE)
 		_box(stage,p+Vector3(x-.32*sign_,1.0,-.62),Vector3(.22,2.0,.38),RUST).rotation.z = sign_*.35
@@ -461,6 +486,7 @@ func _build_relay() -> void:
 	stations.erase("feed")
 	stations["relay"] = badge
 	var by_track := p+Vector3(-1.07,0,.01)
+	_solid(by_track,Vector3(.80,0,1.43))
 	_box(stage,by_track+Vector3(0,.15,0),Vector3(.80,.30,1.43),IRON)
 	_box(stage,by_track+Vector3(0,.41,0),Vector3(.68,.24,1.19),SAGE)
 	for z: float in [-.45,-.03,.41]:
@@ -476,8 +502,10 @@ func _build_shelter() -> void:
 	badge.position.y = .92
 	# Open, cutaway front keeps both the cot and the player visible.
 	_box(stage,p+Vector3(0,.034,.05),Vector3(1.95,.07,1.90),"#454b42")
+	_solid(p+Vector3(0,0,.90),Vector3(1.96,0,.14))
 	_box(stage,p+Vector3(0,.58,.90),Vector3(1.96,1.12,.14),"#596b5f")
 	for side: float in [-1,1]:
+		_solid(p+Vector3(side*.91,0,.35),Vector3(.13,0,1.05))
 		_box(stage,p+Vector3(side*.91,.38,.35),Vector3(.13,.74,1.05),"#5d6e5f")
 		_box(stage,p+Vector3(side*.92,.66,.85),Vector3(.18,1.33,.16),"#384841")
 	for i in range(8):
@@ -496,6 +524,7 @@ func _build_vendor() -> void:
 	vendor_body = Node3D.new()
 	vendor_body.position = Vector3(Yard.VEND.x,0,Yard.VEND.y)
 	stage.add_child(vendor_body)
+	_solid(vendor_body.position,Vector3(.80,0,.55),&"vending")
 	_box(vendor_body,Vector3(0,.60,0),Vector3(.80,1.20,.55),"#628173")
 	_box(vendor_body,Vector3(0,1.22,0),Vector3(.83,.10,.57),"#b5804e")
 	_box(vendor_body,Vector3(-.12,.84,.29),Vector3(.46,.51,.035),"#293d39")
@@ -516,6 +545,7 @@ func _build_vault() -> void:
 	vault_body.name = "YardSafe"
 	vault_body.position = Vector3(Yard.VAULT.x,0,Yard.VAULT.y)
 	stage.add_child(vault_body)
+	_solid(vault_body.position,Vector3(1.08,0,.76))
 	_box(vault_body,Vector3(0,.086,.02),Vector3(1.36,.18,.99),"#444a41")
 	_box(vault_body,Vector3(0,.47,-.035),Vector3(1.08,.77,.71),"#394a4c")
 	_box(vault_body,Vector3(0,.86,-.035),Vector3(1.13,.089,.75),"#526260")
@@ -885,6 +915,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if selection >= 0:
 		var at: Vector2 = yard.sites[selection]["at"]
 		aim.position = Vector3(at.x,.09,at.y)
+		var progress := yard.work_elapsed/yard.work_duration(selection) if selection==yard.focus_site and not yard.reduced else 1.0
+		aim.scale = Vector3.ONE*lerpf(.88,1.12,clampf(progress,0.0,1.0))
 	_update_machinery(yard,dt)
 	if ready_light:
 		ready_light.visible = yard.integrity >= 65 and flash <= 0

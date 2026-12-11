@@ -218,9 +218,8 @@ func _process(dt: float) -> void:
 		var step := minf(dt,.05)
 		state.tick(step)
 		_flush_event()
-		if current_dir.length_squared() >= .001:
-			state.walk_and_collect(current_dir,step)
-			_flush_event()
+		state.walk_and_collect(current_dir,step)
+		_flush_event()
 		state.unload_if_ready()
 		_flush_event()
 		if state.rest_if_ready(step):

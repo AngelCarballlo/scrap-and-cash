@@ -17,7 +17,7 @@ func exercise() -> void:
 	y.cash = 1000
 	y.day = 1
 	y.energy = 0
-	y.position = y.REST + Vector2(0,1.3)
+	y.position = y.REST + Vector2(0,-1.3)
 	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	await go(y.REST)
 	if y.phase=="day":
@@ -51,7 +51,7 @@ func exercise() -> void:
 	y.day = 1
 	y.energy = 0
 	y.reduced = true
-	y.position = y.REST + Vector2(0,1.3)
+	y.position = y.REST + Vector2(0,-1.3)
 	await go(y.REST)
 	if y.phase=="day":
 		await _advance_until(.0,true)

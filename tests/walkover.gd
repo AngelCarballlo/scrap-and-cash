@@ -18,7 +18,20 @@ func _initialize() -> void:
 	y.walk_and_collect(Vector2.UP,.04)
 	check(y.bag[1] == 1 and y.stock[1] == 5 and y.energy == 98,"Walking onto a pile alone must transfer one cable, with its normal energy charge")
 	y.walk_and_collect(Vector2.ZERO,.25)
-	check(y.bag[1] == 1,"Standing still must not spend energy or fill the sack")
+	check(y.bag[1] == 1,"Stopping does not bypass the normal tool cadence")
+	var feet := y.position
+	for i in range(25):
+		y.walk_and_collect(Vector2.ZERO,.05)
+	check(y.bag[1] >= 2 and y.energy < 98 and y.position == feet,"The same pile keeps feeding the bag at cadence while the player stands still")
+	var before := y.bag[1]
+	y.walk_and_collect(Vector2.DOWN,.25)
+	for i in range(24):
+		y.walk_and_collect(Vector2.ZERO,.05)
+	check(y.bag[1] == before,"Stepping out clears the harvest focus")
+	y.position = at
+	y.energy = 0
+	y.walk_and_collect(Vector2.ZERO,.25)
+	check(y.bag[1] == before,"No idle harvest at zero energy")
 	var stronger := Yard.new()
 	stronger.cash = 86
 	stronger.position = Yard.SHOP

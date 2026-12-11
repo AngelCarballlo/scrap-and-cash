@@ -98,6 +98,9 @@ var attacked := false
 var deterred := false
 var elapsed := 0.0
 var position := HOME
+# Static scene footprints are attached after a load, never serialized.
+var solids: Array[Rect2] = []
+var solid_unlocks: Array[StringName] = []
 var mass_total := 0
 var day_mass := 0
 var mass_pending := 0
@@ -285,19 +288,49 @@ func can_repair(mode := "quick") -> bool:
 		return repair_piece()>=0
 	return mode=="service" and bag[1]+warehouse[1]>0 and bag[2]+warehouse[2]>0
 
+func add_solid(footprint: Rect2, unlock: StringName = &"") -> void:
+	solids.append(footprint.grow(.18))
+	solid_unlocks.append(unlock)
+
+func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
+	if is_zero_approx(step):
+		return origin
+	var next := origin
+	next[axis] += step
+	var cross := 1-axis
+	for i in range(solids.size()):
+		var gate := solid_unlocks[i]
+		var solid := solids[i]
+		if origin[cross]<=solid.position[cross] or origin[cross]>=solid.end[cross]:
+			continue
+		if not gate.is_empty() and not bool(get(gate)):
+			continue
+		if step > 0 and origin[axis]<=solid.position[axis] and next[axis]>solid.position[axis]:
+			next[axis] = solid.position[axis]
+		elif step < 0 and origin[axis]>=solid.end[axis] and next[axis]<solid.end[axis]:
+			next[axis] = solid.end[axis]
+		# When importing a save already inside a new footprint, let the player leave.
+	return next
+
 func walk(direction: Vector2,dt: float) -> void:
+	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0 or direction.is_zero_approx():
+		return
+	var travel := direction.limit_length() * speed() * minf(dt,.25)
+	# Sweep each axis in short steps so diagonals slide without cutting across corners.
+	var steps := maxi(1,ceili(travel.length()/.20))
+	var step := travel/float(steps)
+	for i in range(steps):
+		position = _walk_axis(position,0,step.x)
+		position = _walk_axis(position,1,step.y)
+		position.x = clampf(position.x,-COAST.WIDTH,COAST.WIDTH)
+		position.y = clampf(position.y,gate_z()+.35,COAST.SOUTH)
+
+# First contact is immediate. Remaining batches run at the ordinary tool cadence,
+# regardless of whether the joystick is still held.
+func walk_and_collect(direction: Vector2,dt: float) -> void:
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0:
 		return
-	position += direction.limit_length() * speed() * minf(dt,.25)
-	position.x = clampf(position.x,-COAST.WIDTH,COAST.WIDTH)
-	position.y = clampf(position.y, gate_z()+.35,COAST.SOUTH)
-
-# Game input calls this on each moving step. A fresh pass takes scrap immediately.
-func walk_and_collect(direction: Vector2,dt: float) -> void:
-	var previous := position
 	walk(direction,dt)
-	if position.is_equal_approx(previous):
-		return
 	if recover() >= 0:
 		return
 	var index := nearest_site()
