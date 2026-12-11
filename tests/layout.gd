@@ -30,6 +30,11 @@ func exercise() -> void:
 			printerr("Warehouse pictures did not lay out or load")
 			quit(1)
 			return
+		var closer := tile_group.get_node_or_null("CloseModal") as Button
+		if not closer or closer.text != "×" or closer.position.y >= 164 or minf(closer.size.x,closer.size.y)<44:
+			printerr("Warehouse requires the shared 44-point top-right X")
+			quit(1)
+			return
 		game._close()
 	game.size = Vector2(1580,844)
 	await process_frame

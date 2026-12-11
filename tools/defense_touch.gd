@@ -29,7 +29,7 @@ func exercise() -> void:
 	await mouse(ACTION)
 	await mouse(Vector2(189,537))
 	check(y.vending and y.cash==135,"The later shop sells a physical vending machine")
-	await mouse(Vector2(190,768))
+	await mouse(close_center())
 	y.energy = 0
 	await go(y.VEND)
 	await mouse(ACTION)
@@ -46,12 +46,12 @@ func exercise() -> void:
 	capture("03-reparacion")
 	await mouse(Vector2(193,590))
 	check(y.integrity==88 and y.warehouse[1]==0 and y.warehouse[2]==0,"Clicking full service preserves correct fee and integrity")
-	await mouse(Vector2(195,768))
+	await mouse(close_center())
 	await go(y.VAULT)
 	await mouse(ACTION)
 	check(game.overlay_name=="vault" and y.vault_capacity()==3800,"Safe shows balance and expandable capacity")
 	capture("04-caja")
-	await mouse(Vector2(196,768))
+	await mouse(close_center())
 	for i in range(310):
 		if y.mass_pending==0:
 			break

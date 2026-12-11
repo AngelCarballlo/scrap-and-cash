@@ -42,13 +42,13 @@ func exercise() -> void:
 	if game.overlay_name!="machine":
 		quit(1)
 		return
-	var closer := _find_button("Cerrar")
+	var closer := game.overlay.get_node("Card/CloseModal") as Button
 	check(not closer.get_global_rect().intersects(game.action_panel.get_global_rect()),"Close is visually separate from the wrench hot zone")
 	capture("02-abierto")
 	await _touch_button(_find_button("Reparar"))
 	check(y.integrity==65 and y.kg()==retained-2 and y.mass_pending==0,"Actual quick repair spends exactly one cable")
 	capture("03-reparado")
-	await _touch_button(_find_button("Cerrar"))
+	await _touch_button(game.overlay.get_node("Card/CloseModal"))
 	check(game.overlay_name=="","The separate Close responds to a fresh touch")
 	emulated_mouse(opener,true)
 	await frames(1)
@@ -62,7 +62,7 @@ func exercise() -> void:
 	if game.overlay_name!="machine":
 		quit(1)
 		return
-	await mouse(_find_button("Cerrar").get_global_rect().get_center())
+	await mouse(game.overlay.get_node("Card/CloseModal").get_global_rect().get_center())
 	scene.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	await go(y.SCALE)
 	check(y.mass_pending>0 and y.kg()==0,"Walking onto the other mat still feeds remaining scrap with no button")

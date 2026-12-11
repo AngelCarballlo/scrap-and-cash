@@ -62,6 +62,9 @@ func capture(key: String) -> void:
 	var shot := root.get_texture().get_image()
 	check(shot != null and shot.save_png(out.path_join(key+".png"))==OK,"Missing frame "+key)
 
+func close_center() -> Vector2:
+	return (game.overlay.get_node("Card/CloseModal") as Button).get_global_rect().get_center()
+
 func check(ok: bool, issue: String) -> void:
 	if not ok:
 		failed = true
@@ -92,7 +95,7 @@ func exercise() -> void:
 	check(game.overlay_name=="chart","Chart icon must open the visual goal")
 	await frames(3)
 	capture("03-carta")
-	await mouse(Vector2(194,766))
+	await mouse(close_center())
 	# Establish advanced gear for this separate rendering fixture; movement and crane use real input.
 	game.state.zone = 3
 	game.state.tool = 3

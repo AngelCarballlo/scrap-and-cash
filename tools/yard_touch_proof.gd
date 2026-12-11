@@ -133,7 +133,7 @@ func exercise() -> void:
 		quit(1)
 		return
 	cap("05-pedido")
-	await tap(Vector2(196,768))
+	await tap((game.overlay.get_node("Card/CloseModal") as Button).get_global_rect().get_center())
 	var initial := await trip(true)
 	draw(false)
 	if initial<=0:
@@ -159,7 +159,7 @@ func exercise() -> void:
 		printerr("Visible purchase did not equip pry tool")
 		quit(1)
 		return
-	await tap(Vector2(196,768))
+	await tap((game.overlay.get_node("Card/CloseModal") as Button).get_global_rect().get_center())
 	await go(Vector2(2.85,5.4))
 	await go(Vector2(3.43,4.15))
 	await go(game.state.sites[4]["at"])
@@ -179,7 +179,7 @@ func exercise() -> void:
 		printerr("Could not buy the physical warning light with collected scrap")
 		quit(1)
 		return
-	await tap(Vector2(189,767))
+	await tap((game.overlay.get_node("Card/CloseModal") as Button).get_global_rect().get_center())
 	await go(game.state.REST)
 	await settle(15)
 	if game.state.phase!="night":

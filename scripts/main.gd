@@ -63,7 +63,7 @@ var movement := Vector2.ZERO
 var joystick_from := Vector2.ZERO
 var move_finger := -2
 var action_finger := -2
-var repair_press := false
+var modal_press := ""
 var seen := 0
 var saving_timer := 0.0
 var good_save := true
@@ -141,7 +141,9 @@ func _fit() -> void:
 	if is_instance_valid(overlay):
 		overlay.size = size
 		overlay.get_node("Shade").size = size
-		overlay.get_node("Card").position = (size-Vector2(390,844))*.5
+		var card := overlay.get_node("Card") as Control
+		card.position = Vector2(center-195,(size.y-844)*.5)
+		_fit_modal_header(card)
 
 func _build_hud() -> void:
 	top = Control.new()
@@ -445,7 +447,7 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		# Web and mobile can emit an emulated mouse event before the physical touch.
-		if e.device == InputEvent.DEVICE_ID_EMULATION and _context()=="repair" and action_panel.get_global_rect().has_point(e.position):
+		if e.device == InputEvent.DEVICE_ID_EMULATION and action_panel.visible and action_panel.get_global_rect().has_point(e.position):
 			get_viewport().set_input_as_handled()
 			return
 		if move_finger >= 0 or action_finger >= 0:
@@ -467,9 +469,11 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 		get_viewport().set_input_as_handled()
 	elif action_panel.get_global_rect().has_point(at) and action_panel.visible and action_finger==-2:
 		action_finger = finger
-		repair_press = _context()=="repair"
-		if not repair_press:
+		var context := _context()
+		if context=="hit":
 			_start_action()
+		else:
+			modal_press = context
 		get_viewport().set_input_as_handled()
 
 func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
@@ -479,10 +483,10 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 		get_viewport().set_input_as_handled()
 	if finger == action_finger:
 		action_finger = -2
-		var open_repair := repair_press and not canceled and action_panel.get_global_rect().has_point(at) and _context()=="repair"
-		repair_press = false
+		var open_modal := modal_press!="" and not canceled and action_panel.get_global_rect().has_point(at) and _context()==modal_press
+		modal_press = ""
 		get_viewport().set_input_as_handled()
-		if open_repair:
+		if open_modal:
 			_start_action()
 
 func _steer(at: Vector2) -> void:
@@ -582,13 +586,42 @@ func _sheet(name_: String,title: String,kicker: String) -> Control:
 	var card := Control.new()
 	card.name = "Card"
 	overlay.add_child(card)
+	_panel(card,Rect2(14,101,362,706),COLOR,LINE,13).name = "ModalPanel"
+	_label(card,title,Rect2(30,119,270,43),29).name = "ModalTitle"
+	_label(card,kicker,Rect2(31,164,270,32),14,MUTED,false).name = "ModalKicker"
+	var close := _button(card,"×",Rect2(309,113,51,51),_close,false,29)
+	close.name = "CloseModal"
+	close.tooltip_text = "Cerrar"
+	close.accessibility_name = "Cerrar"
+	close.add_theme_stylebox_override("normal",_look(Color("#ae3734"),Color("#e69783"),10))
+	close.add_theme_stylebox_override("hover",_look(Color("#b33d36"),Color("#ffd3b3"),10))
+	close.add_theme_stylebox_override("pressed",_look(Color("#7f2529"),Color("#e69783"),10))
+	close.add_theme_stylebox_override("focus",_look(Color("#ae3734"),Color("#fff0b5"),10))
 	_fit()
-	_panel(card,Rect2(14,101,362,706),COLOR,LINE,13)
-	_label(card,title,Rect2(30,119,250 if name_=="machine" else 330,43),29)
-	_label(card,kicker,Rect2(31,164,330,32),14,MUTED,false)
-	var close_rect := Rect2(279,118,81,44) if name_=="machine" else Rect2(29,745,332,45)
-	_button(card,"Cerrar",close_rect,_close,false,16)
 	return card
+
+func _fit_modal_header(card: Control) -> void:
+	var close := card.get_node("CloseModal") as Button
+	var physical := Vector2(get_window().size)
+	var scale_ := minf(physical.x/maxf(1,size.x),physical.y/maxf(1,size.y))
+	var hit := clampf(ceilf(44.0/maxf(.25,scale_)),50,118)
+	# Keep the enlarged landscape hitbox entirely above internal tabs and actions.
+	var header_y := minf(113.0,198.0-hit)
+	close.position = Vector2(360-hit,header_y)
+	close.size = Vector2.ONE*hit
+	var panel := card.get_node("ModalPanel") as Panel
+	panel.position.y = minf(101.0,header_y-6.0)
+	panel.size.y = 807.0-panel.position.y
+	close.add_theme_font_size_override("font_size",roundi(hit*.59))
+	var available := close.position.x-41.0
+	for key: String in ["ModalTitle","ModalKicker"]:
+		var title := card.get_node(key) as Label
+		title.size.x = available
+		var point := 29 if key=="ModalTitle" else 14
+		var font := title.get_theme_font("font")
+		while point>12 and font.get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,point).x>available:
+			point -= 1
+		title.add_theme_font_size_override("font_size",point)
 
 func _close() -> void:
 	overlay_name = ""
@@ -599,7 +632,7 @@ func _close() -> void:
 		overlay = null
 	move_finger = -2
 	action_finger = -2
-	repair_press = false
+	modal_press = ""
 	movement = Vector2.ZERO
 	state.reset_work()
 
