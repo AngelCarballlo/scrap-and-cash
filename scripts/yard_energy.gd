@@ -1,7 +1,7 @@
 extends RefCounted
 
 const MAX_ENERGY := 100
-const BASE_COST := [0,2,3,6,5,7,9,10,7,12,14]
+const BASE_COST := [0,2,3,6,5,7,9,10,7,12,14,2,3,1,6,4,5,9,4,8,13,15,12]
 const EFFICIENCY := [1.0,0.75,0.56]
 const TOOL_TIME := [1.0,0.88,0.77,0.66]
 

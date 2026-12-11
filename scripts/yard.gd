@@ -1,5 +1,6 @@
 extends RefCounted
 
+const COAST := preload("res://scripts/coast.gd")
 const Projects := preload("res://scripts/yard_projects.gd")
 const Energy := preload("res://scripts/yard_energy.gd")
 const Raids := preload("res://scripts/yard_raids.gd")
@@ -13,8 +14,8 @@ const VISITOR_REWARD := 185
 const VISITOR_NEEDS := {1:2,4:1}
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
-const VERSION := 1
-const AREAS := ["Entrada","Taller","Muelle","Prensa"]
+const VERSION := 2
+const AREAS := ["Entrada","Taller","Muelle","Dársena"]
 const TOOLS := ["Manos","Palanca","Cizalla","Pinza hidráulica"]
 const PACKS := [8,13,21,30]
 const TOOL_REACH := [.62,.94,1.26,1.58]
@@ -25,7 +26,7 @@ const PARTS := [
 	["Radiador",5,40,1,.62], ["Batería",4,32,1,.65], ["Llanta",6,45,1,.74],
 	["Motor",7,68,2,.80], ["Alternador",8,80,2,.89], ["Placa",5,55,2,.73],
 	["Compresor",10,107,3,.94], ["Bloque",12,131,3,1.05]
-]
+] + COAST.PARTS
 const SITE_DATA := [
 	[0,-4.2,6.4,9],[1,-.1,5.3,6],[2,4.4,6.0,6],[0,2.1,3.8,8],[3,4.6,3.7,4],[1,-1.7,3.8,6],
 	[4,-4.5,1.45,7],[5,4.5,1.0,6],[3,-3,-1.4,7],[4,2.5,-1.6,7],[2,-4,-4.7,7],[5,3.5,-4.7,6],
@@ -33,10 +34,10 @@ const SITE_DATA := [
 	[9,-3.4,-18.0,8],[10,4.4,-17.2,8],[7,-3.8,-21.0,7],[9,4.25,-20.4,9],[10,-3.9,-24.3,8],[8,3.6,-24.0,8]
 ]
 const JOBS := [
-	[["Surtido de entrada",{0:3,1:1},43],["Canaleta limpia",{2:2,1:2},87],["Cable de taller",{1:4,0:4},100]],
-	[["Banco de baterías",{4:3,3:1},185],["Juego de ruedas",{5:3,2:2},220],["Lote de radiadores",{3:3,4:2},285]],
-	[["Motores del muelle",{6:3,8:2},380],["Carga de alternadores",{7:3,6:1},410],["Palé electrónico",{8:4,7:2},470]],
-	[["Lote de compresores",{9:3,10:1},620],["Prensa nocturna",{10:3,7:2},710],["Rescate industrial",{9:3,10:2},785]]
+	[["Surtido de entrada",{0:3,1:1},43],["Canaleta limpia",{2:2,1:2},87],["Cable de taller",{1:4,0:4},100],["Cable de costa",{12:4,13:2},108]],
+	[["Banco de baterías",{4:3,3:1},185],["Juego de ruedas",{5:3,2:2},220],["Lote de radiadores",{3:3,4:2},285],["Bancada de taller",{15:3,16:3},230]],
+	[["Motores del muelle",{6:3,8:2},380],["Carga de alternadores",{7:3,6:1},410],["Palé electrónico",{8:4,7:2},470],["Repuestos del faro",{17:3,18:3,19:1},425]],
+	[["Lote de compresores",{9:3,10:1},620],["Prensa nocturna",{10:3,7:2},710],["Rescate industrial",{9:3,10:2},785],["Rescate de cubierta",{20:2,21:2,22:2},990]]
 ]
 const COST_TOOL := [0,86,365,1450]
 const COST_PACK := [0,140,450,1250]
@@ -93,15 +94,18 @@ var damaged := 0
 var projects: Dictionary = {"sorter":false,"reinforce":false,"dispatch":false}
 var reduced := false
 var muted := false
+var salvage := 0
+var crane := false
 
 func _init() -> void:
 	for i in range(PARTS.size()):
 		bag.append(0)
 		warehouse.append(0)
-	for i in range(SITE_DATA.size()):
-		var d: Array = SITE_DATA[i]
+	var catalog := SITE_DATA + COAST.SITES
+	for i in range(catalog.size()):
+		var d: Array = catalog[i]
 		@warning_ignore("integer_division")
-		var tier := i/6
+		var tier: int = d[4] if d.size()>4 else i/6
 		sites.append({"part":d[0],"at":Vector2(d[1],d[2]),"limit":d[3],"zone":tier})
 		stock.append(d[3])
 
@@ -118,7 +122,7 @@ func speed() -> float:
 func throughput() -> float:
 	return (3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)) * (.44 + .56*integrity/100.0)
 func gate_z() -> float:
-	return 3.0 - 9.5*zone
+	return -42.0 if zone == 3 else 3.0 - 9.5*zone
 func area_at(at: Vector2) -> int:
 	return clampi(ceili((3.0-at.y)/9.5),0,3)
 func near(target: Vector2) -> bool:
@@ -155,14 +159,16 @@ func walk(direction: Vector2,dt: float) -> void:
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0:
 		return
 	position += direction.limit_length() * speed() * minf(dt,.25)
-	position.x = clampf(position.x,-5.7,5.7)
-	position.y = clampf(position.y, gate_z()+.35,10.05)
+	position.x = clampf(position.x,-COAST.WIDTH,COAST.WIDTH)
+	position.y = clampf(position.y, gate_z()+.35,COAST.SOUTH)
 
 # Game input calls this on each moving step. A fresh pass takes scrap immediately.
 func walk_and_collect(direction: Vector2,dt: float) -> void:
 	var previous := position
 	walk(direction,dt)
 	if position.is_equal_approx(previous):
+		return
+	if recover() >= 0:
 		return
 	var index := nearest_site()
 	if index < 0:
@@ -172,6 +178,37 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 		focus_site = index
 		work_elapsed = work_duration(index)
 	work(index,dt,tool+1)
+
+func recover() -> int:
+	if phase != "day":
+		return -1
+	for i in range(COAST.CACHES.size()):
+		var cache: Array = COAST.CACHES[i]
+		var bit := 1 << i
+		if salvage & bit or cache[1] > zone or position.distance_squared_to(cache[0]) > 1.0:
+			continue
+		salvage |= bit
+		cash += int(cache[2])
+		_emit("salvage",int(cache[2]),i)
+		return i
+	return -1
+
+func crew_parts() -> int:
+	var count := 0
+	for i in range(4):
+		if salvage & (1 << i):
+			count += 1
+	return count
+
+func second_chute() -> bool:
+	return crane and near(COAST.CRANE)
+
+func start_crane() -> bool:
+	if crane or zone != 3 or phase != "day" or tool < 3 or not near(COAST.CRANE) or crew_parts() != 4:
+		return false
+	crane = true
+	_emit("crane")
+	return true
 
 func tick(dt: float) -> void:
 	if not is_finite(dt) or dt <= 0:
@@ -301,13 +338,13 @@ func reset_work() -> void:
 	work_elapsed = 0
 
 func feed() -> int:
-	if phase != "day" or not near(SCALE) or mass_pending > 0:
+	if phase != "day" or not (near(SCALE) or second_chute()) or mass_pending > 0:
 		return 0
 	var m := kg()
 	if m == 0:
 		return 0
 	mass_pending = m
-	money_pending = (_value(bag)*(100+6*belt+(Projects.SORTER_SALE_BONUS if projects["sorter"] else 0)))/100
+	money_pending = (_value(bag)*(100+6*belt+(25 if second_chute() else 0)+(Projects.SORTER_SALE_BONUS if projects["sorter"] else 0)))/100
 	process_left = maxf(.72,float(m)/throughput())
 	bag.fill(0)
 	_emit("fed",m)
@@ -451,7 +488,7 @@ func withdraw() -> int:
 	return moved
 
 func order() -> Array:
-	return JOBS[zone][orders[zone]%3]
+	return JOBS[zone][orders[zone]%JOBS[zone].size()]
 func order_missing() -> Dictionary:
 	var missing := {}
 	var needs: Dictionary = order()[1]
@@ -513,11 +550,33 @@ func snapshot() -> Dictionary:
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"efficiency":efficiency,"dog":dog,"workers":workers,"fortified":fortified,
-		"worker_clock":worker_clock,"visitor_done":visitor_done,"wave_cursor":wave_cursor,
+		"worker_clock":worker_clock,"visitor_done":visitor_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,
 	}
 
 func restore(data: Dictionary) -> bool:
-	if data.get("version") != VERSION or data.get("phase") not in ["day","night"]:
+	if not _int(data.get("version"),1,VERSION) or data.get("phase") not in ["day","night"]:
+		return false
+	var old: bool = data["version"] == 1
+	if old:
+		data = data.duplicate(true)
+		# Extend only exact historical vectors; malformed saves still go to the backup.
+		for key in ["stock","bag","warehouse"]:
+			var extra: Array = []
+			if key == "stock":
+				for i in range(SITE_DATA.size(),sites.size()):
+					extra.append(sites[i]["limit"])
+			else:
+				extra.resize(COAST.PARTS.size())
+				extra.fill(0)
+			var original: Variant = data.get(key)
+			if not original is Array or original.size() != (24 if key == "stock" else 11):
+				return false
+			data[key] = original + extra
+	var saved_salvage: Variant = data.get("salvage",0)
+	var saved_crane: Variant = data.get("crane",false)
+	if not _int(saved_salvage,0,(1 << COAST.CACHES.size())-1) or not saved_crane is bool:
+		return false
+	if saved_crane and (int(saved_salvage) & 15) != 15:
 		return false
 	for key in ["stock","bag","warehouse","orders"]:
 		if not data.get(key) is Array:
@@ -545,7 +604,9 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if data["night"] < 0 or data["night"] > 8.2 or data["process_left"] < 0 or data["elapsed"] < 0:
 		return false
-	if data["x"] < -5.7 or data["x"] > 5.7 or data["z"] < 3.0 - 9.5*data["zone"] or data["z"] > 10.1:
+	if absf(data["x"]) > COAST.WIDTH or data["z"] < (-42.0 if data["zone"] == 3 else 3.0 - 9.5*data["zone"]) or data["z"] > COAST.SOUTH:
+		return false
+	if saved_crane and (data["zone"] != 3 or data["tool"] != 3):
 		return false
 	if _mass(data["bag"]) > PACKS[int(data["pack"])]+TOOL_LOAD[int(data["tool"])] or _mass(data["warehouse"]) > 34+14*int(data["pack"]):
 		return false
@@ -576,6 +637,8 @@ func restore(data: Dictionary) -> bool:
 	var saved_cursor = data.get("wave_cursor",legacy_cursor)
 	if not _int(saved_cursor,0,schedule.size()) or int(saved_cursor) != legacy_cursor:
 		return false
+	salvage = int(saved_salvage)
+	crane = saved_crane
 	energy = int(saved_energy)
 	efficiency = int(saved_efficiency)
 	dog = data.get("dog",false)

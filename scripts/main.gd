@@ -1,18 +1,20 @@
 extends Control
 
 const Yard := preload("res://scripts/yard.gd")
+const Shore := preload("res://scripts/coast.gd")
+const Chart := preload("res://scripts/coast_chart.gd")
 const Project := preload("res://scripts/yard_projects.gd")
 const World := preload("res://scripts/world.gd")
 const Save := preload("res://scripts/local_save.gd")
 const FACE := preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
 const BOLD := preload("res://assets/fonts/SpaceGrotesk_700Bold.ttf")
-const COLOR := Color("#172e29")
-const SHEET := Color("#243b34")
+const COLOR := Color("#253330")
+const SHEET := Color("#394943")
 const INK := Color("#f0ebd2")
 const MUTED := Color("#b2bc9e")
 const LINE := Color("#5d7358")
-const YELLOW := Color("#ffcd62")
-const DARK := Color("#2a3022")
+const YELLOW := Color("#e8b37c")
+const DARK := Color("#2f382f")
 const ALARM := Color("#ff9a76")
 const STICK := Vector2(88,761)
 const RIGHT := Rect2(284,724,76,76)
@@ -23,7 +25,8 @@ const GLYPHS := {
 	"jobs":preload("res://assets/ui/jobs.svg"), "visitor":preload("res://assets/ui/visitor.svg"),
 	"deter":preload("res://assets/ui/deter.svg"), "day":preload("res://assets/ui/day.svg"),
 	"night":preload("res://assets/ui/night.svg"), "options":preload("res://assets/ui/options.svg"),
-	"arrow":preload("res://assets/ui/arrow.svg")
+	"arrow":preload("res://assets/ui/arrow.svg"), "crane":preload("res://assets/ui/crane.svg"),
+	"chart":preload("res://assets/ui/chart.svg")
 }
 
 var state := Yard.new()
@@ -32,6 +35,7 @@ var save_path := "user://scrap-yard-v1.json"
 var cash_label: Label
 var bag_label: Label
 var day_label: Label
+var route_label: Label
 var health_label: Label
 var energy_label: Label
 var shift_icon: TextureRect
@@ -112,7 +116,10 @@ func _build_hud() -> void:
 	_panel(top,Rect2(12,46,54,30),Color("#21382ed6"),Color("#e7e4bf33"),11)
 	shift_icon = _icon(top,GLYPHS["day"],Rect2(19,53,16,16))
 	day_label = _label(top,"",Rect2(40,47,24,28),12,YELLOW)
-	status_panel = _panel(top,Rect2(92,46,181,30),Color("#21382eea"),Color("#e7e4bf55"),11)
+	var chart_button := _button(top,"",Rect2(73,46,74,30),chart)
+	_icon(chart_button,GLYPHS["chart"],Rect2(8,6,18,18))
+	route_label = _label(top,"",Rect2(103,46,36,30),12,YELLOW)
+	status_panel = _panel(top,Rect2(155,46,175,30),Color("#21382eea"),Color("#e7e4bf55"),11)
 	status_label = _label(status_panel,"",Rect2(17,0,147,30),14,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	raid_arrow = _icon(status_panel,GLYPHS["arrow"],Rect2(12,6,18,18))
 	raid_arrow.pivot_offset = Vector2(9,9)
@@ -176,6 +183,7 @@ func _hud() -> void:
 	health_label.add_theme_color_override("font_color",ALARM if state.integrity<65 else INK)
 	shift_icon.texture = GLYPHS["night"] if state.phase=="night" else GLYPHS["day"]
 	day_label.text = str(state.day)
+	route_label.text = "✓" if state.crane else "%d/4" % state.crew_parts()
 	var warning := state.is_warning()
 	status_panel.visible = warning or state.mass_pending > 0
 	raid_arrow.visible = warning
@@ -192,6 +200,10 @@ func _hud() -> void:
 func _context() -> String:
 	if state.phase == "night":
 		return "deter" if state.is_warning() and state.near(_raid_anchor()) else ""
+	if state.near(Shore.CRANE) and state.zone==3:
+		if state.second_chute():
+			return "feed" if state.kg()>0 and state.mass_pending==0 else ""
+		return "crane"
 	if state.near(Yard.SCALE):
 		return "feed" if state.kg() > 0 and state.mass_pending == 0 else "press"
 	if state.near(Yard.SHOP):
@@ -257,6 +269,9 @@ func _steer(at: Vector2) -> void:
 func _start_action() -> void:
 	match _context():
 		"feed": state.feed()
+		"crane":
+			if not state.start_crane():
+				chart()
 		"press": machine_menu()
 		"shop": shop()
 		"jobs": jobs()
@@ -269,7 +284,8 @@ func _event() -> void:
 	_save()
 	match state.state_event:
 		"picked": _play("heavy_pick" if state.event_value>=4 else "pick")
-		"sold","order": _play("weigh_sale")
+		"sold","order","salvage": _play("weigh_sale")
+		"crane": _play("upgrade")
 		"upgrade": _play("upgrade")
 		"gate": _play("gate")
 		"warning": _play("dog_alert" if state.dog else "warning")
@@ -447,6 +463,17 @@ func _finish_visitor() -> void:
 	if state.has_method("complete_visitor") and state.call("complete_visitor"):
 		_save()
 	_close()
+
+func chart() -> void:
+	var sheet := _sheet("chart","Dársena","")
+	_icon(sheet,GLYPHS["crane"],Rect2(32,169,22,22))
+	_label(sheet,("✓  +25%" if state.crane else "%d/4" % state.crew_parts()),Rect2(62,161,125,37),18,YELLOW)
+	var map := Chart.new()
+	map.position = Vector2(30,209)
+	map.size = Vector2(330,485)
+	map.mouse_filter = MOUSE_FILTER_IGNORE
+	map.yard = state
+	sheet.add_child(map)
 
 func _materials(parent: Control, needs: Dictionary, at: Vector2, height: int, alternatives := false) -> void:
 	var wide := height >= 60

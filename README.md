@@ -1,56 +1,42 @@
-<p>
-  <img src="docs/preview/cover.png" width="145" alt="Prensa 3D del juego, esmaltada en verde, con cinta y raíles amarillos">
-</p>
+<p><img src="docs/preview/cover.png" width="145" alt="La prensa 3D del desguace costero, con el operario y las vías"></p>
 
 # Scrap & Cash
 
-**Entra con las manos vacías. Sal dueño del desguace.**
+Empiezas con un saco y una prensa junto al agua. Sigue las vías, recoge chatarra al pasar y reinvierte cada tanda en herramientas que alcanzan más, sacan más piezas y permiten llevar más carga.
 
-Mueve al operario por el patio: la chatarra se recoge al pasar, sin pulsar nada. Llévala a la prensa y cobra al terminar la tanda. La palanca, la cizalla y la pinza hidráulica amplían el alcance, sacan más piezas por pasada y permiten cargar más kilos. También abren el acceso a piezas más pesadas.
+**La dársena** abre el mapa hacia los lados y hasta el fondo del astillero. Hay 23 tipos de material, 76 depósitos, 16 pedidos y ocho alijos en cuatro zonas. El mapa marca el objetivo: devolverle la corriente a la grúa. Cuatro alijos guardan sus componentes; los demás recompensan el desvío sin ser obligatorios. Al volver a ponerla en marcha, la grúa sirve de segundo punto de venta y paga un 25 % más, además de las mejoras de planta.
 
-- **Cuatro zonas:** Entrada, Taller, Muelle y Prensa. Se abren con trabajo real, no con temporizadores. En la última aún te quedan pedidos y tres proyectos: separador magnético, blindaje y expedición.
-- **Invierte en el patio:** paga las mejoras en el puesto. Aumenta la capacidad, anda más rápido, aprovecha mejor la energía o saca más dinero y ritmo de la prensa. Sin energía aún puedes trabajar más despacio; vuelve a llenarse al empezar el día.
-- **De noche decide cómo proteger la máquina:** cierra voluntariamente después de procesar la cuota. Hay avisos por ambos accesos y, según avanzan los días, cambian los intrusos y pueden llegar varios por turno. Ahuyéntalos al acercarte o compra defensas. El daño vuelve más lenta la prensa, pero nunca te quita dinero cobrado ni herramientas. Una pieza común basta para empezar a repararla.
-- **No tienes por qué hacerlo solo:** adopta un perro para recibir aviso antes, contrata ayudantes para recoger chatarra ligera de día y entrega pedidos desde el almacén. Los pedidos, las obras y el encargo de Vera muestran las piezas con sus imágenes y las cantidades.
+La prensa sigue siendo el corazón del patio. De día puedes ampliar el equipo, contratar ayudantes, adoptar un perro y despachar encargos con imágenes de lo que te piden. Por la noche, protege la máquina o invierte en defensas. Puedes cerrar un turno cuando hayas procesado su cuota; el daño no borra el equipo ni el dinero.
 
-## En el patio
+## En la dársena
 
 <table>
-  <tr><th>Chatarra a mano</th><th>Alimentar la prensa</th><th>Puesto de mejoras</th><th>Vigilar de noche</th></tr>
+  <tr><th>Entrada</th><th>Alijo</th><th>Carta de la costa</th><th>Grúa restaurada</th></tr>
   <tr>
-    <td><img width="220" src="docs/preview/01-patio.jpg" alt="Operario recogiendo chatarra al pasar, con un joystick superpuesto sobre el patio a pantalla completa"></td>
-    <td><img width="220" src="docs/preview/02-prensa.jpg" alt="Prensa 3D procesando una tanda mientras el panel muestra el peso y el cobro pendiente"></td>
-    <td><img width="220" src="docs/preview/03-mejoras.jpg" alt="Puesto físico con compra de palanca, saco, botas y correas de ahorro energético"></td>
-    <td><img width="220" src="docs/preview/04-noche.jpg" alt="Aviso nocturno y primer intruso acercándose a la prensa protegida por un foco"></td>
+    <td><img width="220" src="docs/preview/01-entrada.jpg" alt="Vías, prensa y el operario en el patio costero"></td>
+    <td><img width="220" src="docs/preview/02-hallazgo.jpg" alt="Un alijo recuperado, al otro lado de la furgoneta"></td>
+    <td><img width="220" src="docs/preview/03-carta.jpg" alt="Mapa de la dársena con cuatro componentes y la grúa como objetivo"></td>
+    <td><img width="220" src="docs/preview/05-activa.jpg" alt="Grúa en servicio recibiendo una carga"></td>
   </tr>
 </table>
 
-<img src="docs/preview/crusher.gif" width="350" alt="El operario lleva chatarra a la prensa; la cinta recoge las piezas y la caja sube cuando la prensa termina.">
+<img src="docs/preview/darsena.gif" width="280" alt="Recorrido real con joystick desde la prensa hasta un alijo oculto junto al agua.">
 
-<img src="docs/preview/05-pedido.jpg" width="220" alt="Un pedido muestra la lata y el cable del juego junto a las cantidades; no hace falta leer los nombres.">
+GIF y capturas del juego corriendo en Godot. Portada original renderizada en el mismo motor. No son capturas de iPhone.
 
-El GIF y las imágenes son capturas del **juego corriendo en Godot**. La portada es un render 3D original de la máquina. No son capturas de iPhone ni de una ficha publicada.
+## Juega en escritorio
 
-## Ejecuta el juego
+Abre el proyecto con **Godot 4.7.2** y pulsa **F5**. Flechas para moverte y espacio para interactuar, o usa el ratón sobre los controles táctiles. El mapa se abre con su icono junto al turno.
 
-**Godot 4.7 · GDScript · geometría original en Blender · JSON local.** No hay cuenta, servidor, publicidad conectada, ni ganancias en segundo plano. Se guarda la partida y la última copia válida en el dispositivo. La partida del puzle retirado no se importa ni se sobrescribe.
-
-Desde la raíz del proyecto:
+GDScript, 3D original y guardado JSON local. Sin cuenta, servidor ni anuncios conectados. La dársena conserva el dinero, los materiales y las mejoras del desguace anterior. No usa ni sobrescribe la partida del antiguo puzle.
 
     godot --headless --path . --editor --import
-    godot --path .
+    for test in tests/*.gd; do godot --headless --path . -s "$test" || break; done
 
-Controles de escritorio para probar: flechas para caminar y espacio para actuar, o ratón en los mismos controles del móvil. El icono de ajustes permite cambiar el sonido y activar el movimiento reducido. La salud de la prensa puede tocarse cuando estás cerca para reparar o cerrar el turno.
+Prueba gráfica y capturas:
 
-Pruebas:
+    godot --path . --audio-driver Dummy --fixed-fps 30 -s tools/coast_touch.gd -- /tmp/yard-coast-shots
+    godot --path . --audio-driver Dummy -s tools/coast_cover.gd
+    python tools/coast_previews.py /tmp/yard-coast-shots /tmp/yard-coast-icon.png
 
-    for t in walkover economy interruption energy raids projects yard_life layout; do
-      godot --headless --path . -s tests/$t.gd || break
-    done
-
-Con sesión gráfica activa, la prueba reproducible usa eventos de pantalla y botón reales:
-
-    godot --path . --audio-driver Dummy --fixed-fps 30 --script tools/yard_touch_proof.gd -- /tmp/scrap-yard-captures
-    python tools/package_previews.py /tmp/scrap-yard-captures
-
-La tipografía [Space Grotesk](assets/fonts/OFL.txt) va bajo SIL OFL. Los modelos y sonidos del patio son originales. La publicación todavía requiere exportación y firma en macOS, pruebas de controles y rendimiento en iPhone, y TestFlight.
+La tipografía [Space Grotesk](assets/fonts/OFL.txt) va bajo SIL OFL. Publicar en App Store requiere exportación, firma y pruebas en iPhone.

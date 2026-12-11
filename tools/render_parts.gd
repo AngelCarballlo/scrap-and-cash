@@ -32,7 +32,7 @@ func render() -> void:
 	cam.position = Vector3(1.7,1.55,2.4)
 	cam.look_at(Vector3(0,.27,0))
 	cam.current = true
-	for i in range(11):
+	for i in range(World.Yard.PARTS.size()):
 		var part: Node3D = maker._part(i)
 		photo.add_child(part)
 		part.rotation_degrees.y = -14
@@ -48,5 +48,5 @@ func render() -> void:
 			return
 		photo.remove_child(part)
 		part.queue_free()
-	print("Rendered all eleven in-game part portraits.")
+	print("Rendered all in-game part portraits.")
 	quit()
