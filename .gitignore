@@ -1,0 +1,8 @@
+.godot/
+build/
+*.blend1
+.DS_Store
+*.p12
+*.mobileprovision
+*.xcarchive/
+*.ipa
