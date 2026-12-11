@@ -2,6 +2,7 @@ extends Control
 
 const Yard := preload("res://scripts/yard.gd")
 const Shore := preload("res://scripts/coast.gd")
+const Score := preload("res://scripts/coast_score.gd")
 const Chart := preload("res://scripts/coast_chart.gd")
 const Project := preload("res://scripts/yard_projects.gd")
 const World := preload("res://scripts/world.gd")
@@ -59,6 +60,7 @@ var overlay: Control
 var overlay_name := ""
 var shop_tab := "tool"
 var audio := AudioStreamPlayer.new()
+var score := Score.new()
 var mute_debounce := 0.0
 var control_pause := false
 var first_frame := true
@@ -71,6 +73,7 @@ func _ready() -> void:
 	add_child(world)
 	world.setup(state)
 	add_child(audio)
+	add_child(score)
 	_build_hud()
 	resized.connect(_fit)
 	_fit()
@@ -158,6 +161,8 @@ func _process(dt: float) -> void:
 		if current_dir.length_squared() >= .001:
 			state.walk_and_collect(current_dir,step)
 			_flush_event()
+		state.unload_if_ready()
+		_flush_event()
 		saving_timer += step
 		if saving_timer >= 1.2:
 			saving_timer = 0
@@ -167,6 +172,10 @@ func _process(dt: float) -> void:
 	mute_debounce = maxf(0,mute_debounce-dt)
 	world.update_yard(state,dt,state.nearest_site(),current_dir)
 	_hud()
+	score.advance(_music_cue(),minf(dt,.1),not state.muted and not state.music_muted)
+
+func _music_cue() -> int:
+	return 4 if state.phase=="night" else state.area_at(state.position)
 
 func _flush_event() -> void:
 	if state.serial != seen:
@@ -201,11 +210,9 @@ func _context() -> String:
 	if state.phase == "night":
 		return "deter" if state.is_warning() and state.near(_raid_anchor()) else ""
 	if state.near(Shore.CRANE) and state.zone==3:
-		if state.second_chute():
-			return "feed" if state.kg()>0 and state.mass_pending==0 else ""
-		return "crane"
+		return "" if state.crane else "crane"
 	if state.near(Yard.SCALE):
-		return "feed" if state.kg() > 0 and state.mass_pending == 0 else "press"
+		return "press"
 	if state.near(Yard.SHOP):
 		return "shop"
 	if state.near(Yard.STASH):
@@ -268,7 +275,6 @@ func _steer(at: Vector2) -> void:
 
 func _start_action() -> void:
 	match _context():
-		"feed": state.feed()
 		"crane":
 			if not state.start_crane():
 				chart()
@@ -491,9 +497,15 @@ func _materials(parent: Control, needs: Dictionary, at: Vector2, height: int, al
 func guide() -> void:
 	var sheet := _sheet("guide","Ajustes","")
 	_button(sheet,"Sonido: "+("No" if state.muted else "Sí"),Rect2(30,240,330,51),_mute)
-	_button(sheet,"Movimiento reducido: "+("Sí" if state.reduced else "No"),Rect2(30,312,330,51),_motion)
+	_button(sheet,"Música: "+("No" if state.music_muted else "Sí"),Rect2(30,312,330,51),_toggle_music)
+	_button(sheet,"Movimiento reducido: "+("Sí" if state.reduced else "No"),Rect2(30,384,330,51),_motion)
 	if not good_save:
-		_label(sheet,"No se pudo escribir el guardado.",Rect2(31,386,325,31),14,ALARM)
+		_label(sheet,"No se pudo escribir el guardado.",Rect2(31,462,325,31),14,ALARM)
+
+func _toggle_music() -> void:
+	state.music_muted = not state.music_muted
+	_save()
+	guide()
 
 func _mute() -> void:
 	state.muted = not state.muted

@@ -6,7 +6,7 @@ Empiezas con un saco y una prensa junto al agua. Sigue las vías, recoge chatarr
 
 **La dársena** abre el mapa hacia los lados y hasta el fondo del astillero. Hay 23 tipos de material, 76 depósitos, 16 pedidos y ocho alijos en cuatro zonas. El mapa marca el objetivo: devolverle la corriente a la grúa. Cuatro alijos guardan sus componentes; los demás recompensan el desvío sin ser obligatorios. Al volver a ponerla en marcha, la grúa sirve de segundo punto de venta y paga un 25 % más, además de las mejoras de planta.
 
-La prensa sigue siendo el corazón del patio. De día puedes ampliar el equipo, contratar ayudantes, adoptar un perro y despachar encargos con imágenes de lo que te piden. Por la noche, protege la máquina o invierte en defensas. Puedes cerrar un turno cuando hayas procesado su cuota; el daño no borra el equipo ni el dinero.
+Entra en la placa de la prensa con el saco cargado y se descarga automáticamente. De día puedes ampliar el equipo, contratar ayudantes, adoptar un perro y despachar encargos con imágenes de lo que te piden. Por la noche, protege la máquina o invierte en defensas. Puedes cerrar un turno cuando hayas procesado su cuota; el daño no borra el equipo ni el dinero.
 
 ## En la dársena
 
@@ -26,9 +26,9 @@ GIF y capturas del juego corriendo en Godot. Portada original renderizada en el 
 
 ## Juega en escritorio
 
-Abre el proyecto con **Godot 4.7.2** y pulsa **F5**. Flechas para moverte y espacio para interactuar, o usa el ratón sobre los controles táctiles. El mapa se abre con su icono junto al turno.
+Abre el proyecto con **Godot 4.8** y pulsa **F5**. Flechas para moverte y espacio para interactuar, o usa el ratón sobre los controles táctiles. El mapa se abre con su icono junto al turno.
 
-GDScript, 3D original y guardado JSON local. Sin cuenta, servidor ni anuncios conectados. La dársena conserva el dinero, los materiales y las mejoras del desguace anterior. No usa ni sobrescribe la partida del antiguo puzle.
+GDScript, 3D original y guardado JSON local. Cinco pistas originales se funden al cambiar de zona o al caer la noche. Puedes quitar la música en Ajustes sin perder los efectos. Para regenerar los bucles: `python tools/score_coast.py` (NumPy y FFmpeg). Sin cuenta, servidor ni anuncios conectados. La dársena conserva el dinero, los materiales y las mejoras del desguace anterior. No usa ni sobrescribe la partida del antiguo puzle.
 
     godot --headless --path . --editor --import
     for test in tests/*.gd; do godot --headless --path . -s "$test" || break; done

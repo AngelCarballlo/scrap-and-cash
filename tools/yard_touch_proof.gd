@@ -82,11 +82,10 @@ func trip(capture := false) -> int:
 			break
 		if capture and load_index==0:
 			cap("01-patio")
-	await go(game.state.SCALE)
 	var old_cash: int = game.state.cash
 	if capture:
 		cap("motion/00")
-	await tap(ACTION)
+	await go(game.state.SCALE)
 	if capture:
 		await settle(4)
 		cap("02-prensa")

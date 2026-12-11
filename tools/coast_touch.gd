@@ -106,10 +106,8 @@ func exercise() -> void:
 	capture("04-grua")
 	await mouse(ACTION)
 	check(game.state.crane,"Touch action must start the crane")
-	if game.state.kg()==0:
-		game.state.bag[0] = 4
-	await mouse(ACTION)
-	check(game.state.mass_pending>0 and game.state.money_pending>0,"Restored crane must take a full haul")
+	await frames(2)
+	check(game.state.mass_pending>0 and game.state.money_pending>0,"Restored crane must take the haul without a button")
 	await frames(6)
 	capture("05-activa")
 	for tail in ["",".tmp",".bak",".bak.tmp"]:

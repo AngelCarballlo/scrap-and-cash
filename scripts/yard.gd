@@ -94,6 +94,7 @@ var damaged := 0
 var projects: Dictionary = {"sorter":false,"reinforce":false,"dispatch":false}
 var reduced := false
 var muted := false
+var music_muted := false
 var salvage := 0
 var crane := false
 
@@ -337,6 +338,12 @@ func reset_work() -> void:
 	focus_site = -1
 	work_elapsed = 0
 
+func unload_if_ready() -> int:
+	# Leave room beside the machine to open maintenance without selling repair stock.
+	if position.distance_squared_to(SCALE) <= .92*.92 or (crane and position.distance_squared_to(COAST.CRANE) <= .92*.92):
+		return feed()
+	return 0
+
 func feed() -> int:
 	if phase != "day" or not (near(SCALE) or second_chute()) or mass_pending > 0:
 		return 0
@@ -550,7 +557,7 @@ func snapshot() -> Dictionary:
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"efficiency":efficiency,"dog":dog,"workers":workers,"fortified":fortified,
-		"worker_clock":worker_clock,"visitor_done":visitor_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,
+		"worker_clock":worker_clock,"visitor_done":visitor_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"music_muted":music_muted,
 	}
 
 func restore(data: Dictionary) -> bool:
@@ -624,7 +631,7 @@ func restore(data: Dictionary) -> bool:
 	var saved_worker_clock = data.get("worker_clock",0.0)
 	if not _int(saved_energy,0,Energy.MAX_ENERGY) or not _int(saved_efficiency,0,2) or not _int(saved_workers,0,2) or not _finite(saved_worker_clock) or saved_worker_clock < 0 or saved_worker_clock > 14:
 		return false
-	for key in ["dog","fortified","visitor_done"]:
+	for key in ["dog","fortified","visitor_done","music_muted"]:
 		if not data.get(key,false) is bool:
 			return false
 	var schedule: Array[Dictionary] = []
@@ -679,6 +686,7 @@ func restore(data: Dictionary) -> bool:
 	damaged = int(data["damaged"])
 	reduced = data["reduced"]
 	muted = data["muted"]
+	music_muted = data.get("music_muted",false)
 	reset_work()
 	return true
 

@@ -661,6 +661,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	for key: String in stations:
 		var badge: Sprite3D = stations[key]
 		badge.visible = yard.phase == "day"
+		if key == "press":
+			badge.texture = preload("res://assets/ui/feed.svg") if yard.kg() > 0 and not yard.mass_pending else preload("res://assets/ui/press.svg")
 		badge.modulate.a = 1.0 if yard.position.distance_to(Vector2(badge.position.x,badge.position.z-.42)) < 2.4 else .68
 	for i in range(crates.size()):
 		var done := bool(yard.salvage & (1 << i))
