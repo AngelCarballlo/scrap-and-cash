@@ -12,12 +12,20 @@ func sell_walk() -> int:
 	var paid: int = game.state.cash
 	await go(game.state.SCALE)
 	check(game.state.mass_pending>0 and game.state.kg()==0,"No-button handoff at the plate")
+	if game.state.intro_step == game.state.Intro.SELL:
+		check(game.intro_title.text.begins_with("2/3  Procesando") and game.intro_line.text.contains("recogi"),"First handoff acknowledges the pending batch rather than asking to unload again")
+		check(game.intro_pointer.visible and not game.intro_pointer.position.is_equal_approx(pointer_at(game.state.SCALE)),"With an empty sack the guide points away from the press during the first batch")
+		capture("02b-procesando")
 	for i in range(225):
 		if game.state.mass_pending==0:
 			break
 		await process_frame
 	await frames(2)
 	return game.state.cash-paid
+
+func pointer_at(target: Vector2) -> Vector2:
+	var projected: Vector2 = game.world.cam.unproject_position(Vector3(target.x,.3,target.y))
+	return Vector2(clampf(projected.x,22.0,game.size.x-24.0),clampf(projected.y,game.top.position.y+157.0,game.size.y-135.0))-Vector2(13,25)
 
 func exercise() -> void:
 	out = OS.get_cmdline_user_args()[0] if not OS.get_cmdline_user_args().is_empty() else "/tmp/scrap-first-shift"
@@ -45,6 +53,11 @@ func exercise() -> void:
 		await go(target)
 		check(await sell_walk()>0,"Collection and automatic sale progress towards boots")
 	check(game.state.cash>=500 and game.state.boots==0,"No fixture cash or button mashing needed to reach $500")
+	var prior_bag: Array[int] = game.state.bag.duplicate()
+	game.state.bag[0] = game.state.capacity()
+	await frames(2)
+	check(game.intro_title.text.contains("Compra las botas") and game.intro_pointer.position.is_equal_approx(pointer_at(game.state.SHOP)),"Affordable boots direct you to the kiosk even when the sack is full")
+	game.state.bag.assign(prior_bag)
 	var speed: float = game.state.speed()
 	await go(game.state.SHOP)
 	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE

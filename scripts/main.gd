@@ -346,8 +346,12 @@ func _hud_guide(night: bool) -> void:
 			intro_line.text = "Pasa por encima de una pila."
 		Yard.Intro.SELL:
 			intro_icon.texture = GLYPHS["press"]
-			intro_title.text = "2/3  Vende tu primera carga"
-			intro_line.text = "Pisa la placa de la prensa."
+			if state.mass_pending > 0:
+				intro_title.text = "2/3  Procesando tu carga"
+				intro_line.text = "Puedes seguir recogiendo mientras tanto." if state.kg()<state.capacity() else "La prensa sigue procesando tu tanda."
+			else:
+				intro_title.text = "2/3  Vende tu primera carga"
+				intro_line.text = "Pisa la placa de la prensa."
 		Yard.Intro.BOOTS:
 			intro_icon.texture = BOOT_ART
 			intro_title.text = "3/3  Compra las botas" if state.cash>=Yard.INTRO_GOAL else "3/3  Consigue $500"
@@ -365,10 +369,10 @@ func _update_intro_target() -> void:
 	elif state.energy<=0:
 		var usable := state.vending and state.cash>=Yard.DRINK_COST
 		target = Yard.VEND if usable and state.position.distance_squared_to(Yard.VEND)<state.position.distance_squared_to(Yard.REST) else Yard.REST
-	elif state.intro_step == Yard.Intro.SELL or (state.intro_step == Yard.Intro.BOOTS and state.kg()>=state.capacity()-1):
-		target = Yard.SCALE
 	elif state.intro_step == Yard.Intro.BOOTS and state.cash>=Yard.INTRO_GOAL:
 		target = Yard.SHOP
+	elif state.mass_pending==0 and (state.intro_step == Yard.Intro.SELL or (state.intro_step == Yard.Intro.BOOTS and state.kg()>=state.capacity()-1)):
+		target = Yard.SCALE
 	else:
 		var site := -1
 		var distance := INF
@@ -379,6 +383,8 @@ func _update_intro_target() -> void:
 			if distance_ < distance:
 				distance = distance_
 				site = i
+		if site<0 and state.mass_pending>0:
+			return # The batch is already in; no collecting or unloading action is possible here.
 		target = Yard.SCALE if site<0 else state.sites[site]["at"]
 	var screen_at: Vector2 = world.cam.unproject_position(Vector3(target.x,.3,target.y))
 	var bounded := Vector2(clampf(screen_at.x,22.0,size.x-24.0),clampf(screen_at.y,top.position.y+157.0,size.y-135.0))
