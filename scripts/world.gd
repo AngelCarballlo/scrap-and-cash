@@ -41,6 +41,7 @@ var stations: Dictionary = {}
 var vault_body: Node3D
 var vault_leds: Array[MeshInstance3D] = []
 var vault_dial: Node3D
+var vault_signal: MeshInstance3D
 var defense_props: Dictionary = {}
 var worker_baton: Node3D
 var enemy_health: Sprite3D
@@ -532,6 +533,10 @@ func _build_vault() -> void:
 	_cyl(vault_dial,Vector3(0,0,.043),.089,.028,"#d1af64",14).rotation.x = PI*.5
 	_box(vault_dial,Vector3(0,0,.068),Vector3(.063,.154,.023),"#7e714c")
 	_box(vault_body,Vector3(-.25,.45,.43),Vector3(.116,.16,.046),"#2b3639")
+	# A physical indicator sits above the cash-level strip; it serves a separate purpose.
+	_box(vault_body,Vector3(.34,.935,.17),Vector3(.36,.14,.23),"#2b3639")
+	vault_signal = _box(vault_body,Vector3(.34,.971,.29),Vector3(.27,.105,.055),"#597261")
+	vault_signal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Low props do not obstruct the pick-up path or hide the safe door.
 	var mat := _defense_prop("trap",Vector3(-1.04,0,.75))
 	_box(mat,Vector3(0,.074,0),Vector3(.72,.15,.68),"#384745")
@@ -913,6 +918,9 @@ func _update_safe(yard: Yard,dt: float) -> void:
 		defense_props[key].visible = bool(yard.get(key))
 	worker_baton.visible = yard.baton
 	var robbed := theft_left > 0
+	var exposed := yard.is_warning() and yard.vault_exposure()>0
+	var vault_tint := "#ff7d69" if robbed else ("#ffb45c" if exposed else ("#a5e5ad" if yard.phase=="night" else "#597261"))
+	vault_signal.material_override = _mat(vault_tint,robbed or yard.phase=="night")
 	vault_dial.rotation.z = sin(theft_left*12.0)*.46 if robbed and not yard.reduced else 0.0
 	var capacity := float(maxi(1,yard.vault_capacity()))
 	var lit := ceili(vault_leds.size()*float(yard.cash)/capacity)

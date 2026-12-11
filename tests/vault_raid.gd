@@ -46,7 +46,10 @@ func _initialize() -> void:
 	undefended.energy = 0
 	undefended.position = undefended.REST
 	undefended.close_shift()
+	var quoted: int = undefended.call("vault_exposure") if undefended.has_method("vault_exposure") else -1
+	check(quoted>0 and undefended.cash==300,"The no-intercept quote forecasts loss without spending cash")
 	undefended.tick(5.15)
+	check(quoted==undefended.night_theft,"The quote equals actual theft when the player does not intervene")
 	check(undefended.cash<300 and undefended.night_theft>0 and undefended.integrity==100,"A thief at the safe steals money but doesn't attack the press")
 	undefended.tick(2.0)
 	check(undefended.cash==300-undefended.night_theft,"No duplicate theft for the same raid wave")

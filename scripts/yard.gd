@@ -255,11 +255,14 @@ func _defend_raid() -> void:
 		if player_hp == 0:
 			position = REST
 
-func _rob_vault() -> int:
+func vault_exposure() -> int:
 	var risk := night_damage()
 	if risk <= 0:
 		return 0
-	var loss := mini(cash,mini(58+22*zone+mini(day,10)*8,maxi(5,ceili(float(cash)*risk/100.0))))
+	return mini(cash,mini(58+22*zone+mini(day,10)*8,maxi(5,ceili(float(cash)*risk/100.0))))
+
+func _rob_vault() -> int:
+	var loss := vault_exposure()
 	cash -= loss
 	night_theft += loss
 	return loss

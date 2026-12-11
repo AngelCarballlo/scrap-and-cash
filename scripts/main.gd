@@ -155,8 +155,8 @@ func _build_hud() -> void:
 	var chart_button := _button(top,"",Rect2(73,46,74,30),chart)
 	_icon(chart_button,GLYPHS["chart"],Rect2(8,6,18,18))
 	route_label = _label(top,"",Rect2(103,46,36,30),12,YELLOW)
-	status_panel = _panel(top,Rect2(155,46,175,30),Color("#21382eea"),Color("#e7e4bf55"),11)
-	status_label = _label(status_panel,"",Rect2(17,0,147,30),14,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+	status_panel = _panel(top,Rect2(155,46,222,30),Color("#21382eea"),Color("#e7e4bf55"),11)
+	status_label = _label(status_panel,"",Rect2(31,0,184,30),14,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	raid_arrow = _icon(status_panel,GLYPHS["arrow"],Rect2(12,6,18,18))
 	raid_arrow.pivot_offset = Vector2(9,9)
 	_panel(bottom,Rect2(41,716,94,94),Color("#283c326e"),Color("#fff4d882"),47)
@@ -275,9 +275,11 @@ func _hud() -> void:
 	raid_arrow.visible = warning
 	raid_arrow.rotation = PI*.5*state.raid_side()
 	var night_style := status_panel.get_theme_stylebox("panel") as StyleBoxFlat
-	night_style.bg_color = Color("#71392f") if warning else Color("#21382eea")
+	var exposure := state.vault_exposure() if warning else 0
+	night_style.bg_color = Color("#71392f") if exposure>0 else Color("#21382eea")
 	if warning:
-		status_label.text = "Intruso  ·  %.1f s" % maxf(0,state.threat_at()-state.night_clock)
+		var countdown := maxf(0,state.threat_at()-state.night_clock)
+		status_label.text = "$%s en juego  ·  %.1f s" % [_num(exposure),countdown] if exposure>0 else "Caja protegida  ·  %.1f s" % countdown
 	elif shift_notice_time>0:
 		status_label.text = shift_notice
 	elif night:
