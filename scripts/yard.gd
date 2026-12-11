@@ -8,6 +8,8 @@ const Raids := preload("res://scripts/yard_raids.gd")
 const SCALE := Vector2(-2.8,8.0)
 const SHOP := Vector2(3.2,8.2)
 enum Port { NONE = -1, MAIN, RELAY, CRANE }
+enum Intro { PICK, SELL, BOOTS, DONE }
+const INTRO_GOAL := 500
 
 const STASH := Vector2(-3.4,4.2)
 const INTRUDER := Vector2(2.6,6.6)
@@ -43,7 +45,7 @@ const JOBS := [
 ]
 const COST_TOOL := [0,86,365,1450]
 const COST_PACK := [0,140,450,1250]
-const COST_BOOTS := [0,130,470]
+const COST_BOOTS := [0,INTRO_GOAL,950]
 const COST_BELT := [0,170,600]
 const COST_ZONE := [0,215,1450,7600]
 const COST_EFFICIENCY := [0,160,540]
@@ -54,6 +56,7 @@ var bag: Array[int] = []
 var warehouse: Array[int] = []
 var orders: Array[int] = [0,0,0,0]
 var cash := 0
+var intro_step: int = Intro.DONE
 var zone := 0
 var tool := 0
 var pack := 0
@@ -113,6 +116,9 @@ func _init() -> void:
 		sites.append({"part":d[0],"at":Vector2(d[1],d[2]),"limit":d[3],"zone":tier})
 		stock.append(d[3])
 
+func begin_intro() -> void:
+	intro_step = Intro.PICK
+
 func kg() -> int:
 	return _mass(bag)
 func stored() -> int:
@@ -122,7 +128,7 @@ func capacity() -> int:
 func storage_capacity() -> int:
 	return 34 + 14*pack
 func speed() -> float:
-	return 4.25 + boots*.57 - .35*float(kg())/capacity()
+	return 4.25 + (1.22 if boots>0 else 0.0) + (.68 if boots>1 else 0.0) - .35*float(kg())/capacity()
 func throughput() -> float:
 	return (3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)) * (.44 + .56*integrity/100.0)
 func gate_z() -> float:
@@ -134,7 +140,7 @@ func near(target: Vector2) -> bool:
 func close_quota() -> int:
 	return 20 + mini(21,day*3)
 func can_close() -> bool:
-	return phase == "day" and day_mass >= close_quota() and mass_pending == 0
+	return phase == "day" and (energy <= 0 or day_mass >= close_quota()) and mass_pending == 0
 func defense_rating() -> int:
 	return (8 if lights else 0)+(17 if fence else 0)+(12 if alarm else 0)+(7 if fortified else 0)
 func raid_current() -> Dictionary:
@@ -228,7 +234,7 @@ func tick(dt: float) -> void:
 	if not is_finite(dt) or dt <= 0:
 		return
 	elapsed += dt
-	if phase == "day" and kg() == 0 and stored() == 0 and mass_pending == 0 and best_site() < 0:
+	if phase == "day" and kg() == 0 and mass_pending == 0 and best_site() < 0:
 		stock[0] = 3
 	if phase == "day" and workers > 0:
 		_worker_tick(minf(dt,.25))
@@ -243,7 +249,8 @@ func tick(dt: float) -> void:
 			mass_pending = 0
 			money_pending = 0
 			batch_port = Port.NONE
-			_refresh()
+			if intro_step < Intro.BOOTS:
+				intro_step = Intro.BOOTS
 			_emit("sold",earned,origin)
 	if phase == "night":
 		var previous := night_clock
@@ -271,6 +278,7 @@ func tick(dt: float) -> void:
 			wave_cursor = 0
 			raid_schedule.clear()
 			attacked = false
+			_restock_at_dawn()
 			_emit("dawn",damaged)
 
 func _worker_tick(dt: float) -> void:
@@ -342,6 +350,8 @@ func work(index: int, dt: float, batch := 1) -> bool:
 	stock[index] -= count
 	work_elapsed = 0
 	pickup_origin = sites[index]["at"]
+	if intro_step == Intro.PICK:
+		intro_step = Intro.SELL
 	_emit("picked",unit*count,kind)
 	return true
 
@@ -367,14 +377,20 @@ func feed(radius := REACH) -> int:
 	mass_pending = m
 	batch_port = port
 	money_pending = (_value(bag)*(100+6*belt+(25 if port == Port.CRANE else 0)+(Projects.SORTER_SALE_BONUS if projects["sorter"] else 0)))/100
+	# Starter commission is included in the invoice; it ends at the boots target.
+	if intro_step < Intro.DONE and cash < INTRO_GOAL:
+		var premium := 190 if intro_step < Intro.BOOTS else money_pending*2
+		money_pending += mini(premium,maxi(0,INTRO_GOAL-cash-money_pending))
 	process_left = maxf(.72,float(m)/throughput())
 	bag.fill(0)
 	_emit("fed",m,port)
 	return m
 
-func close_shift() -> bool:
-	if not near(SCALE) or not can_close():
+func close_shift(from_hud := false) -> bool:
+	if not can_close() or (not from_hud and not near(SCALE)):
 		return false
+	if from_hud and not near(SCALE):
+		position = SCALE
 	phase = "night"
 	night_clock = 0
 	raid_schedule = Raids.plan(day,zone)
@@ -422,6 +438,10 @@ func price(command: String) -> int:
 		_: return -1
 
 func requirement(command: String) -> String:
+	if intro_step < Intro.DONE and command != "boots":
+		return "Primero, las botas"
+	if intro_step < Intro.BOOTS:
+		return "Haz tu primera venta"
 	var p := price(command)
 	if p < 0:
 		return "Completado"
@@ -453,7 +473,9 @@ func buy(command: String) -> bool:
 	match command:
 		"tool": tool += 1
 		"pack": pack += 1
-		"boots": boots += 1
+		"boots":
+			boots += 1
+			intro_step = Intro.DONE
 		"belt": belt += 1
 		"lights": lights = true
 		"fence": fence = true
@@ -536,7 +558,6 @@ func deliver() -> bool:
 	cash += earned
 	jobs_done += 1
 	orders[zone] += 1
-	_refresh()
 	_emit("order",earned)
 	return true
 
@@ -560,14 +581,13 @@ func complete_visitor() -> bool:
 		bag[part] -= int(VISITOR_NEEDS[part])-taken
 	cash += VISITOR_REWARD
 	visitor_done = true
-	_refresh()
 	_emit("visitor",VISITOR_REWARD)
 	return true
 
 func snapshot() -> Dictionary:
 	return {
 		"version":VERSION,"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
-		"cash":cash,"zone":zone,"tool":tool,"pack":pack,"boots":boots,"belt":belt,"lights":lights,"fence":fence,"alarm":alarm,
+		"cash":cash,"intro_step":intro_step,"zone":zone,"tool":tool,"pack":pack,"boots":boots,"belt":belt,"lights":lights,"fence":fence,"alarm":alarm,
 		"day":day,"phase":phase,"night":night_clock,"integrity":integrity,"attacked":attacked,"deterred":deterred,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
@@ -594,6 +614,9 @@ func restore(data: Dictionary) -> bool:
 			if not original is Array or original.size() != (24 if key == "stock" else 11):
 				return false
 			data[key] = original + extra
+	var saved_intro: Variant = data.get("intro_step",Intro.DONE)
+	if not _int(saved_intro,Intro.PICK,Intro.DONE):
+		return false
 	var saved_salvage: Variant = data.get("salvage",0)
 	var saved_crane: Variant = data.get("crane",false)
 	if not _int(saved_salvage,0,(1 << COAST.CACHES.size())-1) or not saved_crane is bool:
@@ -683,6 +706,7 @@ func restore(data: Dictionary) -> bool:
 	warehouse.assign(data["warehouse"])
 	orders.assign(data["orders"])
 	cash = int(data["cash"])
+	intro_step = int(saved_intro)
 	zone = int(data["zone"])
 	tool = int(data["tool"])
 	pack = int(data["pack"])
@@ -727,10 +751,11 @@ func _value(items: Array) -> int:
 	for i in range(items.size()):
 		sum += int(items[i])*int(PARTS[i][2])
 	return sum
-func _refresh() -> void:
+func _restock_at_dawn() -> void:
 	for i in range(stock.size()):
 		if sites[i]["zone"] <= zone:
-			stock[i] = mini(int(sites[i]["limit"]),stock[i]+2)
+			var limit: int = sites[i]["limit"]
+			stock[i] = mini(limit,stock[i]+ceili(limit*.5))
 func _emit(event: String,value := 0,part := -1) -> void:
 	serial += 1
 	state_event = event

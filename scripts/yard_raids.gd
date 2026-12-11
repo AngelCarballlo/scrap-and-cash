@@ -25,7 +25,9 @@ static func plan(day: int, zone: int) -> Array[Dictionary]:
 	var pressure := mini(n-1,12) + 2*clampi(zone,0,3)
 	var side := 1 if n%2 else -1
 	if n == 1:
-		return [_entry(SCAVENGER,side,5.1,pressure)]
+		var first := _entry(SCAVENGER,side,5.1,pressure)
+		first["warning"] = .9
+		return [first]
 	if n == 2:
 		return [_entry(SCAVENGER,side,3.8,pressure),_entry(RUNNER,-side,7.1,pressure)]
 	if n == 3:

@@ -1,0 +1,84 @@
+extends "res://tools/coast_touch.gd"
+
+const START := "user://scrap-yard-intro-touch-proof.json"
+
+func fixture_stock(at: Vector2) -> void:
+	for i in range(game.state.sites.size()):
+		if game.state.sites[i]["at"] == at:
+			check(game.state.stock[i]>0,"Natural stock must support the starter route")
+			return
+
+func sell_walk() -> int:
+	var paid: int = game.state.cash
+	await go(game.state.SCALE)
+	check(game.state.mass_pending>0 and game.state.kg()==0,"No-button handoff at the plate")
+	for i in range(225):
+		if game.state.mass_pending==0:
+			break
+		await process_frame
+	await frames(2)
+	return game.state.cash-paid
+
+func exercise() -> void:
+	out = OS.get_cmdline_user_args()[0] if not OS.get_cmdline_user_args().is_empty() else "/tmp/scrap-first-shift"
+	DirAccess.make_dir_recursive_absolute(out)
+	root.size = Vector2i(390,844)
+	game = (load("res://main.tscn") as PackedScene).instantiate()
+	for tail in ["",".tmp",".bak",".bak.tmp"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(START+tail))
+	game.save_path = START
+	root.add_child(game)
+	await frames(5)
+	check(game.intro_title.text.begins_with("1/3"),"Real clean start shows a compact pickup instruction")
+	capture("01-recoger")
+	var first_spot := Vector2(-.1,5.3)
+	await go(first_spot)
+	check(game.state.kg()>0 and game.intro_title.text.begins_with("2/3"),"Touch walkover advances the visible guide")
+	capture("02-vender")
+	check(await sell_walk()>185 and game.receipt.text.begins_with("+$"),"Actual processed sale visibly pays the quoted commission")
+	capture("03-cobro")
+	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for target: Vector2 in [Vector2(4.4,6),Vector2(-7.8,5.2),Vector2(13.2,7.3),Vector2(-1.7,3.8),Vector2(-4.2,6.4),Vector2(-7.2,9.5),Vector2(11.1,5.3),Vector2(2.1,3.8),Vector2(6.6,9.0)]:
+		if game.state.cash>=500:
+			break
+		fixture_stock(target)
+		await go(target)
+		check(await sell_walk()>0,"Collection and automatic sale progress towards boots")
+	check(game.state.cash>=500 and game.state.boots==0,"No fixture cash or button mashing needed to reach $500")
+	var speed: float = game.state.speed()
+	await go(game.state.SHOP)
+	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	await frames(3)
+	await mouse(ACTION)
+	check(game.overlay_name=="shop" and game.state.intro_step==2,"Kiosk opens the single-product starter store")
+	var card: Control = game.overlay.get_node("Card")
+	check(card.find_children("*","Button",true,false).size()==2,"Only the boots and back buttons are present")
+	capture("04-botas")
+	await mouse(Vector2(185,412))
+	check(game.state.intro_step==3 and game.state.boots==1 and game.state.speed()>speed*1.25,"Real purchase immediately equips the boots")
+	check(game.overlay_name=="","Shop closes so the speed difference is immediate")
+	game.state.energy = 0 # Explicit fatigue fixture; normal input is used for shift close.
+	game.state.day_mass = 0
+	await frames(3)
+	check(game.end_button.visible and game.end_button.text.contains("0%"),"Exhaustion surfaces a labelled close action even without a tonnage quota")
+	capture("05-cerrar")
+	await mouse(Vector2(275,672))
+	check(game.state.phase=="night","Actual button starts the night")
+	while game.state.night_clock<1.6 and game.state.phase=="night":
+		await process_frame
+	await frames(2)
+	check(game.state.is_warning() and game.status_label.text.begins_with("Intruso"),"Night one puts the alert visibly on screen")
+	capture("06-intruso")
+	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for i in range(340):
+		if game.state.phase=="day":
+			break
+		await process_frame
+	check(game.state.damaged>0 and game.state.day==2 and game.status_label.text.contains("Prensa"),"Ignoring the intruder visibly damages the press and dawn explains it")
+	for tail in ["",".tmp",".bak",".bak.tmp"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(START+tail))
+	game.queue_free()
+	await process_frame
+	await process_frame
+	print("Fresh portrait input: pickup, sale receipt, bounded organic routes, $500 boot purchase, exhaustion close, night one and dawn: ", "FAIL" if failed else "PASS")
+	quit(1 if failed else 0)

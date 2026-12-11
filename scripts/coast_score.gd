@@ -8,7 +8,10 @@ const CUES := [
 	preload("res://assets/music/noche.ogg")
 ]
 const FADE := 1.15
-const LEVEL := -14.0
+# The authored loops leave headroom (~-27 dBFS RMS) before mixing.
+# Keep them audible while leaving the short press and tool sounds room.
+const LEVEL := -1.5
+const STARTUP_FADE := .28
 const EDGE_DELAY := .26
 var players: Array[AudioStreamPlayer] = []
 var active := -1
@@ -16,6 +19,7 @@ var active_cue := -1
 var wanted := -1
 var dwell := 0.0
 var blend := 1.0
+var fade_span := FADE
 
 func _ready() -> void:
 	for i in range(2):
@@ -39,7 +43,7 @@ func advance(cue: int, dt: float, audible: bool) -> void:
 	dwell += dt
 
 	if active >= 0 and blend < 1:
-		blend = minf(1,blend+dt/FADE)
+		blend = minf(1,blend+dt/fade_span)
 		players[active].volume_db = LEVEL+linear_to_db(maxf(.0001,sin(blend*PI*.5)))
 		var old := players[1-active]
 		if old.playing:
@@ -47,14 +51,17 @@ func advance(cue: int, dt: float, audible: bool) -> void:
 			if blend >= 1:
 				old.stop()
 	if cue != active_cue and blend >= 1 and (active < 0 or dwell >= EDGE_DELAY):
-		var old_time := players[active].get_playback_position() if active>=0 else 0.0
-		active = 0 if active < 0 else 1-active
+		var startup := active<0
+		var old_time := 0.0 if startup else players[active].get_playback_position()
+		active = 0 if startup else 1-active
 		active_cue = cue
-		blend = 0
+		# Fade in quickly when starting cold; keep the long equal-power district blend.
+		fade_span = STARTUP_FADE if startup else FADE
+		blend = .18 if startup else 0.0
 		var track := CUES[cue].duplicate() as AudioStreamOggVorbis
 		track.loop = true
 		players[active].stream = track
-		players[active].volume_db = -80
+		players[active].volume_db = LEVEL+linear_to_db(sin(blend*PI*.5)) if startup else -80.0
 		players[active].play(fposmod(old_time,track.get_length()))
 
 func _exit_tree() -> void:

@@ -4,9 +4,17 @@
 
 Empiezas con un saco y una prensa junto al agua. Sigue las vías, recoge chatarra al pasar y reinvierte cada tanda en herramientas que alcanzan más, sacan más piezas y permiten llevar más carga.
 
-**La dársena** abre el mapa hacia los lados y hasta el fondo del astillero. Hay 23 tipos de material, 76 depósitos, 16 pedidos y ocho alijos en cuatro zonas. El mapa marca el objetivo: devolverle la corriente a la grúa. Cuatro alijos guardan sus componentes; los demás recompensan el desvío sin ser obligatorios. El del Muelle enciende su plataforma ferroviaria: [vende allí](docs/preview/06-relevo.jpg) con el mismo precio y la misma prensa, sin caminar hasta la Entrada. Al volver a ponerla en marcha, la grúa sirve de segundo punto de venta y paga un 25 % más, además de las mejoras de planta.
+**La dársena** abre el mapa hacia los lados y hasta el fondo del astillero. Hay 23 tipos de material, 76 depósitos, 16 pedidos y ocho alijos en cuatro zonas. El mapa marca el objetivo: devolverle la corriente a la grúa. Cuatro alijos guardan sus componentes; los demás recompensan el desvío sin ser obligatorios. El del Muelle enciende su plataforma ferroviaria: [vende allí](docs/preview/06-relevo.jpg) con el mismo precio y la misma prensa, sin caminar hasta la Entrada. Al volver a ponerla en marcha, la grúa sirve de otro punto de venta y paga un 25 % más, además de las mejoras de planta.
 
 Entra en la placa de la prensa con el saco cargado y se descarga automáticamente. De día puedes ampliar el equipo, contratar ayudantes, adoptar un perro y despachar encargos con imágenes de lo que te piden. Por la noche, protege la máquina o invierte en defensas. Puedes cerrar un turno cuando hayas procesado su cuota; el daño no borra el equipo ni el dinero.
+
+### Primer turno
+
+La guía breve te lleva de la primera recogida a un cobro real y a las botas de $500. La tienda solo ofrece las botas hasta que te las equipas (+29 % de velocidad); las primeras ventas incluyen una prima que termina al llegar a la meta. Las pilas no reaparecen al vender: se reponen parcialmente al amanecer. Si te quedas sin energía, aparece **Cerrar turno** incluso lejos de la prensa. La primera noche anuncia al intruso y el amanecer muestra si la prensa sufrió daños.
+
+<img src="docs/preview/07-primer-turno.jpg" width="760" alt="Primer turno real: guía de recogida, recibo de cobro, tienda de botas y alerta del intruso.">
+
+Las ventas se cobran una vez terminada la tanda: ves las piezas entrar, el importe pendiente y el recibo al cobrar. Música y efectos se ajustan por separado.
 
 ## En la dársena
 
@@ -35,6 +43,7 @@ GDScript, 3D original y guardado JSON local. Cinco pistas originales se funden a
 
 Prueba gráfica y capturas:
 
+    godot --path . --audio-driver Dummy --fixed-fps 30 -s tools/intro_touch.gd -- /tmp/scrap-first-shift
     godot --path . --audio-driver Dummy --fixed-fps 30 -s tools/coast_touch.gd -- /tmp/yard-coast-shots
     godot --path . --audio-driver Dummy -s tools/coast_cover.gd
     python tools/coast_previews.py /tmp/yard-coast-shots /tmp/yard-coast-icon.png

@@ -50,7 +50,14 @@ var loaded: Dictionary = {}
 var aim: Node3D
 var last_cargo := -1
 var last_position := Yard.HOME
-var lock_anim := 0.0
+var economy_fx: Node3D
+var indicators: Dictionary = {}
+var withdraw_fx := 0.0
+var sale_marker := 0.0
+var sale_port := Yard.Port.NONE
+var processing_beat := 0.0
+var next_compaction := .46
+var last_known_piece := 0
 var anim := ""
 var ticker := 0.0
 var is_setup := false
@@ -80,6 +87,9 @@ func setup(yard: Yard) -> void:
 	viewport.add_child(stage)
 	fx = Node3D.new()
 	stage.add_child(fx)
+	economy_fx = Node3D.new()
+	economy_fx.name = "EconomyMotion"
+	stage.add_child(economy_fx)
 	var background := WorldEnvironment.new()
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -110,6 +120,12 @@ func setup(yard: Yard) -> void:
 	stage.add_child(cam)
 	cam.current = true
 	_build(yard)
+	for port in [Yard.Port.MAIN,Yard.Port.RELAY,Yard.Port.CRANE]:
+		var indicator := _cyl(stage,_intake(port)+Vector3(0,.075,.08),.076,.065,"#6c8271",12)
+		indicator.name = "IntakeStatus%d" % port
+		indicator.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		indicator.hide()
+		indicators[port] = indicator
 	worker = WORKER.instantiate() as Node3D
 	stage.add_child(worker)
 	worker.scale = Vector3.ONE*1.14
@@ -647,14 +663,14 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if not is_setup:
 		return
 	ticker += dt
-	lock_anim = maxf(0,lock_anim-dt)
+	withdraw_fx = maxf(0,withdraw_fx-dt)
 	flash = maxf(0,flash-dt)
 	worker.position = Vector3(yard.position.x,.03,yard.position.y)
 	if movement.length_squared() > .001:
 		worker.rotation.y = lerp_angle(worker.rotation.y,atan2(movement.x,movement.y),minf(1,dt*19))
 	var shifted := last_position.distance_squared_to(yard.position) > .000009
 	last_position = yard.position
-	if mover and lock_anim <= 0:
+	if mover:
 		var action := ("carry" if shifted else "carry_idle") if yard.kg() != 0 else ("walk" if shifted else "idle")
 		if action != anim and mover.has_animation(action):
 			anim = action
@@ -705,10 +721,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if selection >= 0:
 		var at: Vector2 = yard.sites[selection]["at"]
 		aim.position = Vector3(at.x,.09,at.y)
-	if piston:
-		piston.position = piston_origin+Vector3(0,-(.12+.12*sin(ticker*18)) if yard.mass_pending > 0 and yard.batch_port == Yard.Port.MAIN else 0,0)
-	if drum and yard.mass_pending > 0 and yard.batch_port == Yard.Port.MAIN:
-		drum.rotation.x += dt*4.3
+	_update_machinery(yard,dt)
 	if ready_light:
 		ready_light.visible = yard.integrity >= 65 and flash <= 0
 	if alarm_light:
@@ -727,6 +740,7 @@ func _sync_cargo(yard: Yard) -> void:
 				return
 			var part := _part(kind)
 			part.scale = Vector3.ONE*.35
+			part.set_meta("part_kind",kind)
 			cargo.add_child(part)
 			part.position = Vector3((slot%3)*.10-.10,(slot/3.0)*.13,0)
 			part.rotation.y = slot*.51
@@ -764,35 +778,155 @@ func _night(yard: Yard,dt: float) -> void:
 		if suspect.current_animation != pose and suspect.has_animation(pose):
 			suspect.play(pose,.09)
 
+func _intake(port: int) -> Vector3:
+	match port:
+		Yard.Port.RELAY: return Vector3(Shore.RELAY.x-1.07,.69,Shore.RELAY.y)
+		Yard.Port.CRANE: return Vector3(Shore.CRANE.x+.55,.35,Shore.CRANE.y)
+		_: return machine.to_global(Vector3(0,.39,1.30))
+
+func _throat(port: int) -> Vector3:
+	match port:
+		Yard.Port.RELAY: return _intake(port)+Vector3(-.03,-.33,0)
+		Yard.Port.CRANE: return _intake(port)+Vector3(0,1.68,-.46)
+		_: return machine.to_global(Vector3(0,.55,.13))
+
+func _update_machinery(yard: Yard,dt: float) -> void:
+	var busy := int(yard.batch_port) if yard.mass_pending > 0 else Yard.Port.NONE
+	var moving_press := busy == Yard.Port.MAIN and not yard.reduced
+	var sale_live := sale_marker > 0.0
+	# Keep a static acknowledgement in reduced motion; only regular motion breathes.
+	for key: int in indicators:
+		var light: MeshInstance3D = indicators[key]
+		light.visible = busy == key or (sale_port == key and sale_live)
+		if light.visible:
+			var paid := sale_port == key and sale_live
+			light.material_override = _mat("#a8e7ae" if paid else "#eac389",true)
+			var pulse := 1.0+.45*sin(ticker*5.0) if not yard.reduced and not paid else 1.0
+			light.scale = Vector3.ONE * (1.42 if paid else pulse)
+	sale_marker = maxf(0,sale_marker-dt)
+	if yard.reduced and economy_fx.get_child_count() > 0:
+		for piece in economy_fx.get_children():
+			economy_fx.remove_child(piece)
+			piece.queue_free()
+	cargo.scale = Vector3.ONE * (1.0 if yard.reduced else 1.0+.11*sin(withdraw_fx*PI/.20))
+	if moving_press:
+		processing_beat += dt
+		var cycle := fposmod(processing_beat,.66)/.66
+		# Approach rapidly, hold under pressure, then make a slower return stroke.
+		var compression := smoothstep(.16,.47,cycle)*(1.0-smoothstep(.57,.98,cycle))
+		if piston:
+			piston.position = piston_origin+Vector3(0,-.23*compression,0)
+		if drum:
+			drum.rotation.x += (4.6-.9*compression)*dt
+		if processing_beat >= next_compaction:
+			next_compaction += .66
+			_chips(_throat(Yard.Port.MAIN)+Vector3(0,-.04,.22),2,true)
+	else:
+		processing_beat = 0.0
+		next_compaction = .32
+		if piston:
+			piston.position = piston_origin if yard.reduced else piston.position.lerp(piston_origin,1.0-exp(-dt*12.0))
+
+func _chips(origin: Vector3,count: int,hot := false) -> void:
+	for i in range(count):
+		var direction := Vector3(cos(i*2.39+.6),0,sin(i*2.39+.6))
+		var chip := _box(economy_fx,origin,Vector3(.080,.038,.045) if hot else Vector3(.075,.040,.066),"#f4cb82" if hot else "#abba9d")
+		chip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var lift := .12+.045*i
+		var tween := create_tween().bind_node(chip)
+		tween.tween_method(func(t: float):
+			chip.position = origin+direction*(.19+.23*t)*t+Vector3.UP*(sin(t*PI)*lift)
+			chip.rotation.z = t * (2.1+i*.7)
+			chip.scale = Vector3.ONE*(1.0-smoothstep(.52,1.0,t))
+		,0.0,1.0,.22)
+		tween.tween_callback(chip.queue_free)
+
+func _take_scrap(yard: Yard) -> void:
+	last_known_piece = yard.event_part
+	if yard.reduced:
+		return
+	var unit: int = Yard.PARTS[last_known_piece][1]
+	@warning_ignore("integer_division")
+	var count := clampi(yard.event_value/unit,1,3)
+	var source := Vector3(yard.pickup_origin.x,.18,yard.pickup_origin.y)
+	_chips(source,mini(4,count+1))
+	for i in range(count):
+		var pickup := _part(last_known_piece)
+		pickup.name = "PickupFlight"
+		economy_fx.add_child(pickup)
+		var launch := source+Vector3(.11*(i-1),.05*i,-.05*i)
+		pickup.global_position = launch
+		pickup.scale = Vector3.ONE*.49
+		var tween := create_tween().bind_node(pickup)
+		tween.tween_interval(.022*i)
+		tween.tween_method(func(t: float):
+			var dock := cargo.global_position+Vector3.UP*(.16+.065*i)
+			pickup.global_position = launch.lerp(dock, smoothstep(0.0,1.0,t))+Vector3.UP*(sin(t*PI)*(.30+.09*i))
+			pickup.rotation = Vector3(t*.76,t*(2.5+.32*i),-t*(.55+.24*i))
+			pickup.scale = Vector3.ONE*lerpf(.49,.29,t)
+		,0.0,1.0,.17+.021*i)
+		tween.tween_callback(func():
+			withdraw_fx = .15
+			pickup.queue_free())
+
+func _send_batch(port: int,yard: Yard) -> void:
+	sale_marker = 0.0
+	if yard.reduced:
+		return
+	var rendered_load := cargo.get_children()
+	var count := mini(6,rendered_load.size())
+	var mouth := _intake(port)
+	var throat := _throat(port)
+	var start := cargo.global_position
+	for i in range(maxi(count,1)):
+		var kind: int = rendered_load[i].get_meta("part_kind",last_known_piece) if i<count else last_known_piece
+		var chunk := _part(kind)
+		chunk.name = "IntakeFlight"
+		economy_fx.add_child(chunk)
+		var launch := start+Vector3(.07*(i-2),.052*i,0)
+		chunk.global_position = launch
+		chunk.scale = Vector3.ONE*.35
+		var lip := mouth+Vector3(.10*(i%3-1),.013*i,0)
+		var tween := create_tween().bind_node(chunk)
+		tween.tween_interval(.031*i)
+		tween.tween_method(func(t: float):
+			chunk.global_position = launch.lerp(lip,t)+Vector3.UP*(sin(t*PI)*.22)
+			chunk.rotation = Vector3(-t*1.1,t*1.2,t*.38)
+		,0.0,1.0,.18)
+		tween.tween_property(chunk,"global_position",throat,.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tween.parallel().tween_property(chunk,"scale",Vector3.ONE*.09,.20)
+		tween.tween_callback(chunk.queue_free)
+
+func _sell_batch(port: int,yard: Yard) -> void:
+	sale_port = port
+	sale_marker = .81
+	if yard.reduced:
+		return
+	var origin := _intake(port)+Vector3(0,.22,.02)
+	var count := clampi(3+floori(sqrt(float(yard.event_value))*.37),3,7)
+	for i in range(count):
+		var coin := Node3D.new()
+		coin.name = "PayoutToken"
+		economy_fx.add_child(coin)
+		coin.global_position = origin
+		_cyl(coin,Vector3.ZERO,.121,.046,"#cfa64f",12).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_cyl(coin,Vector3(0,.023,0),.089,.012,"#fbd687",12).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_cyl(coin,Vector3(0,.032,0),.042,.009,"#e2af55",8).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var outward := Vector3(.19*(i-2),0,.14+.085*(i%3))
+		var tween := create_tween().bind_node(coin)
+		tween.tween_interval(i*.029)
+		tween.tween_method(func(t: float):
+			coin.global_position = origin+outward*t+Vector3.UP*(.42*t+(sin(t*PI)*(.54+(i%3)*.10)))
+			coin.rotation = Vector3(.73+t*(4.1+i*.24),t*.7,.12*i)
+			coin.scale = Vector3.ONE*(1.0-smoothstep(.74,1.0,t))
+		,0.0,1.0,.48)
+		tween.tween_callback(coin.queue_free)
+
 func event(yard: Yard) -> void:
-	if yard.state_event == "picked" and not yard.reduced:
-		var part := _part(yard.event_part)
-		part.scale *= .48
-		part.position = Vector3(yard.pickup_origin.x,.19,yard.pickup_origin.y)
-		fx.add_child(part)
-		var arc := create_tween().set_parallel(true)
-		arc.tween_property(part,"position",worker.position+Vector3(0,1.0,.08),.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		arc.tween_property(part,"scale",Vector3.ONE*.15,.18)
-		arc.chain().tween_callback(part.queue_free)
-	var deposit := machine.position+Vector3(.56,1.0,.22)
-	if yard.state_event in ["fed","sold"]:
-		match yard.event_part:
-			Yard.Port.RELAY: deposit = Vector3(Shore.RELAY.x-1.07,.75,Shore.RELAY.y)
-			Yard.Port.CRANE: deposit = magnet.position+Vector3(0,-.85,0)
-	if yard.state_event == "fed" and mover and not yard.reduced and mover.has_animation("drop"):
-		mover.play("drop",.06)
-		lock_anim = .42
-		anim = ""
-	if yard.state_event == "fed" and not yard.reduced:
-		for i in range(mini(6,yard.event_value)):
-			var part := _part((i*3+1)%11)
-			part.scale = Vector3.ONE*.32
-			fx.add_child(part)
-			part.position = worker.position+Vector3(0,.8+i*.10,0)
-			var tween := create_tween()
-			tween.tween_interval(i*.04)
-			tween.tween_property(part,"position",deposit,.29).set_trans(Tween.TRANS_CUBIC)
-			tween.tween_callback(part.queue_free)
+	match yard.state_event:
+		"picked": _take_scrap(yard)
+		"fed": _send_batch(yard.event_part,yard)
+		"sold": _sell_batch(yard.event_part,yard)
 	if yard.state_event in ["attack","warning"]:
 		flash = .72
 		if yard.state_event == "warning":
@@ -813,13 +947,6 @@ func event(yard: Yard) -> void:
 			up.tween_property(chip,"position",chip.position+Vector3(.23*(i-1),.93+i*.16,0),.34)
 			up.tween_property(chip,"scale",Vector3.ZERO,.42)
 			up.chain().tween_callback(chip.queue_free)
-	if yard.state_event == "sold" and not yard.reduced:
-		for i in range(4):
-			var coin := _cyl(fx,deposit,.105,.06,"#ffd368")
-			var tween := create_tween().set_parallel(true)
-			tween.tween_property(coin,"position",coin.position+Vector3(.15+i*.13,.68+i*.09,.3-i*.09),.31)
-			tween.tween_property(coin,"scale",Vector3.ZERO,.40)
-			tween.chain().tween_callback(coin.queue_free)
 
 func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 	if yard.get("dog") == true and not is_instance_valid(dog):

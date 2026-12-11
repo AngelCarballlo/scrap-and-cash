@@ -21,12 +21,18 @@ func exercise() -> void:
 		quit(1)
 		return
 	var score = game.score
+	score.advance(0,.01,false)
+	score.advance(0,.01,true)
+	check(score.players[score.active].volume_db>-18.0,"Starting the score must not wait at an effectively silent level")
+	score.advance(0,.33,true)
+	check(score.players[score.active].volume_db>=-2.0 and score.blend==1.0,"Audible mix must settle in under a third of a second")
 	for cue in range(5):
 		score.advance(cue,.4,true)
 		score.advance(cue,1.3,true)
 		score.advance(cue,1.3,true)
 		check(score.active_cue==cue and score.players[score.active].playing,"Zone "+str(cue)+" must play its own loop")
 		check(score.players[score.active].stream.loop,"Cue must loop locally")
+		await create_timer(.07).timeout
 	check(game._music_cue()==0,"First yard starts with the entry cue")
 	game.state.position.y = -10
 	check(game._music_cue()==2,"Muelle has its own cue")
@@ -40,6 +46,7 @@ func exercise() -> void:
 	score.advance(2,.4,true)
 	score.advance(2,.2,true)
 	check(score.players[0].playing and score.players[1].playing,"Two decks overlap during a real crossfade")
+	await create_timer(.07).timeout
 	score.advance(4,.05,false)
 	check(not score.players[0].playing and not score.players[1].playing,"Mute silences both fading decks")
 	score.advance(4,.1,true)

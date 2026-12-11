@@ -111,6 +111,7 @@ func exercise() -> void:
 	for suffix in ["",".bak",".tmp",".bak.tmp"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(STARTER_PATH+suffix))
 	root.add_child(game)
+	game.state.intro_step = game.state.Intro.DONE
 	await settle(5)
 	if not game.world.mover or not game.world.mover.has_animation("walk") or not game.world.piston:
 		printerr("Visible animated actor or independently animated physical machine missing")

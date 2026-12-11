@@ -18,6 +18,7 @@ func exercise() -> void:
 	root.add_child(game)
 	await process_frame
 	var y = game.state
+	y.intro_step = y.Intro.DONE  # Established-yard fixture; tutorial premium is tested separately.
 	y.bag[0] = 4
 	y.position = y.SCALE + Vector2(1.33,0)
 	game._process(.03)

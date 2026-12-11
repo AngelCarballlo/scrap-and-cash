@@ -60,6 +60,26 @@ var overlay: Control
 var overlay_name := ""
 var shop_tab := "tool"
 var audio := AudioStreamPlayer.new()
+var intro_card: Panel
+var intro_icon: TextureRect
+var intro_title: Label
+var intro_line: Label
+var intro_meter: ColorRect
+var intro_pointer: TextureRect
+var end_button: Button
+var deter_copy: Label
+var receipt: Label
+var gain_pill: Panel
+var cash_visible := 0.0
+var receipt_time := 0.0
+var receipt_text := ""
+var shift_notice := ""
+var shift_notice_time := 0.0
+var bag_gain: Label
+var bag_gain_kg := 0
+var bag_gain_time := 0.0
+const INTRO_PART := preload("res://assets/parts/thumbs/00.png")
+const BOOT_ART := preload("res://assets/ui/boots.svg")
 var score := Score.new()
 var mute_debounce := 0.0
 var control_pause := false
@@ -67,7 +87,9 @@ var first_frame := true
 var sounds: Dictionary = {}
 
 func _ready() -> void:
-	Save.read(save_path,state)
+	if not Save.read(save_path,state):
+		state.begin_intro()
+	cash_visible = float(state.cash)
 	world = World.new()
 	world.size = size
 	add_child(world)
@@ -130,6 +152,27 @@ func _build_hud() -> void:
 	stick_thumb = _panel(bottom,Rect2(STICK-Vector2(20,20),Vector2(40,40)),Color("#e1e6be91"),Color("#fff4d8cb"),20)
 	action_panel = _panel(bottom,RIGHT,YELLOW,Color("#fff4d8ca"),24)
 	action_icon = _icon(action_panel,null,Rect2(19,19,38,38))
+	deter_copy = _label(action_panel,"Ahuyentar",Rect2(3,53,70,19),11,DARK,true,HORIZONTAL_ALIGNMENT_CENTER)
+
+	end_button = _button(bottom,"Cerrar turno",Rect2(203,646,166,54),_finish_from_hud,true,17)
+	end_button.visible = false
+	intro_card = _panel(top,Rect2(12,82,366,61),Color("#20332de9"),Color("#e6bc898e"),12)
+	intro_icon = _icon(intro_card,INTRO_PART,Rect2(14,11,38,38))
+	intro_title = _label(intro_card,"",Rect2(62,8,296,24),17,YELLOW)
+	intro_line = _label(intro_card,"",Rect2(62,34,296,18),12,INK,false)
+	intro_meter = ColorRect.new()
+	intro_meter.position = Vector2(12,58)
+	intro_meter.size = Vector2(0,2)
+	intro_meter.mouse_filter = MOUSE_FILTER_IGNORE
+	intro_meter.color = YELLOW
+	intro_card.add_child(intro_meter)
+	intro_pointer = _icon(self,GLYPHS["arrow"],Rect2(0,0,26,26))
+	intro_pointer.modulate = YELLOW
+	intro_pointer.pivot_offset = Vector2(13,13)
+	move_child(intro_pointer,1)
+	gain_pill = _panel(top,Rect2(12,151,202,36),Color("#1c382cf0"),Color("#a9dfad"),10)
+	receipt = _label(gain_pill,"",Rect2(12,0,184,36),17,Color("#d0f0b5"))
+	bag_gain = _label(top,"",Rect2(153,46,74,30),15,Color("#ffe6b4"),true,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _meter(rect: Rect2, kind: String, width: float) -> Label:
 	var pill := _panel(top,rect,Color("#21382ee8"),Color("#f0ebd24c"),12)
@@ -171,8 +214,16 @@ func _process(dt: float) -> void:
 		current_dir = Vector2.ZERO
 	mute_debounce = maxf(0,mute_debounce-dt)
 	world.update_yard(state,dt,state.nearest_site(),current_dir)
+	cash_visible = move_toward(cash_visible,float(state.cash),maxf(60.0,absf(state.cash-cash_visible)*5.5)*dt)
+	if state.reduced:
+		cash_visible = float(state.cash)
+	receipt_time = maxf(0,receipt_time-dt)
+	shift_notice_time = maxf(0,shift_notice_time-dt)
+	bag_gain_time = maxf(0,bag_gain_time-dt)
 	_hud()
-	score.advance(_music_cue(),minf(dt,.1),not state.muted and not state.music_muted)
+	_update_intro_target()
+	if DisplayServer.get_name()!="headless":
+		score.advance(_music_cue(),minf(dt,.1),not state.music_muted)
 
 func _music_cue() -> int:
 	return 4 if state.phase=="night" else state.area_at(state.position)
@@ -183,7 +234,7 @@ func _flush_event() -> void:
 		_event()
 
 func _hud() -> void:
-	cash_label.text = _num(state.cash)
+	cash_label.text = _num(roundi(cash_visible))
 	bag_label.text = "%d/%d" % [state.kg(),state.capacity()]
 	bag_label.add_theme_color_override("font_color",YELLOW if state.kg()==state.capacity() else INK)
 	energy_label.text = "%d%%" % state.energy
@@ -194,17 +245,87 @@ func _hud() -> void:
 	day_label.text = str(state.day)
 	route_label.text = "✓" if state.crane else "%d/4" % state.crew_parts()
 	var warning := state.is_warning()
-	status_panel.visible = warning or state.mass_pending > 0
+	var night := state.phase == "night"
+	status_panel.visible = night or state.mass_pending > 0 or shift_notice_time > 0
 	raid_arrow.visible = warning
 	raid_arrow.rotation = PI*.5*state.raid_side()
-	status_label.text = ("%.1f s" % maxf(0,state.threat_at()-state.night_clock)) if warning else ("%d kg  →  $%s" % [state.mass_pending,_num(state.money_pending)])
+	var night_style := status_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	night_style.bg_color = Color("#71392f") if warning else Color("#21382eea")
+	if warning:
+		status_label.text = "Intruso  ·  %.1f s" % maxf(0,state.threat_at()-state.night_clock)
+	elif shift_notice_time>0:
+		status_label.text = shift_notice
+	elif night:
+		status_label.text = "Vigila los accesos"
+	else:
+		status_label.text = "%d kg  →  $%s" % [state.mass_pending,_num(state.money_pending)]
+	end_button.visible = state.can_close() and overlay_name==""
+	end_button.text = "Cerrar turno  ·  0%" if state.energy<=0 else "Cerrar turno"
+	intro_card.visible = not night and state.intro_step<Yard.Intro.DONE and overlay_name==""
+	intro_meter.visible = state.intro_step==Yard.Intro.BOOTS
+	intro_meter.size.x = minf(341,float(state.cash)/Yard.INTRO_GOAL*341.0)
+	match state.intro_step:
+		Yard.Intro.PICK:
+			intro_icon.texture = INTRO_PART
+			intro_title.text = "1/3  Recoge chatarra"
+			intro_line.text = "Pasa por encima de una pila."
+		Yard.Intro.SELL:
+			intro_icon.texture = GLYPHS["press"]
+			intro_title.text = "2/3  Vende tu primera carga"
+			intro_line.text = "Pisa la placa de la prensa."
+		Yard.Intro.BOOTS:
+			intro_icon.texture = BOOT_ART
+			intro_title.text = "3/3  Compra las botas" if state.cash>=Yard.INTRO_GOAL else "3/3  Consigue $500"
+			intro_line.text = "Puesto de mejoras  ·  +29% de velocidad" if state.cash>=Yard.INTRO_GOAL else "$%s / $500  ·  prima de arranque" % _num(state.cash)
+	gain_pill.visible = receipt_time>0 and overlay_name==""
+	gain_pill.position.y = 151 if intro_card.visible else 83
+	gain_pill.modulate.a = 1.0 if state.reduced else minf(1,receipt_time/.28)
+	receipt.text = receipt_text
+	bag_gain.position.x = 153 if not status_panel.visible else 334
+	bag_gain.size.x = 63 if not status_panel.visible else 52
+	bag_gain.visible = bag_gain_time>0 and overlay_name==""
+	bag_gain.text = "+%d kg" % bag_gain_kg
+	bag_gain.modulate.a = 1.0 if state.reduced else minf(1,bag_gain_time/.22)
+	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else YELLOW)
 	var context := _context()
 	action_panel.visible = GLYPHS.has(context)
 	action_icon.texture = GLYPHS.get(context)
 	action_icon.modulate = DARK
+	action_icon.position.y = 11 if context=="deter" else 19
+	deter_copy.visible = context=="deter"
 	var style := action_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	style.bg_color = ALARM if context=="deter" else YELLOW
 	stick_thumb.position = STICK-Vector2(20,20)+movement*27
+
+func _update_intro_target() -> void:
+	intro_pointer.visible = false
+	var warning := state.is_warning() and overlay_name==""
+	if not intro_card.visible and not warning:
+		return
+	var target := Vector2.ZERO
+	intro_pointer.modulate = ALARM if warning else YELLOW
+	if warning:
+		target = _raid_anchor()
+	elif state.intro_step == Yard.Intro.SELL or (state.intro_step == Yard.Intro.BOOTS and state.kg()>=state.capacity()-1):
+		target = Yard.SCALE
+	elif state.intro_step == Yard.Intro.BOOTS and state.cash>=Yard.INTRO_GOAL:
+		target = Yard.SHOP
+	else:
+		var site := -1
+		var distance := INF
+		for i in range(state.sites.size()):
+			if not state.can_work(i,false):
+				continue
+			var distance_: float = state.position.distance_squared_to(state.sites[i]["at"])
+			if distance_ < distance:
+				distance = distance_
+				site = i
+		target = Yard.SCALE if site<0 else state.sites[site]["at"]
+	var screen_at: Vector2 = world.cam.unproject_position(Vector3(target.x,.3,target.y))
+	var bounded := Vector2(clampf(screen_at.x,22.0,size.x-24.0),clampf(screen_at.y,top.position.y+157.0,size.y-135.0))
+	intro_pointer.position = bounded-Vector2(13,25)
+	intro_pointer.rotation = (screen_at-bounded).angle()+PI*.5 if bounded.distance_squared_to(screen_at)>9 else PI
+	intro_pointer.visible = true
 
 func _context() -> String:
 	if state.phase == "night":
@@ -289,20 +410,40 @@ func _event() -> void:
 	world.event(state)
 	_save()
 	match state.state_event:
-		"picked": _play("heavy_pick" if state.event_value>=4 else "pick")
-		"sold","order","salvage": _play("weigh_sale")
+		"picked":
+			bag_gain_kg = (bag_gain_kg if bag_gain_time>.08 else 0)+state.event_value
+			bag_gain_time = .82
+			_play("heavy_pick" if state.event_value>=4 else "pick")
+		"sold","order","salvage","visitor":
+			receipt_text = "+$"+_num(state.event_value)+("  ·  Venta" if state.state_event=="sold" else "")
+			receipt_time = 1.9
+			_play("weigh_sale")
+		"closed":
+			shift_notice = "Noche %d" % state.day
+			shift_notice_time = 1.1
+		"deterred":
+			shift_notice = "Intruso ahuyentado"
+			shift_notice_time = 2.4
+		"attack":
+			shift_notice = "Prensa −%d%%" % state.event_value if state.event_value>0 else "Prensa a salvo"
+			shift_notice_time = 2.6
+			if state.event_value>0:
+				_play("heavy_pick")
+		"dawn":
+			shift_notice = "Día %d · Prensa −%d%%" % [state.day,state.event_value] if state.event_value>0 else "Día %d · Prensa a salvo" % state.day
+			shift_notice_time = 3.2
 		"crane": _play("upgrade")
 		"upgrade": _play("upgrade")
 		"gate": _play("gate")
 		"warning": _play("dog_alert" if state.dog else "warning")
 
 func _play(key: String) -> void:
-	if state.muted or DisplayServer.get_name()=="headless" or mute_debounce>0:
+	if state.muted or DisplayServer.get_name()=="headless" or (mute_debounce>0 and key not in ["weigh_sale","warning","dog_alert"]):
 		return
 	if not sounds.has(key):
 		sounds[key] = load("res://assets/foley/"+key+".wav")
 	audio.stream = sounds[key]
-	audio.volume_db = -10.0
+	audio.volume_db = -5.0 if key in ["weigh_sale","warning","dog_alert"] else -9.0
 	audio.play()
 	mute_debounce = .08
 
@@ -345,6 +486,16 @@ func _close() -> void:
 
 func shop() -> void:
 	var sheet := _sheet("shop","Puesto de mejoras","Caja disponible: $"+_num(state.cash))
+	if state.intro_step < Yard.Intro.DONE:
+		_panel(sheet,Rect2(28,220,334,243),SHEET,LINE,14)
+		_icon(sheet,BOOT_ART,Rect2(45,241,94,94))
+		_label(sheet,"Botas de taller",Rect2(150,241,187,35),22)
+		_label(sheet,"+29% de velocidad",Rect2(150,284,190,27),16,YELLOW)
+		_label(sheet,"$%s / $500" % _num(state.cash),Rect2(150,324,188,23),15,INK)
+		var ready := state.requirement("boots").is_empty()
+		var buy_boots := _button(sheet,"Comprar · $500" if ready else state.requirement("boots"),Rect2(44,385,302,55),_buy.bind("boots"),ready,17)
+		buy_boots.disabled = not ready
+		return
 	var tabs := ["tool","plant","security","areas","yard"]
 	var tab_labels := ["Equipo","Planta","Defensa","Zonas","Patio"]
 	if state.zone==3:
@@ -373,7 +524,7 @@ func shop() -> void:
 		_:
 			_shop_row(sheet,0,"tool",Yard.TOOLS[mini(3,state.tool+1)],"%d piezas por pasada  ·  +%d kg de carga" % [mini(4,state.tool+2),Yard.TOOL_LOAD[mini(3,state.tool+1)]])
 			_shop_row(sheet,1,"pack","Saco de %d kg" % Yard.PACKS[mini(3,state.pack+1)],"Transporta más por viaje.")
-			_shop_row(sheet,2,"boots","Botas de taller","Acorta los recorridos.")
+			_shop_row(sheet,2,"boots","Botas de taller","Aumentan tu velocidad.")
 			_shop_row(sheet,3,"efficiency","Correas eficientes","Usa menos energía con las mismas piezas.")
 
 func _shop_page(tab: String) -> void:
@@ -406,8 +557,14 @@ func _install(id: String) -> void:
 	shop()
 
 func _buy(id: String) -> void:
+	var starter := id=="boots" and state.intro_step<Yard.Intro.DONE
 	if state.buy(id):
 		_save()
+		if starter:
+			_close()
+			receipt_text = "Botas equipadas"
+			receipt_time = 2.2
+			return
 	shop()
 
 func _touch_health() -> void:
@@ -432,6 +589,12 @@ func _close_day() -> void:
 	if state.close_shift():
 		_save()
 	_close()
+
+func _finish_from_hud() -> void:
+	if state.close_shift(true):
+		_close()
+		_flush_event()
+
 
 func jobs() -> void:
 	var order: Array = state.order()
@@ -496,11 +659,19 @@ func _materials(parent: Control, needs: Dictionary, at: Vector2, height: int, al
 
 func guide() -> void:
 	var sheet := _sheet("guide","Ajustes","")
-	_button(sheet,"Sonido: "+("No" if state.muted else "Sí"),Rect2(30,240,330,51),_mute)
+	_button(sheet,"Efectos: "+("No" if state.muted else "Sí"),Rect2(30,240,330,51),_mute)
 	_button(sheet,"Música: "+("No" if state.music_muted else "Sí"),Rect2(30,312,330,51),_toggle_music)
 	_button(sheet,"Movimiento reducido: "+("Sí" if state.reduced else "No"),Rect2(30,384,330,51),_motion)
+	_button(sheet,"Ver guía",Rect2(30,456,330,51),starter_help)
 	if not good_save:
-		_label(sheet,"No se pudo escribir el guardado.",Rect2(31,462,325,31),14,ALARM)
+		_label(sheet,"No se pudo escribir el guardado.",Rect2(31,528,325,31),14,ALARM)
+
+func starter_help() -> void:
+	var sheet := _sheet("how","Tu turno","")
+	_label(sheet,"01   Pasa sobre la chatarra",Rect2(31,225,323,31),18)
+	_label(sheet,"02   Pisa la placa y espera al cobro",Rect2(31,281,323,31),18)
+	_label(sheet,"03   Las primeras botas cuestan $500",Rect2(31,337,323,31),16)
+	_label(sheet,"Cuando se agote la energía, cierra el turno.",Rect2(31,418,323,31),14,MUTED)
 
 func _toggle_music() -> void:
 	state.music_muted = not state.music_muted
