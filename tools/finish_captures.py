@@ -7,7 +7,7 @@ s=Path(sys.argv[1])
 project=Path(__file__).resolve().parents[1]
 out=project/'docs'/'preview'
 out.mkdir(parents=True,exist_ok=True)
-for path in ('01-taller','02-partida','03-piezas','04-resultado'):
+for path in ('01-taller','02-partida','03-encargos','04-resultado'):
     rgba=Image.open(s/(path+'.png')).convert('RGB')
     assert rgba.size==(390,844),rgba.size
     rgba.save(out/(path+'.jpg'),quality=92,optimize=True,subsampling=0)

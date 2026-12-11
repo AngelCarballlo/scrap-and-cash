@@ -42,7 +42,7 @@ func _ready() -> void:
 	_lamp(Vector3(-72, 39, 0), Color("#ffe4c1"), .22)
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 9.18
+	camera.size = 8.86
 	camera.position = Vector3(2.0, 14.4, 7.7)
 	stage.add_child(camera)
 	camera.look_at(Vector3(0, 0.15, 0), Vector3.UP)
@@ -111,7 +111,7 @@ func set_cells(cells: Array[int], hot: Array, new_index := -1, reduced := false)
 			p.position.y = .65
 			create_tween().tween_property(p, "position:y", 0.0, .24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
-func play_break(indexes: Array[int], reduced: bool) -> void:
+func play_break(indexes: Array[int], reduced: bool, moves: Dictionary = {}) -> void:
 	if reduced:
 		return
 	for order in range(indexes.size()):
@@ -136,7 +136,15 @@ func play_break(indexes: Array[int], reduced: bool) -> void:
 			var delay := create_tween()
 			delay.tween_interval(lag+.05)
 			delay.tween_callback(_spark.bind(spark,j))
-	await get_tree().create_timer(.56).timeout
+	for origin: int in moves:
+		var piece := props[origin]
+		if not is_instance_valid(piece):
+			continue
+		var goal := place_point(int(moves[origin])) - place_point(origin)
+		var shift := create_tween()
+		shift.tween_interval(.11)
+		shift.tween_property(piece,"position",goal,.19).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	await get_tree().create_timer(.46).timeout
 
 func _spark(spark: MeshInstance3D, i: int) -> void:
 	spark.show()

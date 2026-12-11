@@ -42,6 +42,13 @@ var sound := true
 var can_save := true
 var audio := AudioStreamPlayer.new()
 var last := 0
+var order_button: Button
+var order_choices: Array[Button] = []
+var daily_button: Button
+var pressure: Label
+var bonus_awarded := 0
+var order_faded := false
+
 
 func _ready() -> void:
 	run.start(randi())
@@ -137,26 +144,63 @@ func _new_bench(rect: Rect2, prop := false) -> SubViewportContainer:
 
 func home() -> void:
 	_surface("home")
-	_text("Scrap", Rect2(19,80,360,104), 81)
-	_text("& Cash", Rect2(19,158,360,102), 80, HOT)
-	_text("Coloca piezas. Cobra la cadena.", Rect2(22,270,350,28), 16, SOFT, false)
-	var hero := _new_bench(Rect2(15,308,360,314))
+	_text("Scrap", Rect2(19,72,360,104), 81)
+	_text("& Cash", Rect2(19,150,360,102), 80, HOT)
+	_text("Coloca piezas. Cobra la cadena.", Rect2(22,260,350,28),16,SOFT,false)
+	var hero := _new_bench(Rect2(15,283,360,310))
 	hero.mouse_filter = MOUSE_FILTER_IGNORE
 	var display: Array[int] = []
 	display.assign(DEMO)
 	hero.set_cells(display, [5,6,9], -1, true)
-	var continue_run := started and not run.ended()
-	play_button = _button("Continuar" if continue_run else "Jugar", Rect2(20,649,350,56), open_game if continue_run else new_game, true, 21)
-	_button("Guía de piezas", Rect2(20,722,350,53), guide)
-	_text("Récord: %s" % _num(run.best), Rect2(20,792,350,24), 14, SOFT, false, HORIZONTAL_ALIGNMENT_CENTER)
+	var continuing := started and not run.ended()
+	play_button = _button("Continuar" if continuing else "Jugar",Rect2(20,605,350,56),open_game if continuing else new_game,true,21)
+	var today_best: int = run.daily_best if run.daily_key == _today() else 0
+	daily_button = _button("Reto diario · " + (_num(today_best) if today_best else "Misma cinta para todos"),Rect2(20,672,350,54),start_daily,false,16)
+	_button("Guía de piezas",Rect2(20,739,350,47),guide,false,15)
+	_text("Récord libre: %s" % _num(run.best),Rect2(20,793,350,24),14,SOFT,false,HORIZONTAL_ALIGNMENT_CENTER)
 
-func new_game() -> void:
-	run.start(randi())
+func _today() -> int:
+	var date := Time.get_date_dict_from_system()
+	return 10000*int(date["year"])+100*int(date["month"])+int(date["day"])
+
+func start_daily() -> void:
+	var date := _today()
+	if started and not run.ended():
+		if run.mode == "daily" and run.daily_key == date:
+			open_game()
+			return
+		_surface("daily_switch")
+		_text("Reto diario",Rect2(20,93,350,61),49)
+		_text("Una cinta igual durante todo el día.",Rect2(20,185,350,31),17,SOFT,false)
+		_text("Sustituye la partida en curso.",Rect2(20,222,350,29),16,SOFT,false)
+		_text("El récord de partida libre se conserva.",Rect2(20,253,350,26),15,SOFT,false)
+		play_button = _button("Empezar el reto",Rect2(20,330,350,57),_new_daily.bind(date),true)
+		_button("Conservar partida",Rect2(20,401,350,52),home)
+	else:
+		_new_daily(date)
+
+func _new_daily(date: int) -> void:
+	run.begin_daily(date)
+	_begin_run()
+
+func _begin_run() -> void:
 	started = true
 	selected = -1
 	last = 0
+	bonus_awarded = 0
+	order_faded = false
 	_save()
 	open_game()
+
+func _retry() -> void:
+	if run.mode == "daily":
+		_new_daily(run.daily_key)
+	else:
+		new_game()
+
+func new_game() -> void:
+	run.start(randi())
+	_begin_run()
 
 func open_game() -> void:
 	if not started:
@@ -166,44 +210,98 @@ func open_game() -> void:
 		result()
 		return
 	_surface("game")
-	turns = _text("",Rect2(20,49,270,42),17,SOFT)
-	_button("Ⅱ",Rect2(326,47,44,44), pause_game, false, 21)
-	_panel(Rect2(19,102,352,78))
-	_panel(Rect2(199,114,1,53),LINE,LINE,0)
-	_text("Puntos",Rect2(32,109,155,25),14,SOFT,false)
-	_text("Récord",Rect2(216,109,140,25),14,SOFT,false)
-	points = _text("",Rect2(32,132,161,39),32)
-	record = _text("",Rect2(216,132,143,39),32)
-	_panel(Rect2(19,195,352,72),SHADOW,SHADOW)
-	tray = _new_bench(Rect2(30,203,51,55),true)
-	_text("Siguiente",Rect2(90,203,155,24),13,SOFT,false)
-	next_name = _text("",Rect2(90,230,150,26),19)
-	_text("Cargas",Rect2(258,204,88,23),13,SOFT,false,HORIZONTAL_ALIGNMENT_RIGHT)
-	charge_count = _text("",Rect2(257,231,89,24),20,LEMON,true,HORIZONTAL_ALIGNMENT_RIGHT)
-	board = _new_bench(Rect2(5,279,380,359))
+	turns = _text("",Rect2(20,45,290,43),17,SOFT)
+	_button("Ⅱ",Rect2(326,43,44,44),pause_game,false,21)
+	_panel(Rect2(19,98,352,72))
+	_panel(Rect2(195,109,1,50),LINE,LINE,0)
+	_text("Puntos",Rect2(32,106,155,22),13,SOFT,false)
+	_text("Récord diario" if run.mode == "daily" else "Récord",Rect2(216,106,140,22),13,SOFT,false)
+	points = _text("",Rect2(32,126,161,39),32)
+	record = _text("",Rect2(216,126,143,39),32)
+	_panel(Rect2(19,182,352,64),SHADOW,SHADOW)
+	tray = _new_bench(Rect2(27,189,49,47),true)
+	_text("Siguiente",Rect2(87,188,140,20),13,SOFT,false)
+	next_name = _text("",Rect2(87,209,155,25),18)
+	charge_count = _text("",Rect2(252,189,101,22),17,LEMON,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	pressure = _text("",Rect2(239,215,114,19),12,SOFT,false,HORIZONTAL_ALIGNMENT_RIGHT)
+	order_button = _button("",Rect2(19,252,352,42),open_orders,false,14)
+	board = _new_bench(Rect2(5,291,380,337))
 	board.tile_pressed.connect(_tile)
-	chain_name = _text("",Rect2(20,643,350,26),19,FG,true,HORIZONTAL_ALIGNMENT_CENTER)
-	chain_info = _text("",Rect2(21,670,348,28),13,SOFT,false,HORIZONTAL_ALIGNMENT_CENTER)
-	break_button = _button("Romper cadena",Rect2(19,709,352,58),_break,true,20)
-	feedback = _text("", Rect2(20,777,350,26), 12, SOFT, false, HORIZONTAL_ALIGNMENT_CENTER)
+	chain_name = _text("",Rect2(20,634,350,27),20,FG,true,HORIZONTAL_ALIGNMENT_CENTER)
+	chain_info = _text("",Rect2(21,665,348,27),13,SOFT,false,HORIZONTAL_ALIGNMENT_CENTER)
+	break_button = _button("Romper cadena",Rect2(19,704,352,58),_break,true,20)
+	feedback = _text("",Rect2(20,775,350,28),13,SOFT,false,HORIZONTAL_ALIGNMENT_CENTER)
 	_sync()
 
+func open_orders() -> void:
+	if busy or screen != "game":
+		return
+	_surface("orders")
+	order_choices.clear()
+	_text("Encargos del lote %d" % run.lot(),Rect2(20,58,350,49),31)
+	if run.order_id:
+		var active: Dictionary = Rules.ORDERS[run.order_id]
+		_text(active["name"],Rect2(20,129,350,40),29,HOT)
+		_text(active["condition"],Rect2(20,180,350,31),18)
+		_text("Premio: +%d puntos y %d cargas." % [active["points"],active["refund"]],Rect2(20,227,350,28),16,SOFT,false)
+		var left: int = run.order_remaining()
+		_text("Última jugada: desmonta antes de colocar." if not left else "Te quedan %d colocaciones." % left,Rect2(20,267,350,28),15,SOFT,false)
+	else:
+		_text("Dejas una carga al aceptar.",Rect2(20,117,350,27),15,SOFT,false)
+		_text("Si vence el plazo, no la recuperas.",Rect2(20,146,350,27),15,SOFT,false)
+		_panel(Rect2(20,191,350,421),Color("#f4dfb2"),Color("#ffe6a9"),10)
+		for index in range(1,4):
+			var order: Dictionary = Rules.ORDERS[index]
+			var y := 195+(index-1)*138
+			if index > 1:
+				_panel(Rect2(33,y+1,321,1),Color("#c5a980"),Color("#c5a980"),0)
+			_text("0%d" % index,Rect2(34,y+18,26,23),13,Color("#8c6847"))
+			_text(order["name"],Rect2(62,y+13,283,29),20,INK)
+			_text("%s · %d colocaciones" % [order["condition"],order["turns"]],Rect2(62,y+45,283,22),14,Color("#523f33"),false)
+			var b := _button("Aceptar  +%d pts  ·  +%d %s" % [order["points"],order["refund"],"carga" if order["refund"] == 1 else "cargas"],Rect2(33,y+76,322,43),_accept_contract.bind(index),true,15)
+			b.disabled = run.pulses < 2 or not run.offer_available()
+			order_choices.append(b)
+		var unavailable := "Te hacen falta al menos 2 cargas." if run.pulses < 2 else ("Ya participaste en este lote." if not run.offer_available() else "Puedes pasar sin perder nada.")
+		_text(unavailable,Rect2(20,640,350,25),14,SOFT,false)
+	_button("Volver al banco",Rect2(20,750,350,55),open_game)
+
+func _accept_contract(id: int) -> void:
+	if screen != "orders" or not run.accept_order(id):
+		return
+	_sound(420.,.10,.19)
+	order_faded = false
+	bonus_awarded = 0
+	last = 0
+	_save()
+	open_game()
+
 func _sync(index := -1) -> void:
-	var hot := run.chain(selected)
-	board.set_cells(run.cells, hot, index, reduced_motion)
+	var expected := run.quote(selected)
+	var hot: Array[int] = expected["parts"]
+	board.set_cells(run.cells,hot,index,reduced_motion)
 	tray.prop_preview(run.next_part)
-	turns.text = "Turno %d" % (run.turn+1)
+	turns.text = "Lote %d  ·  turno %d" % [run.lot(),run.turn+1]
 	points.text = _num(run.score)
-	record.text = _num(run.best)
+	record.text = _num(run.record())
 	next_name.text = Rules.PARTS[run.next_part]
-	charge_count.text = "%d / %d" % [run.pulses, Rules.MAX_PULSES]
+	charge_count.text = "%d %s" % [run.pulses, "carga" if run.pulses == 1 else "cargas"]
+	pressure.text = "Recarga en %d" % run.recharge_in()
+	order_button.text = (
+		"%s   ·   %s" % [Rules.ORDERS[run.order_id]["name"],"%d por colocar" % run.order_remaining() if run.order_remaining() else "Última jugada"]
+		if run.order_id else
+		("Encargos disponibles    ›" if run.offer_available() else "Encargo de este lote cerrado    ›")
+	)
 	break_button.disabled = hot.is_empty() or run.pulses == 0 or busy
 	if hot.is_empty():
 		chain_name.text = "Coloca la siguiente pieza"
 		chain_info.text = "Toca un hueco libre."
 		if not run.cells.has(0):
 			chain_name.text = "El banco está lleno"
-			chain_info.text = "Selecciona una pieza para despejar un hueco."
+			chain_info.text = "Desmonta una pieza para despejar un hueco."
+		elif run.turn == 1 and run.next_part == 3:
+			chain_info.text = "Pon la radio junto a la batería."
+		elif run.turn == 2:
+			chain_info.text = "O toca la batería para ver la cadena."
 		break_button.text = "Romper cadena"
 	else:
 		var list := PackedStringArray()
@@ -212,22 +310,39 @@ func _sync(index := -1) -> void:
 			if not list.has(name_):
 				list.append(name_)
 		chain_name.text = " + ".join(list) if list.size() < 4 else Rules.PARTS[run.cells[selected]] + " y %d más" % (hot.size()-1)
-		chain_info.text = "%d pieza%s · 1 carga%s" % [hot.size(), "" if hot.size() == 1 else "s", " (te quedan 0)" if run.pulses == 0 else ""]
-		break_button.text = "Desmontar  +%s" % _num(run.preview(selected)) if hot.size() == 1 else "Romper cadena  +%s" % _num(run.preview(selected))
-	feedback.text = "No se pudo guardar en este dispositivo" if not can_save else ("+%s puntos" % _num(last) if last > 0 else "Toca una pieza para ver qué romperías")
+		chain_info.text = "%d pieza%s · gasta 1 carga" % [hot.size(),"" if hot.size() == 1 else "s"]
+		if int(expected["order_bonus"]) > 0:
+			chain_info.text = "%d piezas · incluye +%d de encargo" % [hot.size(),expected["order_bonus"]]
+		elif run.pulses == 0:
+			chain_info.text = "Sin cargas. Recarga colocando piezas."
+		break_button.text = "Desmontar  +%s" % _num(expected["total"]) if hot.size() == 1 else "Romper cadena  +%s" % _num(expected["total"])
+	if not can_save:
+		feedback.text = "No se pudo guardar en este dispositivo"
+	elif bonus_awarded > 0:
+		feedback.text = "Encargo cobrado · +%s en total" % _num(last)
+	elif order_faded:
+		feedback.text = "Venció el encargo. No recuperas la carga."
+	elif last > 0:
+		feedback.text = "+%s puntos" % _num(last)
+	else:
+		feedback.text = "Toca una pieza para ver qué romperías"
 
 func _tile(index: int) -> void:
 	if screen != "game" or busy or not run.valid(index):
 		return
 	last = 0
+	bonus_awarded = 0
+	order_faded = false
 	if run.cells[index] != 0:
 		selected = index
-		_sound(378., .063, .19)
+		_sound(378.,.063,.19)
 		_sync()
 		return
+	var before := run.order_id
 	if run.place(index):
+		order_faded = before > 0 and run.order_id == 0
 		selected = -1
-		_sound(190., .093, .25)
+		_sound(190.,.093,.25)
 		_save()
 		if run.ended():
 			result()
@@ -237,23 +352,27 @@ func _tile(index: int) -> void:
 func _break() -> void:
 	if busy or screen != "game" or run.pulses == 0 or selected < 0:
 		return
-	var before := run.score
+	var expected := run.quote(selected)
 	var detach := run.break_chain(selected)
 	if detach.is_empty():
 		return
-	last = run.score - before
+	last = int(expected["total"])
+	bonus_awarded = int(expected["order_bonus"])
+	order_faded = false
 	busy = true
 	selected = -1
 	_save()
-	_sound(326., .21, .22)
+	_impact_chain(detach.size(),bonus_awarded > 0)
 	if OS.has_feature("mobile") and not reduced_motion:
-		Input.vibrate_handheld(18)
+		Input.vibrate_handheld(24 if bonus_awarded else 15)
 	break_button.disabled = true
 	if not reduced_motion:
-		chain_info.text = "+%s en cadena" % _num(last)
-		await board.play_break(detach, reduced_motion)
+		chain_info.text = "+%s   ·   %d piezas" % [_num(last),detach.size()]
+		order_button.disabled = true
+		await board.play_break(detach,reduced_motion,run.last_moves)
 	busy = false
 	if screen == "game":
+		order_button.disabled = false
 		_sync()
 
 func pause_game() -> void:
@@ -290,8 +409,8 @@ func guide() -> void:
 		var x := 20 + (j % 2)*180
 		var y := 449 + (j / 2)*53
 		_button(Rules.PARTS[j+1],Rect2(x,y,170,44),_render_guide.bind(j+1),false,15)
-	_text("Recuperas una carga cada 5 piezas colocadas",Rect2(21,681,348,22),13,SOFT,false)
-	_text("y al romper una cadena de 5 o más.",Rect2(21,704,348,22),13,SOFT,false)
+	_text("Recuperas cargas al colocar o romper 5 piezas",Rect2(21,681,348,22),13,SOFT,false)
+	_text("En lotes altos tardan más en recargarse.",Rect2(21,704,348,22),13,SOFT,false)
 	_button("Volver",Rect2(20,760,350,52), open_game if started and not run.ended() else home)
 
 func _render_guide(i: int) -> void:
@@ -301,21 +420,21 @@ func _render_guide(i: int) -> void:
 
 func result() -> void:
 	_surface("result")
-	_text("Fin de la partida",Rect2(20,59,350,41),25)
-	_text(_num(run.score),Rect2(20,107,350,83),70,FG,true,HORIZONTAL_ALIGNMENT_CENTER)
-	_text("Mejor puntuación" if run.score == run.best and run.score > 0 else "Récord: %s" % _num(run.best), Rect2(20,184,350,30),18,HOT,true,HORIZONTAL_ALIGNMENT_CENTER)
-	var finale := _new_bench(Rect2(56,218,278,235))
+	_text("Fin del reto" if run.mode == "daily" else "Fin de la partida",Rect2(20,55,350,41),25)
+	_text(_num(run.score),Rect2(20,102,350,83),70,FG,true,HORIZONTAL_ALIGNMENT_CENTER)
+	_text("Mejor puntuación" if run.score == run.record() and run.score > 0 else "Récord: %s" % _num(run.record()),Rect2(20,178,350,30),18,HOT,true,HORIZONTAL_ALIGNMENT_CENTER)
+	var finale := _new_bench(Rect2(56,212,278,229))
 	finale.mouse_filter = MOUSE_FILTER_IGNORE
 	finale.set_cells(run.cells, [], -1, true)
-	_text("Sin huecos ni cargas",Rect2(20,460,350,35),16,SOFT,false,HORIZONTAL_ALIGNMENT_CENTER)
-	_panel(Rect2(20,523,350,112))
-	for j in range(2):
-		var label_: String = ["Piezas cobradas", "Bonos de cadena"][j]
-		var total: int = [run.salvage,run.bonuses][j]
-		_text(label_,Rect2(32,532+45*j,218,38),16,FG,false)
-		_text(_num(total),Rect2(247,532+45*j,105,38),17,LEMON,true,HORIZONTAL_ALIGNMENT_RIGHT)
-	play_button = _button("Otra partida", Rect2(20,677,350,58),new_game,true,20)
-	_button("Volver al taller", Rect2(20,754,350,49),home)
+	_text("Sin huecos ni cargas  ·  lote %d" % run.lot(),Rect2(20,450,350,31),16,SOFT,false,HORIZONTAL_ALIGNMENT_CENTER)
+	_panel(Rect2(20,497,350,140))
+	for j in range(3):
+		var label_: String = ["Piezas cobradas","Bonos de cadena","Encargos"][j]
+		var total: int = [run.salvage,run.bonuses,run.order_points][j]
+		_text(label_,Rect2(32,505+40*j,218,35),16,FG,false)
+		_text(_num(total),Rect2(247,505+40*j,105,35),17,LEMON,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	play_button = _button("Repetir este reto" if run.mode == "daily" else "Otra partida",Rect2(20,675,350,58),_retry,true,20)
+	_button("Volver al taller",Rect2(20,750,350,51),home)
 
 func _sound(freq: float, length: float, gain: float) -> void:
 	if not sound or DisplayServer.get_name() == "headless":
@@ -331,6 +450,34 @@ func _sound(freq: float, length: float, gain: float) -> void:
 		var envelope := minf(1, t*830) * exp(-t*22)
 		var pulse := .72*sin(TAU*freq*t*(1.0-t*.8))+.28*sin(TAU*freq*t*2.39)
 		samples.encode_s16(i*2,int(32767*gain*envelope*pulse))
+	wav.data = samples
+	audio.stream = wav
+	audio.play()
+
+func _impact_chain(count: int, paid: bool) -> void:
+	if not sound or DisplayServer.get_name() == "headless":
+		return
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = 22050
+	var steps := mini(5,count)
+	var clip := .14 + .035*steps
+	var frames := int(clip*wav.mix_rate)
+	var samples := PackedByteArray()
+	samples.resize(frames*2)
+	for i in range(frames):
+		var t := float(i)/wav.mix_rate
+		var mix_sample := 0.0
+		for k in range(steps):
+			var dt := t-.033*k
+			if dt < 0:
+				continue
+			var freq := 184.0 + 26*k
+			mix_sample += .32*minf(1,dt*900)*exp(-dt*38)*(sin(TAU*freq*dt)+.27*sin(TAU*freq*2.7*dt))
+		if paid and t > .04:
+			var dt := t-.04
+			mix_sample += .12*minf(1,dt*160)*exp(-dt*15)*(sin(TAU*523.25*dt)+sin(TAU*659.25*dt))
+		samples.encode_s16(i*2,int(32767*clampf(mix_sample,-.72,.72)))
 	wav.data = samples
 	audio.stream = wav
 	audio.play()

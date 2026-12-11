@@ -6,31 +6,37 @@
 
 **Coloca piezas. Cobra la cadena.**
 
-Un puzle 3D para iPhone. Coloca componentes en un banco de 4×4 y gasta una carga para desmontar varias piezas de golpe. Una batería despierta las vecinas y un ventilador gira su fila. Los huecos se acaban antes de lo que parece.
+Un puzle 3D para iPhone. Coloca componentes en un banco de 4×4 y gasta una carga para desmontar todo lo que hayas conectado. El tablero muestra qué piezas caerán y cuánto vas a cobrar antes de romperlas. Si llenas el banco y no te quedan cargas, se acaba.
 
-No tiene cuenta, base de datos ni servidor. La partida y el récord se guardan en este dispositivo. El juego es gratis y se puede jugar sin red. Los anuncios entre partidas están previstos y **no están activados** en este build.
+## Cuándo cobrar y cuándo aguantar
 
-## Una partida
+Cada ocho colocaciones sube de lote, hasta el cuarto. Recuperas cargas cada 5, 6, 7 u 8 colocaciones según el lote; el contador muestra cuánto falta. Las cadenas de cinco piezas o más también devuelven una carga.
 
-1. Toca un hueco libre para colocar la siguiente pieza.
-2. Toca una pieza para ver qué otras piezas activaría y cuánto puntuarías. Romper la cadena consume una carga.
-3. Recuperas una carga cada cinco colocaciones y al romper una cadena de cinco o más piezas. Si el tablero se llena y no quedan cargas, termina la partida.
+| Encargo opcional | Qué pide | Premio |
+|---|---|---|
+| Radio exprés | Quita una radio y otra pieza en la misma cadena antes de cerrar las siguientes 3 colocaciones. | +95 puntos y 1 carga |
+| Lote selecto | Quita 3 tipos distintos en una cadena dentro de 5 colocaciones. | +160 puntos y 1 carga |
+| Pedido industrial | Quita al menos 5 piezas en una cadena dentro de 7 colocaciones. | +280 puntos y 2 cargas |
+
+Puedes aceptar uno por lote. Dejas una carga al aceptar y la pierdes si vence el plazo; al agotar las colocaciones del encargo, aún puedes romper una última cadena antes de volver a colocar. Puedes ignorar los encargos y jugar a mantener huecos.
+
+El **reto diario** usa una cinta de piezas fija para la fecha local. Puedes repetirla y mejorar tu récord del día sin tocar el de partida libre. Los récords no se suben a ningún servidor.
 
 ## En pantalla
 
 <table>
-  <tr><th>Taller</th><th>Partida</th><th>Guía de piezas</th><th>Resultado</th></tr>
+  <tr><th>Taller</th><th>Partida</th><th>Encargos</th><th>Resultado</th></tr>
   <tr>
-    <td><img width="220" src="docs/preview/01-taller.jpg" alt="Taller interactivo con el banco 3D, botón de jugar y acceso a la guía de piezas"></td>
-    <td><img width="220" src="docs/preview/02-partida.jpg" alt="Banco 4 por 4 con tres piezas marcadas y botón Romper cadena que muestra 180 puntos"></td>
-    <td><img width="220" src="docs/preview/03-piezas.jpg" alt="Guía de la batería con la misma pieza tridimensional y opciones para consultar otros componentes"></td>
-    <td><img width="220" src="docs/preview/04-resultado.jpg" alt="Fin de partida: puntuación total, desglose y botón Otra partida"></td>
+    <td><img width="220" src="docs/preview/01-taller.jpg" alt="Taller interactivo con el banco 3D, partida libre y reto diario"></td>
+    <td><img width="220" src="docs/preview/02-partida.jpg" alt="Tres piezas seleccionadas y un presupuesto exacto de 340 puntos que incluye un encargo"></td>
+    <td><img width="220" src="docs/preview/03-encargos.jpg" alt="Hoja de taller con tres encargos, plazo de colocaciones y premio"></td>
+    <td><img width="220" src="docs/preview/04-resultado.jpg" alt="Fin de partida: puntuación, desglose de piezas, cadena y encargos, y botón de repetir"></td>
   </tr>
 </table>
 
-<img src="docs/preview/chain.gif" width="350" alt="Cadena real: se desmontan batería, ventilador y radio y se actualizan puntos, cargas y casillas">
+<img src="docs/preview/chain.gif" width="350" alt="La batería, el ventilador y la radio se desmontan del tablero 3D; el contador suma los 340 puntos presupuestados y el encargo se cobra">
 
-Estas son capturas del **juego corriendo en Godot** en Linux, con estados de prueba preparados. La app aún no se ha probado en iPhone ni se ha enviado a la App Store.
+Son capturas del **juego corriendo en Godot** en Linux. Se prepararon estados de prueba para mostrar las decisiones. Aún no se ha probado en iPhone ni se ha enviado a la App Store.
 
 ## Ejecutar y probar
 
@@ -39,18 +45,21 @@ Abre el proyecto con **Godot 4.7**. Desde la raíz:
     godot --headless --path . --editor --import
     godot --path .
     godot --headless --path . -s tests/rules_test.gd
+    godot --headless --path . -s tests/depth_test.gd
     godot --headless --path . -s tests/smoke_test.gd
+    godot --headless --path . -s tests/depth_scene.gd
 
-- **Godot 4 + GDScript** para la escena 3D, la interfaz y las reglas.
-- **Modelos originales de Blender** exportados a glTF. Se pueden regenerar con blender -b -P tools/export_models.py.
-- **JSON local versionado** para partida, récord y preferencias. Se escribe solo al colocar, romper, comenzar o cambiar ajustes.
-- **Space Grotesk**, distribuida aquí bajo su [SIL Open Font License](assets/fonts/OFL.txt).
+- **Godot + GDScript** para la escena 3D, los controles de un toque y las reglas.
+- **Modelos originales de Blender** exportados a glTF. Se regeneran con blender -b -P tools/export_models.py.
+- **JSON local versionado** para partida, récords y preferencias. Las partidas de la primera versión conservan puntuación y secuencia aleatoria al reanudar.
+- **Space Grotesk**, distribuida bajo su [SIL Open Font License](assets/fonts/OFL.txt). En la pausa se pueden desactivar sonido y amplitud de movimiento.
 
-Para reproducir las capturas con una sesión gráfica activa:
+Con sesión gráfica activa, reproduce la prueba de toques y las capturas así:
 
+    godot --path . --audio-driver Dummy --fixed-fps 30 --script tools/touch_proof.gd
     godot --path . --audio-driver Dummy --fixed-fps 30 --script tools/capture.gd -- /tmp/scrap-captures
     python tools/finish_captures.py /tmp/scrap-captures
 
-**Pendiente de publicación:** exportar con macOS/Xcode, firmar con una cuenta de desarrollador, verificar controles y rendimiento en un iPhone, preparar las capturas de tienda y revisar anuncios, privacidad y ficha en TestFlight. No hay certificados ni credenciales de producción en el repositorio.
+No necesita una cuenta ni una conexión. Los anuncios entre partidas están previstos pero no incluidos. Para publicar falta exportar y firmar en macOS con Xcode, comprobar rendimiento y controles en iPhone y pasar TestFlight.
 
-*English: a free, offline-first 3D strategy puzzle for iPhone. Build a chain on a 4×4 workbench and cash it in before you run out of space.*
+*English: build chains on a 4×4 3D workbench, choose optional jobs, and replay the daily feed to improve your separate record.*
