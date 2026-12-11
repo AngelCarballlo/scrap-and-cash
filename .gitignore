@@ -1,6 +1,7 @@
 .godot/
 build/
 *.blend1
+*.import
 .DS_Store
 *.p12
 *.mobileprovision
