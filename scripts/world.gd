@@ -37,6 +37,8 @@ var fence: Node3D
 var braces: Node3D
 var alarm: Node3D
 var site_visuals: Array[Node3D] = []
+var sprite_counts := PackedInt32Array()
+var menu_open := false
 var stations: Dictionary = {}
 var vault_body: Node3D
 var vault_leds: Array[MeshInstance3D] = []
@@ -62,6 +64,8 @@ var relay_signal: MeshInstance3D
 var relay_hatch: MeshInstance3D
 var crate_glow: Array[MeshInstance3D] = []
 var mats: Dictionary = {}
+var box_shapes: Dictionary = {}
+var cylinder_shapes: Dictionary = {}
 var loaded: Dictionary = {}
 var aim: Node3D
 var last_cargo := -1
@@ -99,6 +103,9 @@ func setup(yard: Yard) -> void:
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	viewport.msaa_3d = Viewport.MSAA_2X
 	add_child(viewport)
+	resized.connect(sync_resolution)
+	get_window().size_changed.connect(sync_resolution)
+	sync_resolution()
 	stage = Node3D.new()
 	viewport.add_child(stage)
 	fx = Node3D.new()
@@ -121,7 +128,8 @@ func setup(yard: Yard) -> void:
 	sun.light_energy = .96
 	sun.light_color = Color("#ffe6c3")
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 28
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 26
 	stage.add_child(sun)
 	lamp = OmniLight3D.new()
 	lamp.position = Vector3(-2.2,3.8,6.8)
@@ -193,6 +201,21 @@ func setup(yard: Yard) -> void:
 	last_position = yard.position
 	is_setup = true
 	update_yard(yard,.05,-1,Vector2.ZERO)
+
+func set_menu_open(active: bool) -> void:
+	menu_open = active
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if active else SubViewport.UPDATE_WHEN_VISIBLE
+
+func sync_resolution() -> void:
+	if not is_instance_valid(viewport) or size.x<=0 or size.y<=0:
+		return
+	# UI stays at native Canvas resolution. Aim the world at the physical backing
+	# pixels rather than point-sized targets or giant letterbox-free logical widths.
+	var px := Vector2(get_window().size)
+	var ratio := minf(px.x/size.x,px.y/size.y)
+	viewport.scaling_3d_scale = clampf(ratio,0.70,1.30)
+	if menu_open:
+		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _solid(at: Vector3,dims: Vector3,unlock: StringName = &"") -> void:
 	var size_ := Vector2(dims.x,dims.z)
@@ -278,25 +301,10 @@ func _build(yard: Yard) -> void:
 	alarm.position = Vector3(-4.75,0,8.75)
 	_solid(alarm.position,Vector3(.36,0,.25),&"alarm")
 	alarm.hide()
-	for i in range(yard.sites.size()):
-		var d: Dictionary = yard.sites[i]
-		var at: Vector2 = d["at"]
-		var kind: int = d["part"]
-		var base := Node3D.new()
-		base.position = Vector3(at.x,0,at.y)
-		stage.add_child(base)
-		var holder := Node3D.new()
-		base.add_child(holder)
-		site_visuals.append(holder)
-		if i % 4 == 0:
-			_box(base,Vector3(0,.039,0),Vector3(1.05,.076,.75),"#494942").rotation_degrees.y = (i%7)*7.0-20.0
-		for j in range(4):
-			var part := _part(kind)
-			holder.add_child(part)
-			part.position = Vector3([-.32,.23,.09,-.25][j],.05+(0.10 if j>=2 else 0.0),[-.19,-.18,.27,.25][j])
-			part.rotation.y = float(i*2+j)*1.71
-			var factor: float = .69+(0.16 if kind>=5 else .0)
-			part.scale = Vector3.ONE*factor
+	# The roster keeps its original indexes; a site's meshes are made when it can enter frame.
+	site_visuals.resize(yard.sites.size())
+	sprite_counts.resize(yard.sites.size())
+	sprite_counts.fill(-1)
 	for entry: Array in Shore.CACHES:
 		var at: Vector2 = entry[0]
 		var crate := Node3D.new()
@@ -314,11 +322,33 @@ func _build(yard: Yard) -> void:
 		_solid(crate.position,Vector3(.95,0,.69))
 	collision_yard = null
 
+func _make_site(i: int,yard: Yard) -> Node3D:
+	var d: Dictionary = yard.sites[i]
+	var at: Vector2 = d["at"]
+	var kind: int = d["part"]
+	var base := Node3D.new()
+	base.position = Vector3(at.x,0,at.y)
+	stage.add_child(base)
+	var holder := Node3D.new()
+	base.add_child(holder)
+	site_visuals[i] = holder
+	if i % 4 == 0:
+		_box(base,Vector3(0,.039,0),Vector3(1.05,.076,.75),"#494942").rotation_degrees.y = (i%7)*7.0-20.0
+	for j in range(4):
+		var part := _part(kind)
+		holder.add_child(part)
+		part.position = Vector3([-.32,.23,.09,-.25][j],.05+(0.10 if j>=2 else 0.0),[-.19,-.18,.27,.25][j])
+		part.rotation.y = float(i*2+j)*1.71
+		var factor: float = .69+(0.16 if kind>=5 else .0)
+		part.scale = Vector3.ONE*factor
+	return holder
+
 func _terrain() -> void:
 	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(86,.14,90),IRON)
 	var water := ShaderMaterial.new()
 	water.shader = TIDE
 	sea.material_override = water
+	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_box(stage,Vector3(0,-.33,-15.0),Vector3(29,.62,55),IRON)
 	for i in range(5):
 		var z := 7.7-10.6*i
@@ -331,6 +361,7 @@ func _terrain() -> void:
 		concrete.set_shader_parameter("base",[Color("#77756b"),Color("#625f55"),Color("#687878"),Color("#626965"),Color("#6b736e")][i])
 		concrete.set_shader_parameter("wetness",[.42,.34,.62,.56,.64][i])
 		pave.material_override = concrete
+		pave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for z in range(-41,13):
 		# Ballast and worn sleepers, with steel rails continuous across the map.
 		_box(stage,Vector3(.07,.013,z+.2),Vector3(1.76,.045,.18),"#514a3f" if z%3==0 else "#696356")
@@ -809,9 +840,13 @@ func _mat(hex: String,emissive := false) -> StandardMaterial3D:
 
 func _box(parent: Node3D,at: Vector3,dims: Vector3,hex: String) -> MeshInstance3D:
 	var b := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = dims
-	b.mesh = mesh
+	if not box_shapes.has(dims):
+		var mesh := BoxMesh.new()
+		mesh.size = dims
+		box_shapes[dims] = mesh
+	b.mesh = box_shapes[dims]
+	if dims.y<=.08:
+		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	b.material_override = _mat(hex)
 	parent.add_child(b)
 	b.position = at
@@ -819,12 +854,18 @@ func _box(parent: Node3D,at: Vector3,dims: Vector3,hex: String) -> MeshInstance3
 
 func _cyl(parent: Node3D,at: Vector3,r: float,h: float,hex: String,n := 16) -> MeshInstance3D:
 	var b := MeshInstance3D.new()
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = r
-	mesh.bottom_radius = r
-	mesh.height = h
-	mesh.radial_segments = n
-	b.mesh = mesh
+	var shape := Vector3(r,h,n)
+	if not cylinder_shapes.has(shape):
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = r
+		mesh.bottom_radius = r
+		mesh.height = h
+		mesh.radial_segments = n
+		mesh.rings = 0 # Uniform, untextured sides do not need vertical subdivisions.
+		cylinder_shapes[shape] = mesh
+	b.mesh = cylinder_shapes[shape]
+	if h<=.065:
+		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	b.material_override = _mat(hex)
 	parent.add_child(b)
 	b.position = at
@@ -922,13 +963,26 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	cam.look_at(cam.position-offset,Vector3.UP)
 	for i in range(gate_zones.size()):
 		gate_zones[i].visible = yard.zone <= i
+	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(96)
 	for i in range(site_visuals.size()):
-		var registered := yard.stock[i]
-		var in_range := yard.position.distance_squared_to(yard.sites[i]["at"]) < 320
-		site_visuals[i].visible = in_range
-		if in_range:
+		var at: Vector2 = yard.sites[i]["at"]
+		var in_range := yard.position.distance_squared_to(at) < 320
+		var holder := site_visuals[i]
+		if not in_range:
+			if is_instance_valid(holder):
+				holder.hide()
+			continue
+		if not is_instance_valid(holder):
+			# Build just outside the picture, well before a pile can enter it.
+			if not region.has_point(cam.unproject_position(Vector3(at.x,.25,at.y))):
+				continue
+			holder = _make_site(i,yard)
+		var shown := mini(4,yard.stock[i])
+		holder.visible = shown>0
+		if sprite_counts[i] != shown:
+			sprite_counts[i] = shown
 			for k in range(4):
-				site_visuals[i].get_child(k).visible = registered > k
+				holder.get_child(k).visible = shown>k
 	for key: String in stations:
 		var badge: Sprite3D = stations[key]
 		var at := Vector2(badge.position.x,badge.position.z-.42)

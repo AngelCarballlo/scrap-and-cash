@@ -247,7 +247,8 @@ func _process(dt: float) -> void:
 	else:
 		current_dir = Vector2.ZERO
 	mute_debounce = maxf(0,mute_debounce-dt)
-	world.update_yard(state,dt,state.nearest_site(),current_dir)
+	if overlay_name=="":
+		world.update_yard(state,dt,state.nearest_site(),current_dir)
 	cash_visible = move_toward(cash_visible,float(state.cash),maxf(60.0,absf(state.cash-cash_visible)*5.5)*dt)
 	if state.reduced:
 		cash_visible = float(state.cash)
@@ -571,6 +572,7 @@ func _notification(what: int) -> void:
 func _sheet(name_: String,title: String,kicker: String) -> Control:
 	_close()
 	overlay_name = name_
+	world.set_menu_open(true)
 	overlay = Control.new()
 	add_child(overlay)
 	var shade := ColorRect.new()
@@ -593,6 +595,7 @@ func _close() -> void:
 	if is_instance_valid(overlay):
 		remove_child(overlay)
 		overlay.queue_free()
+		world.set_menu_open(false)
 		overlay = null
 	move_finger = -2
 	action_finger = -2

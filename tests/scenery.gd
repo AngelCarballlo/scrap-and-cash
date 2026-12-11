@@ -1,0 +1,59 @@
+extends SceneTree
+
+var failures := 0
+
+func check(ok: bool, why: String) -> void:
+	if not ok:
+		printerr(why)
+		failures += 1
+
+func shown(pile: Node3D) -> int:
+	var total := 0
+	for part: Node3D in pile.get_children():
+		total += int(part.visible)
+	return total
+
+func _initialize() -> void:
+	var game = load("res://main.tscn").instantiate()
+	game.save_path = "user://scrap-performance-test.json"
+	game.control_pause = true
+	root.add_child.call_deferred(game)
+	await process_frame
+	await process_frame
+	var y = game.state
+	var world = game.world
+	var near: Node3D = world.site_visuals[1]
+	var far_index: int = y.sites.size()-1
+	check(near!=null and shown(near)==4,"Existing nearby stock has four visible instances")
+	check(world.site_visuals[far_index]==null,"A distant site does not load its render mesh at startup")
+	y.stock[1] = 2
+	await process_frame
+	await process_frame
+	check(shown(near)==2,"The rendered pile still follows stock on withdrawal")
+	y.stock[1] = 0
+	await process_frame
+	await process_frame
+	check(not near.visible,"An empty pile hides")
+	y.stock[1] = 5
+	await process_frame
+	await process_frame
+	check(near.visible and shown(near)==4,"Dawn restocking reveals up to four pieces")
+	y.zone = 3
+	y.position = y.sites[far_index]["at"]
+	for i in range(50):
+		await process_frame
+	var distant: Node3D = world.site_visuals[far_index]
+	check(distant!=null and not near.visible,"Moving to the last district brings its meshes in and retires the starter geometry")
+	game.machine_menu()
+	var previous: float = world.ticker
+	await process_frame
+	await process_frame
+	check(world.menu_open and is_equal_approx(previous,world.ticker),"Menu pauses object motion and reuses a single rendered 3D backdrop")
+	game._close()
+	await process_frame
+	await process_frame
+	check(not world.menu_open and world.ticker>previous and world.viewport.render_target_update_mode==SubViewport.UPDATE_WHEN_VISIBLE,"Closing the menu restores animated rendering")
+	print("Scene stock: lazy construction, aging and camera release ", "PASS" if failures==0 else "FAIL")
+	game.queue_free()
+	await process_frame
+	quit(0 if failures==0 else 1)
