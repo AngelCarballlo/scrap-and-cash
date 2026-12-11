@@ -17,6 +17,8 @@ const VERSION := 1
 const AREAS := ["Entrada","Taller","Muelle","Prensa"]
 const TOOLS := ["Manos","Palanca","Cizalla","Pinza hidráulica"]
 const PACKS := [8,13,21,30]
+const TOOL_REACH := [.62,.94,1.26,1.58]
+const TOOL_LOAD := [0,2,4,8]
 # name, kilograms, cash, tool level, seconds; part indexes never change (saves).
 const PARTS := [
 	["Lata",1,4,0,.20], ["Cable",2,11,0,.32], ["Tubo",3,16,0,.44],
@@ -85,6 +87,7 @@ var work_elapsed := 0.0
 var state_event := ""
 var event_value := 0
 var event_part := -1
+var pickup_origin := Vector2.ZERO
 var serial := 0
 var damaged := 0
 var projects: Dictionary = {"sorter":false,"reinforce":false,"dispatch":false}
@@ -107,7 +110,7 @@ func kg() -> int:
 func stored() -> int:
 	return _mass(warehouse)
 func capacity() -> int:
-	return PACKS[pack]
+	return PACKS[pack]+TOOL_LOAD[tool]
 func storage_capacity() -> int:
 	return 34 + 14*pack
 func speed() -> float:
@@ -154,6 +157,21 @@ func walk(direction: Vector2,dt: float) -> void:
 	position += direction.limit_length() * speed() * minf(dt,.25)
 	position.x = clampf(position.x,-5.7,5.7)
 	position.y = clampf(position.y, gate_z()+.35,10.05)
+
+# Game input calls this on each moving step. A fresh pass takes scrap immediately.
+func walk_and_collect(direction: Vector2,dt: float) -> void:
+	var previous := position
+	walk(direction,dt)
+	if position.is_equal_approx(previous):
+		return
+	var index := nearest_site()
+	if index < 0:
+		reset_work()
+		return
+	if focus_site != index:
+		focus_site = index
+		work_elapsed = work_duration(index)
+	work(index,dt,tool+1)
 
 func tick(dt: float) -> void:
 	if not is_finite(dt) or dt <= 0:
@@ -225,9 +243,9 @@ func can_work(index: int, reach_check := true) -> bool:
 
 func nearest_site() -> int:
 	var found := -1
-	var distance := REACH
+	var distance: float = TOOL_REACH[tool]
 	for i in range(sites.size()):
-		if sites[i]["zone"] > zone or stock[i] == 0:
+		if not can_work(i,false):
 			continue
 		var candidate: float = position.distance_to(sites[i]["at"])
 		if candidate <= distance:
@@ -252,7 +270,7 @@ func best_site(kind := -1) -> int:
 			found = i
 	return found
 
-func work(index: int, dt: float) -> bool:
+func work(index: int, dt: float, batch := 1) -> bool:
 	if not can_work(index) or not is_finite(dt) or dt <= 0.0:
 		reset_work()
 		return false
@@ -263,19 +281,20 @@ func work(index: int, dt: float) -> bool:
 	if work_elapsed+.0001 < work_duration(index):
 		return false
 	var kind: int = sites[index]["part"]
-	bag[kind] += 1
-	energy = Energy.spend(energy,kind,efficiency)
-	stock[index] -= 1
+	var unit: int = PARTS[kind][1]
+	@warning_ignore("integer_division")
+	var count := mini(batch,mini(stock[index],(capacity()-kg())/unit))
+	bag[kind] += count
+	energy = maxi(0,energy-count*Energy.cost(kind,efficiency))
+	stock[index] -= count
 	work_elapsed = 0
-	_emit("picked",PARTS[kind][1],kind)
+	pickup_origin = sites[index]["at"]
+	_emit("picked",unit*count,kind)
 	return true
 
 func work_duration(i: int) -> float:
 	var kind: int = sites[i]["part"]
 	return Energy.seconds(float(PARTS[kind][4]),tool,energy,efficiency,kind)
-
-func energy_cost(i: int) -> int:
-	return Energy.cost(int(sites[i]["part"]),efficiency) if i >= 0 and i < sites.size() else 0
 
 func reset_work() -> void:
 	focus_site = -1
@@ -528,7 +547,7 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if data["x"] < -5.7 or data["x"] > 5.7 or data["z"] < 3.0 - 9.5*data["zone"] or data["z"] > 10.1:
 		return false
-	if _mass(data["bag"]) > PACKS[int(data["pack"])] or _mass(data["warehouse"]) > 34+14*int(data["pack"]):
+	if _mass(data["bag"]) > PACKS[int(data["pack"])]+TOOL_LOAD[int(data["tool"])] or _mass(data["warehouse"]) > 34+14*int(data["pack"]):
 		return false
 	if data["mass_pending"] > 76 or data["day_mass"] > data["mass_total"] or (data["mass_pending"] == 0 and data["money_pending"] != 0):
 		return false

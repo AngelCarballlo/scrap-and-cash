@@ -4,7 +4,7 @@ var game
 var out: String
 var failed := false
 const STICK := Vector2(88,761)
-const ACTION := Vector2(281,759)
+const ACTION := Vector2(322,762)
 const STARTER_PATH := "user://scrap-yard-input-proof.json"
 
 func _initialize() -> void:
@@ -39,7 +39,7 @@ func go(at: Vector2) -> void:
 	screen(3,true)
 	for i in range(500):
 		var difference: Vector2 = at-game.state.position
-		if difference.length() <= .65:
+		if difference.length() <= .23:
 			break
 		var b: Basis = game.world.cam.global_transform.basis
 		var right := Vector2(b.x.x,b.x.z).normalized()
@@ -54,7 +54,7 @@ func go(at: Vector2) -> void:
 		await settle(1)
 	screen(3,false)
 	await settle(1)
-	if game.state.position.distance_to(at)>.77:
+	if game.state.position.distance_to(at)>.36:
 		printerr("Touch route did not reach ",at, " actual ",game.state.position)
 		failed = true
 
@@ -68,13 +68,16 @@ func cap(name_: String) -> void:
 		failed = true
 
 func trip(capture := false) -> int:
+	var last := -1
 	for load_index in range(5):
 		var index: int = game.state.best_site()
-		if index<0:
+		if index < 0:
 			break
-		await go(game.state.sites[index]["at"])
+		if index == last:
+			await go(Vector2(game.state.sites[index]["at"])+Vector2(0,1.85))
+		last = index
 		var before: int = game.state.kg()
-		await tap(ACTION,30 if game.state.tool>0 else 21)
+		await go(game.state.sites[index]["at"])
 		if game.state.kg() <= before:
 			break
 		if capture and load_index==0:
@@ -114,6 +117,22 @@ func exercise() -> void:
 		printerr("Visible animated actor or independently animated physical machine missing")
 		quit(1)
 		return
+	if game.world.position != Vector2.ZERO or game.world.size != game.size:
+		printerr("3D yard does not cover the full viewport")
+		quit(1)
+		return
+	if game.world.stage.find_children("*","Label3D",true,false).size() != 0:
+		printerr("Visible world text survived")
+		quit(1)
+		return
+	await go(game.state.STASH)
+	await tap(ACTION)
+	if game.overlay_name != "jobs" or game.thumbs.size() != game.state.order()[1].size() or game.thumbs.values().has(null):
+		printerr("Warehouse did not display the ordered pieces as actual textures")
+		quit(1)
+		return
+	cap("05-pedido")
+	await tap(Vector2(196,768))
 	var initial := await trip(true)
 	draw(false)
 	if initial<=0:
@@ -140,10 +159,11 @@ func exercise() -> void:
 		quit(1)
 		return
 	await tap(Vector2(196,768))
+	await go(Vector2(2.85,5.4))
+	await go(Vector2(3.43,4.15))
 	await go(game.state.sites[4]["at"])
-	await tap(ACTION,24)
 	if game.state.bag[3]<=0:
-		printerr("Pry upgrade couldn't harvest the first bolted pile")
+		printerr("Pry upgrade could not harvest the first bolted pile. Load: ",game.state.bag," Position: ",game.state.position)
 		quit(1)
 		return
 	for i in range(14):
@@ -160,7 +180,7 @@ func exercise() -> void:
 		return
 	await tap(Vector2(189,767))
 	await go(game.state.SCALE)
-	await tap(Vector2(307,69))
+	await tap(Vector2(284,46))
 	await tap(Vector2(197,483))
 	if game.state.phase!="night":
 		printerr("Physical day-work quota or plant menu did not allow closure")
@@ -182,5 +202,5 @@ func exercise() -> void:
 		failed = true
 	for suffix in ["",".bak",".tmp",".bak.tmp"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(STARTER_PATH+suffix))
-	print("Real touch/GL: hand pickups, crusher sale, store, pry harvest, lights, night, deterred invader. ", "PASS" if not failed else "FAIL")
+	print("Real touch/GL: full-screen yard, pictorial order, joystick-only collection, crusher sale, tool upgrade, lights and night. ", "PASS" if not failed else "FAIL")
 	quit(1 if failed else 0)

@@ -6,7 +6,7 @@ const WORKER := preload("res://assets/worker/worker.glb")
 const CRUSHER := preload("res://assets/parts/yard-crusher.glb")
 const ZONE_COLORS := ["#b6a075","#af776b","#6b9b9e","#596569"]
 const PART_COLORS := ["#b9d4c8","#c47755","#d99b58","#749eaa","#dd784f","#414747","#b18b5d","#907ab4","#74ad91","#508e8c","#aab4ae"]
-const PART_MODELS := ["","coil","","fan","battery","","motor","shell","relay","motor","shell"]
+const PART_MODELS := ["","coil","","fan","battery","","motor","shell","relay","",""]
 var viewport: SubViewport
 var stage: Node3D
 var cam: Camera3D
@@ -30,7 +30,7 @@ var fence: Node3D
 var braces: Node3D
 var alarm: Node3D
 var site_visuals: Array[Node3D] = []
-var labels: Array[Label3D] = []
+var stations: Dictionary = {}
 var mats: Dictionary = {}
 var loaded: Dictionary = {}
 var aim: Node3D
@@ -92,7 +92,7 @@ func setup(yard: Yard) -> void:
 	stage.add_child(lamp)
 	cam = Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 15.55
+	cam.size = 18.5
 	stage.add_child(cam)
 	cam.current = true
 	_build(yard)
@@ -157,7 +157,6 @@ func _build(yard: Yard) -> void:
 			_box(barrier,Vector3(-5.4+n*1.14,0.65,0),Vector3(.86,.30,.14),"#f9b852" if n%2==0 else "#334546")
 		for n in [-1,1]:
 			_box(barrier,Vector3(n*5.30,.42,0),Vector3(.23,.94,.25),"#395357")
-		_sign(barrier,Vector3(0,1.04,-.10),Yard.AREAS[i+1].to_upper(),"#302b21",.0095)
 	machine = CRUSHER.instantiate() as Node3D
 	stage.add_child(machine)
 	machine.position = Vector3(-2.82,0,6.96)
@@ -169,9 +168,9 @@ func _build(yard: Yard) -> void:
 	alarm_light = machine.find_child("status_alarm",true,false) as Node3D
 	if piston:
 		piston_origin = piston.position
-	_pad(Yard.SCALE, "#e1a34e", "PRENSA")
-	_pad(Yard.SHOP, "#6f9c88", "MEJORAS")
-	_pad(Yard.STASH, "#96b0b2", "PEDIDOS")
+	_pad(Yard.SCALE, "#e1a34e", "press")
+	_pad(Yard.SHOP, "#6f9c88", "shop")
+	_pad(Yard.STASH, "#96b0b2", "jobs")
 	spotlight = _asset("yard-floodlight")
 	stage.add_child(spotlight)
 	spotlight.position = Vector3(-5.15,0,7.15)
@@ -211,9 +210,6 @@ func _build(yard: Yard) -> void:
 			part.rotation.y = float(i*2+j)*1.71
 			var factor: float = .60+(0.14 if kind>=5 else .0)
 			part.scale = Vector3.ONE*factor
-		var lbl := _sign(base,Vector3(0,.77,0),Yard.PARTS[kind][0],"#fff3cd",.0060)
-		lbl.outline_size = 6
-		labels.append(lbl)
 
 func _build_area(area: int, mid: float) -> void:
 	match area:
@@ -233,14 +229,12 @@ func _build_area(area: int, mid: float) -> void:
 					var z := mid-3.4+j*1.86
 					_box(stage,Vector3(x,.48,z),Vector3(.95,.96,1.1),"#794d50")
 					_box(stage,Vector3(x,1.06,z),Vector3(1.03,.22,1.23),"#c98768")
-			_sign(stage,Vector3(5.81,.94,mid+.35),"TALLER","#fff3d3",.010)
 		2:
 			_box(stage,Vector3(-8.1,-.28,mid),Vector3(4.3,.28,9.6),"#3b7584")
 			for j in range(9):
 				_box(stage,Vector3(-6.54,.02,mid-3.6+j*.90),Vector3(1.11,.12,.65),"#85695c")
 			for j in range(5):
 				_cyl(stage,Vector3(-6.12,.31,mid-3.9+j*1.85),.17,.69,"#eab963")
-			_sign(stage,Vector3(5.8,1.05,mid+.35),"MUELLE","#fff3d3",.010)
 			for j in range(3):
 				_box(stage,Vector3(6.2,.62,mid-3+j*2.7),Vector3(1.13,1.24,2.51),"#3d6970")
 				_box(stage,Vector3(6.2,1.28,mid-3+j*2.7),Vector3(1.14,.11,2.54),"#7eafaa")
@@ -252,13 +246,18 @@ func _build_area(area: int, mid: float) -> void:
 					_cyl(stage,Vector3(x,.80,z),.58,1.67,"#44494b")
 					_cyl(stage,Vector3(x,1.63,z),.62,.12,"#f18f5d")
 					_cyl(stage,Vector3(x,1.78,z),.33,.24,"#a4a89a")
-			_sign(stage,Vector3(5.9,1.09,mid+.19),"PRENSA","#fff3d3",.010)
 
-func _pad(pos: Vector2,col: String,word: String) -> void:
+func _pad(pos: Vector2,col: String,kind: String) -> void:
 	_box(stage,Vector3(pos.x,.014,pos.y),Vector3(1.92,.025,1.29),col)
 	for x in [-.84,.84]:
 		_box(stage,Vector3(pos.x+x,.03,pos.y),Vector3(.05,.024,1.39),"#ffda82")
-	_sign(stage,Vector3(pos.x,.77,pos.y+.65),word,"#fff2cd",.0098)
+	var badge := Sprite3D.new()
+	badge.texture = load("res://assets/ui/"+kind+".svg")
+	badge.pixel_size = .012
+	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	badge.position = Vector3(pos.x,.65,pos.y+.42)
+	stage.add_child(badge)
+	stations[kind] = badge
 
 func _asset(id: String) -> Node3D:
 	if not loaded.has(id):
@@ -292,9 +291,17 @@ func _part(i: int) -> Node3D:
 				for k in range(5):
 					var t := TAU*k/5.0
 					_cyl(root,Vector3(cos(t)*.24,.311,sin(t)*.24),.036,.025,"#596760",8)
-	if i >= 9:
-		_box(root,Vector3(0,.24,0),Vector3(.74,.46,.58),PART_COLORS[i])
-		_box(root,Vector3(0,.52,0),Vector3(.68,.09,.46),"#e3bc76")
+			9:
+				_box(root,Vector3(0,.09,0),Vector3(.77,.14,.56),PART_COLORS[i])
+				_cyl(root,Vector3(0,.32,0),.24,.79,"#508e8c",18).rotation_degrees.z = 90
+				_cyl(root,Vector3(-.40,.32,0),.19,.10,"#e3bc76").rotation_degrees.z = 90
+				_box(root,Vector3(.21,.57,0),Vector3(.18,.23,.22),"#c88955")
+			10:
+				_box(root,Vector3(0,.24,0),Vector3(.89,.40,.65),PART_COLORS[i])
+				for x: float in [-.27,0.0,.27]:
+					_cyl(root,Vector3(x,.46,0),.115,.10,"#283e42")
+				for z: float in [-.35,.35]:
+					_box(root,Vector3(0,.22,z),Vector3(.78,.08,.15),"#87745c")
 	return root
 
 func _mat(hex: String,emissive := false) -> StandardMaterial3D:
@@ -345,19 +352,6 @@ func _boulder(at: Vector3,factor: float,hex: String) -> void:
 	b.position = at
 	b.scale = Vector3(factor*1.8,factor*.8,factor)
 
-func _sign(parent: Node3D,at: Vector3,copy: String,hex: String,pixels: float) -> Label3D:
-	var l := Label3D.new()
-	l.text = copy
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.modulate = Color(hex)
-	l.outline_modulate = Color("#283f3a")
-	l.font_size = 42
-	l.outline_size = 8
-	l.pixel_size = pixels
-	parent.add_child(l)
-	l.position = at
-	return l
-
 func _setup_anim(player: AnimationPlayer) -> void:
 	if not player:
 		return
@@ -399,7 +393,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if last_cargo != cargo_hash:
 		last_cargo = cargo_hash
 		_sync_cargo(yard)
-	var focus := Vector3(yard.position.x*.37-1.42,0,yard.position.y-2.28)
+	var focus := Vector3(yard.position.x*.37-1.42,0,yard.position.y-2.05)
 	var offset := Vector3(4.85,13.3,10.4)
 	cam.position = cam.position.lerp(focus+offset,minf(1,dt*12)) if cam.position.length()>.1 else focus+offset
 	cam.look_at(cam.position-offset,Vector3.UP)
@@ -409,10 +403,10 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var registered := yard.stock[i]
 		for k in range(3):
 			site_visuals[i].get_child(k).visible = registered > k
-		labels[i].visible = i == selection
-		if i == selection:
-			var kind: int = yard.sites[i]["part"]
-			labels[i].text = Yard.PARTS[kind][0]
+	for key: String in stations:
+		var badge: Sprite3D = stations[key]
+		badge.visible = yard.phase == "day"
+		badge.modulate.a = 1.0 if yard.position.distance_to(Vector2(badge.position.x,badge.position.z-.42)) < 2.4 else .68
 	spotlight.visible = yard.lights
 	fence.visible = yard.fence
 	braces.visible = yard.get("fortified") == true
@@ -439,12 +433,12 @@ func _sync_cargo(yard: Yard) -> void:
 	var slot := 0
 	for kind in range(yard.bag.size()):
 		for i in range(yard.bag[kind]):
-			if slot == 5:
+			if slot == 9:
 				return
 			var part := _part(kind)
 			part.scale = Vector3.ONE*.35
 			cargo.add_child(part)
-			part.position = Vector3((slot%2)*.12-.06,slot*.092,0)
+			part.position = Vector3((slot%3)*.10-.10,(slot/3.0)*.13,0)
 			part.rotation.y = slot*.51
 			slot += 1
 
@@ -481,12 +475,19 @@ func _night(yard: Yard,dt: float) -> void:
 			suspect.play(pose,.09)
 
 func event(yard: Yard) -> void:
-	if yard.state_event in ["picked","fed"]:
-		var pose := "pickup" if yard.state_event == "picked" else "drop"
-		if mover and not yard.reduced and mover.has_animation(pose):
-			mover.play(pose,.06)
-			lock_anim = .24 if pose == "pickup" else .42
-			anim = ""
+	if yard.state_event == "picked" and not yard.reduced:
+		var part := _part(yard.event_part)
+		part.scale *= .48
+		part.position = Vector3(yard.pickup_origin.x,.19,yard.pickup_origin.y)
+		fx.add_child(part)
+		var arc := create_tween().set_parallel(true)
+		arc.tween_property(part,"position",worker.position+Vector3(0,1.0,.08),.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		arc.tween_property(part,"scale",Vector3.ONE*.15,.18)
+		arc.chain().tween_callback(part.queue_free)
+	if yard.state_event == "fed" and mover and not yard.reduced and mover.has_animation("drop"):
+		mover.play("drop",.06)
+		lock_anim = .42
+		anim = ""
 	if yard.state_event == "fed" and not yard.reduced:
 		for i in range(mini(6,yard.event_value)):
 			var part := _part((i*3+1)%11)
@@ -568,7 +569,12 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 		vera.rotation.y = .65
 		vera.scale = Vector3.ONE*.91
 		_setup_anim(vera.find_child("AnimationPlayer",true,false) as AnimationPlayer)
-		_sign(vera,Vector3(0,1.9,0),"VERA","#fff3cd",.0095)
+		var bubble := Sprite3D.new()
+		bubble.texture = load("res://assets/ui/visitor.svg")
+		bubble.pixel_size = .012
+		bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		bubble.position = Vector3(0,1.8,0)
+		vera.add_child(bubble)
 	if vera:
 		vera.visible = offer
 
