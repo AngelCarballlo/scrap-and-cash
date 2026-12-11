@@ -97,8 +97,18 @@ func exercise() -> void:
 	game.state.tool = 3
 	game.state.pack = 2
 	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	for point: Vector2 in [Vector2(11.9,-1.7),Vector2(-11.8,-13.6),Vector2(11,-34)]:
+	for point: Vector2 in [Vector2(11.9,-1.7),Vector2(-11.8,-13.6)]:
 		await go(point)
+	check(game.state.relay_open(),"Muelle component enables the rail transfer")
+	if game.state.kg()==0:
+		game.state.bag[0] = 4
+	await go(Vector2(1.05,-9.6))
+	check(game.state.kg()==0 and game.state.mass_pending>0 and game.state.batch_port==1,"Walk-on railway relay accepts scrap without an action button")
+	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	await frames(5)
+	capture("06-relevo")
+	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	await go(Vector2(11,-34))
 	check(game.state.crew_parts()==4,"Every coastal route must be reachable and yield a part")
 	await go(Vector2(-4.3,-38.5))
 	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE

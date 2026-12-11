@@ -3,6 +3,8 @@ extends RefCounted
 const WIDTH := 14.2
 const SOUTH := 12.25
 const CRANE := Vector2(-4.3,-38.5)
+const RELAY := Vector2(1.05,-9.6)
+const RELAY_COMPONENT := 2
 # Point, territory, payout. First four carry the parts for the crane.
 const CACHES := [
 	[Vector2(-10.7,5.9),0,48],

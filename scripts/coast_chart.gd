@@ -1,5 +1,6 @@
 extends Control
 const Shore := preload("res://scripts/coast.gd")
+const Feed := preload("res://assets/ui/feed.svg")
 const Crane := preload("res://assets/ui/crane.svg")
 const Paper := Color("#d0c7a6")
 const Dark := Color("#314944")
@@ -38,6 +39,9 @@ func _draw() -> void:
 		draw_arc(pos,9,0,TAU,28,Dark,1.8,true)
 		var rhomb := PackedVector2Array([pos+Vector2(0,-5),pos+Vector2(5,0),pos+Vector2(0,5),pos+Vector2(-5,0)])
 		draw_colored_polygon(rhomb,Color("#92c9a7") if found else Rust)
+	var relay := xy(Shore.RELAY)
+	draw_rect(Rect2(relay-Vector2(11,11),Vector2(22,22)),Dark if yard.relay_open() else Rust)
+	draw_texture_rect(Feed,Rect2(relay-Vector2(8,8),Vector2(16,16)),false)
 	var goal := xy(Shore.CRANE)
 	draw_circle(goal,16,Dark if yard.crane else Rust)
 	draw_texture_rect(Crane,Rect2(goal-Vector2(12,12),Vector2(24,24)),false)

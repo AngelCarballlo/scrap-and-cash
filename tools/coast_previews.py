@@ -5,7 +5,7 @@ from PIL import Image, ImageChops
 
 source = Path(sys.argv[1])
 dest = Path(__file__).resolve().parents[1] / 'docs' / 'preview'
-for name in ['01-entrada','02-hallazgo','03-carta','04-grua','05-activa']:
+for name in ['01-entrada','02-hallazgo','03-carta','04-grua','05-activa','06-relevo']:
     im = Image.open(source / f'{name}.png').convert('RGB')
     assert im.size == (390, 844)
     im.save(dest / f'{name}.jpg', quality=89, optimize=True, subsampling=0)

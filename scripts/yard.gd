@@ -7,6 +7,8 @@ const Raids := preload("res://scripts/yard_raids.gd")
 
 const SCALE := Vector2(-2.8,8.0)
 const SHOP := Vector2(3.2,8.2)
+enum Port { NONE = -1, MAIN, RELAY, CRANE }
+
 const STASH := Vector2(-3.4,4.2)
 const INTRUDER := Vector2(2.6,6.6)
 const VISITOR := Vector2(3.9,5.25)
@@ -80,6 +82,7 @@ var position := HOME
 var mass_total := 0
 var day_mass := 0
 var mass_pending := 0
+var batch_port: int = Port.NONE
 var money_pending := 0
 var process_left := 0.0
 var jobs_done := 0
@@ -201,8 +204,18 @@ func crew_parts() -> int:
 			count += 1
 	return count
 
-func second_chute() -> bool:
-	return crane and near(COAST.CRANE)
+func relay_open() -> bool:
+	return zone >= 2 and bool(salvage & (1 << COAST.RELAY_COMPONENT))
+
+func _port_at(radius: float) -> int:
+	var radius_sq := radius*radius
+	if position.distance_squared_to(SCALE) <= radius_sq:
+		return Port.MAIN
+	if relay_open() and position.distance_squared_to(COAST.RELAY) <= radius_sq:
+		return Port.RELAY
+	if crane and position.distance_squared_to(COAST.CRANE) <= radius_sq:
+		return Port.CRANE
+	return Port.NONE
 
 func start_crane() -> bool:
 	if crane or zone != 3 or phase != "day" or tool < 3 or not near(COAST.CRANE) or crew_parts() != 4:
@@ -226,10 +239,12 @@ func tick(dt: float) -> void:
 			mass_total += mass_pending
 			day_mass += mass_pending
 			cash += earned
+			var origin := batch_port
 			mass_pending = 0
 			money_pending = 0
+			batch_port = Port.NONE
 			_refresh()
-			_emit("sold",earned)
+			_emit("sold",earned,origin)
 	if phase == "night":
 		var previous := night_clock
 		night_clock = minf(Raids.END_TIME,night_clock+dt)
@@ -340,21 +355,21 @@ func reset_work() -> void:
 
 func unload_if_ready() -> int:
 	# Leave room beside the machine to open maintenance without selling repair stock.
-	if position.distance_squared_to(SCALE) <= .92*.92 or (crane and position.distance_squared_to(COAST.CRANE) <= .92*.92):
-		return feed()
-	return 0
+	return feed(.92)
 
-func feed() -> int:
-	if phase != "day" or not (near(SCALE) or second_chute()) or mass_pending > 0:
+func feed(radius := REACH) -> int:
+	var port := _port_at(radius)
+	if phase != "day" or port == Port.NONE or mass_pending > 0:
 		return 0
 	var m := kg()
 	if m == 0:
 		return 0
 	mass_pending = m
-	money_pending = (_value(bag)*(100+6*belt+(25 if second_chute() else 0)+(Projects.SORTER_SALE_BONUS if projects["sorter"] else 0)))/100
+	batch_port = port
+	money_pending = (_value(bag)*(100+6*belt+(25 if port == Port.CRANE else 0)+(Projects.SORTER_SALE_BONUS if projects["sorter"] else 0)))/100
 	process_left = maxf(.72,float(m)/throughput())
 	bag.fill(0)
-	_emit("fed",m)
+	_emit("fed",m,port)
 	return m
 
 func close_shift() -> bool:
@@ -555,7 +570,7 @@ func snapshot() -> Dictionary:
 		"cash":cash,"zone":zone,"tool":tool,"pack":pack,"boots":boots,"belt":belt,"lights":lights,"fence":fence,"alarm":alarm,
 		"day":day,"phase":phase,"night":night_clock,"integrity":integrity,"attacked":attacked,"deterred":deterred,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
-		"money_pending":money_pending,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
+		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"efficiency":efficiency,"dog":dog,"workers":workers,"fortified":fortified,
 		"worker_clock":worker_clock,"visitor_done":visitor_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"music_muted":music_muted,
 	}
@@ -619,6 +634,13 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if data["mass_pending"] > 76 or data["day_mass"] > data["mass_total"] or (data["mass_pending"] == 0 and data["money_pending"] != 0):
 		return false
+	var saved_port: Variant = data.get("batch_port",Port.MAIN if data["mass_pending"] > 0 else Port.NONE)
+	if not _int(saved_port,Port.NONE,Port.CRANE) or (data["mass_pending"] == 0) != (saved_port == Port.NONE):
+		return false
+	if saved_port == Port.RELAY and (data["zone"] < 2 or not (int(saved_salvage) & (1 << COAST.RELAY_COMPONENT))):
+		return false
+	if saved_port == Port.CRANE and not saved_crane:
+		return false
 	var saved_projects: Variant = data.get("projects",{"sorter":false,"reinforce":false,"dispatch":false})
 	if not saved_projects is Dictionary or saved_projects.size() != Projects.IDS.size():
 		return false
@@ -680,6 +702,7 @@ func restore(data: Dictionary) -> bool:
 	mass_total = int(data["mass_total"])
 	day_mass = int(data["day_mass"])
 	mass_pending = int(data["mass_pending"])
+	batch_port = int(saved_port)
 	money_pending = int(data["money_pending"])
 	process_left = float(data["process_left"])
 	jobs_done = int(data["jobs_done"])

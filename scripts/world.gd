@@ -42,7 +42,8 @@ var crates: Array[Node3D] = []
 var lids: Array[MeshInstance3D] = []
 var sockets: Array[MeshInstance3D] = []
 var magnet: Node3D
-var batch_at_crane := false
+var relay_signal: MeshInstance3D
+var relay_hatch: MeshInstance3D
 var crate_glow: Array[MeshInstance3D] = []
 var mats: Dictionary = {}
 var loaded: Dictionary = {}
@@ -150,6 +151,7 @@ func _build(yard: Yard) -> void:
 	_terrain()
 	_landmarks()
 	_build_crane()
+	_build_relay()
 	for i in range(3):
 		var z := 3.04-9.5*i
 		_box(stage,Vector3(0,-.018,z),Vector3(28.6,.035,.29),"#a69b76")
@@ -412,7 +414,22 @@ func _repaint_press(root: Node) -> void:
 	for child in root.get_children():
 		_repaint_press(child)
 
-func _pad(pos: Vector2,col: String,kind: String) -> void:
+func _build_relay() -> void:
+	var p := Vector3(Shore.RELAY.x,0,Shore.RELAY.y)
+	var badge := _pad(Shore.RELAY,"#5d7164","feed")
+	stations.erase("feed")
+	stations["relay"] = badge
+	var by_track := p+Vector3(-1.07,0,.01)
+	_box(stage,by_track+Vector3(0,.15,0),Vector3(.80,.30,1.43),IRON)
+	_box(stage,by_track+Vector3(0,.41,0),Vector3(.68,.24,1.19),SAGE)
+	for z: float in [-.45,-.03,.41]:
+		_box(stage,by_track+Vector3(0,.57,z),Vector3(.71,.068,.075),ORANGE)
+	relay_hatch = _box(stage,by_track+Vector3(0,.61,0),Vector3(.61,.07,.87),"#485e54")
+	var narrow := p+Vector3(.85,0,-.52)
+	_box(stage,narrow+Vector3(0,.41,0),Vector3(.17,.82,.22),IRON)
+	relay_signal = _box(stage,narrow+Vector3(0,.84,0),Vector3(.27,.19,.24),ORANGE)
+
+func _pad(pos: Vector2,col: String,kind: String) -> Sprite3D:
 	_box(stage,Vector3(pos.x,.014,pos.y),Vector3(1.92,.025,1.29),col)
 	for x in [-.84,.84]:
 		_box(stage,Vector3(pos.x+x,.03,pos.y),Vector3(.05,.024,1.39),"#ffda82")
@@ -423,6 +440,7 @@ func _pad(pos: Vector2,col: String,kind: String) -> void:
 	badge.position = Vector3(pos.x,.65,pos.y+.42)
 	stage.add_child(badge)
 	stations[kind] = badge
+	return badge
 
 func _asset(id: String) -> Node3D:
 	if not loaded.has(id):
@@ -660,7 +678,9 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 				site_visuals[i].get_child(k).visible = registered > k
 	for key: String in stations:
 		var badge: Sprite3D = stations[key]
-		badge.visible = yard.phase == "day"
+		badge.visible = yard.phase == "day" and (key != "relay" or yard.relay_open())
+		if key == "relay":
+			badge.modulate = Color("#d0b686") if yard.mass_pending > 0 else Color("#bcf1d0")
 		if key == "press":
 			badge.texture = preload("res://assets/ui/feed.svg") if yard.kg() > 0 and not yard.mass_pending else preload("res://assets/ui/press.svg")
 		badge.modulate.a = 1.0 if yard.position.distance_to(Vector2(badge.position.x,badge.position.z-.42)) < 2.4 else .68
@@ -674,6 +694,9 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		sockets[i].material_override = _mat("#87cfac",true) if yard.salvage & (1 << i) else _mat("#605e53")
 	if yard.crane and not yard.reduced:
 		magnet.position.y = 2.83+sin(ticker*1.9)*.26
+	var relay_busy := yard.mass_pending > 0 and yard.batch_port == Yard.Port.RELAY
+	relay_hatch.rotation.x = -.50 if relay_busy and not yard.reduced else 0.0
+	relay_signal.material_override = _mat("#99ddb1",true) if yard.relay_open() and not relay_busy else _mat("#ad7545")
 	spotlight.visible = yard.lights
 	fence.visible = yard.fence
 	braces.visible = yard.get("fortified") == true
@@ -683,8 +706,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var at: Vector2 = yard.sites[selection]["at"]
 		aim.position = Vector3(at.x,.09,at.y)
 	if piston:
-		piston.position = piston_origin+Vector3(0,-(.12+.12*sin(ticker*18)) if yard.mass_pending > 0 and not batch_at_crane else 0,0)
-	if drum and yard.mass_pending > 0 and not batch_at_crane:
+		piston.position = piston_origin+Vector3(0,-(.12+.12*sin(ticker*18)) if yard.mass_pending > 0 and yard.batch_port == Yard.Port.MAIN else 0,0)
+	if drum and yard.mass_pending > 0 and yard.batch_port == Yard.Port.MAIN:
 		drum.rotation.x += dt*4.3
 	if ready_light:
 		ready_light.visible = yard.integrity >= 65 and flash <= 0
@@ -751,9 +774,11 @@ func event(yard: Yard) -> void:
 		arc.tween_property(part,"position",worker.position+Vector3(0,1.0,.08),.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		arc.tween_property(part,"scale",Vector3.ONE*.15,.18)
 		arc.chain().tween_callback(part.queue_free)
-	if yard.state_event == "fed":
-		batch_at_crane = yard.second_chute()
-	var deposit := magnet.position+Vector3(0,-.85,0) if batch_at_crane else machine.position+Vector3(.56,1.0,.22)
+	var deposit := machine.position+Vector3(.56,1.0,.22)
+	if yard.state_event in ["fed","sold"]:
+		match yard.event_part:
+			Yard.Port.RELAY: deposit = Vector3(Shore.RELAY.x-1.07,.75,Shore.RELAY.y)
+			Yard.Port.CRANE: deposit = magnet.position+Vector3(0,-.85,0)
 	if yard.state_event == "fed" and mover and not yard.reduced and mover.has_animation("drop"):
 		mover.play("drop",.06)
 		lock_anim = .42
