@@ -6,6 +6,8 @@ const Energy := preload("res://scripts/yard_energy.gd")
 const Raids := preload("res://scripts/yard_raids.gd")
 
 const SCALE := Vector2(-2.8,8.0)
+const INTAKE_HALF := Vector2(.64,.66)
+const SERVICE := SCALE+Vector2(1.38,.05)
 const SHOP := Vector2(3.2,8.2)
 enum Port { NONE = -1, MAIN, RELAY, CRANE }
 enum Intro { PICK, SELL, BOOTS, DONE }
@@ -26,6 +28,7 @@ const DRINK_ENERGY := 35
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
 const VERSION := 2
+const STRIKE_PLAYER := 1
 const MISSIONS_ENABLED := false
 const AREAS := ["Entrada","Taller","Muelle","Dársena"]
 const TOOLS := ["Manos","Palanca","Cizalla","Pinza hidráulica"]
@@ -228,15 +231,15 @@ func strike() -> bool:
 	if not can_strike():
 		return false
 	hit_cooldown = .28
-	_hit_raid(2 if baton else 1)
+	_hit_raid(2 if baton else 1,STRIKE_PLAYER)
 	return true
 
-func _hit_raid(amount: int) -> void:
+func _hit_raid(amount: int,source := -1) -> void:
 	if deterred or raid_hp <= 0:
 		return
 	raid_hp = maxi(0,raid_hp-amount)
 	deterred = raid_hp == 0
-	_emit("raid_hit",raid_hp)
+	_emit("raid_hit",raid_hp,source)
 
 func _defend_raid() -> void:
 	if not is_warning() or raid_hp <= 0:
@@ -281,8 +284,11 @@ func repair_gain(mode: String) -> int:
 	var gain := 38 if mode=="service" else 15
 	return mini(100-integrity,gain+(Projects.REINFORCE_REPAIR_BONUS if projects["reinforce"] else 0))
 
+func at_service() -> bool:
+	return position.distance_squared_to(SERVICE)<=.71*.71
+
 func can_repair(mode := "quick") -> bool:
-	if phase!="day" or energy<=0 or not near(SCALE) or integrity>=100:
+	if phase!="day" or energy<=0 or not at_service() or integrity>=100:
 		return false
 	if mode=="quick":
 		return repair_piece()>=0
@@ -368,7 +374,8 @@ func relay_open() -> bool:
 
 func _port_at(radius: float) -> int:
 	var radius_sq := radius*radius
-	if position.distance_squared_to(SCALE) <= radius_sq:
+	var intake_offset := (position-SCALE).abs()
+	if intake_offset.x<=INTAKE_HALF.x and intake_offset.y<=INTAKE_HALF.y:
 		return Port.MAIN
 	if relay_open() and position.distance_squared_to(COAST.RELAY) <= radius_sq:
 		return Port.RELAY

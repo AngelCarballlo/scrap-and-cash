@@ -33,6 +33,7 @@ func _initialize() -> void:
 	yard.position = yard.raid_position()
 	var starting_hp = yard.raid_hp
 	check(yard.strike() and yard.raid_hp==starting_hp-1 and not yard.strike(),"Melee deals one and debounces repeated taps")
+	check(yard.event_part==1,"Player strike is distinguishable from automatic defense for animation")
 	var hold = model.new()
 	check(hold.restore(yard.snapshot()) and hold.raid_hp==yard.raid_hp,"Mid-fight health survives a save")
 	yard.tick(.35)
@@ -65,5 +66,6 @@ func _initialize() -> void:
 	check(advanced.close_shift(),"Advanced gear does not hide the rest route")
 	advanced.tick(2.85)
 	check(advanced.raid_hp < advanced.raid_max_hp() or advanced.deterred,"Automatic trap/foam/turret affect enemy health late in the approach")
+	check(advanced.event_part!=1,"Automatic defenses never animate a player swing")
 	print("Vault/raid: cap, receivables, fair melee, payout, theft, save and staged defenses ", "PASS" if failures==0 else "FAIL")
 	quit(0 if failures==0 else 1)

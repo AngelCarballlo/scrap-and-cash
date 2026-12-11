@@ -20,6 +20,14 @@ func exercise() -> void:
 	var y = game.state
 	y.intro_step = y.Intro.DONE  # Established-yard fixture; tutorial premium is tested separately.
 	y.bag[0] = 4
+	y.integrity = 50
+	y.position = y.SCALE + Vector2(.76,.38)
+	game._process(.03)
+	check(y.kg()==4 and y.mass_pending==0,"Walking the angled route into maintenance cannot swallow tools or scrap")
+	y.position = y.SCALE + Vector2(1.38,.05)
+	check(game._context()=="repair" and y.can_repair(),"Distinct service bay authorizes repair without sale")
+	check(y.repair() and y.integrity==65 and y.kg()==3 and y.mass_pending==0,"Actual repair uses only the single material, not the whole sack")
+	y.bag[0] = 4
 	y.position = y.SCALE + Vector2(1.33,0)
 	game._process(.03)
 	check(y.kg()==4 and y.mass_pending==0,"Walking by the plate must keep cargo for repairs or orders")

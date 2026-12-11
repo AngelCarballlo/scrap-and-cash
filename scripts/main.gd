@@ -22,7 +22,7 @@ const RIGHT := Rect2(284,724,76,76)
 const GLYPHS := {
 	"cash":preload("res://assets/ui/cash.svg"), "bag":preload("res://assets/ui/bag.svg"),
 	"energy":preload("res://assets/ui/energy.svg"), "press":preload("res://assets/ui/press.svg"),
-	"feed":preload("res://assets/ui/feed.svg"), "shop":preload("res://assets/ui/shop.svg"),
+	"feed":preload("res://assets/ui/feed.svg"), "repair":preload("res://assets/ui/repair.svg"), "shop":preload("res://assets/ui/shop.svg"),
 	"jobs":preload("res://assets/ui/jobs.svg"), "visitor":preload("res://assets/ui/visitor.svg"),
 	"deter":preload("res://assets/ui/deter.svg"), "day":preload("res://assets/ui/day.svg"),
 	"night":preload("res://assets/ui/night.svg"), "options":preload("res://assets/ui/options.svg"),
@@ -53,7 +53,9 @@ var action_panel: Panel
 var status_panel: Panel
 var status_label: Label
 var raid_arrow: TextureRect
+var stick_track: Panel
 var stick_thumb: Panel
+var control_spread := 0.0
 var top: Control
 var bottom: Control
 var thumbs: Dictionary = {}
@@ -124,8 +126,17 @@ func _fit() -> void:
 			var left := maxf(0,safe.position.x*size.x/screen.x)
 			var right := maxf(0,(screen.x-safe.end.x)*size.x/screen.x)
 			center += (left-right)*.5
-	top.position = Vector2(center-195,maxf(26,safe_top+8))
+	var wide := size.x>=680
+	var hud_scale := 1.36 if wide else 1.0
+	top.position = Vector2(center-195*hud_scale,maxf(26,safe_top+8))
+	top.scale = Vector2.ONE*hud_scale
 	bottom.position = Vector2(center-195,size.y-844-maxf(0.0,safe_bottom-16.0))
+	control_spread = maxf(0.0,(size.x-520)*.5)
+	var control_scale := 1.27 if wide else 1.0
+	stick_track.position = Vector2(41-control_spread,716)
+	stick_track.scale = Vector2.ONE*control_scale
+	action_panel.position = RIGHT.position+Vector2(control_spread,0)
+	action_panel.scale = Vector2.ONE*control_scale
 	if is_instance_valid(overlay):
 		overlay.size = size
 		overlay.get_node("Shade").size = size
@@ -159,9 +170,11 @@ func _build_hud() -> void:
 	status_label = _label(status_panel,"",Rect2(31,0,184,30),14,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	raid_arrow = _icon(status_panel,GLYPHS["arrow"],Rect2(12,6,18,18))
 	raid_arrow.pivot_offset = Vector2(9,9)
-	_panel(bottom,Rect2(41,716,94,94),Color("#283c326e"),Color("#fff4d882"),47)
+	stick_track = _panel(bottom,Rect2(41,716,94,94),Color("#283c326e"),Color("#fff4d882"),47)
+	stick_track.pivot_offset = Vector2(47,47)
 	stick_thumb = _panel(bottom,Rect2(STICK-Vector2(20,20),Vector2(40,40)),Color("#e1e6be91"),Color("#fff4d8cb"),20)
 	action_panel = _panel(bottom,RIGHT,YELLOW,Color("#fff4d8ca"),24)
+	action_panel.pivot_offset = RIGHT.size*.5
 	action_icon = _icon(action_panel,null,Rect2(19,19,38,38))
 	deter_copy = _label(action_panel,"Golpear",Rect2(3,53,70,19),11,DARK,true,HORIZONTAL_ALIGNMENT_CENTER)
 
@@ -303,11 +316,12 @@ func _hud() -> void:
 	action_panel.visible = GLYPHS.has(context)
 	action_icon.texture = GLYPHS.get(context)
 	action_icon.modulate = DARK
-	action_icon.position.y = 11 if context=="hit" else 19
-	deter_copy.visible = context=="hit"
+	action_icon.position.y = 11 if context in ["hit","repair"] else 19
+	deter_copy.text = "Reparar" if context=="repair" else ("Golpear" if state.can_strike() else "Recarga")
+	deter_copy.visible = context in ["hit","repair"]
 	var style := action_panel.get_theme_stylebox("panel") as StyleBoxFlat
-	style.bg_color = ALARM if context=="hit" else YELLOW
-	stick_thumb.position = STICK-Vector2(20,20)+movement*27
+	style.bg_color = (ALARM if state.can_strike() else Color("#bc8d76")) if context=="hit" else YELLOW
+	stick_thumb.position = STICK-Vector2(20+control_spread,20)+movement*27
 
 func _hud_gate() -> void:
 	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and state.at_gate()
@@ -315,7 +329,7 @@ func _hud_gate() -> void:
 		return
 	var edge: Vector2 = world.cam.unproject_position(Vector3(state.position.x,.5,state.gate_z()))
 	var left := clampf(edge.x-177,18,maxf(18,size.x-372))
-	var top_y := clampf(edge.y-156,top.position.y+158,maxf(top.position.y+158,size.y-254))
+	var top_y := clampf(edge.y-156,top.position.y+158*top.scale.y,maxf(top.position.y+158*top.scale.y,size.y-254))
 	gate_card.position = Vector2(left,top_y)
 	gate_name.text = Yard.AREAS[state.zone+1]
 	gate_cost.text = "$"+_num(state.price("zone"))
@@ -388,7 +402,7 @@ func _update_intro_target() -> void:
 			return # The batch is already in; no collecting or unloading action is possible here.
 		target = Yard.SCALE if site<0 else state.sites[site]["at"]
 	var screen_at: Vector2 = world.cam.unproject_position(Vector3(target.x,.3,target.y))
-	var bounded := Vector2(clampf(screen_at.x,22.0,size.x-24.0),clampf(screen_at.y,top.position.y+157.0,size.y-135.0))
+	var bounded := Vector2(clampf(screen_at.x,22.0,size.x-24.0),clampf(screen_at.y,top.position.y+157.0*top.scale.y,size.y-135.0))
 	intro_pointer.position = bounded-Vector2(13,25)
 	intro_pointer.rotation = (screen_at-bounded).angle()+PI*.5 if bounded.distance_squared_to(screen_at)>9 else PI
 	intro_pointer.visible = true
@@ -404,8 +418,8 @@ func _context() -> String:
 		return "safe"
 	if state.near(Shore.CRANE) and state.zone==3:
 		return "" if state.crane else "crane"
-	if state.near(Yard.SCALE):
-		return "press"
+	if state.at_service():
+		return "repair"
 	if state.near(Yard.SHOP):
 		return "shop"
 	if state.near(Yard.STASH):
@@ -439,11 +453,11 @@ func _input(e: InputEvent) -> void:
 
 func _begin_touch(at: Vector2,finger: int) -> void:
 	var local := at-bottom.position
-	if Rect2(10,700,160,130).has_point(local) and move_finger==-2:
+	if Rect2(10-control_spread,700,160,130).has_point(local) and move_finger==-2:
 		move_finger = finger
 		joystick_from = at
 		get_viewport().set_input_as_handled()
-	elif RIGHT.has_point(local) and action_panel.visible and action_finger==-2:
+	elif action_panel.get_global_rect().has_point(at) and action_panel.visible and action_finger==-2:
 		action_finger = finger
 		_start_action()
 		get_viewport().set_input_as_handled()
@@ -466,7 +480,7 @@ func _start_action() -> void:
 		"crane":
 			if not state.start_crane():
 				chart()
-		"press": machine_menu()
+		"repair": machine_menu()
 		"drink": vending_menu()
 		"safe": vault_menu()
 		"shop": shop()

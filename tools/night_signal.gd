@@ -5,7 +5,8 @@ const SAVE := "user://night-signal-proof.json"
 func exercise() -> void:
 	out = OS.get_cmdline_user_args()[0] if not OS.get_cmdline_user_args().is_empty() else "/tmp/scrap-night"
 	DirAccess.make_dir_recursive_absolute(out)
-	root.size = Vector2i(390,844)
+	var wide := OS.get_cmdline_user_args().has("wide")
+	root.size = Vector2i(844,390) if wide else Vector2i(390,844)
 	game = (load("res://main.tscn") as PackedScene).instantiate()
 	for tail in ["",".tmp",".bak",".bak.tmp"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE+tail))
@@ -23,22 +24,31 @@ func exercise() -> void:
 	if y.phase=="day":
 		await _advance_until(.0,true)
 	check(y.phase=="night","Approaching the bed with touch starts the night")
-	await _advance_until(1.17)
-	y.position = y.raid_position()
-	await frames(3)
+	# Walk from the bed into the thief's route instead of placing the player in striking range.
+	await go(Vector2(1.45,7.86))
+	for i in range(150):
+		if y.can_strike():
+			break
+		await process_frame
+	check(y.can_strike(),"The player can steer from the bed into reach before the deadline")
 	check(game.status_label.text.contains("$66 en juego"),"The warning quotes the actual $66 at risk")
 	check(_lamp_is("#ffb45c"),"The threatened safe has its own amber lamp")
 	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	await frames(1)
 	capture("01-en-juego")
-	await mouse(ACTION)
+	await mouse(game.action_panel.get_global_rect().get_center())
 	check(y.raid_hp==1,"Actual action tap fends off the intruder")
-	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	for i in range(13):
-		await process_frame
-	y.position = y.raid_position()
+	check(game.world.mover.current_animation=="ward_off" and game.world.mover.get_animation("ward_off").get_track_count()==3,"A valid player hit plays the actual procedural swing on three joints")
+	check(not game.world.strike_ring.visible and game.deter_copy.text=="Recarga","Cooldown suppresses the ready ring and action appearance")
 	await frames(1)
-	await mouse(ACTION)
+	capture("01b-golpe")
+	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	for i in range(30):
+		if y.can_strike():
+			break
+		await process_frame
+	await frames(1)
+	await mouse(game.action_panel.get_global_rect().get_center())
 	check(y.deterred and _lamp_is("#a5e5ad"),"A second tap saves the cash and makes the lamp green immediately")
 	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	await frames(1)

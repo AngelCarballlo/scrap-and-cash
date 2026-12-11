@@ -48,6 +48,8 @@ var worker_baton: Node3D
 var enemy_health: Sprite3D
 var worker_health: Sprite3D
 var raid_hit_left := 0.0
+var swing_left := 0.0
+var strike_ring: Node3D
 var theft_left := 0.0
 var rest_light: MeshInstance3D
 var vendor_body: Node3D
@@ -144,6 +146,12 @@ func setup(yard: Yard) -> void:
 	stage.add_child(worker)
 	worker.scale = Vector3.ONE*1.14
 	mover = worker.find_child("AnimationPlayer",true,false) as AnimationPlayer
+	_add_swing()
+	strike_ring = Node3D.new()
+	stage.add_child(strike_ring)
+	_torus(strike_ring,Vector3.ZERO,.40,.48,"#ebb470")
+	strike_ring.get_child(0).scale.y = .12
+	strike_ring.hide()
 	_setup_anim(mover)
 	socket = worker.find_child("carry_socket",true,false) as Node3D
 	if not socket:
@@ -232,7 +240,18 @@ func _build(yard: Yard) -> void:
 	alarm_light = machine.find_child("status_alarm",true,false) as Node3D
 	if piston:
 		piston_origin = piston.position
-	_pad(Yard.SCALE, "#87694b", "press")
+	# Gold intake and teal service mat are distinct, with a walkable seam between them.
+	_pad(Yard.SCALE, "#87694b", "press",Yard.INTAKE_HALF*2.0)
+	_pad(Yard.SERVICE,"#52776f","repair",Vector2(.94,1.29),"#a7d6ba")
+	var plate := Label3D.new()
+	plate.text = "SERVICIO"
+	plate.position = Vector3(Yard.SERVICE.x,.026,Yard.SERVICE.y+.41)
+	plate.rotation.x = -PI*.5
+	plate.font_size = 34
+	plate.pixel_size = .0032
+	plate.modulate = Color("#d6edca")
+	plate.outline_size = 0
+	stage.add_child(plate)
 	_pad(Yard.SHOP, "#556e63", "shop")
 	_pad(Yard.STASH, "#687e7d", "jobs")
 	spotlight = _asset("yard-floodlight")
@@ -630,10 +649,11 @@ func _paint_bar(bar: Sprite3D,life: float,hit := false) -> void:
 	else:
 		bar.texture = ImageTexture.create_from_image(picture)
 
-func _pad(pos: Vector2,col: String,kind: String) -> Sprite3D:
-	_box(stage,Vector3(pos.x,.014,pos.y),Vector3(1.92,.025,1.29),col)
-	for x in [-.84,.84]:
-		_box(stage,Vector3(pos.x+x,.03,pos.y),Vector3(.05,.024,1.39),"#ffda82")
+func _pad(pos: Vector2,col: String,kind: String,footprint := Vector2(1.92,1.29),edge := "#ffda82") -> Sprite3D:
+	_box(stage,Vector3(pos.x,.014,pos.y),Vector3(footprint.x,.025,footprint.y),col)
+	for side: float in [-1,1]:
+		var x := side*(footprint.x*.5-.07)
+		_box(stage,Vector3(pos.x+x,.03,pos.y),Vector3(.05,.024,footprint.y),edge)
 	var badge := Sprite3D.new()
 	badge.texture = load("res://assets/ui/"+kind+".svg")
 	badge.pixel_size = .012
@@ -823,6 +843,33 @@ func _boulder(at: Vector3,factor: float,hex: String) -> void:
 	b.position = at
 	b.scale = Vector3(factor*1.8,factor*.8,factor)
 
+func _add_swing() -> void:
+	if not mover or not mover.has_animation("idle"):
+		return
+	var clip := Animation.new()
+	clip.length = .26
+	var idle := mover.get_animation("idle")
+	var poses := {
+		"Body":[Vector3(0,-18,-5),Vector3(10,18,4)],
+		"Shoulder_R":[Vector3(-32,-26,20),Vector3(-106,12,-4)],
+		"Elbow_R":[Vector3(-71,0,0),Vector3(-9,0,0)]
+	}
+	for i in range(idle.get_track_count()):
+		var path := idle.track_get_path(i)
+		var joint := str(path).get_file()
+		if not poses.has(joint) or idle.track_get_type(i)!=Animation.TYPE_ROTATION_3D:
+			continue
+		var track := clip.add_track(Animation.TYPE_ROTATION_3D)
+		clip.track_set_path(track,path)
+		var rest: Quaternion = idle.track_get_key_value(i,0)
+		var wind: Vector3 = poses[joint][0]
+		var reach: Vector3 = poses[joint][1]
+		clip.rotation_track_insert_key(track,0,rest)
+		clip.rotation_track_insert_key(track,.04,rest*Quaternion.from_euler(wind*PI/180.0))
+		clip.rotation_track_insert_key(track,.095,rest*Quaternion.from_euler(reach*PI/180.0))
+		clip.rotation_track_insert_key(track,.26,rest)
+	mover.get_animation_library("").add_animation("ward_off",clip)
+
 func _setup_anim(player: AnimationPlayer) -> void:
 	if not player:
 		return
@@ -851,12 +898,14 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	withdraw_fx = maxf(0,withdraw_fx-dt)
 	flash = maxf(0,flash-dt)
 	worker.position = Vector3(yard.position.x,.03,yard.position.y)
-	if movement.length_squared() > .001:
+	swing_left = maxf(0,swing_left-dt)
+	if movement.length_squared() > .001 and swing_left<=0.0:
 		worker.rotation.y = lerp_angle(worker.rotation.y,atan2(movement.x,movement.y),minf(1,dt*19))
 	var shifted := last_position.distance_squared_to(yard.position) > .000009
 	last_position = yard.position
 	if mover:
-		var action := ("carry" if shifted else "carry_idle") if yard.kg() != 0 else ("walk" if shifted else "idle")
+		var travel_pose := ("carry" if shifted else "carry_idle") if yard.kg()!=0 else ("walk" if shifted else "idle")
+		var action := "ward_off" if swing_left>0.0 and not yard.reduced else travel_pose
 		if action != anim and mover.has_animation(action):
 			anim = action
 			mover.play(action,.09)
@@ -864,7 +913,10 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if last_cargo != cargo_hash:
 		last_cargo = cargo_hash
 		_sync_cargo(yard)
-	var focus := Vector3(yard.position.x*.88-.66,0,yard.position.y-3.68)
+	var wide := size.x>size.y
+	cam.size = 13.4 if wide else 17.4
+	var forward := 2.8 if wide else 3.68
+	var focus := Vector3(yard.position.x*.88-.66,0,yard.position.y-forward)
 	var offset := Vector3(3.7,11.25,12.7)
 	cam.position = cam.position.lerp(focus+offset,1.0-exp(-dt*12.0)) if cam.position.length()>.1 else focus+offset
 	cam.look_at(cam.position-offset,Vector3.UP)
@@ -885,7 +937,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 			"relay": badge.visible = yard.phase=="day" and yard.relay_open()
 			"drink": badge.visible = yard.phase=="day" and not yard.near_vending()
 			"bed": badge.visible = yard.phase=="day" and yard.energy>0 and not yard.at_bed()
-			"press": badge.visible = yard.phase=="day" and yard.kg()>0 and not adjacent and yard.mass_pending==0
+			"press": badge.visible = yard.phase=="day" and yard.kg()>0 and yard.position.distance_to(Yard.SCALE)>.63 and yard.mass_pending==0
+			"repair": badge.visible = yard.phase=="day" and yard.integrity<100 and not yard.at_service()
 			_: badge.visible = yard.phase=="day" and not adjacent
 		if key == "relay":
 			badge.modulate = Color("#d0b686") if yard.mass_pending > 0 else Color("#bcf1d0")
@@ -966,6 +1019,7 @@ func _night(yard: Yard,dt: float) -> void:
 	env.ambient_light_energy = lerpf(env.ambient_light_energy,.37 if active else .40,minf(1,dt*5.0))
 	lamp.visible = active and yard.lights
 	thief.visible = active and not yard.deterred and not yard.raid_current().is_empty() and yard.night_clock >= maxf(0.0,yard.warn_after()-.90) and yard.raid_hp > 0
+	strike_ring.visible = thief.visible and yard.can_strike()
 	enemy_health.visible = thief.visible
 	worker_health.visible = active and (thief.visible or yard.player_hp < 3)
 	if worker_health.visible:
@@ -980,6 +1034,7 @@ func _night(yard: Yard,dt: float) -> void:
 		thief.scale = Vector3.ONE*(.90 if kind == "runner" else (1.14 if kind == "sapper" else .99))
 		_tint_thief(thief,"#605d83" if kind=="runner" else ("#903e57" if kind=="sapper" else "#414253"))
 	var at: Vector2 = yard.raid_position()
+	strike_ring.position = Vector3(at.x,.028,at.y)
 	var old := thief.position
 	thief.position = Vector3(at.x,.04,at.y)
 	var drift := thief.position-old
@@ -1180,6 +1235,10 @@ func event(yard: Yard) -> void:
 		"sold": _sell_batch(yard.event_part,yard)
 		"raid_hit":
 			raid_hit_left = .20
+			if yard.event_part==Yard.STRIKE_PLAYER and not yard.reduced:
+				var target := yard.raid_position()-yard.position
+				worker.rotation.y = atan2(target.x,target.y)
+				swing_left = .26
 			_fight_spark(thief.position+Vector3(0,.85,0),yard.reduced)
 		"player_hit","hurt":
 			_fight_spark(worker.position+Vector3(0,.76,0),yard.reduced)

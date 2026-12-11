@@ -58,7 +58,7 @@ func exercise() -> void:
 	var compromised: float = before.throughput()
 	var small := find_resource(before,0)
 	go(before,before.sites[small]["at"]);work_once(before,small)
-	go(before,before.SCALE);check(before.repair() and before.throughput() > compromised, "common local scrap repairs and improves day throughput")
+	go(before,before.SERVICE);check(before.repair() and before.throughput() > compromised, "common local scrap repairs and improves day throughput")
 	var direct = model.new()
 	direct.restore(saved)
 	direct.close_shift();direct.tick(1.05)
@@ -117,7 +117,7 @@ func fail(why: String) -> void:
 func go(y, at: Vector2) -> void:
 	for i in range(500):
 		var difference: Vector2 = at - y.position
-		if difference.length() <= .84:
+		if difference.length() <= (.28 if at in [y.SCALE,y.SERVICE,y.REST] else .84):
 			return
 		var dt: float = minf(.12,difference.length()/y.speed())
 		y.walk(difference.normalized(),dt)

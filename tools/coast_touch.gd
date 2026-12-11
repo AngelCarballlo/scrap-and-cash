@@ -35,7 +35,8 @@ func mouse(at: Vector2) -> void:
 		await frames(1)
 
 func go(at: Vector2) -> void:
-	touch(STICK,4,true)
+	var thumb: Vector2 = game.stick_track.get_global_rect().get_center()
+	touch(thumb,4,true)
 	for j in range(600):
 		var d: Vector2 = at-game.state.position
 		if d.length() < .29:
@@ -46,14 +47,14 @@ func go(at: Vector2) -> void:
 		var dir := d.normalized()
 		var drag := InputEventScreenDrag.new()
 		drag.index = 4
-		drag.position = STICK+Vector2(dir.dot(right),dir.dot(down))*48
+		drag.position = thumb+Vector2(dir.dot(right),dir.dot(down))*48
 		root.push_input(drag,true)
 		await process_frame
 		if taking and j%5==0:
 			await RenderingServer.frame_post_draw
 			capture("walk/%03d" % frame_index)
 			frame_index += 1
-	touch(STICK,4,false)
+	touch(thumb,4,false)
 	await frames(1)
 	check(game.state.position.distance_to(at)<.42,"Routed movement could not reach "+str(at))
 

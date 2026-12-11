@@ -31,5 +31,16 @@ func exercise() -> void:
 			quit(1)
 			return
 		game._close()
+	game.size = Vector2(1580,844)
+	await process_frame
+	if game.world.viewport.size != Vector2i(1580,844) or game.get("stick_track")==null:
+		printerr("Landscape must fill the display and provide actual separated controls")
+		quit(1)
+		return
+	var origin: float = game.global_position.x
+	if game.stick_track.get_global_rect().get_center().x-origin>250 or game.action_panel.get_global_rect().get_center().x-origin<1330:
+		printerr("Landscape left/right controls must remain reachable by their respective thumbs")
+		quit(1)
+		return
 	print("Layout: edge-to-edge 3D at three aspect ratios, anchored HUD, visible warehouse parts PASS")
 	quit()

@@ -33,6 +33,7 @@ func _initialize() -> void:
 	var resumed = model.new()
 	check(resumed.restore(yard.snapshot()) and resumed.wear_kg==1,"Partial wear survives restart")
 	yard.integrity=48
+	yard.position = yard.SERVICE
 	yard.warehouse[0]=1
 	yard.warehouse[1]=1
 	yard.warehouse[2]=1
