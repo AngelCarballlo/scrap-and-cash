@@ -63,6 +63,7 @@ var movement := Vector2.ZERO
 var joystick_from := Vector2.ZERO
 var move_finger := -2
 var action_finger := -2
+var repair_press := false
 var seen := 0
 var saving_timer := 0.0
 var good_save := true
@@ -437,15 +438,21 @@ func _input(e: InputEvent) -> void:
 		if e.pressed:
 			_begin_touch(at,e.index)
 		else:
-			_end_touch(e.index)
+			_end_touch(e.index,at,e.canceled)
 	elif e is InputEventScreenDrag and e.index == move_finger:
 		_steer(e.position)
 		get_viewport().set_input_as_handled()
-	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and move_finger < 0 and action_finger < 0:
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		# Web and mobile can emit an emulated mouse event before the physical touch.
+		if e.device == InputEvent.DEVICE_ID_EMULATION and _context()=="repair" and action_panel.get_global_rect().has_point(e.position):
+			get_viewport().set_input_as_handled()
+			return
+		if move_finger >= 0 or action_finger >= 0:
+			return
 		if e.pressed:
 			_begin_touch(e.position,-1)
 		else:
-			_end_touch(-1)
+			_end_touch(-1,e.position)
 	elif e is InputEventMouseMotion and move_finger == -1:
 		_steer(e.position)
 	elif e is InputEventKey and e.physical_keycode==KEY_SPACE and e.pressed and not e.echo:
@@ -459,17 +466,23 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 		get_viewport().set_input_as_handled()
 	elif action_panel.get_global_rect().has_point(at) and action_panel.visible and action_finger==-2:
 		action_finger = finger
-		_start_action()
+		repair_press = _context()=="repair"
+		if not repair_press:
+			_start_action()
 		get_viewport().set_input_as_handled()
 
-func _end_touch(finger: int) -> void:
+func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 	if finger == move_finger:
 		move_finger = -2
 		movement = Vector2.ZERO
 		get_viewport().set_input_as_handled()
 	if finger == action_finger:
 		action_finger = -2
+		var open_repair := repair_press and not canceled and action_panel.get_global_rect().has_point(at) and _context()=="repair"
+		repair_press = false
 		get_viewport().set_input_as_handled()
+		if open_repair:
+			_start_action()
 
 func _steer(at: Vector2) -> void:
 	var direction := (at-joystick_from)/39.0
@@ -569,9 +582,10 @@ func _sheet(name_: String,title: String,kicker: String) -> Control:
 	overlay.add_child(card)
 	_fit()
 	_panel(card,Rect2(14,101,362,706),COLOR,LINE,13)
-	_label(card,title,Rect2(30,119,330,43),29)
+	_label(card,title,Rect2(30,119,250 if name_=="machine" else 330,43),29)
 	_label(card,kicker,Rect2(31,164,330,32),14,MUTED,false)
-	_button(card,"Cerrar",Rect2(29,745,332,45),_close,false,16)
+	var close_rect := Rect2(279,118,81,44) if name_=="machine" else Rect2(29,745,332,45)
+	_button(card,"Cerrar",close_rect,_close,false,16)
 	return card
 
 func _close() -> void:
@@ -582,6 +596,7 @@ func _close() -> void:
 		overlay = null
 	move_finger = -2
 	action_finger = -2
+	repair_press = false
 	movement = Vector2.ZERO
 	state.reset_work()
 
