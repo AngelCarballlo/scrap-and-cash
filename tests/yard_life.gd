@@ -26,7 +26,11 @@ func _initialize() -> void:
 	var count: int = y.bag[1]
 	for i in range(14):
 		if y.work(1,.1): break
-	check(y.energy==0 and y.bag[1]==count+1,"fatigue can't soft lock recovery")
+	check(y.energy==0 and y.bag[1]==count,"Fatigue blocks work until recovery")
+	y.position = y.REST
+	check(y.close_shift(),"A drained player can always sleep")
+	y.tick(10)
+	check(y.energy==100,"Sleep resets energy for free")
 	y.position = y.SHOP
 	y.day = 4
 	y.zone = 1
@@ -39,24 +43,30 @@ func _initialize() -> void:
 	y.position = y.VISITOR
 	y.bag[1] = 2
 	y.bag[4] = 1
-	check(y.visitor_available() and y.visitor_ready() and y.complete_visitor(),"surprise visitor mission can be completed in the world")
-	check(y.cash==old_cash+y.VISITOR_REWARD and not y.complete_visitor(),"mission only pays once")
-	y.position = y.SCALE
+	check(not y.visitor_available() and not y.complete_visitor() and y.cash==old_cash,"Visitor missions are paused without taking stock or paying a reward")
+	y.visitor_done = true # Preserve this historical flag for players who had completed it.
+	y.position = y.REST
 	y.day_mass = y.close_quota()
 	y.mass_total = y.day_mass
 	check(y.close_shift(),"deliberate closure enters the evening")
 	check(y.wave_cursor==0 and y.raid_schedule.size()==3,"day four has three distinct scheduled attackers")
 	check(y.raid_label() != "" and y.raid_anchor().x != 0,"the upcoming attacker has a readable lane")
 	y.tick(y.warn_after()+.02)
-	y.position = y.raid_anchor()
-	check(y.deter() and not y.deter(),"one arrival can be deterred once, not every attacker")
+	var saved_cash: int = y.cash
+	for i in range(4):
+		if y.deterred:
+			break
+		y.position = y.raid_position()
+		y.strike()
+		y.tick(.30)
+	check(y.deterred and not y.strike(),"Fighting stops one arrival, not every attacker")
 	var first_hit: float = y.threat_at()
 	y.tick(first_hit-y.night_clock+.02)
-	check(y.integrity == 100 and y.wave_cursor==1,"deterred first arrival causes no damage and next arrival is active")
+	check(y.cash==saved_cash and y.wave_cursor==1,"Deterred first arrival leaves vault intact and next arrival is active")
 	var restored = model.new()
 	check(restored.restore(y.snapshot()) and restored.wave_cursor==1 and restored.dog and restored.workers==1 and restored.visitor_done,"night and shop state resume without replaying first result")
 	restored.tick(20.0)
-	check(restored.phase=="day" and restored.day==5 and restored.energy==100 and restored.integrity>=35 and restored.integrity<100 and restored.cash==y.cash,"ignored later attacks impair machine, preserve money, and next day refills energy")
+	check(restored.phase=="day" and restored.day==5 and restored.energy==100 and restored.integrity==100 and restored.cash<y.cash and restored.night_theft>0,"later attacks steal cash while dawn refills energy")
 	var legacy: Dictionary = y.snapshot()
 	for key in ["energy","efficiency","fortified","dog","workers","worker_clock","visitor_done","wave_cursor"]: legacy.erase(key)
 	var from_old = model.new()

@@ -4,17 +4,25 @@
 
 Empiezas con un saco y una prensa junto al agua. Sigue las vías, recoge chatarra al pasar y reinvierte cada tanda en herramientas que alcanzan más, sacan más piezas y permiten llevar más carga.
 
-**La dársena** abre el mapa hacia los lados y hasta el fondo del astillero. Hay 23 tipos de material, 76 depósitos, 16 pedidos y ocho alijos en cuatro zonas. El mapa marca el objetivo: devolverle la corriente a la grúa. Cuatro alijos guardan sus componentes; los demás recompensan el desvío sin ser obligatorios. El del Muelle enciende su plataforma ferroviaria: [vende allí](docs/preview/06-relevo.jpg) con el mismo precio y la misma prensa, sin caminar hasta la Entrada. Al volver a ponerla en marcha, la grúa sirve de otro punto de venta y paga un 25 % más, además de las mejoras de planta.
+**La dársena** abre el mapa hacia los lados y hasta el fondo del astillero. Hay 23 tipos de material, 76 depósitos y ocho alijos en cuatro zonas. El mapa marca el objetivo: devolverle la corriente a la grúa. Cuatro alijos guardan sus componentes; los demás recompensan el desvío sin ser obligatorios. El del Muelle enciende su plataforma ferroviaria: [vende allí](docs/preview/06-relevo.jpg) con el mismo precio y la misma prensa, sin caminar hasta la Entrada. Al volver a ponerla en marcha, la grúa sirve de otro punto de venta y paga un 25 % más, además de las mejoras de planta.
 
-Entra en la placa de la prensa con el saco cargado y se descarga automáticamente. De día puedes ampliar el equipo, contratar ayudantes, adoptar un perro y despachar encargos con imágenes de lo que te piden. Por la noche, protege la máquina o invierte en defensas. Puedes cerrar un turno cuando hayas procesado su cuota; el daño no borra el equipo ni el dinero.
+Entra en la placa de la prensa con el saco cargado y se descarga automáticamente. De día puedes ampliar el equipo, contratar ayudantes, adoptar un perro y guardar material en el almacén. La caja fuerte está al lado de la prensa. Empieza con un tope de $1.200 y crece al abrir zonas; los cobros que no caben quedan pendientes. Por la noche los ladrones van a la caja y se llevan parte del efectivo si llegan. Empiezas defendiendo a puñetazos y más adelante puedes colocar trampas, una bomba de espuma y una torreta. Las misiones y encargos están en pausa; las zonas se abren procesando chatarra.
 
 ### Primer turno
 
-La guía breve te lleva de la primera recogida a un cobro real y a las botas de $500. La tienda solo ofrece las botas hasta que te las equipas (+29 % de velocidad); las primeras ventas incluyen una prima que termina al llegar a la meta. Las pilas no reaparecen al vender: se reponen parcialmente al amanecer. Si te quedas sin energía, aparece **Cerrar turno** incluso lejos de la prensa. La primera noche anuncia al intruso y el amanecer muestra si la prensa sufrió daños.
+La guía breve te lleva de la primera recogida a un cobro real y a las botas de $500. La tienda solo ofrece las botas hasta que te las equipas (+29 % de velocidad); las primeras ventas incluyen una prima que termina al llegar a la meta. Las pilas no reaparecen al vender: se reponen parcialmente al amanecer. Si te quedas sin energía, la guía del primer turno señala el cobertizo. Entra hasta la cama para cerrar el turno, sin botón. A cero de energía puedes caminar, pero no recoger ni trabajar. Al abrir el Taller y llegar al tercer turno puedes comprar una expendedora por $650; cada bebida cuesta $45 y recupera hasta 35 de energía. La primera noche anuncia al intruso y el amanecer muestra si se llevaron dinero.
 
 <img src="docs/preview/07-primer-turno.jpg" width="760" alt="Primer turno real: guía de recogida, recibo de cobro, tienda de botas y alerta del intruso.">
 
 Las ventas se cobran una vez terminada la tanda: ves las piezas entrar, el importe pendiente y el recibo al cobrar. Música y efectos se ajustan por separado.
+
+### Abrir, mantener y defender
+
+- **Vallas:** acércate al límite de una zona para ver el precio y sus requisitos. Paga en ese punto, no en la tienda.
+- **Prensa:** solo se desgasta al procesar material, un punto por cada 18 kg. Arréglala rápido con una pieza común o haz una revisión con cable y tubo; admite piezas del almacén.
+- **Caja fuerte:** el dinero visible es el que cabe en la caja. Si se llena, el resto del cobro entra cuando quede sitio. Puñetazos al principio; porra, trampas, bomba de espuma y torreta se desbloquean más adelante.
+
+<img src="docs/preview/08-turno-y-defensa.jpg" width="760" alt="Capturas reales del cobertizo, la compra en la valla, las dos reparaciones y la pelea nocturna.">
 
 ## En la dársena
 
@@ -43,6 +51,7 @@ GDScript, 3D original y guardado JSON local. Cinco pistas originales se funden a
 
 Prueba gráfica y capturas:
 
+    godot --path . --audio-driver Dummy --fixed-fps 30 -s tools/defense_touch.gd -- /tmp/scrap-defense
     godot --path . --audio-driver Dummy --fixed-fps 30 -s tools/intro_touch.gd -- /tmp/scrap-first-shift
     godot --path . --audio-driver Dummy --fixed-fps 30 -s tools/coast_touch.gd -- /tmp/yard-coast-shots
     godot --path . --audio-driver Dummy -s tools/coast_cover.gd

@@ -45,7 +45,7 @@ func exercise() -> void:
 	check(y.lights and y.defense_rating() > 0, "early cash can legitimately buy the first defense")
 	while not y.can_close():
 		trip(y)
-	go(y,y.SCALE)
+	go(y,y.REST)
 	var saved: Dictionary = y.snapshot()
 	var before = model.new()
 	check(before.restore(saved), "valid yard snapshot loads")
@@ -53,19 +53,23 @@ func exercise() -> void:
 	var bank: int = before.cash
 	var old_tool: int = before.tool
 	before.tick(20.0)
-	check(before.day == 2 and before.integrity < 100 and before.integrity >= 35 and before.cash == bank and before.tool == old_tool, "night sabotage damages machine only, not cash or tools")
+	check(before.day == 2 and before.integrity == saved["integrity"] and before.cash == bank-before.night_theft and before.tool == old_tool, "A breach steals from the safe without damaging the press or tools")
+	before.integrity = 71 # Existing damaged saves still support repair.
 	var compromised: float = before.throughput()
 	var small := find_resource(before,0)
 	go(before,before.sites[small]["at"]);work_once(before,small)
 	go(before,before.SCALE);check(before.repair() and before.throughput() > compromised, "common local scrap repairs and improves day throughput")
 	var direct = model.new()
 	direct.restore(saved)
-	direct.close_shift();direct.tick(2.6)
-	go(direct,direct.INTRUDER)
-	check(direct.deter() or (direct.phase == "day" and direct.integrity == 100), "reachable intruder interaction provides nonviolent counterplay")
+	direct.close_shift();direct.tick(1.05)
+	direct.position = direct.raid_position()
+	check(direct.strike(),"First melee strike reaches an actual intruder")
+	direct.tick(.36)
+	direct.position = direct.raid_position()
+	check(direct.strike() and direct.deterred,"Two timed strikes stop the first intruder")
 	var corrupt := saved.duplicate(true)
 	corrupt["bag"][0] = -1
-	check(not before.restore(corrupt) and before.cash == bank, "corrupt state is rejected without partial mutation")
+	check(not before.restore(corrupt) and before.cash == bank-before.night_theft, "corrupt state is rejected without partial mutation")
 
 	var full = model.new()
 	var crossed_five := false
@@ -76,25 +80,25 @@ func exercise() -> void:
 			buy_after_funding(full,"pack",120)
 		var prev := 0
 		while not full.requirement("zone").is_empty() and prev < 500:
-			if full.offer_valid():
-				try_order(full)
-			if full.can_close() and full.day < 4:
-				go(full,full.SCALE)
-				full.close_shift()
-				full.tick(12.0)
+			if full.can_close() and (full.day < 4 or full.energy==0):
+				sleep_safe(full)
 			if full.elapsed >= 300.0 and full.zone < 3:
 				crossed_five = true
 			if full.requirement("zone").is_empty():
 				break
 			if not trip(full):
-				check(false,"greedy route finds stock when gate is locked")
-				break
+				if full.energy==0 and full.can_close():
+					sleep_safe(full)
+				elif full.can_close():
+					sleep_safe(full)
+				else:
+					full.tick(.1) # The starter reserve prevents a completely empty yard.
 			prev += 1
-		go(full,full.SHOP)
+		go(full,Vector2(0,full.gate_z()+.62))
 		check(full.buy("zone") and full.zone == stage, "greedy route legitimately opens zone %d" % stage)
 		stage_times.append(full.elapsed)
 	check(crossed_five and stage_times.size() == 3 and stage_times[2] > 420.0, "final territory is still locked after a five minute optimized expedition")
-	check(full.zone == 3 and full.jobs_done >= 3, "full seeded economy reaches all four areas without deadlock")
+	check(full.zone == 3 and full.jobs_done == 0, "Production alone reaches all four areas without missions")
 	if full.zone == 3:
 		if full.capacity() < 12:
 			buy_after_funding(full,"pack",120)
@@ -126,6 +130,8 @@ func work_once(y, i: int) -> void:
 			return
 
 func trip(y) -> bool:
+	if y.energy==0 and y.can_close():
+		sleep_safe(y)
 	var found := 0
 	for n in range(36):
 		var index: int = y.best_site()
@@ -139,11 +145,15 @@ func trip(y) -> bool:
 		found += 1
 	if found == 0 and y.kg() == 0:
 		return false
+	if y.energy==0 and y.can_close():
+		sleep_safe(y)
 	go(y,y.SCALE)
 	return feed_and_wait(y) > 0
 
 func buy_after_funding(y, command: String, cap: int) -> void:
 	for n in range(cap):
+		if y.energy==0 and y.can_close():
+			sleep_safe(y)
 		go(y,y.SHOP)
 		if y.buy(command):
 			return
@@ -166,26 +176,16 @@ func feed_and_wait(y) -> int:
 		y.tick(.08)
 	return y.cash-before
 
-func try_order(y) -> void:
-	var max_count := 30
-	while not y.order_available() and max_count > 0:
-		max_count -= 1
-		var missing: Dictionary = y.order_missing()
-		if missing.is_empty():
+
+# Deterministic economy fixture: the player sleeps and defends each wave.
+func sleep_safe(y) -> void:
+	go(y,y.REST)
+	if not y.close_shift():
+		return
+	for i in range(580):
+		if y.phase!="night":
 			break
-		var chosen: int = y.best_site(int(missing.keys()[0]))
-		if chosen < 0:
-			if y.kg() == 0:
-				break
-			go(y,y.STASH)
-			if not y.stash_all():
-				break
-			continue
-		go(y,y.sites[chosen]["at"])
-		var size_before: int = y.kg()
-		work_once(y,chosen)
-		if y.kg() <= size_before:
-			break
-	if y.order_available():
-		go(y,y.STASH)
-		y.deliver()
+		if y.is_warning():
+			y.position = y.raid_position()
+			y.strike()
+		y.tick(.04)

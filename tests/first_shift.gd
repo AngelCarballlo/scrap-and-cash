@@ -46,11 +46,14 @@ func _initialize() -> void:
 	yard.position = Vector2(9,8)
 	yard.energy = 0
 	yard.day_mass = 0
-	check(yard.can_close() and yard.close_shift(true),"Fatigue can initiate night directly from the HUD")
+	check(yard.can_close() and not yard.close_shift(),"Fatigue alone does not close away from bed")
+	yard.position = yard.REST
+	check(yard.close_shift(),"Fatigue allows closing at the bed")
 	yard.tick(1.05)
 	check(yard.is_warning() and yard.wave_cursor==0,"First night announces a real intruder within about a second")
+	var integrity_before: int = yard.integrity
 	yard.tick(4.3)
-	check(yard.damaged>0 and yard.attacked,"Ignoring the first threat can cause damage")
+	check(yard.attacked and yard.integrity==integrity_before,"Ignoring the first threat resolves the attack at the safe, not the press")
 	yard.tick(4)
 	check(yard.day==2 and yard.energy==100 and yard.stock[1]>spent_stock,"Restocking and energy happen at dawn")
 	print("First shift: onboarding, earned boots, night alert, and slower restock ", "PASS" if failures==0 else "FAIL")

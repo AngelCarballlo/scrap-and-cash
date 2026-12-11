@@ -16,9 +16,17 @@ const INTRUDER := Vector2(2.6,6.6)
 const VISITOR := Vector2(3.9,5.25)
 const VISITOR_REWARD := 185
 const VISITOR_NEEDS := {1:2,4:1}
+const REST := Vector2(2.75,11.02)
+const VAULT := Vector2(-4.2,8.35)
+const VAULT_CAPACITY := [1200,3800,9600,22000]
+const VEND := Vector2(5.2,10.3)
+const VENDING_COST := 650
+const DRINK_COST := 45
+const DRINK_ENERGY := 35
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
 const VERSION := 2
+const MISSIONS_ENABLED := false
 const AREAS := ["Entrada","Taller","Muelle","Dársena"]
 const TOOLS := ["Manos","Palanca","Cizalla","Pinza hidráulica"]
 const PACKS := [8,13,21,30]
@@ -56,6 +64,7 @@ var bag: Array[int] = []
 var warehouse: Array[int] = []
 var orders: Array[int] = [0,0,0,0]
 var cash := 0
+var cash_claim := 0
 var intro_step: int = Intro.DONE
 var zone := 0
 var tool := 0
@@ -65,11 +74,17 @@ var belt := 0
 var lights := false
 var fence := false
 var alarm := false
+var baton := false
+var trap := false
+var foam := false
+var turret := false
 var fortified := false
+var vending := false
 var dog := false
 var workers := 0
 var worker_clock := 0.0
 var visitor_done := false
+var rest_seconds := 0.0
 var energy := Energy.MAX_ENERGY
 var efficiency := 0
 var wave_cursor := 0
@@ -78,6 +93,7 @@ var day := 1
 var phase := "day"
 var night_clock := 0.0
 var integrity := 100
+var wear_kg := 0
 var attacked := false
 var deterred := false
 var elapsed := 0.0
@@ -97,6 +113,11 @@ var event_part := -1
 var pickup_origin := Vector2.ZERO
 var serial := 0
 var damaged := 0
+var night_theft := 0
+var player_hp := 3
+var raid_hp := 0
+var hit_cooldown := 0.0
+var defense_spent := 0
 var projects: Dictionary = {"sorter":false,"reinforce":false,"dispatch":false}
 var reduced := false
 var muted := false
@@ -133,6 +154,10 @@ func throughput() -> float:
 	return (3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)) * (.44 + .56*integrity/100.0)
 func gate_z() -> float:
 	return -42.0 if zone == 3 else 3.0 - 9.5*zone
+func at_gate() -> bool:
+	return zone < 3 and position.y >= gate_z() and position.y <= gate_z()+1.48
+
+
 func area_at(at: Vector2) -> int:
 	return clampi(ceili((3.0-at.y)/9.5),0,3)
 func near(target: Vector2) -> bool:
@@ -143,6 +168,23 @@ func can_close() -> bool:
 	return phase == "day" and (energy <= 0 or day_mass >= close_quota()) and mass_pending == 0
 func defense_rating() -> int:
 	return (8 if lights else 0)+(17 if fence else 0)+(12 if alarm else 0)+(7 if fortified else 0)
+func vault_capacity() -> int:
+	return VAULT_CAPACITY[zone]
+
+func _credit(value: int) -> int:
+	var credited := mini(value,maxi(0,vault_capacity()-cash))
+	cash += credited
+	cash_claim += value-credited
+	return credited
+
+func _settle_claim() -> void:
+	var moved := mini(cash_claim,maxi(0,vault_capacity()-cash))
+	if moved > 0:
+		cash += moved
+		cash_claim -= moved
+		_emit("cash_arrived",moved)
+
+
 func raid_current() -> Dictionary:
 	return raid_schedule[wave_cursor] if wave_cursor < raid_schedule.size() else {}
 func raid_side() -> int:
@@ -162,8 +204,83 @@ func is_warning() -> bool:
 	return phase == "night" and not raid_current().is_empty() and night_clock >= warn_after() and not attacked and not deterred
 func night_damage() -> int:
 	return maxi(0,Raids.damage_for(raid_current(),lights,fence,alarm,fortified)-(Projects.REINFORCE_DAMAGE_BLOCK if projects["reinforce"] else 0))
-func can_repair() -> bool:
-	return phase == "day" and near(SCALE) and integrity < 100 and (bag[0] > 0 or bag[1] > 0 or bag[2] > 0)
+func raid_max_hp() -> int:
+	if raid_current().is_empty():
+		return 0
+	var hp := 2 if day < 3 else 3
+	if raid_kind() == Raids.SAPPER:
+		hp += 1
+	return hp
+
+func raid_position() -> Vector2:
+	var start := Vector2(6.75*raid_side(),INTRUDER.y)
+	var appearing := maxf(0,warn_after()-.52)
+	var progress := clampf((night_clock-appearing)/maxf(.1,threat_at()-appearing),0,1)
+	return start.lerp(VAULT,progress)
+
+func can_strike() -> bool:
+	return is_warning() and player_hp>0 and raid_hp>0 and hit_cooldown<=0.0 and position.distance_squared_to(raid_position()) <= 1.53*1.53
+
+func strike() -> bool:
+	if not can_strike():
+		return false
+	hit_cooldown = .28
+	_hit_raid(2 if baton else 1)
+	return true
+
+func _hit_raid(amount: int) -> void:
+	if deterred or raid_hp <= 0:
+		return
+	raid_hp = maxi(0,raid_hp-amount)
+	deterred = raid_hp == 0
+	_emit("raid_hit",raid_hp)
+
+func _defend_raid() -> void:
+	if not is_warning() or raid_hp <= 0:
+		return
+	var from_safe := raid_position().distance_to(VAULT)
+	if trap and not (defense_spent & 1) and from_safe <= 4.65:
+		defense_spent |= 1
+		_hit_raid(1)
+	if foam and not deterred and not (defense_spent & 2) and from_safe <= 2.85:
+		defense_spent |= 2
+		_hit_raid(2)
+	if turret and not deterred and not (defense_spent & 4) and from_safe <= 2.05:
+		defense_spent |= 4
+		_hit_raid(2)
+	if not deterred and not (defense_spent & 8) and player_hp>0 and night_clock >= warn_after()+1.0 and position.distance_squared_to(raid_position()) < .9*.9:
+		defense_spent |= 8
+		player_hp -= 1
+		_emit("player_hit",player_hp)
+		if player_hp == 0:
+			position = REST
+
+func _rob_vault() -> int:
+	var risk := night_damage()
+	if risk <= 0:
+		return 0
+	var loss := mini(cash,mini(58+22*zone+mini(day,10)*8,maxi(5,ceili(float(cash)*risk/100.0))))
+	cash -= loss
+	night_theft += loss
+	return loss
+
+
+func repair_piece() -> int:
+	for i in range(3):
+		if bag[i]+warehouse[i]>0:
+			return i
+	return -1
+
+func repair_gain(mode: String) -> int:
+	var gain := 38 if mode=="service" else 15
+	return mini(100-integrity,gain+(Projects.REINFORCE_REPAIR_BONUS if projects["reinforce"] else 0))
+
+func can_repair(mode := "quick") -> bool:
+	if phase!="day" or energy<=0 or not near(SCALE) or integrity>=100:
+		return false
+	if mode=="quick":
+		return repair_piece()>=0
+	return mode=="service" and bag[1]+warehouse[1]>0 and bag[2]+warehouse[2]>0
 
 func walk(direction: Vector2,dt: float) -> void:
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0:
@@ -190,7 +307,7 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 	work(index,dt,tool+1)
 
 func recover() -> int:
-	if phase != "day":
+	if phase != "day" or energy <= 0:
 		return -1
 	for i in range(COAST.CACHES.size()):
 		var cache: Array = COAST.CACHES[i]
@@ -198,8 +315,8 @@ func recover() -> int:
 		if salvage & bit or cache[1] > zone or position.distance_squared_to(cache[0]) > 1.0:
 			continue
 		salvage |= bit
-		cash += int(cache[2])
-		_emit("salvage",int(cache[2]),i)
+		var credited := _credit(int(cache[2]))
+		_emit("salvage",credited,i)
 		return i
 	return -1
 
@@ -224,7 +341,7 @@ func _port_at(radius: float) -> int:
 	return Port.NONE
 
 func start_crane() -> bool:
-	if crane or zone != 3 or phase != "day" or tool < 3 or not near(COAST.CRANE) or crew_parts() != 4:
+	if crane or zone != 3 or energy <= 0 or phase != "day" or tool < 3 or not near(COAST.CRANE) or crew_parts() != 4:
 		return false
 	crane = true
 	_emit("crane")
@@ -234,7 +351,10 @@ func tick(dt: float) -> void:
 	if not is_finite(dt) or dt <= 0:
 		return
 	elapsed += dt
-	if phase == "day" and kg() == 0 and mass_pending == 0 and best_site() < 0:
+	hit_cooldown = maxf(0,hit_cooldown-dt)
+	if phase == "day" and cash_claim > 0:
+		_settle_claim()
+	if phase == "day" and energy > 0 and kg() == 0 and mass_pending == 0 and best_site() < 0:
 		stock[0] = 3
 	if phase == "day" and workers > 0:
 		_worker_tick(minf(dt,.25))
@@ -244,31 +364,36 @@ func tick(dt: float) -> void:
 			var earned := money_pending
 			mass_total += mass_pending
 			day_mass += mass_pending
-			cash += earned
+			wear_kg += mass_pending
+			@warning_ignore("integer_division")
+			var worn: int = wear_kg/18
+			integrity = maxi(35,integrity-worn)
+			wear_kg %= 18
+			var credited := _credit(earned)
 			var origin := batch_port
 			mass_pending = 0
 			money_pending = 0
 			batch_port = Port.NONE
 			if intro_step < Intro.BOOTS:
 				intro_step = Intro.BOOTS
-			_emit("sold",earned,origin)
+			_emit("sold",credited,origin)
 	if phase == "night":
 		var previous := night_clock
 		night_clock = minf(Raids.END_TIME,night_clock+dt)
 		while wave_cursor < raid_schedule.size():
 			if previous < warn_after() and night_clock >= warn_after() and not deterred:
 				_emit("warning",night_damage())
+			_defend_raid()
 			if night_clock < threat_at():
 				break
-			var prior := integrity
-			if not deterred:
-				integrity = maxi(35,integrity-night_damage())
-			var suffered := prior-integrity
-			damaged += suffered
-			_emit("attack",suffered)
+			var stopped := deterred
+			var stolen := 0 if stopped else _rob_vault()
+			_emit("theft",stolen,1 if stopped else 0)
 			wave_cursor += 1
 			attacked = wave_cursor == raid_schedule.size()
 			deterred = false
+			raid_hp = raid_max_hp()
+			defense_spent = 0
 		if night_clock >= Raids.END_TIME:
 			phase = "day"
 			day += 1
@@ -278,8 +403,11 @@ func tick(dt: float) -> void:
 			wave_cursor = 0
 			raid_schedule.clear()
 			attacked = false
+			raid_hp = 0
+			player_hp = 3
+			defense_spent = 0
 			_restock_at_dawn()
-			_emit("dawn",damaged)
+			_emit("dawn",night_theft)
 
 func _worker_tick(dt: float) -> void:
 	var interval := 14.0 if workers == 1 else 8.5
@@ -296,7 +424,7 @@ func _worker_tick(dt: float) -> void:
 			return
 
 func can_work(index: int, reach_check := true) -> bool:
-	if phase != "day" or index < 0 or index >= sites.size() or stock[index] <= 0:
+	if phase != "day" or energy <= 0 or index < 0 or index >= sites.size() or stock[index] <= 0:
 		return false
 	var d: Dictionary = sites[index]
 	var item: Array = PARTS[d["part"]]
@@ -345,8 +473,10 @@ func work(index: int, dt: float, batch := 1) -> bool:
 	var unit: int = PARTS[kind][1]
 	@warning_ignore("integer_division")
 	var count := mini(batch,mini(stock[index],(capacity()-kg())/unit))
+	var cost := Energy.cost(kind,efficiency)
+	count = mini(count,ceili(float(energy)/maxi(1,cost)))
 	bag[kind] += count
-	energy = maxi(0,energy-count*Energy.cost(kind,efficiency))
+	energy = maxi(0,energy-count*cost)
 	stock[index] -= count
 	work_elapsed = 0
 	pickup_origin = sites[index]["at"]
@@ -369,7 +499,7 @@ func unload_if_ready() -> int:
 
 func feed(radius := REACH) -> int:
 	var port := _port_at(radius)
-	if phase != "day" or port == Port.NONE or mass_pending > 0:
+	if phase != "day" or energy <= 0 or port == Port.NONE or mass_pending > 0:
 		return 0
 	var m := kg()
 	if m == 0:
@@ -386,40 +516,56 @@ func feed(radius := REACH) -> int:
 	_emit("fed",m,port)
 	return m
 
-func close_shift(from_hud := false) -> bool:
-	if not can_close() or (not from_hud and not near(SCALE)):
+func at_bed() -> bool:
+	return position.distance_squared_to(REST) <= .74*.74
+
+func rest_if_ready(dt: float) -> bool:
+	if not can_close() or not at_bed():
+		rest_seconds = 0
 		return false
-	if from_hud and not near(SCALE):
-		position = SCALE
+	rest_seconds += minf(.25,maxf(0,dt))
+	if rest_seconds < .34:
+		return false
+	return close_shift()
+
+func close_shift() -> bool:
+	if not can_close() or not at_bed():
+		return false
+	rest_seconds = 0
 	phase = "night"
 	night_clock = 0
 	raid_schedule = Raids.plan(day,zone)
 	wave_cursor = 0
 	damaged = 0
+	night_theft = 0
+	player_hp = 3
+	raid_hp = raid_max_hp()
+	defense_spent = 0
+	hit_cooldown = 0
 	attacked = false
 	deterred = false
 	reset_work()
 	_emit("closed",day)
 	return true
 
-func deter() -> bool:
-	if not is_warning() or not near(raid_anchor()):
-		return false
-	deterred = true
-	_emit("deterred")
-	return true
+func _take_repair_piece(i: int) -> void:
+	if warehouse[i]>0:
+		warehouse[i] -= 1
+	else:
+		bag[i] -= 1
 
-func repair() -> bool:
-	if not can_repair():
+func repair(mode := "quick") -> bool:
+	if not can_repair(mode):
 		return false
-	for i in range(3):
-		if bag[i] > 0:
-			bag[i] -= 1
-			var previous := integrity
-			integrity = mini(100,integrity + 31 + (Projects.REINFORCE_REPAIR_BONUS if projects["reinforce"] else 0))
-			_emit("repaired",integrity-previous)
-			return true
-	return false
+	var gain := repair_gain(mode)
+	if mode=="service":
+		_take_repair_piece(1)
+		_take_repair_piece(2)
+	else:
+		_take_repair_piece(repair_piece())
+	integrity += gain
+	_emit("repaired",gain)
+	return true
 
 func price(command: String) -> int:
 	match command:
@@ -435,6 +581,11 @@ func price(command: String) -> int:
 		"efficiency": return COST_EFFICIENCY[efficiency+1] if efficiency < 2 else -1
 		"dog": return -1 if dog else 280
 		"worker": return COST_WORKER[workers+1] if workers < 2 else -1
+		"vending": return -1 if vending else VENDING_COST
+		"baton": return -1 if baton else 380
+		"trap": return -1 if trap else 520
+		"foam": return -1 if foam else 780
+		"turret": return -1 if turret else 1450
 		_: return -1
 
 func requirement(command: String) -> String:
@@ -445,6 +596,16 @@ func requirement(command: String) -> String:
 	var p := price(command)
 	if p < 0:
 		return "Completado"
+	if command == "vending" and (zone < 1 or day < 3):
+		return "Taller abierto · Turno 3"
+	if command == "baton" and day < 2:
+		return "Turno 2"
+	if command == "trap" and (zone < 1 or day < 3):
+		return "Taller abierto · Turno 3"
+	if command == "foam" and (zone < 2 or day < 4):
+		return "Muelle abierto · Turno 4"
+	if command == "turret" and (zone < 2 or day < 5):
+		return "Muelle abierto · Turno 5"
 	if command == "tool" and tool > zone:
 		return "Abre primero " + AREAS[tool]
 	if command == "zone":
@@ -452,10 +613,10 @@ func requirement(command: String) -> String:
 			return "Necesitas " + TOOLS[zone+1]
 		if zone == 0 and mass_total < 20:
 			return "Procesa %d kg más" % (20-mass_total)
-		if zone == 1 and (orders[1] < 2 or mass_total < 100):
-			return "Taller: 2 pedidos y 100 kg procesados"
-		if zone == 2 and (orders[2] < 3 or mass_total < 445 or day < 4):
-			return "Muelle: 3 pedidos, 445 kg y día 4"
+		if zone == 1 and mass_total < 100:
+			return "Taller: 100 kg procesados"
+		if zone == 2 and (mass_total < 445 or day < 4):
+			return "Muelle: 445 kg y día 4"
 	if command == "alarm" and not lights:
 		return "Instala el foco primero"
 	if command == "fortified" and (not fence or zone < 2):
@@ -467,7 +628,9 @@ func requirement(command: String) -> String:
 	return ""
 
 func buy(command: String) -> bool:
-	if not near(SHOP) or phase != "day" or not requirement(command).is_empty():
+	if phase != "day" or energy <= 0 or not requirement(command).is_empty():
+		return false
+	if not (at_gate() if command=="zone" else near(SHOP)):
 		return false
 	cash -= price(command)
 	match command:
@@ -484,12 +647,32 @@ func buy(command: String) -> bool:
 		"efficiency": efficiency += 1
 		"dog": dog = true
 		"worker": workers += 1
+		"vending": vending = true
+		"baton": baton = true
+		"trap": trap = true
+		"foam": foam = true
+		"turret": turret = true
 		"zone": zone += 1
 	_emit("gate" if command == "zone" else "upgrade",zone if command == "zone" else 0)
 	return true
 
+func near_vending() -> bool:
+	return vending and position.distance_squared_to(VEND) <= 1.10*1.10
+
+func can_drink() -> bool:
+	return phase == "day" and near_vending() and energy < Energy.MAX_ENERGY and cash >= DRINK_COST
+
+func drink() -> bool:
+	if not can_drink():
+		return false
+	var gain := mini(DRINK_ENERGY,Energy.MAX_ENERGY-energy)
+	cash -= DRINK_COST
+	energy += gain
+	_emit("drink",gain)
+	return true
+
 func install_project(id: String) -> bool:
-	if not near(SHOP) or phase != "day" or not Projects.install(id,self):
+	if not near(SHOP) or phase != "day" or energy <= 0 or not Projects.install(id,self):
 		return false
 	_emit("upgrade")
 	return true
@@ -498,7 +681,7 @@ func order_payout() -> int:
 	return (int(order()[2])*(100+(Projects.DISPATCH_ORDER_BONUS if projects["dispatch"] and zone==3 else 0)))/100
 
 func stash_all() -> int:
-	if phase != "day" or not near(STASH):
+	if phase != "day" or energy <= 0 or not near(STASH):
 		return 0
 	var available := storage_capacity()-stored()
 	var moved := 0
@@ -515,7 +698,7 @@ func stash_all() -> int:
 	return moved
 
 func withdraw() -> int:
-	if phase != "day" or not near(STASH):
+	if phase != "day" or energy <= 0 or not near(STASH):
 		return 0
 	var available := capacity()-kg()
 	var moved := 0
@@ -542,9 +725,9 @@ func order_missing() -> Dictionary:
 			missing[i] = deficit
 	return missing
 func offer_valid() -> bool:
-	return phase == "day"
+	return MISSIONS_ENABLED and phase == "day" and energy > 0
 func order_available() -> bool:
-	return phase == "day" and order_missing().is_empty()
+	return offer_valid() and order_missing().is_empty()
 func deliver() -> bool:
 	if not near(STASH) or not order_available():
 		return false
@@ -555,14 +738,14 @@ func deliver() -> bool:
 		warehouse[i] -= used
 		bag[i] -= remaining - used
 	var earned: int = (int(quote[2])*(100+(Projects.DISPATCH_ORDER_BONUS if projects["dispatch"] and zone==3 else 0)))/100
-	cash += earned
+	var credited := _credit(earned)
 	jobs_done += 1
 	orders[zone] += 1
-	_emit("order",earned)
+	_emit("order",credited)
 	return true
 
 func visitor_available() -> bool:
-	return phase == "day" and day >= 2 and zone >= 1 and not visitor_done
+	return MISSIONS_ENABLED and phase == "day" and energy > 0 and day >= 2 and zone >= 1 and not visitor_done
 
 func visitor_ready() -> bool:
 	if not visitor_available():
@@ -579,19 +762,19 @@ func complete_visitor() -> bool:
 		var taken := mini(warehouse[part],int(VISITOR_NEEDS[part]))
 		warehouse[part] -= taken
 		bag[part] -= int(VISITOR_NEEDS[part])-taken
-	cash += VISITOR_REWARD
+	var credited := _credit(VISITOR_REWARD)
 	visitor_done = true
-	_emit("visitor",VISITOR_REWARD)
+	_emit("visitor",credited)
 	return true
 
 func snapshot() -> Dictionary:
 	return {
 		"version":VERSION,"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
-		"cash":cash,"intro_step":intro_step,"zone":zone,"tool":tool,"pack":pack,"boots":boots,"belt":belt,"lights":lights,"fence":fence,"alarm":alarm,
-		"day":day,"phase":phase,"night":night_clock,"integrity":integrity,"attacked":attacked,"deterred":deterred,"elapsed":elapsed,
+		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"pack":pack,"boots":boots,"belt":belt,"lights":lights,"fence":fence,"alarm":alarm,
+		"day":day,"phase":phase,"night":night_clock,"raid_hp":raid_hp,"player_hp":player_hp,"defense_spent":defense_spent,"night_theft":night_theft,"hit_cooldown":hit_cooldown,"integrity":integrity,"wear_kg":wear_kg,"attacked":attacked,"deterred":deterred,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
-		"energy":energy,"efficiency":efficiency,"dog":dog,"workers":workers,"fortified":fortified,
+		"energy":energy,"efficiency":efficiency,"dog":dog,"vending":vending,"baton":baton,"trap":trap,"foam":foam,"turret":turret,"workers":workers,"fortified":fortified,
 		"worker_clock":worker_clock,"visitor_done":visitor_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"music_muted":music_muted,
 	}
 
@@ -676,7 +859,7 @@ func restore(data: Dictionary) -> bool:
 	var saved_worker_clock = data.get("worker_clock",0.0)
 	if not _int(saved_energy,0,Energy.MAX_ENERGY) or not _int(saved_efficiency,0,2) or not _int(saved_workers,0,2) or not _finite(saved_worker_clock) or saved_worker_clock < 0 or saved_worker_clock > 14:
 		return false
-	for key in ["dog","fortified","visitor_done","music_muted"]:
+	for key in ["dog","fortified","visitor_done","music_muted","vending","baton","trap","foam","turret"]:
 		if not data.get(key,false) is bool:
 			return false
 	var schedule: Array[Dictionary] = []
@@ -691,9 +874,24 @@ func restore(data: Dictionary) -> bool:
 		return false
 	salvage = int(saved_salvage)
 	crane = saved_crane
+	for entry: Array in [["cash_claim",0,1000000000],["wear_kg",0,17],["raid_hp",0,4],["player_hp",3,3],["defense_spent",0,15],["night_theft",0,1000000000]]:
+		if not _int(data.get(entry[0],entry[1]),0,entry[2]):
+			return false
+	var saved_hit: Variant = data.get("hit_cooldown",0)
+	if not _finite(saved_hit) or saved_hit<0 or saved_hit>.28:
+		return false
 	energy = int(saved_energy)
 	efficiency = int(saved_efficiency)
 	dog = data.get("dog",false)
+	vending = data.get("vending",false)
+	baton = data.get("baton",false)
+	trap = data.get("trap",false)
+	foam = data.get("foam",false)
+	turret = data.get("turret",false)
+	player_hp = int(data.get("player_hp",3))
+	defense_spent = int(data.get("defense_spent",0))
+	night_theft = int(data.get("night_theft",0))
+	hit_cooldown = float(saved_hit)
 	workers = int(saved_workers)
 	worker_clock = float(saved_worker_clock)
 	fortified = data.get("fortified",false)
@@ -705,7 +903,8 @@ func restore(data: Dictionary) -> bool:
 	bag.assign(data["bag"])
 	warehouse.assign(data["warehouse"])
 	orders.assign(data["orders"])
-	cash = int(data["cash"])
+	cash = mini(int(data["cash"]),VAULT_CAPACITY[int(data["zone"])])
+	cash_claim = int(data.get("cash_claim",0))+int(data["cash"])-cash
 	intro_step = int(saved_intro)
 	zone = int(data["zone"])
 	tool = int(data["tool"])
@@ -719,8 +918,10 @@ func restore(data: Dictionary) -> bool:
 	phase = data["phase"]
 	night_clock = float(data["night"])
 	integrity = int(data["integrity"])
+	wear_kg = int(data.get("wear_kg",0))
 	attacked = not raid_schedule.is_empty() and wave_cursor >= raid_schedule.size()
 	deterred = data["deterred"] if wave_cursor == 0 or data.has("wave_cursor") else false
+	raid_hp = 0 if phase=="day" or deterred else clampi(int(data.get("raid_hp",raid_max_hp())),0,raid_max_hp())
 	elapsed = float(data["elapsed"])
 	position = Vector2(data["x"],data["z"])
 	mass_total = int(data["mass_total"])

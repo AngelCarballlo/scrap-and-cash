@@ -125,10 +125,11 @@ func exercise() -> void:
 		printerr("Visible world text survived")
 		quit(1)
 		return
+	game.state.warehouse[1] = 1 # Stored-material fixture, no missions.
 	await go(game.state.STASH)
 	await tap(ACTION)
-	if game.overlay_name != "jobs" or game.thumbs.size() != game.state.order()[1].size() or game.thumbs.values().has(null):
-		printerr("Warehouse did not display the ordered pieces as actual textures")
+	if game.overlay_name != "jobs" or not game.thumbs.has(1) or game.thumbs.values().has(null):
+		printerr("Warehouse did not display the stored pieces as actual textures")
 		quit(1)
 		return
 	cap("05-pedido")
@@ -179,11 +180,10 @@ func exercise() -> void:
 		quit(1)
 		return
 	await tap(Vector2(189,767))
-	await go(game.state.SCALE)
-	await tap(Vector2(284,46))
-	await tap(Vector2(197,483))
+	await go(game.state.REST)
+	await settle(15)
 	if game.state.phase!="night":
-		printerr("Physical day-work quota or plant menu did not allow closure")
+		printerr("Walking to the bed did not close the shift")
 		quit(1)
 		return
 	while game.state.night_clock<game.state.warn_after()+.18 and game.state.phase=="night":
@@ -191,16 +191,21 @@ func exercise() -> void:
 	draw(true)
 	await settle(3)
 	cap("04-noche")
-	await go(game._raid_anchor())
-	await tap(ACTION)
+	var check_cash: int = game.state.cash
+	var check_health: int = game.state.integrity
+	for strike_index in range(2):
+		game.state.position = game.state.raid_position()
+		await settle(1)
+		await tap(ACTION)
+		await settle(11)
 	for i in range(420):
 		if game.state.phase=="day":
 			break
 		await settle(1)
-	if game.state.day<2 or game.state.integrity!=100:
-		printerr("Timed real-touch counterplay did not preserve the machine")
+	if game.state.day<2 or game.state.integrity!=check_health or game.state.cash!=check_cash:
+		printerr("Timed real-touch counterplay did not preserve the vault")
 		failed = true
 	for suffix in ["",".bak",".tmp",".bak.tmp"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(STARTER_PATH+suffix))
-	print("Real touch/GL: full-screen yard, pictorial order, joystick-only collection, crusher sale, tool upgrade, lights and night. ", "PASS" if not failed else "FAIL")
+	print("Real touch/GL: full-screen yard, visual storage, joystick-only collection, crusher sale, tool upgrade, lights and night. ", "PASS" if not failed else "FAIL")
 	quit(1 if failed else 0)

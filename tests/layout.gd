@@ -23,12 +23,13 @@ func exercise() -> void:
 			printerr("HUD moved off its edge or center at ",profile)
 			quit(1)
 			return
-		game.visitor()
+		game.state.warehouse[1] = 2
+		game.jobs()
 		var tile_group: Control = game.overlay.get_node("Card")
-		if tile_group.position != (profile-Vector2(390,844))*.5 or game.thumbs.values().has(null) or not game.thumbs.has(1) or not game.thumbs.has(4):
-			printerr("Vera's visual order did not lay out or load")
+		if tile_group.position != (profile-Vector2(390,844))*.5 or game.thumbs.values().has(null) or not game.thumbs.has(1):
+			printerr("Warehouse pictures did not lay out or load")
 			quit(1)
 			return
 		game._close()
-	print("Layout: edge-to-edge 3D at three aspect ratios, anchored HUD, visual Vera order PASS")
+	print("Layout: edge-to-edge 3D at three aspect ratios, anchored HUD, visible warehouse parts PASS")
 	quit()

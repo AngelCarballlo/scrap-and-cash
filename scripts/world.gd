@@ -38,6 +38,18 @@ var braces: Node3D
 var alarm: Node3D
 var site_visuals: Array[Node3D] = []
 var stations: Dictionary = {}
+var vault_body: Node3D
+var vault_leds: Array[MeshInstance3D] = []
+var vault_dial: Node3D
+var defense_props: Dictionary = {}
+var worker_baton: Node3D
+var enemy_health: Sprite3D
+var worker_health: Sprite3D
+var raid_hit_left := 0.0
+var theft_left := 0.0
+var rest_light: MeshInstance3D
+var vendor_body: Node3D
+var vera_bubble: Sprite3D
 var crates: Array[Node3D] = []
 var lids: Array[MeshInstance3D] = []
 var sockets: Array[MeshInstance3D] = []
@@ -145,6 +157,15 @@ func setup(yard: Yard) -> void:
 	_dark(thief)
 	suspect = thief.find_child("AnimationPlayer",true,false) as AnimationPlayer
 	_setup_anim(suspect)
+	enemy_health = _combat_bar("#ffab87",false)
+	worker_health = _combat_bar("#a7e4bf",true)
+	worker_baton = Node3D.new()
+	worker.add_child(worker_baton)
+	worker_baton.position = Vector3(.26,.64,-.10)
+	worker_baton.rotation.z = .35
+	_box(worker_baton,Vector3.ZERO,Vector3(.073,.52,.085),"#aa843c")
+	_box(worker_baton,Vector3(0,-.17,0),Vector3(.085,.20,.095),"#4c4540")
+	worker_baton.hide()
 	thief.hide()
 	aim = Node3D.new()
 	stage.add_child(aim)
@@ -168,6 +189,9 @@ func _build(yard: Yard) -> void:
 	_landmarks()
 	_build_crane()
 	_build_relay()
+	_build_shelter()
+	_build_vendor()
+	_build_vault()
 	for i in range(3):
 		var z := 3.04-9.5*i
 		_box(stage,Vector3(0,-.018,z),Vector3(28.6,.035,.29),"#a69b76")
@@ -445,6 +469,132 @@ func _build_relay() -> void:
 	_box(stage,narrow+Vector3(0,.41,0),Vector3(.17,.82,.22),IRON)
 	relay_signal = _box(stage,narrow+Vector3(0,.84,0),Vector3(.27,.19,.24),ORANGE)
 
+func _build_shelter() -> void:
+	var p := Vector3(Yard.REST.x,0,Yard.REST.y)
+	var badge := _pad(Yard.REST,"#585645","bed")
+	badge.position.y = .92
+	# Open, cutaway front keeps both the cot and the player visible.
+	_box(stage,p+Vector3(0,.034,.05),Vector3(1.95,.07,1.90),"#454b42")
+	_box(stage,p+Vector3(0,.58,.90),Vector3(1.96,1.12,.14),"#596b5f")
+	for side: float in [-1,1]:
+		_box(stage,p+Vector3(side*.91,.38,.35),Vector3(.13,.74,1.05),"#5d6e5f")
+		_box(stage,p+Vector3(side*.92,.66,.85),Vector3(.18,1.33,.16),"#384841")
+	for i in range(8):
+		_box(stage,p+Vector3(-.84+i*.24,1.11,.98),Vector3(.16,.33,.32),"#68786a")
+	_box(stage,p+Vector3(0,1.29,.87),Vector3(2.08,.14,.56),"#333f38")
+	_box(stage,p+Vector3(0,.19,.04),Vector3(.82,.27,1.48),"#393e36")
+	_box(stage,p+Vector3(0,.35,.04),Vector3(.80,.12,1.42),"#d0c3a9")
+	_box(stage,p+Vector3(0,.432,-.14),Vector3(.79,.085,1.02),"#71816a")
+	_box(stage,p+Vector3(0,.44,.55),Vector3(.60,.105,.28),"#e4d7b6")
+	for x: float in [-.29,.29]:
+		_box(stage,p+Vector3(x,.08,-.57),Vector3(.09,.18,.10),"#2d3932")
+	_box(stage,p+Vector3(.72,.45,.62),Vector3(.32,.33,.29),"#63604d")
+	rest_light = _box(stage,p+Vector3(.72,.67,.62),Vector3(.17,.18,.17),"#b48e5a")
+
+func _build_vendor() -> void:
+	vendor_body = Node3D.new()
+	vendor_body.position = Vector3(Yard.VEND.x,0,Yard.VEND.y)
+	stage.add_child(vendor_body)
+	_box(vendor_body,Vector3(0,.60,0),Vector3(.80,1.20,.55),"#628173")
+	_box(vendor_body,Vector3(0,1.22,0),Vector3(.83,.10,.57),"#b5804e")
+	_box(vendor_body,Vector3(-.12,.84,.29),Vector3(.46,.51,.035),"#293d39")
+	_box(vendor_body,Vector3(0,.31,.29),Vector3(.61,.20,.039),"#293d39")
+	_box(vendor_body,Vector3(.225,.82,.30),Vector3(.10,.09,.04),"#dfbc81")
+	for x: float in [-.24,-.12,0.0]:
+		_cyl(vendor_body,Vector3(x,.81,.31),.041,.19,"#d4ad75",10)
+	var badge := Sprite3D.new()
+	badge.texture = preload("res://assets/ui/drink.svg")
+	badge.pixel_size = .012
+	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	badge.position = Vector3(0,1.46,0)
+	vendor_body.add_child(badge)
+	stations["drink"] = badge
+
+func _build_vault() -> void:
+	vault_body = Node3D.new()
+	vault_body.name = "YardSafe"
+	vault_body.position = Vector3(Yard.VAULT.x,0,Yard.VAULT.y)
+	stage.add_child(vault_body)
+	_box(vault_body,Vector3(0,.086,.02),Vector3(1.36,.18,.99),"#444a41")
+	_box(vault_body,Vector3(0,.47,-.035),Vector3(1.08,.77,.71),"#394a4c")
+	_box(vault_body,Vector3(0,.86,-.035),Vector3(1.13,.089,.75),"#526260")
+	_box(vault_body,Vector3(0,.46,.332),Vector3(.95,.65,.054),"#202d31")
+	_box(vault_body,Vector3(0,.46,.369),Vector3(.85,.55,.055),"#63736d")
+	_box(vault_body,Vector3(0,.70,.406),Vector3(.67,.065,.028),"#263832")
+	for i in range(5):
+		vault_leds.append(_box(vault_body,Vector3(-.25+i*.124,.70,.431),Vector3(.102,.033,.016),"#394d44"))
+	for y: float in [.29,.59]:
+		_box(vault_body,Vector3(-.426,y,.435),Vector3(.107,.108,.086),"#a29777")
+	vault_dial = Node3D.new()
+	vault_dial.position = Vector3(.12,.462,.428)
+	vault_body.add_child(vault_dial)
+	_cyl(vault_dial,Vector3.ZERO,.126,.068,"#394443",16).rotation.x = PI*.5
+	_cyl(vault_dial,Vector3(0,0,.043),.089,.028,"#d1af64",14).rotation.x = PI*.5
+	_box(vault_dial,Vector3(0,0,.068),Vector3(.063,.154,.023),"#7e714c")
+	_box(vault_body,Vector3(-.25,.45,.43),Vector3(.116,.16,.046),"#2b3639")
+	# Low props do not obstruct the pick-up path or hide the safe door.
+	var mat := _defense_prop("trap",Vector3(-1.04,0,.75))
+	_box(mat,Vector3(0,.074,0),Vector3(.72,.15,.68),"#384745")
+	for i in range(3):
+		_box(mat,Vector3(-.18+i*.18,.154,0),Vector3(.073,.028,.53),"#d5a25f")
+	var foam := _defense_prop("foam",Vector3(-.98,0,-.62))
+	_cyl(foam,Vector3(0,.30,0),.21,.56,"#639487",12)
+	_cyl(foam,Vector3(0,.59,0),.139,.080,"#a4b9a2",12)
+	_box(foam,Vector3(.06,.68,0),Vector3(.21,.083,.086),"#374d45")
+	for i in range(3):
+		_cyl(foam,Vector3(-.19-.069*i,.08+i*.033,.15+.076*i),.063,.043,"#d3e2cf",8)
+	var turret := _defense_prop("turret",Vector3(.91,0,-.48))
+	_cyl(turret,Vector3(0,.08,0),.34,.16,"#36464a",12)
+	_box(turret,Vector3(0,.33,0),Vector3(.245,.39,.244),"#477875")
+	_box(turret,Vector3(0,.60,0),Vector3(.48,.28,.40),"#677d70")
+	_cyl(turret,Vector3(0,.59,.276),.122,.19,"#9bae9c",12).rotation.x = PI*.5
+	_cyl(turret,Vector3(0,.77,0),.078,.07,"#e8b764",10).material_override = _mat("#e8b764",true)
+
+func _defense_prop(key: String,offset: Vector3) -> Node3D:
+	var prop := Node3D.new()
+	vault_body.add_child(prop)
+	prop.name = key.capitalize()
+	prop.position = offset
+	prop.hide()
+	defense_props[key] = prop
+	return prop
+
+func _combat_bar(color: String,pips: bool) -> Sprite3D:
+	var bar := Sprite3D.new()
+	bar.pixel_size = .020
+	bar.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	bar.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	bar.no_depth_test = true
+	bar.shaded = false
+	bar.set_meta("ink",color)
+	bar.set_meta("pips",pips)
+	bar.set_meta("last_state",-1)
+	stage.add_child(bar)
+	bar.hide()
+	return bar
+
+func _paint_bar(bar: Sprite3D,life: float,hit := false) -> void:
+	var size_ := clampi(roundi(life*60.0),0,60)
+	var frame := size_+61*int(hit)
+	if int(bar.get_meta("last_state")) == frame:
+		return
+	bar.set_meta("last_state",frame)
+	var pips: bool = bar.get_meta("pips")
+	var tint := Color("#fff0bd" if hit else str(bar.get_meta("ink")))
+	var picture := Image.create_empty(72,14,false,Image.FORMAT_RGBA8)
+	picture.fill(Color("#435a50" if pips else "#773d44"))
+	picture.fill_rect(Rect2i(2,2,68,10),Color("#11191b"))
+	if pips:
+		for i in range(3):
+			if size_ >= 20*(i+1):
+				picture.fill_rect(Rect2i(6+i*20,4,17,6),tint)
+	elif size_ > 0:
+		picture.fill_rect(Rect2i(6,4,size_,6),tint)
+	if bar.texture:
+		(bar.texture as ImageTexture).update(picture)
+	else:
+		bar.texture = ImageTexture.create_from_image(picture)
+
 func _pad(pos: Vector2,col: String,kind: String) -> Sprite3D:
 	_box(stage,Vector3(pos.x,.014,pos.y),Vector3(1.92,.025,1.29),col)
 	for x in [-.84,.84]:
@@ -694,12 +844,20 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 				site_visuals[i].get_child(k).visible = registered > k
 	for key: String in stations:
 		var badge: Sprite3D = stations[key]
-		badge.visible = yard.phase == "day" and (key != "relay" or yard.relay_open())
+		var at := Vector2(badge.position.x,badge.position.z-.42)
+		var adjacent := yard.near(at)
+		match key:
+			"relay": badge.visible = yard.phase=="day" and yard.relay_open()
+			"drink": badge.visible = yard.phase=="day" and not yard.near_vending()
+			"bed": badge.visible = yard.phase=="day" and yard.energy>0 and not yard.at_bed()
+			"press": badge.visible = yard.phase=="day" and yard.kg()>0 and not adjacent and yard.mass_pending==0
+			_: badge.visible = yard.phase=="day" and not adjacent
 		if key == "relay":
 			badge.modulate = Color("#d0b686") if yard.mass_pending > 0 else Color("#bcf1d0")
 		if key == "press":
-			badge.texture = preload("res://assets/ui/feed.svg") if yard.kg() > 0 and not yard.mass_pending else preload("res://assets/ui/press.svg")
-		badge.modulate.a = 1.0 if yard.position.distance_to(Vector2(badge.position.x,badge.position.z-.42)) < 2.4 else .68
+			badge.texture = preload("res://assets/ui/feed.svg")
+		badge.modulate.a = 1.0 if yard.position.distance_to(at) < 2.4 else .68
+	rest_light.material_override = _mat("#efc079",true) if yard.can_close() else _mat("#77684e")
 	for i in range(crates.size()):
 		var done := bool(yard.salvage & (1 << i))
 		crate_glow[i].visible = not done
@@ -710,6 +868,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		sockets[i].material_override = _mat("#87cfac",true) if yard.salvage & (1 << i) else _mat("#605e53")
 	if yard.crane and not yard.reduced:
 		magnet.position.y = 2.83+sin(ticker*1.9)*.26
+	vendor_body.visible = yard.vending
 	var relay_busy := yard.mass_pending > 0 and yard.batch_port == Yard.Port.RELAY
 	relay_hatch.rotation.x = -.50 if relay_busy and not yard.reduced else 0.0
 	relay_signal.material_override = _mat("#99ddb1",true) if yard.relay_open() and not relay_busy else _mat("#ad7545")
@@ -726,6 +885,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		ready_light.visible = yard.integrity >= 65 and flash <= 0
 	if alarm_light:
 		alarm_light.visible = yard.integrity < 65 or flash > 0
+	_update_safe(yard,dt)
 	_night(yard,dt)
 	_yard_people(yard,dt,shifted)
 
@@ -746,37 +906,85 @@ func _sync_cargo(yard: Yard) -> void:
 			part.rotation.y = slot*.51
 			slot += 1
 
+func _update_safe(yard: Yard,dt: float) -> void:
+	theft_left = maxf(0,theft_left-dt)
+	raid_hit_left = maxf(0,raid_hit_left-dt)
+	for key: String in defense_props:
+		defense_props[key].visible = bool(yard.get(key))
+	worker_baton.visible = yard.baton
+	var robbed := theft_left > 0
+	vault_dial.rotation.z = sin(theft_left*12.0)*.46 if robbed and not yard.reduced else 0.0
+	var capacity := float(maxi(1,yard.vault_capacity()))
+	var lit := ceili(vault_leds.size()*float(yard.cash)/capacity)
+	for i in range(vault_leds.size()):
+		vault_leds[i].material_override = _mat("#fa9b7c",true) if robbed else (_mat("#bae6af",true) if i < lit else _mat("#394d44"))
+
 func _night(yard: Yard,dt: float) -> void:
 	var active: bool = yard.phase == "night"
 	sun.light_energy = lerpf(sun.light_energy,.29 if active else .84,minf(1,dt*5.0))
 	sun.light_color = sun.light_color.lerp(Color("#759bd0") if active else Color("#ffe6c3"),minf(1,dt*5.0))
 	env.ambient_light_energy = lerpf(env.ambient_light_energy,.37 if active else .40,minf(1,dt*5.0))
 	lamp.visible = active and yard.lights
-	thief.visible = active and not yard.deterred and not yard.raid_current().is_empty()
+	thief.visible = active and not yard.deterred and not yard.raid_current().is_empty() and yard.night_clock >= maxf(0.0,yard.warn_after()-.90) and yard.raid_hp > 0
+	enemy_health.visible = thief.visible
+	worker_health.visible = active and (thief.visible or yard.player_hp < 3)
+	if worker_health.visible:
+		worker_health.global_position = worker.global_position+Vector3(-.28,1.52,0)
+		_paint_bar(worker_health,float(yard.player_hp)/3.0)
 	if not thief.visible:
 		return
-	var current_close := yard.night_clock
-	var anchor: Vector2 = yard.call("raid_anchor") if yard.has_method("raid_anchor") else Yard.INTRUDER
-	var side: int = int(yard.call("raid_side")) if yard.has_method("raid_side") else 1
-	var visible_after := maxf(0,yard.warn_after()-.9)
-	if current_close<visible_after:
-		thief.hide()
-		return
-	var current_wave: int = int(yard.get("wave_cursor")) if yard.get("wave_cursor")!=null else 0
+	var current_wave: int = yard.wave_cursor
 	if last_wave != current_wave:
 		last_wave = current_wave
 		var kind := yard.raid_kind()
 		thief.scale = Vector3.ONE*(.90 if kind == "runner" else (1.14 if kind == "sapper" else .99))
 		_tint_thief(thief,"#605d83" if kind=="runner" else ("#903e57" if kind=="sapper" else "#414253"))
-	var at := Vector2(6.75*side,anchor.y).lerp(anchor,clampf((current_close-visible_after)/maxf(.3,yard.warn_after()-visible_after),0,1))
-	if current_close > yard.threat_at()-.68:
-		at = at.lerp(Vector2(-2.05,6.97),clampf((current_close-yard.threat_at()+.68)/.68,0,1))
+	var at: Vector2 = yard.raid_position()
+	var old := thief.position
 	thief.position = Vector3(at.x,.04,at.y)
-	thief.rotation.y = -PI*.5*side
+	var drift := thief.position-old
+	var route := Vector3(Yard.VAULT.x,0,Yard.VAULT.y)-thief.position
+	var direction := drift if drift.length_squared()>.0004 and drift.length_squared()<3.0 else route
+	if direction.length_squared() > .001:
+		thief.rotation.y = lerp_angle(thief.rotation.y,atan2(direction.x,direction.z),minf(1.0,12.0*dt))
 	if suspect:
-		var pose := "pickup" if yard.attacked else "walk"
+		var pose := "pickup" if route.length_squared() < .34 else "walk"
 		if suspect.current_animation != pose and suspect.has_animation(pose):
 			suspect.play(pose,.09)
+	enemy_health.global_position = thief.global_position+Vector3(.26,1.87,0)
+	_paint_bar(enemy_health,float(yard.raid_hp)/maxi(1,yard.raid_max_hp()),raid_hit_left>0)
+
+func _fight_spark(origin: Vector3,reduced: bool) -> void:
+	if reduced:
+		return
+	for i in range(4):
+		var ray := Vector3(cos(i*1.57+.4),.65+(.12*i),sin(i*1.57+.4))
+		var chip := _box(fx,origin,Vector3(.12,.065,.068),"#e6b270" if i%2==0 else "#eee1b9")
+		chip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var glint := create_tween().bind_node(chip).set_parallel(true)
+		glint.tween_property(chip,"position",origin+ray*.43,.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		glint.tween_property(chip,"scale",Vector3.ZERO,.24)
+		glint.chain().tween_callback(chip.queue_free)
+
+func _vault_loss(yard: Yard) -> void:
+	if yard.event_value <= 0:
+		return
+	theft_left = .90
+	if yard.reduced:
+		return
+	var start := vault_body.global_position+Vector3(.12,.50,.42)
+	var reach := thief.position+Vector3(0,.71,0)
+	var count := clampi(ceili(float(yard.event_value)/21.0),2,6)
+	for i in range(count):
+		var scrap := _box(fx,start,Vector3(.14,.035,.075),"#e3b168")
+		scrap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var fly := create_tween().bind_node(scrap)
+		fly.tween_interval(i*.032)
+		fly.tween_method(func(t: float):
+			scrap.position = start.lerp(reach+Vector3(.12*(i%3-1),.05*i,0),t)+Vector3.UP*sin(t*PI)*.43
+			scrap.rotation.y = TAU*t*.5
+		,0.0,1.0,.31)
+		fly.tween_callback(scrap.queue_free)
 
 func _intake(port: int) -> Vector3:
 	match port:
@@ -898,6 +1106,8 @@ func _send_batch(port: int,yard: Yard) -> void:
 		tween.tween_callback(chunk.queue_free)
 
 func _sell_batch(port: int,yard: Yard) -> void:
+	if yard.event_value<=0:
+		return
 	sale_port = port
 	sale_marker = .81
 	if yard.reduced:
@@ -913,10 +1123,11 @@ func _sell_batch(port: int,yard: Yard) -> void:
 		_cyl(coin,Vector3(0,.023,0),.089,.012,"#fbd687",12).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_cyl(coin,Vector3(0,.032,0),.042,.009,"#e2af55",8).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var outward := Vector3(.19*(i-2),0,.14+.085*(i%3))
+		var goal := vault_body.global_position+Vector3(.13,.62,.48) if port == Yard.Port.MAIN else origin+outward+Vector3(0,.42,0)
 		var tween := create_tween().bind_node(coin)
 		tween.tween_interval(i*.029)
 		tween.tween_method(func(t: float):
-			coin.global_position = origin+outward*t+Vector3.UP*(.42*t+(sin(t*PI)*(.54+(i%3)*.10)))
+			coin.global_position = origin.lerp(goal,t)+Vector3.UP*(sin(t*PI)*(.54+(i%3)*.10))
 			coin.rotation = Vector3(.73+t*(4.1+i*.24),t*.7,.12*i)
 			coin.scale = Vector3.ONE*(1.0-smoothstep(.74,1.0,t))
 		,0.0,1.0,.48)
@@ -927,19 +1138,17 @@ func event(yard: Yard) -> void:
 		"picked": _take_scrap(yard)
 		"fed": _send_batch(yard.event_part,yard)
 		"sold": _sell_batch(yard.event_part,yard)
-	if yard.state_event in ["attack","warning"]:
+		"raid_hit":
+			raid_hit_left = .20
+			_fight_spark(thief.position+Vector3(0,.85,0),yard.reduced)
+		"player_hit","hurt":
+			_fight_spark(worker.position+Vector3(0,.76,0),yard.reduced)
+		"theft": _vault_loss(yard)
+	if yard.state_event == "warning":
 		flash = .72
-		if yard.state_event == "warning":
-			dog_alert = .89
-			if dog_motion and dog_motion.has_animation("alert"):
-				dog_motion.play("alert",.08)
-	if yard.state_event == "attack" and yard.event_value > 0 and not yard.reduced:
-		for i in range(5):
-			var bit := _box(fx,machine.position+Vector3(.6,1.08,-.05),Vector3.ONE*.11,"#ef8765")
-			var hue := create_tween().set_parallel(true)
-			hue.tween_property(bit,"position",bit.position+Vector3(-.25+i*.12,.5+(i%2)*.24,-.12),.28)
-			hue.tween_property(bit,"scale",Vector3.ZERO,.40)
-			hue.chain().tween_callback(bit.queue_free)
+		dog_alert = .89
+		if dog_motion and dog_motion.has_animation("alert"):
+			dog_motion.play("alert",.08)
 	if yard.state_event == "salvage" and not yard.reduced:
 		for i in range(3):
 			var chip := _box(fx,worker.position+Vector3(.13*(i-1),.43,0),Vector3(.16,.10,.10),"#e5af62")
@@ -989,7 +1198,7 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 		var clip_ := ("carry" if phase_>.5 else "walk") if yard.phase=="day" else "idle"
 		if motor_ and motor_.current_animation!=clip_ and motor_.has_animation(clip_):
 			motor_.play(clip_,.13)
-	var offer: bool = yard.has_method("visitor_available") and yard.call("visitor_available")
+	var offer: bool = yard.visitor_available()
 	if offer and vera == null:
 		vera = WORKER.instantiate() as Node3D
 		stage.add_child(vera)
@@ -1004,8 +1213,10 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 		bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		bubble.position = Vector3(0,1.8,0)
 		vera.add_child(bubble)
+		vera_bubble = bubble
 	if vera:
 		vera.visible = offer
+		vera_bubble.visible = yard.energy>0 and not yard.near(Yard.VISITOR)
 
 func ground_direction(screen_direction: Vector2) -> Vector2:
 	var right := Vector2(cam.global_transform.basis.x.x,cam.global_transform.basis.x.z).normalized()

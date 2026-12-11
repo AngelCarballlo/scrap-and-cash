@@ -49,6 +49,7 @@ func exercise() -> void:
 	await go(game.state.SHOP)
 	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	await frames(3)
+	check(not game.world.stations["shop"].visible and game.action_panel.visible,"The kiosk hides its duplicate marker when its action is available")
 	await mouse(ACTION)
 	check(game.overlay_name=="shop" and game.state.intro_step==2,"Kiosk opens the single-product starter store")
 	var card: Control = game.overlay.get_node("Card")
@@ -60,10 +61,15 @@ func exercise() -> void:
 	game.state.energy = 0 # Explicit fatigue fixture; normal input is used for shift close.
 	game.state.day_mass = 0
 	await frames(3)
-	check(game.end_button.visible and game.end_button.text.contains("0%"),"Exhaustion surfaces a labelled close action even without a tonnage quota")
-	capture("05-cerrar")
-	await mouse(Vector2(275,672))
-	check(game.state.phase=="night","Actual button starts the night")
+	check(game.intro_card.visible and game.intro_title.text.contains("energía") and game.intro_line.text.contains("cobertizo") and game.intro_pointer.visible,"Exhaustion shows a clear message and points to the shelter")
+	capture("05-cobertizo")
+	var press_before_night: int = game.state.integrity
+	await go(game.state.REST+Vector2(0,-.96))
+	capture("07-cama")
+	check(game.state.phase=="day","Walking up to the open shelter does not end the shift")
+	await go(game.state.REST)
+	await frames(19)
+	check(game.state.phase=="night","Walking to the bed is the sole action that starts the night")
 	while game.state.night_clock<1.6 and game.state.phase=="night":
 		await process_frame
 	await frames(2)
@@ -74,7 +80,7 @@ func exercise() -> void:
 		if game.state.phase=="day":
 			break
 		await process_frame
-	check(game.state.damaged>0 and game.state.day==2 and game.status_label.text.contains("Prensa"),"Ignoring the intruder visibly damages the press and dawn explains it")
+	check(game.state.integrity==press_before_night and game.state.day==2 and game.status_label.text.begins_with("Día 2"),"First night reaches the vault and dawn never damages the press")
 	for tail in ["",".tmp",".bak",".bak.tmp"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(START+tail))
 	game.queue_free()
