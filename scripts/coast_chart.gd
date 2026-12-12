@@ -2,13 +2,38 @@ extends Control
 const Shore := preload("res://scripts/coast.gd")
 const Feed := preload("res://assets/ui/feed.svg")
 const Crane := preload("res://assets/ui/crane.svg")
+const Crate := preload("res://assets/ui/jobs.svg")
 const Paper := Color("#d0c7a6")
 const Dark := Color("#314944")
 const Rust := Color("#a95e38")
 var yard
+var focus_part := -1
 
 func xy(at: Vector2) -> Vector2:
 	return Vector2(size.x*.5+at.x*7.7,18+(at.y+43)*7.9)
+
+func pile_points() -> Array[Vector2]:
+	var found: Array[Vector2] = []
+	if not yard or focus_part<0:
+		return found
+	for i in range(yard.sites.size()):
+		var site: Dictionary = yard.sites[i]
+		if site.part==focus_part and yard.stock[i]>0 and site.zone<=yard.zone and yard.PARTS[focus_part][3]<=yard.tool:
+			found.append(site.at)
+	return found
+
+func closest_pile() -> Vector2:
+	var closest := Vector2.INF
+	var distance := INF
+	for where in pile_points():
+		var candidate: float = yard.position.distance_squared_to(where)
+		if candidate<distance:
+			distance = candidate
+			closest = where
+	return closest
+
+func shows_dispatch() -> bool:
+	return is_instance_valid(yard) and yard.zone==3 and yard.projects["dispatch"]
 
 func _draw() -> void:
 	if not yard:
@@ -42,6 +67,21 @@ func _draw() -> void:
 	var relay := xy(Shore.RELAY)
 	draw_rect(Rect2(relay-Vector2(11,11),Vector2(22,22)),Dark if yard.relay_open() else Rust)
 	draw_texture_rect(Feed,Rect2(relay-Vector2(8,8),Vector2(16,16)),false)
+	if shows_dispatch():
+		var siding := xy(Shore.DISPATCH)
+		draw_rect(Rect2(siding-Vector2(10,10),Vector2(20,20)),Color("#4c6469"))
+		draw_texture_rect(Crate,Rect2(siding-Vector2(7,7),Vector2(14,14)),false)
+	if focus_part>=0:
+		var part_icon: Texture2D = load("res://assets/parts/thumbs/%02d.png" % focus_part)
+		var nearest := closest_pile()
+		for point in pile_points():
+			var pin := xy(point)
+			var radius := 15.0 if point==nearest else 12.0
+			if point==nearest:
+				draw_circle(pin,radius+2.7,Color("#f8dda0"))
+			draw_circle(pin,radius,Dark)
+			draw_arc(pin,radius,0,TAU,32,Paper,1.35,true)
+			draw_texture_rect(part_icon,Rect2(pin-Vector2(9,9),Vector2(18,18)),false)
 	var goal := xy(Shore.CRANE)
 	draw_circle(goal,16,Dark if yard.crane else Rust)
 	draw_texture_rect(Crane,Rect2(goal-Vector2(12,12),Vector2(24,24)),false)

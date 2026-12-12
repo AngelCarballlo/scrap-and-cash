@@ -27,11 +27,13 @@ var suspect: AnimationPlayer
 var socket: Node3D
 var cargo: Node3D
 var machine: Node3D
+var service_jig: Node3D
 var piston: Node3D
 var drum: Node3D
 var ready_light: Node3D
 var alarm_light: Node3D
 var gate_zones: Array[Node3D] = []
+var dispatch_siding: Node3D
 var spotlight: Node3D
 var fence: Node3D
 var braces: Node3D
@@ -41,6 +43,7 @@ var sprite_counts := PackedInt32Array()
 var menu_open := false
 var stations: Dictionary = {}
 var vault_body: Node3D
+var dawn_salvage: Node3D
 var vault_leds: Array[MeshInstance3D] = []
 var vault_dial: Node3D
 var vault_signal: MeshInstance3D
@@ -63,6 +66,7 @@ var magnet: Node3D
 var relay_signal: MeshInstance3D
 var relay_hatch: MeshInstance3D
 var crate_glow: Array[MeshInstance3D] = []
+var west_cache_approach: Node3D
 var mats: Dictionary = {}
 var box_shapes: Dictionary = {}
 var cylinder_shapes: Dictionary = {}
@@ -90,6 +94,7 @@ var dog: Node3D
 var dog_motion: AnimationPlayer
 var dog_alert := 0.0
 var staff: Array[Node3D] = []
+var staff_loads: Array[Node3D] = []
 var vera: Node3D
 var last_wave := -1
 
@@ -101,8 +106,8 @@ func setup(yard: Yard) -> void:
 	viewport.own_world_3d = true
 	viewport.transparent_bg = false
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	viewport.msaa_3d = Viewport.MSAA_2X
 	add_child(viewport)
+	set_fluency(yard.fast_render)
 	resized.connect(sync_resolution)
 	get_window().size_changed.connect(sync_resolution)
 	sync_resolution()
@@ -206,6 +211,12 @@ func set_menu_open(active: bool) -> void:
 	menu_open = active
 	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE if active else SubViewport.UPDATE_WHEN_VISIBLE
 
+func set_fluency(enabled: bool) -> void:
+	stretch_shrink = 2 if enabled else 1
+	viewport.msaa_3d = Viewport.MSAA_DISABLED if enabled else Viewport.MSAA_2X
+	if menu_open:
+		viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
 func sync_resolution() -> void:
 	if not is_instance_valid(viewport) or size.x<=0 or size.y<=0:
 		return
@@ -227,9 +238,11 @@ func _build(yard: Yard) -> void:
 	_landmarks()
 	_build_crane()
 	_build_relay()
+	_build_dispatch()
 	_build_shelter()
 	_build_vendor()
 	_build_vault()
+	_build_dawn_salvage()
 	for i in range(3):
 		var z := 3.04-9.5*i
 		_box(stage,Vector3(0,-.018,z),Vector3(28.6,.035,.29),"#a69b76")
@@ -255,6 +268,13 @@ func _build(yard: Yard) -> void:
 	machine.scale = Vector3.ONE*1.10
 	machine.rotation.y = 0.12
 	_repaint_press(machine)
+	service_jig = Node3D.new()
+	machine.add_child(service_jig)
+	service_jig.position = Vector3(1.05,.82,.22)
+	_box(service_jig,Vector3.ZERO,Vector3(.32,.08,.54),"#8c693f")
+	for z: float in [-.20,.20]:
+		_box(service_jig,Vector3(.07,.12,z),Vector3(.18,.22,.11),"#c9a259")
+	service_jig.hide()
 	# The rear body is solid; leave the front conveyor approach and plate walkable.
 	_solid(machine.position+Vector3(0,0,-.37),Vector3(2.40,0,1.04))
 	piston = machine.find_child("compression_piston",true,false) as Node3D
@@ -320,7 +340,24 @@ func _build(yard: Yard) -> void:
 		crate_glow.append(pulse)
 		# The recover radius surrounds the crate even when its footprint is solid.
 		_solid(crate.position,Vector3(.95,0,.69))
+	_build_west_cache_approach()
 	collision_yard = null
+
+# Painted quay markings turn around the van instead of pointing through it.
+func _build_west_cache_approach() -> void:
+	west_cache_approach = Node3D.new()
+	west_cache_approach.name = "WestCacheApproach"
+	stage.add_child(west_cache_approach)
+	west_cache_approach.position = Vector3(-8.20,.027,9.52)
+	for x in [0.0,-.8,-1.6]:
+		for side in [-1,1]:
+			var stroke := _box(west_cache_approach,Vector3(x,0,side*.12),Vector3(.34,.012,.066),"#f3c079")
+			stroke.rotation.y = -side*.73
+	for z in [-.12,-.91]:
+		for side in [-1,1]:
+			var stroke := _box(west_cache_approach,Vector3(-2.50+side*.12,0,z),Vector3(.066,.012,.34),"#f3c079")
+			stroke.rotation.y = side*.73
+	west_cache_approach.hide()
 
 func _make_site(i: int,yard: Yard) -> Node3D:
 	var d: Dictionary = yard.sites[i]
@@ -535,8 +572,11 @@ func _build_relay() -> void:
 	var badge := _pad(Shore.RELAY,"#5d7164","feed")
 	stations.erase("feed")
 	stations["relay"] = badge
-	var by_track := p+Vector3(-1.07,0,.01)
+	# Keep the central rails traversable; the relay loads explicitly from its green pad.
+	var by_track := p+Vector3(-2.44,0,.01)
 	_solid(by_track,Vector3(.80,0,1.43))
+	_box(stage,by_track+Vector3(0,.026,0),Vector3(.98,.052,1.64),"#7e7b66")
+	_box(stage,p+Vector3(-1.22,.024,.46),Vector3(1.86,.032,.10),"#ad9669")
 	_box(stage,by_track+Vector3(0,.15,0),Vector3(.80,.30,1.43),IRON)
 	_box(stage,by_track+Vector3(0,.41,0),Vector3(.68,.24,1.19),SAGE)
 	for z: float in [-.45,-.03,.41]:
@@ -546,10 +586,29 @@ func _build_relay() -> void:
 	_box(stage,narrow+Vector3(0,.41,0),Vector3(.17,.82,.22),IRON)
 	relay_signal = _box(stage,narrow+Vector3(0,.84,0),Vector3(.27,.19,.24),ORANGE)
 
+func _build_dispatch() -> void:
+	dispatch_siding = Node3D.new()
+	dispatch_siding.position = Vector3(Shore.DISPATCH.x,0,Shore.DISPATCH.y)
+	dispatch_siding.hide()
+	stage.add_child(dispatch_siding)
+	_box(dispatch_siding,Vector3(0,.028,0),Vector3(1.78,.056,1.42),"#4c6469")
+	for x: float in [-.76,.76]:
+		_box(dispatch_siding,Vector3(x,.065,0),Vector3(.09,.032,1.29),"#a1beaa")
+	for z: float in [-.44,0,.44]:
+		_box(dispatch_siding,Vector3(0,.071,z),Vector3(1.43,.045,.10),"#789398")
+	var badge := Sprite3D.new()
+	badge.texture = preload("res://assets/ui/jobs.svg")
+	badge.pixel_size = .012
+	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	badge.position = Vector3(0,.67,.23)
+	dispatch_siding.add_child(badge)
+	stations["dispatch"] = badge
+
 func _build_shelter() -> void:
 	var p := Vector3(Yard.REST.x,0,Yard.REST.y)
 	var badge := _pad(Yard.REST,"#585645","bed")
-	badge.position.y = .92
+	# The cot stays below the roof; its folded landmark must stay above the roofline.
+	badge.position.y = 1.74
 	# Open, cutaway front keeps both the cot and the player visible.
 	_box(stage,p+Vector3(0,.034,.05),Vector3(1.95,.07,1.90),"#454b42")
 	_solid(p+Vector3(0,0,.90),Vector3(1.96,0,.14))
@@ -589,6 +648,22 @@ func _build_vendor() -> void:
 	badge.position = Vector3(0,1.46,0)
 	vendor_body.add_child(badge)
 	stations["drink"] = badge
+
+func _build_dawn_salvage() -> void:
+	dawn_salvage = Node3D.new()
+	dawn_salvage.name = "DawnSalvage"
+	dawn_salvage.position = Vector3(Yard.DAWN_SALVAGE.x,.035,Yard.DAWN_SALVAGE.y)
+	stage.add_child(dawn_salvage)
+	_box(dawn_salvage,Vector3(0,.05,0),Vector3(.82,.10,.53),"#545b48")
+	for x: float in [-.39,.39]:
+		_box(dawn_salvage,Vector3(x,.13,0),Vector3(.045,.15,.54),"#cb9460")
+	for i in [1,2]:
+		var part := _part(i)
+		dawn_salvage.add_child(part)
+		part.position = Vector3(-.21 if i==1 else .21,.12,0)
+		part.rotation_degrees.y = 25.0 if i==1 else -40.0
+		part.scale = Vector3.ONE*.65
+	dawn_salvage.hide()
 
 func _build_vault() -> void:
 	vault_body = Node3D.new()
@@ -936,6 +1011,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if not is_setup:
 		return
 	ticker += dt
+	dawn_salvage.visible = yard.phase=="day" and yard.raid_salvage
+	west_cache_approach.visible = yard.phase=="day" and not bool(yard.salvage & 1) and yard.position.distance_squared_to(Vector2(-8.20,9.52))<18.49
 	withdraw_fx = maxf(0,withdraw_fx-dt)
 	flash = maxf(0,flash-dt)
 	worker.position = Vector3(yard.position.x,.03,yard.position.y)
@@ -963,6 +1040,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	cam.look_at(cam.position-offset,Vector3.UP)
 	for i in range(gate_zones.size()):
 		gate_zones[i].visible = yard.zone <= i
+	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
 	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(96)
 	for i in range(site_visuals.size()):
 		var at: Vector2 = yard.sites[i]["at"]
@@ -985,10 +1063,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 				holder.get_child(k).visible = shown>k
 	for key: String in stations:
 		var badge: Sprite3D = stations[key]
-		var at := Vector2(badge.position.x,badge.position.z-.42)
+		var at := Shore.DISPATCH if key=="dispatch" else Vector2(badge.position.x,badge.position.z-.42)
 		var adjacent := yard.near(at)
 		match key:
 			"relay": badge.visible = yard.phase=="day" and yard.relay_open()
+			"dispatch": badge.visible = yard.phase=="day" and not yard.at_dispatch()
 			"drink": badge.visible = yard.phase=="day" and not yard.near_vending()
 			"bed": badge.visible = yard.phase=="day" and yard.energy>0 and not yard.at_bed()
 			"press": badge.visible = yard.phase=="day" and yard.kg()>0 and yard.position.distance_to(Yard.SCALE)>.63 and yard.mass_pending==0
@@ -999,6 +1078,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		if key == "press":
 			badge.texture = preload("res://assets/ui/feed.svg")
 		badge.modulate.a = 1.0 if yard.position.distance_to(at) < 2.4 else .68
+		if key=="bed":
+			var ready := yard.can_close() and yard.intro_step==Yard.Intro.DONE
+			var tint := Color("#f8dda0") if ready else Color.WHITE
+			tint.a = badge.modulate.a if ready else .36
+			badge.modulate = tint
 	rest_light.material_override = _mat("#efc079",true) if yard.can_close() else _mat("#77684e")
 	for i in range(crates.size()):
 		var done := bool(yard.salvage & (1 << i))
@@ -1024,6 +1108,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		aim.position = Vector3(at.x,.09,at.y)
 		var progress := yard.work_elapsed/yard.work_duration(selection) if selection==yard.focus_site and not yard.reduced else 1.0
 		aim.scale = Vector3.ONE*lerpf(.88,1.12,clampf(progress,0.0,1.0))
+	service_jig.visible = yard.service_jig
 	_update_machinery(yard,dt)
 	if ready_light:
 		ready_light.visible = yard.integrity >= 65 and flash <= 0
@@ -1072,7 +1157,7 @@ func _night(yard: Yard,dt: float) -> void:
 	sun.light_color = sun.light_color.lerp(Color("#759bd0") if active else Color("#ffe6c3"),minf(1,dt*5.0))
 	env.ambient_light_energy = lerpf(env.ambient_light_energy,.37 if active else .40,minf(1,dt*5.0))
 	lamp.visible = active and yard.lights
-	thief.visible = active and not yard.deterred and not yard.raid_current().is_empty() and yard.night_clock >= maxf(0.0,yard.warn_after()-.90) and yard.raid_hp > 0
+	thief.visible = yard.raid_in_view()
 	strike_ring.visible = thief.visible and yard.can_strike()
 	enemy_health.visible = thief.visible
 	worker_health.visible = active and (thief.visible or yard.player_hp < 3)
@@ -1285,6 +1370,9 @@ func _sell_batch(port: int,yard: Yard) -> void:
 func event(yard: Yard) -> void:
 	match yard.state_event:
 		"picked": _take_scrap(yard)
+		"raid_recovered":
+			if not yard.reduced:
+				_chips(dawn_salvage.position,4)
 		"fed": _send_batch(yard.event_part,yard)
 		"sold": _sell_batch(yard.event_part,yard)
 		"raid_hit":
@@ -1332,25 +1420,7 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 		var clip := "trot" if shifted or drift.length()>.24 else "idle"
 		if dog_alert<=0 and dog_motion and dog_motion.current_animation!=clip and dog_motion.has_animation(clip):
 			dog_motion.play(clip,.10)
-	var count: int = int(yard.get("workers")) if yard.get("workers") != null else 0
-	while staff.size() < mini(3,count):
-		var hand := WORKER.instantiate() as Node3D
-		stage.add_child(hand)
-		hand.scale = Vector3.ONE*.92
-		_setup_anim(hand.find_child("AnimationPlayer",true,false) as AnimationPlayer)
-		staff.append(hand)
-	for i in range(staff.size()):
-		var loader := staff[i]
-		var phase_: float = fposmod(ticker+i*2.0,7.0)/7.0
-		var start := Vector3(Yard.STASH.x,0,Yard.STASH.y)
-		var stop := Vector3(-3.9+i*.6,0,6.1+i*.36)
-		var amount := 1.0-absf(2.0*phase_-1.0) if yard.phase == "day" else 0.0
-		loader.position = start.lerp(stop,amount)
-		loader.rotation.y = atan2(stop.x-start.x,stop.z-start.z)+(PI if phase_>.5 else 0)
-		var motor_ := loader.find_child("AnimationPlayer",true,false) as AnimationPlayer
-		var clip_ := ("carry" if phase_>.5 else "walk") if yard.phase=="day" else "idle"
-		if motor_ and motor_.current_animation!=clip_ and motor_.has_animation(clip_):
-			motor_.play(clip_,.13)
+	_update_staff(yard,dt)
 	var offer: bool = yard.visitor_available()
 	if offer and vera == null:
 		vera = WORKER.instantiate() as Node3D
@@ -1370,6 +1440,81 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 	if vera:
 		vera.visible = offer
 		vera_bubble.visible = yard.energy>0 and not yard.near(Yard.VISITOR)
+
+func _give_crew_uniform(node: Node, second := false) -> void:
+	if node is MeshInstance3D:
+		for i in range(node.mesh.get_surface_count()):
+			var mat := node.mesh.surface_get_material(i) as BaseMaterial3D
+			if not mat:
+				continue
+			match mat.resource_name:
+				"hat": node.set_surface_override_material(i,_mat("#5db8a4" if second else "#cf9745"))
+				"hat_brim","hat_dark": node.set_surface_override_material(i,_mat("#377568" if second else "#8b663c"))
+				"uniform": node.set_surface_override_material(i,_mat("#546987"))
+				"light_teal": node.set_surface_override_material(i,_mat("#7e8f9a"))
+	for child in node.get_children():
+		_give_crew_uniform(child,second)
+
+func _update_staff(yard: Yard,dt: float) -> void:
+	while staff.size()<yard.workers:
+		var hand := WORKER.instantiate() as Node3D
+		stage.add_child(hand)
+		hand.scale = Vector3.ONE*.92
+		_give_crew_uniform(hand,not staff.is_empty())
+		_setup_anim(hand.find_child("AnimationPlayer",true,false) as AnimationPlayer)
+		staff.append(hand)
+		var rack := hand.find_child("carry_socket",true,false) as Node3D
+		if not rack:
+			rack = hand
+		var load_rack := Node3D.new()
+		rack.add_child(load_rack)
+		if rack==hand:
+			load_rack.position = Vector3(0,.92,.26)
+		for kind in range(3):
+			var piece := _part(kind)
+			load_rack.add_child(piece)
+			piece.scale = Vector3.ONE*.52
+		staff_loads.append(load_rack)
+	for i in range(staff.size()):
+		var loader := staff[i]
+		var second := i==1
+		var job := yard.worker_site(second)
+		var clock := yard.second_clock if second else yard.worker_clock
+		var progress := clampf(clock/yard.worker_interval(second),0.0,1.0)
+		var carrying := job>=0 and progress>.5
+		var load_rack := staff_loads[i]
+		load_rack.visible = carrying
+		if carrying:
+			var kind: int = yard.sites[job].part
+			load_rack.set_meta("part_kind",kind)
+			for j in range(load_rack.get_child_count()):
+				load_rack.get_child(j).visible = j==kind
+		var clip := "idle"
+		var depot := Vector3(Yard.STASH.x+.58*i,.04,Yard.STASH.y-.55*i)
+		var lane := Vector3(-2.95+.42*i,0,5.13+.16*i)
+		var pos := depot
+		if job>=0:
+			var site: Vector2 = yard.sites[job].at
+			var pile := Vector3(site.x,0,site.y)
+			pile = pile.move_toward(lane,.72)
+			var out := 1.0-absf(2.0*progress-1.0)
+			var lane_split := depot.distance_to(lane)/maxf(.01,depot.distance_to(lane)+lane.distance_to(pile))
+			var heading: Vector3
+			if out<lane_split:
+				pos = depot.lerp(lane,out/maxf(.001,lane_split))
+				heading = lane-depot
+			else:
+				pos = lane.lerp(pile,(out-lane_split)/maxf(.001,1.0-lane_split))
+				heading = pile-lane
+			if carrying:
+				heading = -heading
+			loader.rotation.y = lerp_angle(loader.rotation.y,atan2(heading.x,heading.z),minf(1,dt*14))
+			clip = "carry" if carrying else "walk"
+		loader.position = pos
+		loader.visible = i<yard.workers and yard.phase=="day"
+		var motor := loader.find_child("AnimationPlayer",true,false) as AnimationPlayer
+		if motor and motor.current_animation!=clip and motor.has_animation(clip):
+			motor.play(clip,.13)
 
 func ground_direction(screen_direction: Vector2) -> Vector2:
 	var right := Vector2(cam.global_transform.basis.x.x,cam.global_transform.basis.x.z).normalized()

@@ -14,7 +14,7 @@ func exercise() -> void:
 	var t := Time.get_ticks_usec()
 	var game = (load("res://main.tscn") as PackedScene).instantiate()
 	game.save_path = SAVE
-	game.control_pause = true
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	root.add_child(game)
 	var ready_ms := (Time.get_ticks_usec()-t)/1000.0
 	game.state.position = game.state.HOME

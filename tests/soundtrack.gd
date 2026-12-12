@@ -12,7 +12,7 @@ func _initialize() -> void:
 
 func exercise() -> void:
 	var game = load("res://main.tscn").instantiate()
-	game.control_pause = true
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	game.save_path = "user://scrap-yard-score-test.json"
 	root.add_child(game)
 	await process_frame
@@ -52,6 +52,12 @@ func exercise() -> void:
 	score.advance(4,.1,true)
 	score.advance(4,1.3,true)
 	check(score.active_cue==4 and score.players[score.active].playing,"Unmute after a partial fade must resume the soundtrack")
+	# Let the audio server release playback before tearing down the scene.
+	score.advance(4,.05,false)
+	await create_timer(.11).timeout
+	game.queue_free()
+	await process_frame
+	await create_timer(.11).timeout
 	if not failures:
 		print("Soundtrack: five synced loops, region and night routing, transition, and persisted mute PASS")
 	quit(1 if failures else 0)

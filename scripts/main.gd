@@ -3,6 +3,7 @@ extends Control
 const Yard := preload("res://scripts/yard.gd")
 const Shore := preload("res://scripts/coast.gd")
 const Score := preload("res://scripts/coast_score.gd")
+const Raids := preload("res://scripts/yard_raids.gd")
 const Chart := preload("res://scripts/coast_chart.gd")
 const Project := preload("res://scripts/yard_projects.gd")
 const World := preload("res://scripts/world.gd")
@@ -45,6 +46,8 @@ var fight_health: Label
 var bag_label: Label
 var day_label: Label
 var route_label: Label
+var recipe_part := -1
+var recipe_need := 0
 var health_label: Label
 var energy_label: Label
 var shift_icon: TextureRect
@@ -53,6 +56,7 @@ var action_panel: Panel
 var status_panel: Panel
 var status_label: Label
 var raid_arrow: TextureRect
+var raid_pips: Array[ColorRect] = []
 var stick_track: Panel
 var stick_thumb: Panel
 var control_spread := 0.0
@@ -62,6 +66,8 @@ var thumbs: Dictionary = {}
 var movement := Vector2.ZERO
 var joystick_from := Vector2.ZERO
 var move_finger := -2
+const STRIKE_BUFFER := .085
+var queued_wave := -1
 var action_finger := -2
 var modal_press := ""
 var seen := 0
@@ -70,6 +76,8 @@ var good_save := true
 var overlay: Control
 var overlay_name := ""
 var shop_tab := "tool"
+var warehouse_deposit := true
+var warehouse_page := 0
 var audio := AudioStreamPlayer.new()
 var intro_card: Panel
 var intro_icon: TextureRect
@@ -93,7 +101,9 @@ const BED_ART := preload("res://assets/ui/bed.svg")
 const BOOT_ART := preload("res://assets/ui/boots.svg")
 var score := Score.new()
 var mute_debounce := 0.0
-var control_pause := false
+const PAUSE_BACKGROUND := 1
+const PAUSE_UNFOCUSED := 2
+var pause_reasons := 0
 var first_frame := true
 var sounds: Dictionary = {}
 
@@ -162,17 +172,25 @@ func _build_hud() -> void:
 	energy_label = _meter(Rect2(187,0,62,40),"energy",62)
 	health_label = _meter(Rect2(254,0,62,40),"press",62)
 	var settings := _button(top,"",Rect2(327,0,50,40),guide)
+	settings.name = "YardSettings"
 	_icon(settings,GLYPHS["options"],Rect2(14,9,22,22))
 	_panel(top,Rect2(12,46,54,30),Color("#21382ed6"),Color("#e7e4bf33"),11)
 	shift_icon = _icon(top,GLYPHS["day"],Rect2(19,53,16,16))
 	day_label = _label(top,"",Rect2(40,47,24,28),12,YELLOW)
 	var chart_button := _button(top,"",Rect2(73,46,74,30),chart)
+	chart_button.name = "CoastChartButton"
 	_icon(chart_button,GLYPHS["chart"],Rect2(8,6,18,18))
 	route_label = _label(top,"",Rect2(103,46,36,30),12,YELLOW)
 	status_panel = _panel(top,Rect2(155,46,222,30),Color("#21382eea"),Color("#e7e4bf55"),11)
 	status_label = _label(status_panel,"",Rect2(31,0,184,30),14,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	raid_arrow = _icon(status_panel,GLYPHS["arrow"],Rect2(12,6,18,18))
 	raid_arrow.pivot_offset = Vector2(9,9)
+	for i in range(3):
+		var pip := ColorRect.new()
+		pip.size = Vector2(8,2)
+		pip.mouse_filter = MOUSE_FILTER_IGNORE
+		status_panel.add_child(pip)
+		raid_pips.append(pip)
 	stick_track = _panel(bottom,Rect2(41,716,94,94),Color("#283c326e"),Color("#fff4d882"),47)
 	stick_track.pivot_offset = Vector2(47,47)
 	stick_thumb = _panel(bottom,Rect2(STICK-Vector2(20,20),Vector2(40,40)),Color("#e1e6be91"),Color("#fff4d8cb"),20)
@@ -230,12 +248,13 @@ func _process(dt: float) -> void:
 	if current_dir.length_squared() < .001:
 		current_dir = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	current_dir = world.ground_direction(current_dir)
-	if overlay_name == "" and not control_pause:
+	if overlay_name == "" and pause_reasons==0:
 		var step := minf(dt,.05)
 		state.tick(step)
 		_flush_event()
 		state.walk_and_collect(current_dir,step)
 		_flush_event()
+		_finish_buffered_strike()
 		state.unload_if_ready()
 		_flush_event()
 		if state.rest_if_ready(step):
@@ -260,7 +279,7 @@ func _process(dt: float) -> void:
 	_hud()
 	_update_intro_target()
 	if DisplayServer.get_name()!="headless":
-		score.advance(_music_cue(),minf(dt,.1),not state.music_muted)
+		score.advance(_music_cue(),minf(dt,.1),pause_reasons==0 and not state.music_muted)
 
 func _music_cue() -> int:
 	return 4 if state.phase=="night" else state.area_at(state.position)
@@ -287,8 +306,20 @@ func _hud() -> void:
 	var night := state.phase == "night"
 	fight_health.visible = night
 	fight_health.text = "♥".repeat(state.player_hp)+"♡".repeat(3-state.player_hp)
-	status_panel.visible = night or state.mass_pending > 0 or shift_notice_time > 0 or state.cash_claim>0
-	raid_arrow.visible = warning
+	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
+	var near_parcel := not night and state.raid_salvage and state.near(Yard.DAWN_SALVAGE)
+	status_panel.visible = night or state.mass_pending > 0 or shift_notice_time > 0 or state.cash_claim>0 or near_parcel or not quote.is_empty()
+	var arrival := state.raid_in_view()
+	raid_arrow.visible = arrival
+	raid_arrow.modulate = Color.WHITE if warning else YELLOW
+	status_label.position.y = -2 if night else 0
+	var waves := state.raid_schedule.size() if night else 0
+	for i in range(raid_pips.size()):
+		var pip := raid_pips[i]
+		var current := i==state.wave_cursor and not state.deterred
+		pip.visible = i<waves
+		pip.position = Vector2(119-(waves-1)*6+i*12,24)
+		pip.color = (ALARM if warning else YELLOW) if current else (Color("#7f9b88") if i<state.wave_cursor or (i==state.wave_cursor and state.deterred) else Color("#40564d"))
 	raid_arrow.rotation = PI*.5*state.raid_side()
 	var night_style := status_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	var exposure := state.vault_exposure() if warning else 0
@@ -296,12 +327,18 @@ func _hud() -> void:
 	if warning:
 		var countdown := maxf(0,state.threat_at()-state.night_clock)
 		status_label.text = "$%s en juego  ·  %.1f s" % [_num(exposure),countdown] if exposure>0 else "Caja protegida  ·  %.1f s" % countdown
+	elif arrival:
+		status_label.text = "Intruso a la vista"
 	elif shift_notice_time>0:
 		status_label.text = shift_notice
 	elif night:
 		status_label.text = "Vigila la caja fuerte"
 	elif state.mass_pending>0:
-		status_label.text = "%d kg  →  $%s" % [state.mass_pending,_num(state.money_pending)]
+		status_label.text = "%d kg  →  $%s  ·  %d s" % [state.mass_pending,_num(state.money_pending),maxi(1,ceili(state.process_left))]
+	elif near_parcel:
+		status_label.text = "Haz hueco · 5 kg" if state.capacity()-state.kg()<Yard.DAWN_STOCK_KG else "Piezas recuperables · 5 kg"
+	elif not quote.is_empty() and state.cash_claim==0:
+		status_label.text = "Saco: $%s · %d kg" % [_num(quote.total),int(quote.kg)]
 	else:
 		status_label.text = "Caja llena · $%s pendiente" % _num(state.cash_claim)
 	_hud_guide(night)
@@ -368,29 +405,39 @@ func _hud_guide(night: bool) -> void:
 			if state.mass_pending > 0:
 				intro_title.text = "2/3  Procesando tu carga"
 				intro_line.text = "Puedes seguir recogiendo mientras tanto." if state.kg()<state.capacity() else "La prensa sigue procesando tu tanda."
+			elif state.kg()==0:
+				intro_icon.texture = INTRO_PART
+				intro_title.text = "2/3  Recoge otra carga"
+				intro_line.text = "Pasa por una pila antes de volver a la prensa."
 			else:
 				intro_title.text = "2/3  Vende tu primera carga"
 				intro_line.text = "Pisa la placa de la prensa."
 		Yard.Intro.BOOTS:
 			intro_icon.texture = BOOT_ART
 			intro_title.text = "3/3  Compra las botas" if state.cash>=Yard.INTRO_GOAL else "3/3  Consigue $500"
-			intro_line.text = "Puesto de mejoras  ·  +29% de velocidad" if state.cash>=Yard.INTRO_GOAL else "$%s / $500  ·  prima de arranque" % _num(state.cash)
+			if state.cash>=Yard.INTRO_GOAL:
+				intro_line.text = "Puesto de mejoras  ·  +29% de velocidad"
+			else:
+				var next := "Recoge otra carga"
+				if state.kg()>=state.capacity()-1:
+					next = "Vende tu carga" if state.mass_pending==0 else "Espera a que termine la prensa"
+				intro_line.text = "%s  ·  $%s / $500" % [next,_num(state.cash)]
 
 func _update_intro_target() -> void:
 	intro_pointer.visible = false
-	var warning := state.is_warning() and overlay_name==""
-	if not intro_card.visible and not warning:
+	var arrival := state.raid_in_view() and overlay_name==""
+	if not intro_card.visible and not arrival:
 		return
 	var target := Vector2.ZERO
-	intro_pointer.modulate = ALARM if warning else YELLOW
-	if warning:
-		target = _raid_anchor()
+	intro_pointer.modulate = ALARM if arrival and state.is_warning() else YELLOW
+	if arrival:
+		target = state.raid_position()
 	elif state.energy<=0:
 		var usable := state.vending and state.cash>=Yard.DRINK_COST
 		target = Yard.VEND if usable and state.position.distance_squared_to(Yard.VEND)<state.position.distance_squared_to(Yard.REST) else Yard.REST
 	elif state.intro_step == Yard.Intro.BOOTS and state.cash>=Yard.INTRO_GOAL:
 		target = Yard.SHOP
-	elif state.mass_pending==0 and (state.intro_step == Yard.Intro.SELL or (state.intro_step == Yard.Intro.BOOTS and state.kg()>=state.capacity()-1)):
+	elif state.mass_pending==0 and state.kg()>0 and (state.intro_step == Yard.Intro.SELL or (state.intro_step == Yard.Intro.BOOTS and state.kg()>=state.capacity()-1)):
 		target = Yard.SCALE
 	else:
 		var site := -1
@@ -402,8 +449,8 @@ func _update_intro_target() -> void:
 			if distance_ < distance:
 				distance = distance_
 				site = i
-		if site<0 and state.mass_pending>0:
-			return # The batch is already in; no collecting or unloading action is possible here.
+		if site<0 and (state.mass_pending>0 or state.kg()==0):
+			return # No useful collecting or unloading target this frame.
 		target = Yard.SCALE if site<0 else state.sites[site]["at"]
 	var screen_at: Vector2 = world.cam.unproject_position(Vector3(target.x,.3,target.y))
 	var bounded := Vector2(clampf(screen_at.x,22.0,size.x-24.0),clampf(screen_at.y,top.position.y+157.0*top.scale.y,size.y-135.0))
@@ -413,7 +460,7 @@ func _update_intro_target() -> void:
 
 func _context() -> String:
 	if state.phase == "night":
-		return "hit" if state.is_warning() and state.player_hp>0 and state.position.distance_squared_to(state.raid_position())<=1.53*1.53 else ""
+		return "hit" if state.can_reach_raid() else ""
 	if state.near_vending():
 		return "drink"
 	if state.energy<=0:
@@ -426,14 +473,14 @@ func _context() -> String:
 		return "repair"
 	if state.near(Yard.SHOP):
 		return "shop"
-	if state.near(Yard.STASH):
+	if state.near(Yard.STASH) or state.at_dispatch():
 		return "jobs"
 	return ""
 
-func _raid_anchor() -> Vector2:
-	return state.raid_position()
-
 func _input(e: InputEvent) -> void:
+	if pause_reasons!=0:
+		get_viewport().set_input_as_handled()
+		return
 	if overlay_name != "":
 		return
 	if e is InputEventScreenTouch:
@@ -483,6 +530,8 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 		get_viewport().set_input_as_handled()
 	if finger == action_finger:
 		action_finger = -2
+		if canceled:
+			queued_wave = -1
 		var open_modal := modal_press!="" and not canceled and action_panel.get_global_rect().has_point(at) and _context()==modal_press
 		modal_press = ""
 		get_viewport().set_input_as_handled()
@@ -502,15 +551,35 @@ func _start_action() -> void:
 		"drink": vending_menu()
 		"safe": vault_menu()
 		"shop": shop()
-		"jobs": jobs()
-		"hit": state.strike()
+		"jobs":
+			warehouse_deposit = state.kg()>0 or state.at_dispatch()
+			warehouse_page = 0
+			jobs()
+		"hit":
+			if state.strike():
+				queued_wave = -1
+			elif state.hit_cooldown<=STRIKE_BUFFER:
+				queued_wave = state.wave_cursor
 		_: return
+
+func _finish_buffered_strike() -> void:
+	if queued_wave<0:
+		return
+	# One fresh tap may land at readiness, never after leaving range or on another wave.
+	if queued_wave!=state.wave_cursor or not state.can_reach_raid():
+		queued_wave = -1
+	elif state.strike():
+		queued_wave = -1
+		_flush_event()
 
 func _event() -> void:
 	world.event(state)
 	_save()
 	match state.state_event:
 		"picked":
+			if recipe_part>=0 and state.event_part==recipe_part and state.bag[recipe_part]+state.warehouse[recipe_part]>=recipe_need:
+				recipe_part = -1
+				recipe_need = 0
 			bag_gain_kg = (bag_gain_kg if bag_gain_time>.08 else 0)+state.event_value
 			bag_gain_time = .82
 			_play("heavy_pick" if state.event_value>=4 else "pick")
@@ -527,6 +596,11 @@ func _event() -> void:
 			receipt_text = "+%d energía" % state.event_value
 			receipt_time = 1.5
 			_play("upgrade")
+		"raid_recovered":
+			shift_notice_time = 0.0
+			receipt_text = "Recuperado · +%d kg" % state.event_value
+			receipt_time = 2.2
+			_play("pick")
 		"closed":
 			shift_notice = "Noche %d" % state.day
 			shift_notice_time = 1.1
@@ -546,8 +620,15 @@ func _event() -> void:
 			if state.event_value>0:
 				_play("warning")
 		"dawn":
-			shift_notice = "Día %d · −$%s" % [state.day,_num(state.event_value)] if state.event_value>0 else "Día %d · Caja a salvo" % state.day
+			if state.event_value>0:
+				shift_notice = "Día %d · −$%s" % [state.day,_num(state.event_value)]
+			else:
+				shift_notice = "Piezas junto a la caja" if state.raid_salvage else "Día %d · Caja a salvo" % state.day
 			shift_notice_time = 3.2
+		"service_jig":
+			receipt_text = "Guía instalada"
+			receipt_time = 1.8
+			_play("upgrade")
 		"crane": _play("upgrade")
 		"upgrade": _play("upgrade")
 		"gate":
@@ -570,8 +651,25 @@ func _save() -> void:
 	good_save = Save.write(save_path,state)
 
 func _notification(what: int) -> void:
-	if (what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT) and not first_frame:
-		_save()
+	var previous := pause_reasons
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED: pause_reasons |= PAUSE_BACKGROUND
+		NOTIFICATION_APPLICATION_RESUMED: pause_reasons &= ~PAUSE_BACKGROUND
+		NOTIFICATION_WM_WINDOW_FOCUS_OUT: pause_reasons |= PAUSE_UNFOCUSED
+		NOTIFICATION_WM_WINDOW_FOCUS_IN: pause_reasons &= ~PAUSE_UNFOCUSED
+		_: return
+	if previous==0 and pause_reasons!=0:
+		_clear_touch()
+		if not first_frame:
+			audio.stop()
+			_save()
+
+func _clear_touch() -> void:
+	queued_wave = -1
+	move_finger = -2
+	action_finger = -2
+	modal_press = ""
+	movement = Vector2.ZERO
 
 func _sheet(name_: String,title: String,kicker: String) -> Control:
 	_close()
@@ -630,10 +728,7 @@ func _close() -> void:
 		overlay.queue_free()
 		world.set_menu_open(false)
 		overlay = null
-	move_finger = -2
-	action_finger = -2
-	modal_press = ""
-	movement = Vector2.ZERO
+	_clear_touch()
 	state.reset_work()
 
 func shop() -> void:
@@ -662,6 +757,11 @@ func shop() -> void:
 			_shop_row(sheet,1,"fence","Valla","Reduce lo que se lleva un ladrón.")
 			_shop_row(sheet,2,"alarm","Alarma","Avisa antes y reduce el robo.")
 			_shop_row(sheet,3,"fortified","Refuerzos de patio","Reduce lo que se llevan de la caja.")
+			_label(sheet,"Riesgo sin repeler · $%s máx." % _num(state.passive_loss_quote()),
+				Rect2(40,688,310,26),13,MUTED,false)
+			_label(sheet,"Sin comprar · caja mín. $%s" % _num(state.remaining_after_passive_night()),
+				Rect2(40,715,310,26),14,YELLOW)
+			_label(sheet,"Al cerrar con este saldo, sin repeler.",Rect2(40,740,310,26),12,MUTED,false)
 		"combat":
 			_shop_row(sheet,0,"baton","Porra del patio","Cada golpe quita 2 puntos de vida.")
 			_shop_row(sheet,1,"trap","Trampa de cierre","Golpea al ladrón al acercarse a la caja.")
@@ -673,6 +773,10 @@ func shop() -> void:
 			_shop_row(sheet,0,"dog","Perro del patio","Te acompaña y avisa antes de cada intruso.")
 			_shop_row(sheet,1,"worker","Ayudante","Lleva chatarra ligera al almacén de día.")
 			_shop_row(sheet,2,"vending","Expendedora","Compra energía sin cerrar turno.")
+			if state.workers>0:
+				_crew_order_row(sheet)
+			if state.workers==2:
+				_crew_order_row(sheet,true)
 		"projects":
 			for i in range(Project.IDS.size()):
 				_project_row(sheet,i,Project.IDS[i])
@@ -681,6 +785,50 @@ func shop() -> void:
 			_shop_row(sheet,1,"pack","Saco de %d kg" % Yard.PACKS[mini(3,state.pack+1)],"Transporta más por viaje.")
 			_shop_row(sheet,2,"boots","Botas de taller","Aumentan tu velocidad.")
 			_shop_row(sheet,3,"efficiency","Correas eficientes","Usa menos energía con las mismas piezas.")
+
+func _crew_order_row(sheet: Control, second := false) -> void:
+	var card := _panel(sheet,Rect2(28,684 if second else 572,334,100),SHEET,LINE,9)
+	var focus: int = state.second_focus if second else state.worker_focus
+	var can_request_order: bool = state.workshop_order_open()
+	var show_order := can_request_order or focus==Yard.WORKER_ORDER
+	var order := "Ayudante · recogida"
+	if second:
+		order = "Ayudante 2 · Apoyo (8,5 s)"
+	elif state.workers==2:
+		order = "Ayudante 1 · recogida"
+	if focus==Yard.WORKER_KIT:
+		var pieces := int(state.warehouse[1]>0)+int(state.warehouse[2]>0)
+		order = "Kit de revisión · %d/2" % pieces if pieces<2 else "Kit de revisión · listo"
+	elif focus==Yard.WORKER_ORDER:
+		if state.workshop_order_done:
+			order = "Pedido entregado"
+		else:
+			var missing: Dictionary = state.workshop_order_missing()
+			order = "Pedido · %d/3 · $%d" % [3-int(missing.get(1,0))-int(missing.get(2,0)),Yard.WORKSHOP_REWARD]
+	var options: Array = Yard.SECOND_FOCUS if second else Yard.WORKER_FOCUS
+	var labels := ["Apoyo","Kit","Pedido"] if second else ["Variada","Cables","Tubos","Kit","Pedido"]
+	_label(card,order,Rect2(11,7,310,31),18)
+	var count: int = options.size() if show_order else options.size()-1
+	var spacing := 316.0/count
+	for i in range(count):
+		var part: int = options[i]
+		var copy: String = labels[i]
+		var active: bool = focus==part
+		var b := _button(card,copy,Rect2(11+i*spacing,47,spacing-4,43),_assign_crew.bind(part,second),active,13 if count>4 else 14)
+		if second:
+			b.name = "SecondWorkerOrder" if part==Yard.WORKER_ORDER else ("SecondWorkerKit" if part==Yard.WORKER_KIT else "SecondWorkerSupport")
+		b.disabled = not state.can_assign_worker(part,second)
+		if part==Yard.WORKER_ORDER and can_request_order:
+			b.tooltip_text = "Reúne 2 cables y 1 tubo · $%d al entregar" % Yard.WORKSHOP_REWARD
+		elif second and part==Yard.WORKER_SUPPORT:
+			b.tooltip_text = "Acelera al ayudante 1 sin cambiar su tarea"
+		b.accessibility_name = "%s%s%s%s" % ["Ayudante 2 · " if second else "",copy," · asignado" if active else "",
+			" · "+b.tooltip_text if not b.tooltip_text.is_empty() else ""]
+
+func _assign_crew(part: int, second := false) -> void:
+	if state.set_worker_focus(part,second):
+		_save()
+		shop()
 
 func _shop_page(tab: String) -> void:
 	shop_tab = tab
@@ -691,19 +839,31 @@ func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> vo
 	_panel(sheet,Rect2(28,y,334,100),SHEET,LINE,9)
 	_label(sheet,copy,Rect2(39,y+6,309,27),18)
 	_label(sheet,desc,Rect2(40,y+31,309,23),13,MUTED,false)
+	if id in ["lights","fence","alarm","fortified"] and state.price(id)>0:
+		var saving: int = state.passive_loss_quote()-state.passive_loss_quote(id)
+		if saving>0:
+			var price_effect := _label(sheet,"−$%s en robos" % _num(saving),Rect2(240,y+6,98,27),13,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
+			price_effect.name = "DefenseSaving"+id.capitalize()
 	var why: String = state.requirement(id)
-	var b := _button(sheet,"Comprar  $%s" % _num(state.price(id)) if why.is_empty() else why,Rect2(39,y+57,311,35),_buy.bind(id),why.is_empty(),14)
+	if id=="worker" and not why.is_empty() and state.price(id)>0:
+		var price_tag := _label(sheet,"$"+_num(state.price(id)),Rect2(247,y+6,91,27),15,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
+		price_tag.name = "WorkerPrice"
+	var floor_balance: int = state.remaining_after_passive_night(id)
+	var buy_width := 180 if floor_balance>=0 else 311
+	var b := _button(sheet,"Comprar  $%s" % _num(state.price(id)) if why.is_empty() else why,Rect2(39,y+57,buy_width,35),_buy.bind(id),why.is_empty(),14)
 	b.disabled = not why.is_empty()
+	if floor_balance>=0:
+		_label(sheet,"Caja mín. $"+_num(floor_balance),Rect2(222,y+57,127,35),13,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT).name = "DefenseBalance"+id.capitalize()
 
 func _project_row(sheet: Control,i: int,id: String) -> void:
-	var y := 249+i*140
-	_panel(sheet,Rect2(28,y,334,132),SHEET,LINE,9)
+	var y := 249+i*148
+	_panel(sheet,Rect2(28,y,334,140),SHEET,LINE,9)
 	_label(sheet,Project.title(id),Rect2(40,y+7,307,23),16)
 	var effect := _label(sheet,Project.description(id),Rect2(40,y+30,305,31),11,MUTED,false)
 	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_materials(sheet,Project.needs(id),Vector2(40,y+61),31)
+	_materials(sheet,Project.needs(id),Vector2(40,y+61),37,false,false,id)
 	var possible := Project.can_install(id,state)
-	var b := _button(sheet,"Instalar $"+_num(Project.price(id)) if not state.projects[id] else "Instalado",Rect2(40,y+93,309,33),_install.bind(id),possible,13)
+	var b := _button(sheet,"Instalar $"+_num(Project.price(id)) if not state.projects[id] else "Instalado",Rect2(40,y+102,309,33),_install.bind(id),possible,13)
 	b.disabled = not possible
 
 func _install(id: String) -> void:
@@ -717,15 +877,15 @@ func _buy(id: String) -> void:
 		_save()
 		if starter:
 			_close()
-			receipt_text = "Botas equipadas"
-			receipt_time = 2.2
+			receipt_text = "Pedido en almacén"
+			receipt_time = 3.2
 			return
 	shop()
 
 func machine_menu() -> void:
 	var sheet := _sheet("machine","Mantenimiento","Integridad %d%%  ·  %.1f kg/s" % [state.integrity,state.throughput()])
 	_label(sheet,"%d kg acumulados desde el último desgaste." % state.wear_kg,Rect2(31,225,323,29),15,MUTED,false)
-	_repair_card(sheet,"quick","Arreglo rápido",Vector2(29,286))
+	_repair_card(sheet,"quick","Arreglo con guía" if state.service_jig else "Arreglo rápido",Vector2(29,286))
 	_repair_card(sheet,"service","Revisión completa",Vector2(29,466))
 	_label(sheet,"Puedes usar las piezas que guardaste en el almacén.",Rect2(31,651,326,31),13,MUTED,false)
 
@@ -773,30 +933,132 @@ func vault_menu() -> void:
 	if state.cash_claim>0:
 		_label(sheet,"Por ingresar: $"+_num(state.cash_claim),Rect2(33,320,323,30),17)
 		_label(sheet,"El dinero pendiente entra al hacer hueco.",Rect2(33,355,323,28),14,MUTED)
-	_label(sheet,"Amplía el patio para guardar más.",Rect2(33,437,323,27),15,MUTED)
+	if state.last_shift.is_empty():
+		_label(sheet,"Amplía el patio para guardar más.",Rect2(33,437,323,27),15,MUTED)
+	else:
+		var report: Dictionary = state.last_shift
+		var ledger := _panel(sheet,Rect2(30,412,330,160),SHEET,LINE,12)
+		_label(ledger,"Turno %d" % int(report.shift),Rect2(14,9,306,30),18)
+		_label(ledger,"%d kg procesados" % int(report.kg),Rect2(14,51,305,27),15)
+		var loss := int(report.stolen)
+		_label(ledger,"$%s robados" % _num(loss) if loss>0 else "Caja intacta",Rect2(14,83,305,27),15,ALARM if loss>0 else YELLOW)
+		_label(ledger,"Intrusos frenados: %d" % int(report.repelled),Rect2(14,115,305,27),14,MUTED)
+		var waves: Array = report.get("waves",[])
+		if waves.size()>1:
+			var slip := _panel(sheet,Rect2(30,590,330,39.0+waves.size()*36.0),SHEET,LINE,12)
+			_label(slip,"Oleadas",Rect2(14,7,299,26),15,MUTED)
+			# Types do not depend on the yard's current zone.
+			var sequence := Raids.plan(int(report.shift),0)
+			for i in range(waves.size()):
+				var y := 34+i*36
+				var cost := int(waves[i])
+				_label(slip,"%02d  ·  %s" % [i+1,sequence[i]["label"]],Rect2(14,y,185,31),15)
+				_label(slip,"−$"+_num(cost) if cost>0 else ("Frenado" if cost==-1 else "Sin robo"),
+					Rect2(197,y,116,31),15,ALARM if cost>0 else Color("#c7e5a1"),true,HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 func jobs() -> void:
-	var sheet := _sheet("jobs","Almacén","Guardado: %d/%d kg" % [state.stored(),state.storage_capacity()])
-	var tiles := 0
-	for part in range(state.warehouse.size()):
-		if state.warehouse[part]<=0:
-			continue
-		var cell := Vector2(32+(tiles%3)*108,222+floori(tiles/3.0)*62)
-		var tile := _panel(sheet,Rect2(cell,Vector2(97,54)),SHEET,LINE,9)
+	var dispatch: bool = state.at_dispatch()
+	var sheet := _sheet("jobs","Expedición" if dispatch else "Almacén","Saco: %d/%d kg   ·   Guardado: %d/%d kg" % [state.kg(),state.capacity(),state.stored(),state.storage_capacity()])
+	if not dispatch:
+		_button(sheet,"Guardar una",Rect2(30,199,160,43),_warehouse_mode.bind(true),warehouse_deposit,14)
+		_button(sheet,"Retirar una",Rect2(200,199,160,43),_warehouse_mode.bind(false),not warehouse_deposit,14)
+	else:
+		_label(sheet,"Enviar una pieza",Rect2(30,199,305,43),16,MUTED)
+	var parts: Array[int] = []
+	for part in range(state.bag.size()):
+		# The union keeps tiles from shuffling under a second tap.
+		if state.bag[part]>0 or (not dispatch and state.warehouse[part]>0):
+			parts.append(part)
+	var last_page := maxi(0,ceili(float(parts.size())/6)-1)
+	warehouse_page = clampi(warehouse_page,0,last_page)
+	var first := 6*warehouse_page
+	for slot in range(mini(6,parts.size()-first)):
+		var part := parts[first+slot]
+		var at := Vector2(30+(slot%2)*170,252+floori(slot/2.0)*62)
+		var ready: bool = state.can_move_warehouse_piece(part,warehouse_deposit)
+		var tile := _button(sheet,"",Rect2(at,Vector2(160,55)),_warehouse_move.bind(part),false)
+		tile.name = "WarehousePart%02d" % part
+		tile.disabled = not ready
 		if not thumbs.has(part):
 			thumbs[part] = load("res://assets/parts/thumbs/%02d.png" % part)
-		_icon(tile,thumbs[part],Rect2(4,3,47,47))
-		_label(tile,"×%d" % state.warehouse[part],Rect2(53,0,43,54),14)
-		tiles += 1
-		if tiles>=12:
-			break
-	if tiles==0:
-		_label(sheet,"Almacén vacío",Rect2(33,229,310,38),18,MUTED)
-	var deposit := _button(sheet,"Guardar lo que llevas",Rect2(30,552,330,47),_stash,false,15)
+		_icon(tile,thumbs[part],Rect2(3,4,50,47))
+		var copy: String = Yard.PARTS[part][0]
+		var title := _label(tile,copy,Rect2(54,5,101,24),13,INK if ready else MUTED)
+		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		var amount: int = state.bag[part] if warehouse_deposit else state.warehouse[part]
+		_label(tile,"×%d  ·  %d kg/ud" % [amount,Yard.PARTS[part][1]],Rect2(54,31,104,17),11,YELLOW if ready else MUTED)
+		tile.accessibility_name = ("%s una unidad de %s. %d disponibles." % ["Guardar" if warehouse_deposit else "Retirar",copy,amount])
+	if parts.is_empty():
+		_label(sheet,"Saco vacío" if dispatch else "Saco y almacén vacíos",Rect2(33,258,310,38),17,MUTED)
+	if last_page>0:
+		_button(sheet,"Anterior",Rect2(30,442,124,32),_warehouse_turn.bind(-1),false,13).disabled = warehouse_page==0
+		_label(sheet,"%d/%d" % [warehouse_page+1,last_page+1],Rect2(159,442,72,32),13,MUTED,true,HORIZONTAL_ALIGNMENT_CENTER)
+		_button(sheet,"Siguiente",Rect2(236,442,124,32),_warehouse_turn.bind(1),false,13).disabled = warehouse_page==last_page
+	if dispatch:
+		var mass: int = state.dispatch_load_kg()
+		var send := _button(sheet,"Enviar al almacén · %d kg" % mass,Rect2(30,552,330,47),_stash,mass>0,15)
+		send.disabled = mass==0
+		return
+	var actions_y := 552
+	if state.workshop_order_open():
+		var card := _panel(sheet,Rect2(29,477,332,135),SHEET,LINE,12)
+		_label(card,"Pedido del taller",Rect2(12,5,305,28),18)
+		_materials(card,Yard.WORKSHOP_ORDER,Vector2(12,35),36,false,true)
+		if state.workshop_kit_reserved():
+			_label(card,"Kit aparte",Rect2(197,35,119,36),12,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
+		var ready: bool = state.can_deliver_workshop_order()
+		var deliver := _button(card,"Entregar · $%d" % Yard.WORKSHOP_REWARD,Rect2(12,80,308,46),_deliver_workshop_order,ready,16)
+		deliver.disabled = not ready
+		actions_y = 637
+	elif state.workshop_order_done and not state.service_jig:
+		var card := _panel(sheet,Rect2(29,477,332,135),SHEET,LINE,12)
+		_label(card,"Guía de ajuste",Rect2(12,5,180,28),16)
+		_label(card,"+8 por arreglo",Rect2(195,5,122,28),13,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
+		_materials(card,Yard.JIG_PARTS,Vector2(12,35),36)
+		var gain: int = state.jig_repair_edge()
+		_label(card,"Prensa al %d%%" % state.integrity,Rect2(194,32,124,20),12,MUTED,true,HORIZONTAL_ALIGNMENT_RIGHT)
+		_label(card,"Sin ventaja aún" if gain==0 else "Ahora: +%d puntos" % gain,Rect2(186,53,132,22),12,INK,true,HORIZONTAL_ALIGNMENT_RIGHT)
+		var ready: bool = state.can_fit_service_jig()
+		var install := _button(card,"Instalar · $%d" % Yard.JIG_PRICE,Rect2(12,80,308,46),_fit_service_jig,ready,16)
+		install.disabled = not ready
+		actions_y = 637
+	var keep_kit: bool = state.can_keep_review_kit()
+	var deposit := _button(sheet,"Guardar lo que llevas",Rect2(30,actions_y,330,47),_stash,false,15)
 	deposit.disabled = state.kg()==0
-	var withdraw_ := _button(sheet,"Recoger del almacén",Rect2(30,619,330,47),_withdraw,false,15)
+	var withdraw_ := _button(sheet,"Recoger del almacén",Rect2(30,actions_y+(108 if keep_kit else 67),330,47),_withdraw,false,15)
 	withdraw_.disabled = state.stored()==0 or state.kg()>=state.capacity()
+	if keep_kit:
+		var mass: int = state.surplus_load_kg()
+		var surplus := _button(sheet,"Retirar sin tocar el kit · %d kg" % mass,Rect2(30,actions_y+54,330,47),_withdraw_surplus,false,15)
+		surplus.name = "WithdrawSurplus"
+		surplus.tooltip_text = "Deja 1 cable y 1 tubo para reparar"
+		surplus.accessibility_name = surplus.text+" · "+surplus.tooltip_text
+		surplus.disabled = mass==0
+
+
+func _warehouse_mode(deposit: bool) -> void:
+	warehouse_deposit = deposit
+	jobs()
+
+func _warehouse_turn(direction: int) -> void:
+	warehouse_page += direction
+	jobs()
+
+func _warehouse_move(part: int) -> void:
+	if state.move_warehouse_piece(part,warehouse_deposit):
+		_save()
+		jobs()
+
+func _deliver_workshop_order() -> void:
+	if state.deliver_workshop_order():
+		_close()
+		_flush_event()
+
+func _fit_service_jig() -> void:
+	if state.fit_service_jig():
+		_close()
+		_flush_event()
 
 func _stash() -> void:
 	state.stash_all()
@@ -807,28 +1069,75 @@ func _withdraw() -> void:
 	_save()
 	jobs()
 
-func chart() -> void:
-	var sheet := _sheet("chart","Dársena","")
-	_icon(sheet,GLYPHS["crane"],Rect2(32,169,22,22))
-	_label(sheet,("✓  +25%" if state.crane else "%d/4" % state.crew_parts()),Rect2(62,161,125,37),18,YELLOW)
+func _withdraw_surplus() -> void:
+	if state.withdraw_surplus()>0:
+		_save()
+	jobs()
+
+func chart(part := -1, recipe := "") -> void:
+	var from_recipe := not recipe.is_empty()
+	if from_recipe:
+		recipe_need = int(Project.needs(recipe)[part])
+		recipe_part = part if state.bag[part]+state.warehouse[part]<recipe_need else -1
+	elif part<0:
+		part = recipe_part
+	var focused := part>=0
+	var title: String = Yard.PARTS[part][0] if focused else "Dársena"
+	var sheet := _sheet("chart",title,"")
+	if from_recipe:
+		var close := sheet.get_node("CloseModal") as Button
+		close.pressed.disconnect(_close)
+		close.pressed.connect(shop)
+	if focused:
+		if not from_recipe:
+			var general := _button(sheet,"",Rect2(32,157,49,42),_general_chart)
+			general.name = "GeneralChart"
+			general.tooltip_text = "Volver al plano general"
+			general.accessibility_name = general.tooltip_text
+			_icon(general,GLYPHS["chart"],Rect2(13,10,23,22))
+	else:
+		_icon(sheet,GLYPHS["crane"],Rect2(32,169,22,22))
+		_label(sheet,("✓  +25%" if state.crane else "%d/4" % state.crew_parts()),Rect2(62,161,125,37),18,YELLOW)
+		if state.projects["dispatch"]:
+			_icon(sheet,GLYPHS["jobs"],Rect2(191,169,22,22))
+			_label(sheet,"Expedición",Rect2(221,162,100,35),14,INK)
 	var map := Chart.new()
+	map.name = "CoastChart"
 	map.position = Vector2(30,209)
 	map.size = Vector2(330,485)
 	map.mouse_filter = MOUSE_FILTER_IGNORE
 	map.yard = state
+	map.focus_part = part
 	sheet.add_child(map)
 
-func _materials(parent: Control, needs: Dictionary, at: Vector2, height: int, alternatives := false) -> void:
+func _general_chart() -> void:
+	recipe_part = -1
+	recipe_need = 0
+	chart()
+
+func _materials(parent: Control, needs: Dictionary, at: Vector2, height: int, alternatives := false, workshop := false, project := "") -> void:
 	var wide := height >= 60
 	var width := 116 if wide else 87
 	for part: int in needs:
 		var required: int = needs[part]
-		var owned: int = mini(required,state.bag[part]+(0 if alternatives else state.warehouse[part]))
-		var tile := _panel(parent,Rect2(at,Vector2(width,height)),Color("#33473a"),YELLOW if owned>=required else LINE,8)
+		var available: int = state.workshop_order_stock(part) if workshop else state.bag[part]+(0 if alternatives else state.warehouse[part])
+		var owned := mini(required,available)
+		var rect := Rect2(at,Vector2(width,height))
+		var tile: Control
+		if project.is_empty():
+			tile = _panel(parent,rect,Color("#33473a"),YELLOW if owned>=required else LINE,8)
+		else:
+			var search := _button(parent,"",rect,chart.bind(part,project))
+			search.name = "ProjectMap_%s_%02d" % [project,part]
+			search.accessibility_name = "%s: %d de %d. Ver en el plano." % [Yard.PARTS[part][0],owned,required]
+			search.tooltip_text = "Ver %s en el plano" % Yard.PARTS[part][0]
+			search.add_theme_stylebox_override("normal",_look(Color("#33473a"),YELLOW if owned>=required else LINE,8))
+			_icon(search,GLYPHS["chart"],Rect2(width-17,(height-11)*.5,11,11))
+			tile = search
 		if not thumbs.has(part):
 			thumbs[part] = load("res://assets/parts/thumbs/%02d.png" % part)
 		_icon(tile,thumbs[part],Rect2(4,1,height-2,height-2))
-		_label(tile,"%d/%d" % [owned,required],Rect2(height-2,0,width-height,height),16 if wide else 12,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+		_label(tile,"%d/%d" % [owned,required],Rect2(height-2,0,width-height-(13 if not project.is_empty() else 0),height),16 if wide else 12,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 		at.x += width+8
 
 func guide() -> void:
@@ -836,9 +1145,10 @@ func guide() -> void:
 	_button(sheet,"Efectos: "+("No" if state.muted else "Sí"),Rect2(30,240,330,51),_mute)
 	_button(sheet,"Música: "+("No" if state.music_muted else "Sí"),Rect2(30,312,330,51),_toggle_music)
 	_button(sheet,"Movimiento reducido: "+("Sí" if state.reduced else "No"),Rect2(30,384,330,51),_motion)
-	_button(sheet,"Ver guía",Rect2(30,456,330,51),starter_help)
+	_button(sheet,"Gráficos: "+("Fluidez" if state.fast_render else "Alta"),Rect2(30,456,330,51),_graphics)
+	_button(sheet,"Ver guía",Rect2(30,528,330,51),starter_help)
 	if not good_save:
-		_label(sheet,"No se pudo escribir el guardado.",Rect2(31,528,325,31),14,ALARM)
+		_label(sheet,"No se pudo escribir el guardado.",Rect2(31,600,325,31),14,ALARM)
 
 func starter_help() -> void:
 	var sheet := _sheet("how","Tu turno","")
@@ -846,6 +1156,12 @@ func starter_help() -> void:
 	_label(sheet,"02   Pisa la placa y espera al cobro",Rect2(31,281,323,31),18)
 	_label(sheet,"03   Las primeras botas cuestan $500",Rect2(31,337,323,31),16)
 	_label(sheet,"Sin energía, descansa en la cama del cobertizo.",Rect2(31,418,323,31),14,MUTED)
+
+func _graphics() -> void:
+	state.fast_render = not state.fast_render
+	world.set_fluency(state.fast_render)
+	_save()
+	guide()
 
 func _toggle_music() -> void:
 	state.music_muted = not state.music_muted

@@ -9,7 +9,7 @@ func _initialize() -> void:
 func exercise() -> void:
 	game = load("res://main.tscn").instantiate()
 	game.save_path = PATH
-	game.control_pause = true
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	root.add_child(game)
 	await process_frame
 	for profile: Vector2 in [Vector2(390,844),Vector2(390,940),Vector2(475,844)]:

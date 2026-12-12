@@ -11,7 +11,7 @@ func _initialize() -> void:
 
 func exercise() -> void:
 	var game = load("res://main.tscn").instantiate()
-	game.control_pause = true
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	game.save_path = "user://scrap-yard-cot-test.json"
 	root.add_child(game)
 	await process_frame

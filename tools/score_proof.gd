@@ -27,7 +27,7 @@ func exercise() -> void:
 	capture.buffer_length = 3.0
 	AudioServer.add_bus_effect(0,capture)
 	game = (load("res://main.tscn") as PackedScene).instantiate()
-	game.control_pause = true
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	game.save_path = "user://scrap-yard-no-write-score-proof.json"
 	root.add_child(game)
 	root.size = Vector2i(390,844)

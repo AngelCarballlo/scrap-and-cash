@@ -16,7 +16,7 @@ func shown(pile: Node3D) -> int:
 func _initialize() -> void:
 	var game = load("res://main.tscn").instantiate()
 	game.save_path = "user://scrap-performance-test.json"
-	game.control_pause = true
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	root.add_child.call_deferred(game)
 	await process_frame
 	await process_frame

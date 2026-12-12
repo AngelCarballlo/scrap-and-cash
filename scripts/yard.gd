@@ -20,6 +20,8 @@ const VISITOR_REWARD := 185
 const VISITOR_NEEDS := {1:2,4:1}
 const REST := Vector2(2.75,11.02)
 const VAULT := Vector2(-4.2,8.35)
+const DAWN_SALVAGE := Vector2(-4.2,9.58)
+const DAWN_STOCK_KG := 5
 const VAULT_CAPACITY := [1200,3800,9600,22000]
 const VEND := Vector2(5.2,10.3)
 const VENDING_COST := 650
@@ -30,6 +32,10 @@ const REACH := 1.65
 const VERSION := 2
 const STRIKE_PLAYER := 1
 const MISSIONS_ENABLED := false
+const WORKSHOP_ORDER := {1:2,2:1}
+const WORKSHOP_REWARD := 75
+const JIG_PRICE := 75
+const JIG_PARTS := {0:3,1:2}
 const AREAS := ["Entrada","Taller","Muelle","Dársena"]
 const TOOLS := ["Manos","Palanca","Cizalla","Pinza hidráulica"]
 const PACKS := [8,13,21,30]
@@ -61,6 +67,11 @@ const COST_BELT := [0,170,600]
 const COST_ZONE := [0,215,1450,7600]
 const COST_EFFICIENCY := [0,160,540]
 const COST_WORKER := [0,420,1100]
+const WORKER_KIT := 3
+const WORKER_ORDER := 4
+const WORKER_FOCUS := [-1,1,2,WORKER_KIT,WORKER_ORDER]
+const WORKER_SUPPORT := -1
+const SECOND_FOCUS := [WORKER_SUPPORT,WORKER_KIT,WORKER_ORDER]
 var sites: Array[Dictionary] = []
 var stock: Array[int] = []
 var bag: Array[int] = []
@@ -86,7 +97,12 @@ var vending := false
 var dog := false
 var workers := 0
 var worker_clock := 0.0
+var worker_focus := -1
+var second_focus := WORKER_SUPPORT
+var second_clock := 0.0
 var visitor_done := false
+var workshop_order_done := false
+var service_jig := false
 var rest_seconds := 0.0
 var energy := Energy.MAX_ENERGY
 var efficiency := 0
@@ -120,12 +136,18 @@ var pickup_origin := Vector2.ZERO
 var serial := 0
 var damaged := 0
 var night_theft := 0
+var repelled_waves := 0
+var last_shift: Dictionary = {}
+# -1 = driven away; zero = reached the vault, without taking any cash.
+var night_waves: Array[int] = []
+var raid_salvage := false
 var player_hp := 3
 var raid_hp := 0
 var hit_cooldown := 0.0
 var defense_spent := 0
 var projects: Dictionary = {"sorter":false,"reinforce":false,"dispatch":false}
 var reduced := false
+var fast_render := false
 var muted := false
 var music_muted := false
 var salvage := 0
@@ -206,10 +228,37 @@ func warn_after() -> float:
 	return maxf(.2,float(raid_current().get("warning",Raids.END_TIME))-early)
 func threat_at() -> float:
 	return float(raid_current().get("at",Raids.END_TIME))
+func raid_in_view() -> bool:
+	return phase=="night" and not raid_current().is_empty() and not attacked and not deterred and raid_hp>0 and night_clock>=maxf(0.0,warn_after()-.90)
+
 func is_warning() -> bool:
 	return phase == "night" and not raid_current().is_empty() and night_clock >= warn_after() and not attacked and not deterred
 func night_damage() -> int:
-	return maxi(0,Raids.damage_for(raid_current(),lights,fence,alarm,fortified)-(Projects.REINFORCE_DAMAGE_BLOCK if projects["reinforce"] else 0))
+	return _passive_damage(raid_current())
+
+func _passive_damage(wave: Dictionary, prospective := "") -> int:
+	return maxi(0,Raids.damage_for(wave,lights or prospective=="lights",
+		fence or prospective=="fence",alarm or prospective=="alarm",fortified or prospective=="fortified")
+		-(Projects.REINFORCE_DAMAGE_BLOCK if projects["reinforce"] else 0))
+
+# Compare passive protection on the same present balance. Fighting and devices
+# that repel an intruder can make the eventual loss lower than this ceiling.
+func passive_loss_quote(prospective := "") -> int:
+	return cash-_cash_after_raids(cash,prospective)
+
+func remaining_after_passive_night(purchase := "") -> int:
+	if purchase.is_empty():
+		return _cash_after_raids(cash,"")
+	if purchase not in ["lights","fence","alarm","fortified"] or not requirement(purchase).is_empty():
+		return -1
+	return _cash_after_raids(cash-price(purchase),purchase)
+
+func _cash_after_raids(starting_balance: int,prospective:String) -> int:
+	var balance := starting_balance
+	for wave in Raids.plan(day,zone):
+		balance -= _loss_for(balance,_passive_damage(wave,prospective))
+	return balance
+
 func raid_max_hp() -> int:
 	if raid_current().is_empty():
 		return 0
@@ -224,8 +273,11 @@ func raid_position() -> Vector2:
 	var progress := clampf((night_clock-appearing)/maxf(.1,threat_at()-appearing),0,1)
 	return start.lerp(VAULT,progress)
 
+func can_reach_raid() -> bool:
+	return is_warning() and player_hp>0 and raid_hp>0 and position.distance_squared_to(raid_position()) <= 1.53*1.53
+
 func can_strike() -> bool:
-	return is_warning() and player_hp>0 and raid_hp>0 and hit_cooldown<=0.0 and position.distance_squared_to(raid_position()) <= 1.53*1.53
+	return hit_cooldown<=0.0 and can_reach_raid()
 
 func strike() -> bool:
 	if not can_strike():
@@ -261,11 +313,13 @@ func _defend_raid() -> void:
 		if player_hp == 0:
 			position = REST
 
-func vault_exposure() -> int:
-	var risk := night_damage()
+func _loss_for(balance: int,risk: int) -> int:
 	if risk <= 0:
 		return 0
-	return mini(cash,mini(58+22*zone+mini(day,10)*8,maxi(5,ceili(float(cash)*risk/100.0))))
+	return mini(balance,mini(58+22*zone+mini(day,10)*8,maxi(5,ceili(float(balance)*risk/100.0))))
+
+func vault_exposure() -> int:
+	return _loss_for(cash,night_damage())
 
 func _rob_vault() -> int:
 	var loss := vault_exposure()
@@ -281,8 +335,14 @@ func repair_piece() -> int:
 	return -1
 
 func repair_gain(mode: String) -> int:
-	var gain := 38 if mode=="service" else 15
+	var gain := 38 if mode=="service" else (23 if service_jig else 15)
 	return mini(100-integrity,gain+(Projects.REINFORCE_REPAIR_BONUS if projects["reinforce"] else 0))
+
+func jig_repair_edge() -> int:
+	if service_jig:
+		return 0
+	var bonus := Projects.REINFORCE_REPAIR_BONUS if projects["reinforce"] else 0
+	return mini(100-integrity,23+bonus)-repair_gain("quick")
 
 func at_service() -> bool:
 	return position.distance_squared_to(SERVICE)<=.71*.71
@@ -337,7 +397,7 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0:
 		return
 	walk(direction,dt)
-	if recover() >= 0:
+	if recover_raid_stock() or recover() >= 0:
 		return
 	var index := nearest_site()
 	if index < 0:
@@ -347,6 +407,20 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 		focus_site = index
 		work_elapsed = work_duration(index)
 	work(index,dt,tool+1)
+
+func recover_raid_stock() -> bool:
+	if not raid_salvage or phase!="day" or energy<=0 or capacity()-kg()<DAWN_STOCK_KG:
+		return false
+	if position.distance_squared_to(DAWN_SALVAGE)>.72*.72:
+		return false
+	bag[1] += 1
+	bag[2] += 1
+	raid_salvage = false
+	reset_work()
+	if intro_step == Intro.PICK:
+		intro_step = Intro.SELL
+	_emit("raid_recovered",DAWN_STOCK_KG)
+	return true
 
 func recover() -> int:
 	if phase != "day" or energy <= 0:
@@ -401,6 +475,8 @@ func tick(dt: float) -> void:
 		stock[0] = 3
 	if phase == "day" and workers > 0:
 		_worker_tick(minf(dt,.25))
+		if workers==2 and second_focus!=WORKER_SUPPORT:
+			_worker_tick(minf(dt,.25),true)
 	if mass_pending > 0:
 		process_left = maxf(0.0,process_left-dt)
 		if process_left <= .0001:
@@ -430,7 +506,13 @@ func tick(dt: float) -> void:
 			if night_clock < threat_at():
 				break
 			var stopped := deterred
+			repelled_waves += int(stopped)
 			var stolen := 0 if stopped else _rob_vault()
+			# Resuming an older night can never reconstruct already resolved waves.
+			if night_waves.size()==wave_cursor:
+				night_waves.append(-1 if stopped else stolen)
+			# One pending parcel, never a pile of rewards from repeated waves.
+			raid_salvage = raid_salvage or stopped
 			_emit("theft",stolen,1 if stopped else 0)
 			wave_cursor += 1
 			attacked = wave_cursor == raid_schedule.size()
@@ -438,6 +520,11 @@ func tick(dt: float) -> void:
 			raid_hp = raid_max_hp()
 			defense_spent = 0
 		if night_clock >= Raids.END_TIME:
+			last_shift = {"shift":day,"kg":day_mass,"stolen":night_theft,"repelled":repelled_waves}
+			if night_waves.size()==raid_schedule.size() and not night_waves.is_empty():
+				last_shift["waves"] = night_waves.duplicate()
+			night_waves.clear()
+			repelled_waves = 0
 			phase = "day"
 			day += 1
 			night_clock = 0
@@ -452,19 +539,66 @@ func tick(dt: float) -> void:
 			_restock_at_dawn()
 			_emit("dawn",night_theft)
 
-func _worker_tick(dt: float) -> void:
-	var interval := 14.0 if workers == 1 else 8.5
-	worker_clock = minf(interval,worker_clock + dt)
-	if worker_clock < interval:
-		return
+func can_assign_worker(part: int, second := false) -> bool:
+	if workers<(2 if second else 1) or phase!="day" or energy<=0 or not near(SHOP):
+		return false
+	if part not in (SECOND_FOCUS if second else WORKER_FOCUS):
+		return false
+	if part!=WORKER_SUPPORT and part==(worker_focus if second else second_focus):
+		return false
+	return part!=WORKER_ORDER or workshop_order_open()
+
+func set_worker_focus(part: int, second := false) -> bool:
+	if not can_assign_worker(part,second) or part==(second_focus if second else worker_focus):
+		return false
+	if second:
+		var old_interval := worker_interval()
+		second_focus = part
+		second_clock = 0.0
+		worker_clock *= worker_interval()/old_interval
+	else:
+		worker_focus = part
+		worker_clock = 0.0
+	return true
+
+func worker_interval(second := false) -> float:
+	return 8.5 if not second and workers==2 and second_focus==WORKER_SUPPORT else 14.0
+
+func worker_site(second := false) -> int:
+	if phase!="day" or workers<(2 if second else 1) or (second and second_focus==WORKER_SUPPORT):
+		return -1
+	var focus := second_focus if second else worker_focus
 	var room := storage_capacity()-stored()
+	var needed: Dictionary = {}
+	if focus==WORKER_ORDER:
+		if not workshop_order_open():
+			return -1
+		needed = workshop_order_missing()
 	for i in range(6):
-		var part: int = sites[i]["part"]
-		if part < 3 and stock[i] > 0 and int(PARTS[part][1]) <= room:
-			stock[i] -= 1
-			warehouse[part] += 1
-			worker_clock = 0.0
-			return
+		var part: int = sites[i].part
+		var requested := focus==-1 or part==focus
+		if focus==WORKER_KIT:
+			requested = part in [1,2] and warehouse[part]==0
+		elif focus==WORKER_ORDER:
+			requested = needed.has(part)
+		if part<3 and requested and stock[i]>0 and int(PARTS[part][1])<=room:
+			return i
+	return -1
+
+func _worker_tick(dt: float, second := false) -> void:
+	var interval := worker_interval(second)
+	var clock := minf(interval,(second_clock if second else worker_clock)+dt)
+	if clock>=interval:
+		# The second trip is resolved after the first against remaining stock and space.
+		var index := worker_site(second)
+		if index>=0:
+			stock[index] -= 1
+			warehouse[sites[index].part] += 1
+			clock = 0.0
+	if second:
+		second_clock = clock
+	else:
+		worker_clock = clock
 
 func can_work(index: int, reach_check := true) -> bool:
 	if phase != "day" or energy <= 0 or index < 0 or index >= sites.size() or stock[index] <= 0:
@@ -549,15 +683,34 @@ func feed(radius := REACH) -> int:
 		return 0
 	mass_pending = m
 	batch_port = port
-	money_pending = (_value(bag)*(100+6*belt+(25 if port == Port.CRANE else 0)+(Projects.SORTER_SALE_BONUS if projects["sorter"] else 0)))/100
-	# Starter commission is included in the invoice; it ends at the boots target.
-	if intro_step < Intro.DONE and cash < INTRO_GOAL:
-		var premium := 190 if intro_step < Intro.BOOTS else money_pending*2
-		money_pending += mini(premium,maxi(0,INTRO_GOAL-cash-money_pending))
+	money_pending = _sale_amount(port)
 	process_left = maxf(.72,float(m)/throughput())
 	bag.fill(0)
 	_emit("fed",m,port)
 	return m
+
+func nearby_sale_quote() -> Dictionary:
+	if phase!="day" or energy<=0 or mass_pending>0 or kg()==0:
+		return {}
+	var port := Port.NONE
+	var radius_sq := 2.10*2.10
+	if position.distance_squared_to(SCALE)<=radius_sq:
+		port = Port.MAIN
+	elif relay_open() and position.distance_squared_to(COAST.RELAY)<=radius_sq:
+		port = Port.RELAY
+	elif crane and position.distance_squared_to(COAST.CRANE)<=radius_sq:
+		port = Port.CRANE
+	if port==Port.NONE:
+		return {}
+	return {"port":port,"kg":kg(),"total":_sale_amount(port)}
+
+func _sale_amount(port: int) -> int:
+	var amount: int = (_value(bag)*(100+6*belt+(25 if port == Port.CRANE else 0)+(Projects.SORTER_SALE_BONUS if projects["sorter"] else 0)))/100
+	# Starter commission is included in the invoice; it ends at the boots target.
+	if intro_step < Intro.DONE and cash < INTRO_GOAL:
+		var premium := 190 if intro_step < Intro.BOOTS else amount*2
+		amount += mini(premium,maxi(0,INTRO_GOAL-cash-amount))
+	return amount
 
 func at_bed() -> bool:
 	return position.distance_squared_to(REST) <= .74*.74
@@ -578,9 +731,11 @@ func close_shift() -> bool:
 	phase = "night"
 	night_clock = 0
 	raid_schedule = Raids.plan(day,zone)
+	night_waves.clear()
 	wave_cursor = 0
 	damaged = 0
 	night_theft = 0
+	repelled_waves = 0
 	player_hp = 3
 	raid_hp = raid_max_hp()
 	defense_spent = 0
@@ -664,8 +819,11 @@ func requirement(command: String) -> String:
 		return "Instala el foco primero"
 	if command == "fortified" and (not fence or zone < 2):
 		return "Instala vallas y abre el Muelle"
-	if command == "worker" and (zone < workers+1 or day < 2):
-		return "Abre " + AREAS[workers+1] + " y completa 1 noche"
+	if command == "worker":
+		if zone < workers+1:
+			return "Abre " + AREAS[workers+1]
+		if day < 2:
+			return "Completa la primera noche"
 	if cash < p:
 		return "Faltan $%d" % (p-cash)
 	return ""
@@ -721,41 +879,160 @@ func install_project(id: String) -> bool:
 	return true
 
 func order_payout() -> int:
-	return (int(order()[2])*(100+(Projects.DISPATCH_ORDER_BONUS if projects["dispatch"] and zone==3 else 0)))/100
+	return int(order()[2])
 
-func stash_all() -> int:
-	if phase != "day" or energy <= 0 or not near(STASH):
-		return 0
+func _can_use_warehouse() -> bool:
+	return phase=="day" and energy>0 and near(STASH)
+
+func at_dispatch() -> bool:
+	return zone==3 and projects["dispatch"] and phase=="day" and energy>0 and near(COAST.DISPATCH)
+
+func can_move_warehouse_piece(part: int, into_storage: bool) -> bool:
+	if part<0 or part>=bag.size() or not (_can_use_warehouse() or (into_storage and at_dispatch())):
+		return false
+	var source: Array[int] = bag if into_storage else warehouse
+	var space := storage_capacity()-stored() if into_storage else capacity()-kg()
+	return source[part]>0 and space>=int(PARTS[part][1])
+
+func move_warehouse_piece(part: int, into_storage: bool) -> bool:
+	if not can_move_warehouse_piece(part,into_storage):
+		return false
+	if into_storage:
+		bag[part] -= 1
+		warehouse[part] += 1
+	else:
+		warehouse[part] -= 1
+		bag[part] += 1
+	_emit("stored" if into_storage else "withdrawn",1,part)
+	return true
+
+func _stash_plan() -> Dictionary:
+	var plan := {}
+	if not (_can_use_warehouse() or at_dispatch()):
+		return plan
 	var available := storage_capacity()-stored()
-	var moved := 0
 	for i in range(bag.size()):
 		@warning_ignore("integer_division")
 		var accepted := mini(bag[i],available/int(PARTS[i][1]))
 		if accepted:
-			bag[i] -= accepted
-			warehouse[i] += accepted
+			plan[i] = accepted
 			available -= accepted*int(PARTS[i][1])
-			moved += accepted
+	return plan
+
+func dispatch_load_kg() -> int:
+	if not at_dispatch():
+		return 0
+	var plan := _stash_plan()
+	var mass := 0
+	for part: int in plan:
+		mass += int(PARTS[part][1])*int(plan[part])
+	return mass
+
+func stash_all() -> int:
+	var plan := _stash_plan()
+	var moved := 0
+	for part: int in plan:
+		var accepted: int = plan[part]
+		bag[part] -= accepted
+		warehouse[part] += accepted
+		moved += accepted
 	if moved:
 		_emit("stored",moved)
 	return moved
 
-func withdraw() -> int:
-	if phase != "day" or energy <= 0 or not near(STASH):
-		return 0
+func can_keep_review_kit() -> bool:
+	return service_jig or (workers>0 and worker_focus==WORKER_KIT) or (workers==2 and second_focus==WORKER_KIT)
+
+func _withdraw_plan(keep_review_kit: bool) -> Dictionary:
+	var plan := {}
+	if not _can_use_warehouse() or (keep_review_kit and not can_keep_review_kit()):
+		return plan
 	var available := capacity()-kg()
-	var moved := 0
-	for i in range(warehouse.size()-1,-1,-1):
+	for part in range(warehouse.size()-1,-1,-1):
+		var reserved := 1 if keep_review_kit and part in [1,2] else 0
+		var mass := int(PARTS[part][1])
 		@warning_ignore("integer_division")
-		var accepted := mini(warehouse[i],available/int(PARTS[i][1]))
+		var accepted := mini(maxi(0,warehouse[part]-reserved),available/mass)
 		if accepted:
-			warehouse[i] -= accepted
-			bag[i] += accepted
-			available -= accepted*int(PARTS[i][1])
-			moved += accepted
+			plan[part] = accepted
+			available -= accepted*mass
+	return plan
+
+func surplus_load_kg() -> int:
+	var plan := _withdraw_plan(true)
+	var mass := 0
+	for part: int in plan:
+		mass += int(PARTS[part][1])*int(plan[part])
+	return mass
+
+func withdraw_surplus() -> int:
+	return withdraw(true)
+
+func withdraw(keep_review_kit := false) -> int:
+	var plan := _withdraw_plan(keep_review_kit)
+	var moved := 0
+	for part: int in plan:
+		var accepted: int = plan[part]
+		warehouse[part] -= accepted
+		bag[part] += accepted
+		moved += accepted
 	if moved:
 		_emit("withdrawn",moved)
 	return moved
+
+func workshop_order_open() -> bool:
+	return boots>0 and intro_step==Intro.DONE and not workshop_order_done
+
+func workshop_kit_reserved() -> bool:
+	return workers==2 and ((worker_focus==WORKER_KIT and second_focus==WORKER_ORDER) or (worker_focus==WORKER_ORDER and second_focus==WORKER_KIT))
+
+func workshop_order_stock(part: int) -> int:
+	var reserve: int = 1 if workshop_kit_reserved() and part in [1,2] else 0
+	return bag[part]+maxi(0,warehouse[part]-reserve)
+
+func workshop_order_missing() -> Dictionary:
+	var missing := {}
+	for part in WORKSHOP_ORDER:
+		var deficit: int = WORKSHOP_ORDER[part]-workshop_order_stock(part)
+		if deficit>0:
+			missing[part] = deficit
+	return missing
+
+func can_deliver_workshop_order() -> bool:
+	return workshop_order_open() and _can_use_warehouse() and workshop_order_missing().is_empty()
+
+func deliver_workshop_order() -> bool:
+	if not can_deliver_workshop_order():
+		return false
+	for part: int in WORKSHOP_ORDER:
+		var needed: int = WORKSHOP_ORDER[part]
+		var reserve := 1 if workshop_kit_reserved() else 0
+		var stored_parts := mini(needed,maxi(0,warehouse[part]-reserve))
+		warehouse[part] -= stored_parts
+		bag[part] -= needed-stored_parts
+	workshop_order_done = true
+	_emit("order",_credit(WORKSHOP_REWARD))
+	return true
+
+func can_fit_service_jig() -> bool:
+	if not workshop_order_done or service_jig or not _can_use_warehouse() or cash<JIG_PRICE:
+		return false
+	for part: int in JIG_PARTS:
+		if warehouse[part]+bag[part]<JIG_PARTS[part]:
+			return false
+	return true
+
+func fit_service_jig() -> bool:
+	if not can_fit_service_jig():
+		return false
+	for part: int in JIG_PARTS:
+		var from_storage := mini(warehouse[part],JIG_PARTS[part])
+		warehouse[part] -= from_storage
+		bag[part] -= JIG_PARTS[part]-from_storage
+	cash -= JIG_PRICE
+	service_jig = true
+	_emit("service_jig")
+	return true
 
 func order() -> Array:
 	return JOBS[zone][orders[zone]%JOBS[zone].size()]
@@ -780,7 +1057,7 @@ func deliver() -> bool:
 		var used := mini(remaining,warehouse[i])
 		warehouse[i] -= used
 		bag[i] -= remaining - used
-	var earned: int = (int(quote[2])*(100+(Projects.DISPATCH_ORDER_BONUS if projects["dispatch"] and zone==3 else 0)))/100
+	var earned: int = int(quote[2])
 	var credited := _credit(earned)
 	jobs_done += 1
 	orders[zone] += 1
@@ -814,11 +1091,11 @@ func snapshot() -> Dictionary:
 	return {
 		"version":VERSION,"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
 		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"pack":pack,"boots":boots,"belt":belt,"lights":lights,"fence":fence,"alarm":alarm,
-		"day":day,"phase":phase,"night":night_clock,"raid_hp":raid_hp,"player_hp":player_hp,"defense_spent":defense_spent,"night_theft":night_theft,"hit_cooldown":hit_cooldown,"integrity":integrity,"wear_kg":wear_kg,"attacked":attacked,"deterred":deterred,"elapsed":elapsed,
+		"day":day,"phase":phase,"night":night_clock,"raid_hp":raid_hp,"player_hp":player_hp,"defense_spent":defense_spent,"night_theft":night_theft,"repelled_waves":repelled_waves,"last_shift":last_shift.duplicate(true),"night_waves":night_waves.duplicate(),"raid_salvage":raid_salvage,"hit_cooldown":hit_cooldown,"integrity":integrity,"wear_kg":wear_kg,"attacked":attacked,"deterred":deterred,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"efficiency":efficiency,"dog":dog,"vending":vending,"baton":baton,"trap":trap,"foam":foam,"turret":turret,"workers":workers,"fortified":fortified,
-		"worker_clock":worker_clock,"visitor_done":visitor_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"music_muted":music_muted,
+		"worker_clock":worker_clock,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"music_muted":music_muted,"fast_render":fast_render,
 	}
 
 func restore(data: Dictionary) -> bool:
@@ -900,11 +1177,22 @@ func restore(data: Dictionary) -> bool:
 	var saved_efficiency = data.get("efficiency",0)
 	var saved_workers = data.get("workers",0)
 	var saved_worker_clock = data.get("worker_clock",0.0)
+	var saved_focus: Variant = data.get("worker_focus",-1)
+	if not _int(saved_focus,-1,WORKER_ORDER) or int(saved_focus) not in WORKER_FOCUS or (saved_workers==0 and int(saved_focus)!=-1):
+		return false
 	if not _int(saved_energy,0,Energy.MAX_ENERGY) or not _int(saved_efficiency,0,2) or not _int(saved_workers,0,2) or not _finite(saved_worker_clock) or saved_worker_clock < 0 or saved_worker_clock > 14:
 		return false
-	for key in ["dog","fortified","visitor_done","music_muted","vending","baton","trap","foam","turret"]:
+	var saved_second: Variant = data.get("second_focus",WORKER_SUPPORT)
+	var saved_second_clock: Variant = data.get("second_clock",0.0)
+	if not _int(saved_second,WORKER_SUPPORT,WORKER_ORDER) or int(saved_second) not in SECOND_FOCUS or not _finite(saved_second_clock) or saved_second_clock<0 or saved_second_clock>14:
+		return false
+	if (saved_second!=WORKER_SUPPORT and (saved_workers!=2 or saved_second==saved_focus)) or (saved_second==WORKER_SUPPORT and saved_second_clock!=0):
+		return false
+	for key in ["dog","fortified","raid_salvage","visitor_done","service_jig","workshop_order_done","music_muted","fast_render","vending","baton","trap","foam","turret"]:
 		if not data.get(key,false) is bool:
 			return false
+	if data.get("service_jig",false) and not data.get("workshop_order_done",false):
+		return false
 	var schedule: Array[Dictionary] = []
 	if data["phase"] == "night":
 		schedule = Raids.plan(int(data["day"]),int(data["zone"]))
@@ -912,8 +1200,27 @@ func restore(data: Dictionary) -> bool:
 	for wave in schedule:
 		if float(wave["at"]) <= float(data["night"]):
 			legacy_cursor += 1
+	var saved_report: Variant = data.get("last_shift",{})
+	if not saved_report is Dictionary:
+		return false
+	if not saved_report.is_empty() and (saved_report.size()!=(5 if saved_report.has("waves") else 4) or
+		not _int(saved_report.get("shift"),1,int(data["day"])-1) or
+		not _int(saved_report.get("kg"),0,1000000000) or
+		not _int(saved_report.get("stolen"),0,1000000000) or
+		not _int(saved_report.get("repelled"),0,8)):
+		return false
+	if saved_report.has("waves") and not _wave_totals(saved_report["waves"],
+			Raids.plan(int(saved_report["shift"]),0).size(),int(saved_report["stolen"]),int(saved_report["repelled"])):
+		return false
+	var defeated: Variant = data.get("repelled_waves",0)
+	if not _int(defeated,0,legacy_cursor):
+		return false
 	var saved_cursor = data.get("wave_cursor",legacy_cursor)
 	if not _int(saved_cursor,0,schedule.size()) or int(saved_cursor) != legacy_cursor:
+		return false
+	var saved_waves: Variant = data.get("night_waves",[])
+	if not saved_waves is Array or (not saved_waves.is_empty() and
+			not _wave_totals(saved_waves,int(saved_cursor),data.get("night_theft",0),int(defeated))):
 		return false
 	salvage = int(saved_salvage)
 	crane = saved_crane
@@ -934,11 +1241,17 @@ func restore(data: Dictionary) -> bool:
 	player_hp = int(data.get("player_hp",3))
 	defense_spent = int(data.get("defense_spent",0))
 	night_theft = int(data.get("night_theft",0))
+	raid_salvage = data.get("raid_salvage",false)
 	hit_cooldown = float(saved_hit)
 	workers = int(saved_workers)
 	worker_clock = float(saved_worker_clock)
+	worker_focus = int(saved_focus)
+	second_focus = int(saved_second)
+	second_clock = float(saved_second_clock)
 	fortified = data.get("fortified",false)
 	visitor_done = data.get("visitor_done",false)
+	workshop_order_done = data.get("workshop_order_done",false)
+	service_jig = data.get("service_jig",false)
 	raid_schedule = schedule
 	wave_cursor = int(saved_cursor)
 	projects = saved_projects.duplicate()
@@ -975,11 +1288,37 @@ func restore(data: Dictionary) -> bool:
 	process_left = float(data["process_left"])
 	jobs_done = int(data["jobs_done"])
 	damaged = int(data["damaged"])
+	last_shift.clear()
+	for key: String in saved_report:
+		if key != "waves":
+			last_shift[key] = int(saved_report[key])
+	if saved_report.has("waves"):
+		var wave_amounts: Array[int] = []
+		for value: Variant in saved_report["waves"]:
+			wave_amounts.append(int(value))
+		last_shift["waves"] = wave_amounts
+	night_waves.clear()
+	for value: Variant in saved_waves:
+		night_waves.append(int(value))
+	repelled_waves = int(defeated)
 	reduced = data["reduced"]
+	fast_render = data.get("fast_render",false)
 	muted = data["muted"]
 	music_muted = data.get("music_muted",false)
 	reset_work()
 	return true
+
+func _wave_totals(values: Variant,count: int,stolen: Variant,repelled: int) -> bool:
+	if not values is Array or values.size()!=count or not _int(stolen,0,1000000000):
+		return false
+	var debit := 0
+	var stopped := 0
+	for v: Variant in values:
+		if not _int(v,-1,1000000000):
+			return false
+		debit += maxi(0,int(v))
+		stopped += int(v==-1)
+	return debit==int(stolen) and stopped==repelled
 
 func _int(n: Variant,lo: int,hi: int) -> bool:
 	return _finite(n) and n >= lo and n <= hi and float(int(n))==float(n)
