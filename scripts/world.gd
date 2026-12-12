@@ -1031,6 +1031,9 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		return
 	ticker += dt
 	dawn_salvage.visible = yard.phase=="day" and yard.raid_salvage
+	if dawn_salvage.visible:
+		var parcel := yard.dawn_parcel_at()
+		dawn_salvage.position = Vector3(parcel.x,.035,parcel.y)
 	west_cache_approach.visible = yard.phase=="day" and not bool(yard.salvage & 1) and yard.position.distance_squared_to(Vector2(-8.20,9.52))<18.49
 	withdraw_fx = maxf(0,withdraw_fx-dt)
 	flash = maxf(0,flash-dt)

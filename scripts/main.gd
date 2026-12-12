@@ -307,7 +307,7 @@ func _hud() -> void:
 	fight_health.visible = night
 	fight_health.text = "♥".repeat(state.player_hp)+"♡".repeat(3-state.player_hp)
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
-	var near_parcel := not night and state.raid_salvage and state.near(Yard.DAWN_SALVAGE)
+	var near_parcel := not night and state.raid_salvage and state.near(state.dawn_parcel_at())
 	status_panel.visible = night or state.mass_pending > 0 or shift_notice_time > 0 or state.cash_claim>0 or near_parcel or not quote.is_empty()
 	var arrival := state.raid_in_view()
 	raid_arrow.visible = arrival
@@ -429,7 +429,8 @@ func _update_intro_target() -> void:
 	intro_pointer.visible = false
 	var arrival := state.raid_in_view() and overlay_name==""
 	var next_goal := overlay_name=="" and state.previews_next_raid_target()
-	if not intro_card.visible and not arrival and not next_goal:
+	var dawn_goal := overlay_name=="" and state.phase=="day" and state.raid_salvage_till and shift_notice_time>0
+	if not intro_card.visible and not arrival and not next_goal and not dawn_goal:
 		return
 	var target := Vector2.ZERO
 	intro_pointer.modulate = ALARM if arrival and state.is_warning() else YELLOW
@@ -437,6 +438,8 @@ func _update_intro_target() -> void:
 		target = state.raid_position()
 	elif next_goal:
 		target = state.raid_target(1)
+	elif dawn_goal:
+		target = state.dawn_parcel_at()
 	elif state.energy<=0:
 		var usable := state.vending and state.cash>=Yard.DRINK_COST
 		target = Yard.VEND if usable and state.position.distance_squared_to(Yard.VEND)<state.position.distance_squared_to(Yard.REST) else Yard.REST
@@ -627,7 +630,9 @@ func _event() -> void:
 			if state.event_value>0:
 				_play("warning")
 		"dawn":
-			if state.event_value>0:
+			if state.raid_salvage_till:
+				shift_notice = ("−$%s · " % _num(state.event_value) if state.event_value>0 else "")+"Piezas en tienda"
+			elif state.event_value>0:
 				shift_notice = "Día %d · −$%s" % [state.day,_num(state.event_value)]
 			else:
 				shift_notice = "Piezas junto a la caja" if state.raid_salvage else "Día %d · Caja a salvo" % state.day
@@ -961,10 +966,13 @@ func vault_menu() -> void:
 			_label(slip,"Oleadas",Rect2(14,7,299,26),15,MUTED)
 			# Types do not depend on the yard's current zone.
 			var sequence := Raids.plan(int(report.shift),0)
+			var till: int = report.get("till_wave",-1)
 			for i in range(waves.size()):
 				var y := 34+i*36
 				var cost := int(waves[i])
 				_label(slip,"%02d  ·  %s" % [i+1,sequence[i]["label"]],Rect2(14,y,185,31),15)
+				if till>=0:
+					_label(slip,"Tienda" if i==till else "Caja",Rect2(161,y,66,31),13,MUTED)
 				_label(slip,"−$"+_num(cost) if cost>0 else ("Frenado" if cost==-1 else "Sin robo"),
 					Rect2(197,y,116,31),15,ALARM if cost>0 else Color("#c7e5a1"),true,HORIZONTAL_ALIGNMENT_RIGHT)
 

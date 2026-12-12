@@ -21,6 +21,7 @@ const VISITOR_NEEDS := {1:2,4:1}
 const REST := Vector2(2.75,11.02)
 const VAULT := Vector2(-4.2,8.35)
 const DAWN_SALVAGE := Vector2(-4.2,9.58)
+const TILL_SALVAGE := Vector2(3.2,9.42)
 const DAWN_STOCK_KG := 5
 const VAULT_CAPACITY := [1200,3800,9600,22000]
 const VEND := Vector2(5.2,10.3)
@@ -141,6 +142,7 @@ var last_shift: Dictionary = {}
 # -1 = driven away; zero = reached the vault, without taking any cash.
 var night_waves: Array[int] = []
 var raid_salvage := false
+var raid_salvage_till := false
 var player_hp := 3
 var raid_hp := 0
 var hit_cooldown := 0.0
@@ -437,14 +439,18 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 		work_elapsed = work_duration(index)
 	work(index,dt,tool+1)
 
+func dawn_parcel_at() -> Vector2:
+	return TILL_SALVAGE if raid_salvage_till else DAWN_SALVAGE
+
 func recover_raid_stock() -> bool:
 	if not raid_salvage or phase!="day" or energy<=0 or capacity()-kg()<DAWN_STOCK_KG:
 		return false
-	if position.distance_squared_to(DAWN_SALVAGE)>.72*.72:
+	if position.distance_squared_to(dawn_parcel_at())>.72*.72:
 		return false
 	bag[1] += 1
 	bag[2] += 1
 	raid_salvage = false
+	raid_salvage_till = false
 	reset_work()
 	if intro_step == Intro.PICK:
 		intro_step = Intro.SELL
@@ -551,7 +557,9 @@ func tick(dt: float) -> void:
 			if night_waves.size()==wave_cursor:
 				night_waves.append(-1 if stopped else stolen)
 			# One pending parcel, never a pile of rewards from repeated waves.
-			raid_salvage = raid_salvage or stopped
+			if stopped and not raid_salvage:
+				raid_salvage = true
+				raid_salvage_till = raid_target()==SHOP
 			_emit("theft",stolen,1 if stopped else 0)
 			wave_cursor += 1
 			attacked = wave_cursor == raid_schedule.size()
@@ -562,6 +570,10 @@ func tick(dt: float) -> void:
 			last_shift = {"shift":day,"kg":day_mass,"stolen":night_theft,"repelled":repelled_waves}
 			if night_waves.size()==raid_schedule.size() and not night_waves.is_empty():
 				last_shift["waves"] = night_waves.duplicate()
+				for i in range(raid_schedule.size()):
+					if raid_target(i-wave_cursor)==SHOP:
+						last_shift["till_wave"] = i
+						break
 			night_waves.clear()
 			repelled_waves = 0
 			phase = "day"
@@ -1130,7 +1142,7 @@ func snapshot() -> Dictionary:
 	return {
 		"version":VERSION,"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
 		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"pack":pack,"boots":boots,"belt":belt,"lights":lights,"fence":fence,"alarm":alarm,
-		"day":day,"phase":phase,"night":night_clock,"raid_hp":raid_hp,"player_hp":player_hp,"defense_spent":defense_spent,"night_theft":night_theft,"repelled_waves":repelled_waves,"last_shift":last_shift.duplicate(true),"night_waves":night_waves.duplicate(),"raid_salvage":raid_salvage,"hit_cooldown":hit_cooldown,"integrity":integrity,"wear_kg":wear_kg,"attacked":attacked,"deterred":deterred,"elapsed":elapsed,
+		"day":day,"phase":phase,"night":night_clock,"raid_hp":raid_hp,"player_hp":player_hp,"defense_spent":defense_spent,"night_theft":night_theft,"repelled_waves":repelled_waves,"last_shift":last_shift.duplicate(true),"night_waves":night_waves.duplicate(),"raid_salvage":raid_salvage,"raid_salvage_till":raid_salvage_till,"hit_cooldown":hit_cooldown,"integrity":integrity,"wear_kg":wear_kg,"attacked":attacked,"deterred":deterred,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"efficiency":efficiency,"dog":dog,"vending":vending,"baton":baton,"trap":trap,"foam":foam,"turret":turret,"workers":workers,"fortified":fortified,
@@ -1227,9 +1239,11 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if (saved_second!=WORKER_SUPPORT and (saved_workers!=2 or saved_second==saved_focus)) or (saved_second==WORKER_SUPPORT and saved_second_clock!=0):
 		return false
-	for key in ["dog","fortified","raid_salvage","visitor_done","service_jig","workshop_order_done","music_muted","fast_render","vending","baton","trap","foam","turret"]:
+	for key in ["dog","fortified","raid_salvage","raid_salvage_till","visitor_done","service_jig","workshop_order_done","music_muted","fast_render","vending","baton","trap","foam","turret"]:
 		if not data.get(key,false) is bool:
 			return false
+	if data.get("raid_salvage_till",false) and (not data.get("raid_salvage",false) or data["zone"]!=3 or data["day"]<6):
+		return false
 	if data.get("service_jig",false) and not data.get("workshop_order_done",false):
 		return false
 	var schedule: Array[Dictionary] = []
@@ -1242,7 +1256,7 @@ func restore(data: Dictionary) -> bool:
 	var saved_report: Variant = data.get("last_shift",{})
 	if not saved_report is Dictionary:
 		return false
-	if not saved_report.is_empty() and (saved_report.size()!=(5 if saved_report.has("waves") else 4) or
+	if not saved_report.is_empty() and (saved_report.size()!=(4+int(saved_report.has("waves"))+int(saved_report.has("till_wave"))) or
 		not _int(saved_report.get("shift"),1,int(data["day"])-1) or
 		not _int(saved_report.get("kg"),0,1000000000) or
 		not _int(saved_report.get("stolen"),0,1000000000) or
@@ -1251,6 +1265,11 @@ func restore(data: Dictionary) -> bool:
 	if saved_report.has("waves") and not _wave_totals(saved_report["waves"],
 			Raids.plan(int(saved_report["shift"]),0).size(),int(saved_report["stolen"]),int(saved_report["repelled"])):
 		return false
+	if saved_report.has("till_wave"):
+		var sequence := Raids.plan(int(saved_report["shift"]),0)
+		var till: Variant = saved_report["till_wave"]
+		if data["zone"]!=3 or int(saved_report["shift"])<6 or not saved_report.has("waves") or not _int(till,0,sequence.size()-1) or sequence[int(till)].kind!=Raids.RUNNER:
+			return false
 	var defeated: Variant = data.get("repelled_waves",0)
 	if not _int(defeated,0,legacy_cursor):
 		return false
@@ -1281,6 +1300,7 @@ func restore(data: Dictionary) -> bool:
 	defense_spent = int(data.get("defense_spent",0))
 	night_theft = int(data.get("night_theft",0))
 	raid_salvage = data.get("raid_salvage",false)
+	raid_salvage_till = data.get("raid_salvage_till",false)
 	hit_cooldown = float(saved_hit)
 	workers = int(saved_workers)
 	worker_clock = float(saved_worker_clock)

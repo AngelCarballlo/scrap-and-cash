@@ -53,5 +53,37 @@ func _initialize()->void:
 	expect(y.close_shift(),"An empty vault still plays its raid")
 	y.tick(8.2)
 	expect(y.last_shift.get("waves",[])==[0] and y.last_shift.repelled==0,"A raider visiting an empty vault isn't marked as driven away")
+	# Isolated carry-over case, separate from the real-touch lane test.
+	y=Yard.new()
+	y.zone=3
+	y.tool=3
+	y.day=8
+	y.day_mass=y.close_quota()
+	y.mass_total=y.day_mass
+	y.raid_salvage=true
+	y.raid_salvage_till=true
+	y.position=Yard.REST
+	expect(y.close_shift(),"A second shift starts while the original till parcel is pending")
+	y.deterred=true
+	y.raid_hp=0
+	y.tick(3.2)
+	y.tick(5.1)
+	expect(y.day==9 and y.raid_salvage and y.dawn_parcel_at()==Yard.TILL_SALVAGE,"A later safe defense never overwrites the pending till parcel")
+	var continued:Dictionary=JSON.parse_string(JSON.stringify(y.snapshot()))
+	expect(loaded.restore(continued) and loaded.raid_salvage_till and loaded.last_shift.get("till_wave",-1)==1,"Till parcel and second report survive a JSON round trip")
+	var forged:=continued.duplicate(true)
+	forged["last_shift"]["till_wave"]=2
+	expect(not loaded.restore(forged),"A lane cannot be attributed to an intruder that had no till target")
+	forged=continued.duplicate(true)
+	forged["raid_salvage"]=false
+	expect(not loaded.restore(forged),"No lane marker is accepted without a live parcel")
+	loaded.position=Yard.TILL_SALVAGE
+	loaded.bag[0]=loaded.capacity()
+	expect(not loaded.recover_raid_stock() and loaded.raid_salvage_till,"Full sack leaves the same parcel in place")
+	loaded.bag[0]=0
+	expect(loaded.recover_raid_stock() and loaded.kg()==5 and not loaded.recover_raid_stock(),"Opening space recovers one kit exactly once")
+	continued.erase("raid_salvage_till")
+	continued["last_shift"].erase("till_wave")
+	expect(loaded.restore(continued) and loaded.raid_salvage and loaded.dawn_parcel_at()==Yard.DAWN_SALVAGE and not loaded.last_shift.has("till_wave"),"Older saves retain the original parcel site and no invented lane metadata")
 	print("Raid receipt and backward-compatible resume: ","PASS" if failures==0 else "FAIL (%d)"%failures)
 	quit(failures)
