@@ -893,11 +893,15 @@ func _repair_card(sheet: Control,mode: String,title: String,at: Vector2) -> void
 	var rect := Rect2(at,Vector2(332,163))
 	var card := _panel(sheet,rect,SHEET,LINE,12)
 	_label(card,title,Rect2(13,10,218,36),18)
-	_label(card,"+%d%%" % state.repair_gain(mode),Rect2(236,12,82,32),19,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	var gain := state.repair_gain(mode)
+	_label(card,"+%d%%" % gain,Rect2(236,12,82,32),19,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	var part: int = state.repair_piece()
 	var required: Dictionary = {1:1,2:1} if mode=="service" else {maxi(0,part):1}
 	_materials(card,required,Vector2(13,49),38)
 	var allowed := state.can_repair(mode)
+	if allowed:
+		var rate := "→ %.1f kg/s" % state.throughput(state.integrity+gain)
+		_label(card,rate,Rect2(199,49,119,38),14,INK,true,HORIZONTAL_ALIGNMENT_RIGHT).name = "RepairRate"+mode.capitalize()
 	var button := _button(card,"Reparar" if allowed else ("Sin desgaste" if state.integrity>=100 else "Faltan piezas"),Rect2(13,103,306,44),_repair.bind(mode),allowed,15)
 	button.disabled = not allowed
 

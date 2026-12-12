@@ -178,8 +178,10 @@ func storage_capacity() -> int:
 	return 34 + 14*pack
 func speed() -> float:
 	return 4.25 + (1.22 if boots>0 else 0.0) + (.68 if boots>1 else 0.0) - .35*float(kg())/capacity()
-func throughput() -> float:
-	return (3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)) * (.44 + .56*integrity/100.0)
+func throughput(at_integrity := -1) -> float:
+	var condition := integrity if at_integrity<0 else at_integrity
+	return (3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)) * (.44 + .56*condition/100.0)
+
 func gate_z() -> float:
 	return -42.0 if zone == 3 else 3.0 - 9.5*zone
 func at_gate() -> bool:
