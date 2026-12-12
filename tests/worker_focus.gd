@@ -53,5 +53,56 @@ func _initialize() -> void:
 	expect(y.set_worker_focus(-1),"Returning to mixed is allowed in the shop")
 	work(y,14.2)
 	expect(y.warehouse[0]==1,"The original mixed behavior stays intact")
+	freight_rules()
 	print("Targeted crew stock: ", "PASS" if failures==0 else "FAIL (%d)"%failures)
 	quit(failures)
+
+func freight_rules() -> void:
+	var y:=Yard.new()
+	y.zone=3
+	y.tool=3
+	y.position=Yard.SHOP
+	y.workers=1
+	y.worker_focus=Yard.WORKER_KIT
+	expect(not y.request_worker_freight(9),"A heavy request is not unlocked without Expedición")
+	y.projects["dispatch"]=true
+	expect(not y.request_worker_freight(2) and y.request_worker_freight(9),"An eligible request must use a supported rail-accessible pile")
+	work(y,15)
+	expect(y.worker_clock>14 and y.warehouse[9]==0,"The physical longer trip can't instantly drop heavy parts")
+	var save:=y.snapshot()
+	var loaded:=Yard.new()
+	expect(loaded.restore(save) and loaded.worker_freight==9 and loaded.worker_clock>14,"Long pending trip and old assignment survive save")
+	var invalid:=save.duplicate(true)
+	invalid["worker_freight"]=5
+	expect(not loaded.restore(invalid),"An invalid freight part cannot enter the route table")
+	invalid=save.duplicate(true)
+	invalid["zone"]=2
+	invalid["projects"]["dispatch"]=false
+	expect(not loaded.restore(invalid),"Impossible cross-zone freight cannot restore")
+	var overnight:=Yard.new()
+	expect(overnight.restore(save),"Isolated pending trip restores before dusk")
+	overnight.day_mass=overnight.close_quota()
+	overnight.mass_total=overnight.day_mass
+	overnight.position=Yard.REST
+	expect(overnight.close_shift(),"Pending work doesn't falsely block closing the day")
+	overnight.tick(8.2)
+	expect(overnight.worker_freight==9 and overnight.worker_clock==loaded.worker_clock and overnight.warehouse[9]==0,"Night neither delivers nor duplicates the pending job")
+	work(overnight,4)
+	expect(overnight.warehouse[9]==1 and overnight.worker_freight==-1,"The same single earlier request can finish after dawn")
+	work(loaded,4)
+	expect(loaded.warehouse[9]==1 and loaded.stock[18]==y.stock[18]-1 and loaded.worker_freight==-1 and loaded.worker_focus==Yard.WORKER_KIT,"One physical delivery, then usual Kit resumes")
+	work(loaded,30)
+	expect(loaded.warehouse[9]==1,"A completed order never loops")
+	y.warehouse[0]=y.storage_capacity()
+	work(y,20)
+	expect(y.worker_clock==0.0 and y.warehouse[9]==0 and y.worker_freight==9,"A full warehouse pauses pending freight without consuming the pile")
+	y.warehouse[0]=0
+	y.stock[18]=0
+	work(y,30)
+	expect(y.worker_clock==0.0 and y.warehouse[9]==0,"A depleted pile is never replaced with phantom stock")
+	y.stock[18]=1
+	work(y,15)
+	expect(y.warehouse[9]==0 and y.cancel_worker_freight() and y.stock[18]==1,"Restocking does not give instant material, and cancellation gives nothing")
+	save.erase("worker_freight")
+	save["worker_clock"]=0.0
+	expect(loaded.restore(save) and loaded.worker_freight==-1 and loaded.worker_focus==Yard.WORKER_KIT,"Legacy saves continue the original role")

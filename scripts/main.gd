@@ -606,6 +606,12 @@ func _event() -> void:
 			receipt_text = "+%d energía" % state.event_value
 			receipt_time = 1.5
 			_play("upgrade")
+		"worker_freight":
+			shift_notice = "%s · Almacén" % Yard.PARTS[state.event_value][0]
+			shift_notice_time = 3.2
+			if recipe_part==state.event_value and state.bag[recipe_part]+state.warehouse[recipe_part]>=recipe_need:
+				recipe_part = -1
+				recipe_need = 0
 		"raid_recovered":
 			shift_notice_time = 0.0
 			receipt_text = "Recuperado · +%d kg" % state.event_value
@@ -833,6 +839,8 @@ func _crew_order_row(sheet: Control, second := false) -> void:
 		else:
 			var missing: Dictionary = state.workshop_order_missing()
 			order = "Pedido · %d/3 · $%d" % [3-int(missing.get(1,0))-int(missing.get(2,0)),Yard.WORKSHOP_REWARD]
+	if not second and state.worker_freight>=0:
+		order = "Ayudante · "+Yard.PARTS[state.worker_freight][0]
 	var options: Array = Yard.SECOND_FOCUS if second else Yard.WORKER_FOCUS
 	var labels := ["Apoyo","Kit","Pedido"] if second else ["Variada","Cables","Tubos","Kit","Pedido"]
 	_label(card,order,Rect2(11,7,310,31),18)
@@ -1160,6 +1168,23 @@ func chart(part := -1, recipe := "") -> void:
 	map.yard = state
 	map.focus_part = part
 	sheet.add_child(map)
+	if from_recipe and state.can_dispatch_worker():
+		if state.worker_freight>=0:
+			var blocker: String = state.freight_problem(state.worker_freight)
+			_label(sheet,blocker if not blocker.is_empty() else "%s · Viaje en curso" % Yard.PARTS[state.worker_freight][0],Rect2(31,695,328,28),16)
+			_button(sheet,"Cancelar viaje",Rect2(30,730,330,43),_freight_order.bind(part,recipe,true))
+		elif recipe_part==part and not state.projects[recipe] and Yard.FREIGHT_SITE.has(part):
+			var send := _button(sheet,"Enviar ayudante · 1 pieza",Rect2(30,730,330,43),_freight_order.bind(part,recipe,false),true)
+			var blocker: String = state.freight_problem(part)
+			send.disabled = not blocker.is_empty()
+			if send.disabled:
+				_label(sheet,blocker,Rect2(31,695,328,28),16,MUTED)
+
+func _freight_order(part: int,recipe: String,cancel: bool) -> void:
+	var changed: bool = state.cancel_worker_freight() if cancel else state.request_worker_freight(part)
+	if changed:
+		_save()
+		chart(part,recipe)
 
 func _general_chart() -> void:
 	recipe_part = -1

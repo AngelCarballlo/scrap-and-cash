@@ -1521,6 +1521,7 @@ func _update_staff(yard: Yard,dt: float) -> void:
 		for kind in range(3):
 			var piece := _part(kind)
 			load_rack.add_child(piece)
+			piece.set_meta("part_kind",kind)
 			piece.scale = Vector3.ONE*.52
 		staff_loads.append(load_rack)
 	for i in range(staff.size()):
@@ -1535,13 +1536,26 @@ func _update_staff(yard: Yard,dt: float) -> void:
 		if carrying:
 			var kind: int = yard.sites[job].part
 			load_rack.set_meta("part_kind",kind)
-			for j in range(load_rack.get_child_count()):
-				load_rack.get_child(j).visible = j==kind
+			if kind>=3 and not load_rack.has_node("Freight%d" % kind):
+				var freight := _part(kind)
+				freight.name = "Freight%d" % kind
+				freight.set_meta("part_kind",kind)
+				freight.scale = Vector3.ONE*.44
+				load_rack.add_child(freight)
+			for piece: Node3D in load_rack.get_children():
+				piece.visible = piece.get_meta("part_kind")==kind
 		var clip := "idle"
 		var depot := Vector3(Yard.STASH.x+.58*i,.04,Yard.STASH.y-.55*i)
 		var lane := Vector3(-2.95+.42*i,0,5.13+.16*i)
 		var pos := depot
-		if job>=0:
+		if job>=0 and not second and yard.worker_freight>=0:
+			var route := Yard.freight_route(yard.worker_freight)
+			var pose := _freight_pose(route,1.0-absf(2.0*progress-1.0))
+			pos = Vector3(pose[0].x,.04,pose[0].y)
+			var heading: Vector2 = -pose[1] if carrying else pose[1]
+			loader.rotation.y = lerp_angle(loader.rotation.y,atan2(heading.x,heading.y),minf(1,dt*14))
+			clip = "carry" if carrying else "walk"
+		elif job>=0:
 			var site: Vector2 = yard.sites[job].at
 			var pile := Vector3(site.x,0,site.y)
 			pile = pile.move_toward(lane,.72)
@@ -1563,6 +1577,18 @@ func _update_staff(yard: Yard,dt: float) -> void:
 		var motor := loader.find_child("AnimationPlayer",true,false) as AnimationPlayer
 		if motor and motor.current_animation!=clip and motor.has_animation(clip):
 			motor.play(clip,.13)
+
+func _freight_pose(route: PackedVector2Array,t: float) -> Array[Vector2]:
+	var distance := 0.0
+	for i in range(1,route.size()):
+		distance += route[i-1].distance_to(route[i])
+	var left := distance*t
+	for i in range(1,route.size()):
+		var step := route[i]-route[i-1]
+		if left<=step.length() or i==route.size()-1:
+			return [route[i-1]+step.limit_length(left),step]
+		left -= step.length()
+	return [route[0],Vector2.ZERO]
 
 func ground_direction(screen_direction: Vector2) -> Vector2:
 	var right := Vector2(cam.global_transform.basis.x.x,cam.global_transform.basis.x.z).normalized()
