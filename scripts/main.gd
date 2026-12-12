@@ -878,6 +878,8 @@ func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> vo
 	var y := 251+i*107
 	_panel(sheet,Rect2(28,y,334,100),SHEET,LINE,9)
 	_label(sheet,copy,Rect2(39,y+6,309,27),18)
+	if id=="tool" and state.tool==0:
+		_icon(sheet,preload("res://assets/ui/prybar.svg"),Rect2(326,y+6,23,23)).name = "PrybarShopHint"
 	_label(sheet,desc,Rect2(40,y+31,309,23),13,MUTED,false)
 	if id in ["lights","fence","alarm","fortified"] and state.price(id)>0:
 		var saving: int = state.passive_loss_quote()-state.passive_loss_quote(id)

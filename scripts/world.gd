@@ -79,6 +79,7 @@ var box_shapes: Dictionary = {}
 var cylinder_shapes: Dictionary = {}
 var loaded: Dictionary = {}
 var aim: Node3D
+var prybar_hint: Sprite3D
 var last_cargo := -1
 var last_position := Yard.HOME
 var economy_fx: Node3D
@@ -210,6 +211,12 @@ func setup(yard: Yard) -> void:
 	ring.material_override = _mat("#ffe17c",true)
 	aim.add_child(ring)
 	aim.hide()
+	prybar_hint = Sprite3D.new()
+	prybar_hint.name = "PrybarPileHint"
+	prybar_hint.texture = preload("res://assets/ui/prybar.svg")
+	prybar_hint.pixel_size = .024
+	prybar_hint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	stage.add_child(prybar_hint)
 	last_position = yard.position
 	is_setup = true
 	update_yard(yard,.05,-1,Vector2.ZERO)
@@ -1136,6 +1143,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	braces.visible = yard.get("fortified") == true
 	alarm.visible = yard.alarm
 	aim.visible = selection >= 0
+	var blocked := yard.prybar_blocked_site() if selection<0 else -1
+	prybar_hint.visible = blocked>=0
+	if blocked>=0:
+		var pile: Vector2 = yard.sites[blocked].at
+		prybar_hint.position = Vector3(pile.x,1.10,pile.y)
 	if selection >= 0:
 		var at: Vector2 = yard.sites[selection]["at"]
 		aim.position = Vector3(at.x,.09,at.y)

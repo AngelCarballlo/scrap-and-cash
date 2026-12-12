@@ -733,6 +733,24 @@ func can_work(index: int, reach_check := true) -> bool:
 	var item: Array = PARTS[d["part"]]
 	return d["zone"] <= zone and item[3] <= tool and item[1]+kg() <= capacity() and (not reach_check or near(d["at"]))
 
+func prybar_blocked_site() -> int:
+	# A nearby pile needs the first tool, not more energy or carrying room.
+	if phase!="day" or energy<=0 or intro_step!=Intro.DONE or zone!=0 or tool!=0:
+		return -1
+	var closest := TOOL_REACH[1]*TOOL_REACH[1]
+	var room := capacity()-kg()
+	var found := -1
+	for i in range(sites.size()):
+		var spot: Dictionary = sites[i]
+		var item: Array = PARTS[spot.part]
+		if spot.zone!=0 or stock[i]<=0 or int(item[3])!=1 or int(item[1])>room:
+			continue
+		var distance := position.distance_squared_to(spot.at)
+		if distance<closest:
+			closest=distance
+			found=i
+	return found
+
 func nearest_site() -> int:
 	var found := -1
 	var distance: float = TOOL_REACH[tool]
