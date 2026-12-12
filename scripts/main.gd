@@ -419,6 +419,8 @@ func _hud_guide(night: bool) -> void:
 			intro_title.text = "3/3  Compra las botas" if state.cash>=Yard.INTRO_GOAL else "3/3  Consigue $500"
 			if state.cash>=Yard.INTRO_GOAL:
 				intro_line.text = "Puesto de mejoras  ·  +29% de velocidad"
+			elif state.boots_funded_by_sale():
+				intro_line.text = "Este cobro paga las botas." if state.mass_pending>0 else "Vende tu carga · Ya alcanza para las botas."
 			else:
 				var next := "Recoge otra carga"
 				if state.kg()>=state.capacity()-1:
@@ -445,7 +447,9 @@ func _update_intro_target() -> void:
 		target = Yard.VEND if usable and state.position.distance_squared_to(Yard.VEND)<state.position.distance_squared_to(Yard.REST) else Yard.REST
 	elif state.intro_step == Yard.Intro.BOOTS and state.cash>=Yard.INTRO_GOAL:
 		target = Yard.SHOP
-	elif state.mass_pending==0 and state.kg()>0 and (state.intro_step == Yard.Intro.SELL or (state.intro_step == Yard.Intro.BOOTS and state.kg()>=state.capacity()-1)):
+	elif state.mass_pending>0 and state.boots_funded_by_sale():
+		return
+	elif state.mass_pending==0 and state.kg()>0 and (state.intro_step == Yard.Intro.SELL or (state.intro_step == Yard.Intro.BOOTS and (state.kg()>=state.capacity()-1 or state.boots_funded_by_sale()))):
 		target = Yard.SCALE
 	else:
 		var site := -1

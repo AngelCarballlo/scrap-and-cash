@@ -830,6 +830,12 @@ func nearby_sale_quote() -> Dictionary:
 		return {}
 	return {"port":port,"kg":kg(),"total":_sale_amount(port)}
 
+func boots_funded_by_sale() -> bool:
+	if intro_step!=Intro.BOOTS or cash>=INTRO_GOAL:
+		return false
+	var sale := money_pending if mass_pending>0 else _sale_amount(Port.MAIN)
+	return cash+sale>=INTRO_GOAL
+
 func _sale_amount(port: int) -> int:
 	var amount: int = (_value(bag)*(100+6*belt+(25 if port == Port.CRANE else 0)+(Projects.SORTER_SALE_BONUS if projects["sorter"] else 0)))/100
 	# Starter commission is included in the invoice; it ends at the boots target.
