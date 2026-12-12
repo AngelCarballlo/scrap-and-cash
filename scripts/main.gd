@@ -1091,6 +1091,7 @@ func crane_return() -> void:
 
 func _take_crane_return() -> void:
 	if state.take_crane_return():
+		world.snap_camera_next = true
 		_close()
 		_save()
 

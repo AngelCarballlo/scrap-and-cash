@@ -34,6 +34,7 @@ var ready_light: Node3D
 var alarm_light: Node3D
 var gate_zones: Array[Node3D] = []
 var dispatch_siding: Node3D
+var snap_camera_next := false
 var spotlight: Node3D
 var fence: Node3D
 var braces: Node3D
@@ -1036,7 +1037,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var forward := 2.8 if wide else 3.68
 	var focus := Vector3(yard.position.x*.88-.66,0,yard.position.y-forward)
 	var offset := Vector3(3.7,11.25,12.7)
-	cam.position = cam.position.lerp(focus+offset,1.0-exp(-dt*12.0)) if cam.position.length()>.1 else focus+offset
+	cam.position = cam.position.lerp(focus+offset,1.0-exp(-dt*12.0)) if not snap_camera_next and cam.position.length()>.1 else focus+offset
+	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
 	for i in range(gate_zones.size()):
 		gate_zones[i].visible = yard.zone <= i
