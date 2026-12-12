@@ -779,6 +779,8 @@ func shop() -> void:
 			_shop_row(sheet,1,"trap","Trampa de cierre","Golpea al ladrón al acercarse a la caja.")
 			_shop_row(sheet,2,"foam","Bomba de espuma","Frena con espuma a quien pase la trampa.")
 			_shop_row(sheet,3,"turret","Torreta del patio","Defiende el último tramo hasta la caja.")
+			if state.has_raid_till() and state.trap:
+				_trap_placement_row(sheet)
 		"plant":
 			_shop_row(sheet,0,"belt","Cinta de la prensa","Procesa más rápido y mejora el valor.")
 		"yard":
@@ -797,6 +799,20 @@ func shop() -> void:
 			_shop_row(sheet,1,"pack","Saco de %d kg" % Yard.PACKS[mini(3,state.pack+1)],"Transporta más por viaje.")
 			_shop_row(sheet,2,"boots","Botas de taller","Aumentan tu velocidad.")
 			_shop_row(sheet,3,"efficiency","Correas eficientes","Usa menos energía con las mismas piezas.")
+
+func _trap_placement_row(sheet: Control) -> void:
+	var vault: int = state.trap_plates(false)
+	var till: int = state.trap_plates(true)
+	_label(sheet,"Trampas · Caja %d / Tienda %d" % [vault,till],Rect2(39,684,311,32),16)
+	var modes := ["Repartir","Caja ×2","Tienda ×2"]
+	for i in range(modes.size()):
+		var b := _button(sheet,modes[i],Rect2(39+i*105,721,99,43),_place_traps.bind(i),state.trap_placement==i,14)
+		b.disabled = not state.can_place_traps()
+
+func _place_traps(layout: int) -> void:
+	if state.place_traps(layout):
+		_save()
+		shop()
 
 func _crew_order_row(sheet: Control, second := false) -> void:
 	var card := _panel(sheet,Rect2(28,684 if second else 572,334,100),SHEET,LINE,9)

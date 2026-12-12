@@ -51,6 +51,8 @@ var vault_signal: MeshInstance3D
 var collision_yard: Yard
 var defense_props: Dictionary = {}
 var till_defenses: Dictionary = {}
+var extra_vault_trap: Node3D
+var extra_till_trap: Node3D
 var shop_till: Node3D
 var shop_warning: MeshInstance3D
 var till_robbed := false
@@ -727,6 +729,14 @@ func _build_vault() -> void:
 		shop_till.add_child(second)
 		second.position.x *= -1
 		till_defenses[key] = second
+	extra_vault_trap = defense_props["trap"].duplicate()
+	vault_body.add_child(extra_vault_trap)
+	extra_vault_trap.name = "ExtraVaultTrap"
+	extra_vault_trap.position += Vector3(.80,0,0)
+	extra_till_trap = till_defenses["trap"].duplicate()
+	shop_till.add_child(extra_till_trap)
+	extra_till_trap.name = "ExtraTillTrap"
+	extra_till_trap.position += Vector3(-.80,0,0)
 	shop_till.hide()
 
 func _defense_prop(key: String,offset: Vector3) -> Node3D:
@@ -1167,6 +1177,10 @@ func _update_safe(yard: Yard,dt: float) -> void:
 	shop_till.visible = yard.has_raid_till()
 	for key: String in till_defenses:
 		till_defenses[key].visible = bool(yard.get(key))
+	defense_props["trap"].visible = yard.trap_plates(false)>0
+	till_defenses["trap"].visible = yard.trap_plates(true)>0
+	extra_vault_trap.visible = yard.trap_plates(false)==2
+	extra_till_trap.visible = yard.trap_plates(true)==2
 	var current_till := yard.raid_target()==Yard.SHOP
 	var next_till := yard.previews_next_raid_target() and yard.raid_target(1)==Yard.SHOP
 	var till_alert := yard.phase=="night" and (next_till or (current_till and not yard.deterred))

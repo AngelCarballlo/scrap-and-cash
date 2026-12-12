@@ -11,6 +11,7 @@ const SERVICE := SCALE+Vector2(1.38,.05)
 const SHOP := Vector2(3.2,8.2)
 enum Port { NONE = -1, MAIN, RELAY, CRANE }
 enum Intro { PICK, SELL, BOOTS, DONE }
+enum TrapPlacement { SPLIT, VAULT, TILL }
 const INTRO_GOAL := 500
 
 const STASH := Vector2(-3.4,4.2)
@@ -91,6 +92,7 @@ var fence := false
 var alarm := false
 var baton := false
 var trap := false
+var trap_placement := TrapPlacement.SPLIT
 var foam := false
 var turret := false
 var fortified := false
@@ -324,13 +326,31 @@ func _hit_raid(amount: int,source := -1) -> void:
 	deterred = raid_hp == 0
 	_emit("raid_hit",raid_hp,source)
 
+func can_place_traps() -> bool:
+	return trap and has_raid_till() and phase=="day" and energy>0 and near(SHOP)
+
+func place_traps(layout: int) -> bool:
+	if not can_place_traps() or layout<TrapPlacement.SPLIT or layout>TrapPlacement.TILL or layout==trap_placement:
+		return false
+	trap_placement = layout
+	return true
+
+func trap_plates(till: bool) -> int:
+	if not trap or (till and not has_raid_till()):
+		return 0
+	if not has_raid_till() or trap_placement==TrapPlacement.SPLIT:
+		return 1
+	return 2 if (trap_placement==TrapPlacement.TILL)==till else 0
+
 func _defend_raid() -> void:
 	if not is_warning() or raid_hp <= 0:
 		return
-	var remaining := raid_position().distance_to(raid_target())
-	if trap and not (defense_spent & 1) and remaining <= 4.65:
+	var target := raid_target()
+	var remaining := raid_position().distance_to(target)
+	var plates := trap_plates(target==SHOP)
+	if plates>0 and not (defense_spent & 1) and remaining <= 4.65:
 		defense_spent |= 1
-		_hit_raid(1)
+		_hit_raid(plates)
 	if foam and not deterred and not (defense_spent & 2) and remaining <= 2.85:
 		defense_spent |= 2
 		_hit_raid(2)
@@ -1145,7 +1165,7 @@ func snapshot() -> Dictionary:
 		"day":day,"phase":phase,"night":night_clock,"raid_hp":raid_hp,"player_hp":player_hp,"defense_spent":defense_spent,"night_theft":night_theft,"repelled_waves":repelled_waves,"last_shift":last_shift.duplicate(true),"night_waves":night_waves.duplicate(),"raid_salvage":raid_salvage,"raid_salvage_till":raid_salvage_till,"hit_cooldown":hit_cooldown,"integrity":integrity,"wear_kg":wear_kg,"attacked":attacked,"deterred":deterred,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
-		"energy":energy,"efficiency":efficiency,"dog":dog,"vending":vending,"baton":baton,"trap":trap,"foam":foam,"turret":turret,"workers":workers,"fortified":fortified,
+		"energy":energy,"efficiency":efficiency,"dog":dog,"vending":vending,"baton":baton,"trap":trap,"trap_placement":trap_placement,"foam":foam,"turret":turret,"workers":workers,"fortified":fortified,
 		"worker_clock":worker_clock,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"music_muted":music_muted,"fast_render":fast_render,
 	}
 
@@ -1242,6 +1262,11 @@ func restore(data: Dictionary) -> bool:
 	for key in ["dog","fortified","raid_salvage","raid_salvage_till","visitor_done","service_jig","workshop_order_done","music_muted","fast_render","vending","baton","trap","foam","turret"]:
 		if not data.get(key,false) is bool:
 			return false
+	var saved_placement: Variant = data.get("trap_placement",TrapPlacement.SPLIT)
+	if not _int(saved_placement,TrapPlacement.SPLIT,TrapPlacement.TILL):
+		return false
+	if int(saved_placement)!=TrapPlacement.SPLIT and (not data.get("trap",false) or data["zone"]!=3 or data["day"]<6):
+		return false
 	if data.get("raid_salvage_till",false) and (not data.get("raid_salvage",false) or data["zone"]!=3 or data["day"]<6):
 		return false
 	if data.get("service_jig",false) and not data.get("workshop_order_done",false):
@@ -1294,6 +1319,7 @@ func restore(data: Dictionary) -> bool:
 	vending = data.get("vending",false)
 	baton = data.get("baton",false)
 	trap = data.get("trap",false)
+	trap_placement = int(saved_placement)
 	foam = data.get("foam",false)
 	turret = data.get("turret",false)
 	player_hp = int(data.get("player_hp",3))
