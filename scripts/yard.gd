@@ -448,6 +448,16 @@ func crew_parts() -> int:
 func relay_open() -> bool:
 	return zone >= 2 and bool(salvage & (1 << COAST.RELAY_COMPONENT))
 
+func can_take_crane_return() -> bool:
+	return crane and zone==3 and phase=="day" and energy>0 and near(COAST.CRANE) and kg()==0
+
+func take_crane_return() -> bool:
+	if not can_take_crane_return():
+		return false
+	position = COAST.CRANE_RETURN
+	reset_work()
+	return true
+
 func _port_at(radius: float) -> int:
 	var radius_sq := radius*radius
 	var intake_offset := (position-SCALE).abs()

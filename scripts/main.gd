@@ -468,7 +468,7 @@ func _context() -> String:
 	if state.position.distance_squared_to(Yard.VAULT)<.82*.82:
 		return "safe"
 	if state.near(Shore.CRANE) and state.zone==3:
-		return "" if state.crane else "crane"
+		return "crane"
 	if state.at_service():
 		return "repair"
 	if state.near(Yard.SHOP):
@@ -545,7 +545,9 @@ func _steer(at: Vector2) -> void:
 func _start_action() -> void:
 	match _context():
 		"crane":
-			if not state.start_crane():
+			if state.crane:
+				crane_return()
+			elif not state.start_crane():
 				chart()
 		"repair": machine_menu()
 		"drink": vending_menu()
@@ -1077,6 +1079,20 @@ func _withdraw_surplus() -> void:
 	if state.withdraw_surplus()>0:
 		_save()
 	jobs()
+
+func crane_return() -> void:
+	var sheet := _sheet("crane_return","Vagón de vuelta","Dársena → Muelle")
+	_icon(sheet,GLYPHS["crane"],Rect2(35,230,62,62))
+	_label(sheet,"Solo con el saco vacío",Rect2(113,233,238,50),16,MUTED)
+	var available := state.can_take_crane_return()
+	var ride := _button(sheet,"Volver al Muelle" if available else "Saco vacío para subir",
+		Rect2(30,320,330,48),_take_crane_return,available)
+	ride.disabled = not available
+
+func _take_crane_return() -> void:
+	if state.take_crane_return():
+		_close()
+		_save()
 
 func chart(part := -1, recipe := "") -> void:
 	var from_recipe := not recipe.is_empty()
