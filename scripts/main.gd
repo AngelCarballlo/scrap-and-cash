@@ -861,8 +861,9 @@ func _project_row(sheet: Control,i: int,id: String) -> void:
 	var y := 249+i*148
 	_panel(sheet,Rect2(28,y,334,140),SHEET,LINE,9)
 	_label(sheet,Project.title(id),Rect2(40,y+7,307,23),16)
-	var effect := _label(sheet,Project.description(id),Rect2(40,y+30,305,31),11,MUTED,false)
+	var effect := _label(sheet,"",Rect2(40,y+30,305,31),11,MUTED,false)
 	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	effect.text = Project.description(id)
 	_materials(sheet,Project.needs(id),Vector2(40,y+61),37,false,false,id)
 	var possible := Project.can_install(id,state)
 	var b := _button(sheet,"Instalar $"+_num(Project.price(id)) if not state.projects[id] else "Instalado",Rect2(40,y+102,309,33),_install.bind(id),possible,13)
