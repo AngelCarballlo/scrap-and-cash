@@ -328,7 +328,9 @@ func _hud() -> void:
 		var countdown := maxf(0,state.threat_at()-state.night_clock)
 		status_label.text = "$%s en juego  ·  %.1f s" % [_num(exposure),countdown] if exposure>0 else "Caja protegida  ·  %.1f s" % countdown
 	elif arrival:
-		status_label.text = "Intruso a la vista"
+		status_label.text = "Intruso · Tienda" if state.raid_target()==Yard.SHOP else "Intruso a la vista"
+	elif state.previews_next_raid_target():
+		status_label.text = "Siguiente · Tienda" if state.raid_target(1)==Yard.SHOP else "Siguiente · Caja"
 	elif shift_notice_time>0:
 		status_label.text = shift_notice
 	elif night:
@@ -426,12 +428,15 @@ func _hud_guide(night: bool) -> void:
 func _update_intro_target() -> void:
 	intro_pointer.visible = false
 	var arrival := state.raid_in_view() and overlay_name==""
-	if not intro_card.visible and not arrival:
+	var next_goal := overlay_name=="" and state.previews_next_raid_target()
+	if not intro_card.visible and not arrival and not next_goal:
 		return
 	var target := Vector2.ZERO
 	intro_pointer.modulate = ALARM if arrival and state.is_warning() else YELLOW
 	if arrival:
 		target = state.raid_position()
+	elif next_goal:
+		target = state.raid_target(1)
 	elif state.energy<=0:
 		var usable := state.vending and state.cash>=Yard.DRINK_COST
 		target = Yard.VEND if usable and state.position.distance_squared_to(Yard.VEND)<state.position.distance_squared_to(Yard.REST) else Yard.REST

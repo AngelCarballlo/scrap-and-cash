@@ -269,11 +269,38 @@ func raid_max_hp() -> int:
 		hp += 1
 	return hp
 
+func has_raid_till() -> bool:
+	return zone==3 and day>=6
+
+func raid_target(offset := 0) -> Vector2:
+	# The remote yard has enough trade to maintain a second till.
+	var index := wave_cursor+offset
+	if has_raid_till() and index>=0 and index<raid_schedule.size() and raid_schedule[index].kind==Raids.RUNNER:
+		return SHOP
+	return VAULT
+
+func previews_next_raid_target() -> bool:
+	return has_raid_till() and phase=="night" and deterred and wave_cursor+1<raid_schedule.size()
+
 func raid_position() -> Vector2:
 	var start := Vector2(6.75*raid_side(),INTRUDER.y)
 	var appearing := maxf(0,warn_after()-.52)
 	var progress := clampf((night_clock-appearing)/maxf(.1,threat_at()-appearing),0,1)
-	return start.lerp(VAULT,progress)
+	var target := raid_target()
+	if target!=SHOP or raid_side()>0:
+		return start.lerp(target,progress)
+	# Opposite-side runners skirt the vault and press along the open front aisle.
+	var west := Vector2(start.x,9.52)
+	var east := Vector2(.1,west.y)
+	var entry := start.distance_to(west)
+	var crossing := west.distance_to(east)
+	var exit := east.distance_to(target)
+	var moved := (entry+crossing+exit)*progress
+	if moved<entry:
+		return start.lerp(west,moved/entry)
+	if moved<entry+crossing:
+		return west.lerp(east,(moved-entry)/crossing)
+	return east.lerp(target,(moved-entry-crossing)/exit)
 
 func can_reach_raid() -> bool:
 	return is_warning() and player_hp>0 and raid_hp>0 and position.distance_squared_to(raid_position()) <= 1.53*1.53
@@ -298,14 +325,14 @@ func _hit_raid(amount: int,source := -1) -> void:
 func _defend_raid() -> void:
 	if not is_warning() or raid_hp <= 0:
 		return
-	var from_safe := raid_position().distance_to(VAULT)
-	if trap and not (defense_spent & 1) and from_safe <= 4.65:
+	var remaining := raid_position().distance_to(raid_target())
+	if trap and not (defense_spent & 1) and remaining <= 4.65:
 		defense_spent |= 1
 		_hit_raid(1)
-	if foam and not deterred and not (defense_spent & 2) and from_safe <= 2.85:
+	if foam and not deterred and not (defense_spent & 2) and remaining <= 2.85:
 		defense_spent |= 2
 		_hit_raid(2)
-	if turret and not deterred and not (defense_spent & 4) and from_safe <= 2.05:
+	if turret and not deterred and not (defense_spent & 4) and remaining <= 2.05:
 		defense_spent |= 4
 		_hit_raid(2)
 	if not deterred and not (defense_spent & 8) and player_hp>0 and night_clock >= warn_after()+1.0 and position.distance_squared_to(raid_position()) < .9*.9:

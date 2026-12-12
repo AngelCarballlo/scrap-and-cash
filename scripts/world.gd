@@ -50,6 +50,10 @@ var vault_dial: Node3D
 var vault_signal: MeshInstance3D
 var collision_yard: Yard
 var defense_props: Dictionary = {}
+var till_defenses: Dictionary = {}
+var shop_till: Node3D
+var shop_warning: MeshInstance3D
+var till_robbed := false
 var worker_baton: Node3D
 var enemy_health: Sprite3D
 var worker_health: Sprite3D
@@ -711,6 +715,20 @@ func _build_vault() -> void:
 	_cyl(turret,Vector3(0,.59,.276),.122,.19,"#9bae9c",12).rotation.x = PI*.5
 	_cyl(turret,Vector3(0,.77,0),.078,.07,"#e8b764",10).material_override = _mat("#e8b764",true)
 
+	shop_till = Node3D.new()
+	shop_till.position = Vector3(Yard.SHOP.x,0,Yard.SHOP.y)
+	stage.add_child(shop_till)
+	_box(shop_till,Vector3(0,.27,-.55),Vector3(.88,.52,.45),"#484d3e")
+	_box(shop_till,Vector3(0,.58,-.55),Vector3(.61,.20,.39),"#786342")
+	_box(shop_till,Vector3(0,.61,-.344),Vector3(.47,.055,.025),"#dcc283")
+	shop_warning = _box(shop_till,Vector3(0,.725,-.55),Vector3(.47,.06,.24),"#c59446")
+	for key: String in defense_props:
+		var second: Node3D = defense_props[key].duplicate()
+		shop_till.add_child(second)
+		second.position.x *= -1
+		till_defenses[key] = second
+	shop_till.hide()
+
 func _defense_prop(key: String,offset: Vector3) -> Node3D:
 	var prop := Node3D.new()
 	vault_body.add_child(prop)
@@ -1143,8 +1161,17 @@ func _update_safe(yard: Yard,dt: float) -> void:
 	for key: String in defense_props:
 		defense_props[key].visible = bool(yard.get(key))
 	worker_baton.visible = yard.baton
-	var robbed := theft_left > 0
-	var exposed := yard.is_warning() and yard.vault_exposure()>0
+	shop_till.visible = yard.has_raid_till()
+	for key: String in till_defenses:
+		till_defenses[key].visible = bool(yard.get(key))
+	var current_till := yard.raid_target()==Yard.SHOP
+	var next_till := yard.previews_next_raid_target() and yard.raid_target(1)==Yard.SHOP
+	var till_alert := yard.phase=="night" and (next_till or (current_till and not yard.deterred))
+	shop_warning.visible = till_alert or (theft_left>0 and till_robbed)
+	shop_warning.material_override = _mat("#ff7d69" if theft_left>0 and till_robbed else "#ffb45c",true)
+	var robbed := theft_left > 0 and not till_robbed
+	var next_safe := yard.previews_next_raid_target() and not next_till
+	var exposed := next_safe or (not current_till and yard.is_warning() and yard.vault_exposure()>0)
 	var vault_tint := "#ff7d69" if robbed else ("#ffb45c" if exposed else ("#a5e5ad" if yard.phase=="night" else "#597261"))
 	vault_signal.material_override = _mat(vault_tint,robbed or yard.phase=="night")
 	vault_dial.rotation.z = sin(theft_left*12.0)*.46 if robbed and not yard.reduced else 0.0
@@ -1179,7 +1206,8 @@ func _night(yard: Yard,dt: float) -> void:
 	var old := thief.position
 	thief.position = Vector3(at.x,.04,at.y)
 	var drift := thief.position-old
-	var route := Vector3(Yard.VAULT.x,0,Yard.VAULT.y)-thief.position
+	var goal: Vector2 = yard.raid_target()
+	var route := Vector3(goal.x,0,goal.y)-thief.position
 	var direction := drift if drift.length_squared()>.0004 and drift.length_squared()<3.0 else route
 	if direction.length_squared() > .001:
 		thief.rotation.y = lerp_angle(thief.rotation.y,atan2(direction.x,direction.z),minf(1.0,12.0*dt))
@@ -1206,9 +1234,10 @@ func _vault_loss(yard: Yard) -> void:
 	if yard.event_value <= 0:
 		return
 	theft_left = .90
+	till_robbed = yard.raid_target(-1)==Yard.SHOP
 	if yard.reduced:
 		return
-	var start := vault_body.global_position+Vector3(.12,.50,.42)
+	var start := shop_till.global_position+Vector3(0,.61,-.34) if till_robbed else vault_body.global_position+Vector3(.12,.50,.42)
 	var reach := thief.position+Vector3(0,.71,0)
 	var count := clampi(ceili(float(yard.event_value)/21.0),2,6)
 	for i in range(count):
