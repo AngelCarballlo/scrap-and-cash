@@ -370,18 +370,19 @@ func _hud() -> void:
 	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else YELLOW)
 	var context := _context()
 	var pulse := context=="press_pulse"
-	action_panel.visible = GLYPHS.has(context) or pulse
-	action_icon.texture = GLYPHS["press"] if pulse else GLYPHS.get(context)
+	var dismantle := context=="dismantle"
+	action_panel.visible = GLYPHS.has(context) or pulse or dismantle
+	action_icon.texture = GLYPHS["press"] if pulse else (GLYPHS["repair"] if dismantle else GLYPHS.get(context))
 	action_icon.modulate = DARK
-	action_icon.position = Vector2(22,5) if pulse else Vector2(19,11 if context in ["hit","repair"] else 19)
+	action_icon.position = Vector2(22,5) if pulse else Vector2(19,11 if context in ["hit","repair","dismantle"] else 19)
 	action_icon.size = Vector2.ONE*(32 if pulse else 38)
 	deter_copy.position.y = 39 if pulse else 53
 	deter_copy.size.y = 32 if pulse else 19
-	deter_copy.text = "Prensa\n1 tubo" if pulse else ("Reparar" if context=="repair" else ("Golpear" if state.can_strike() else "Recarga"))
+	deter_copy.text = "Prensa\n1 tubo" if pulse else ("Despiece" if dismantle else ("Reparar" if context=="repair" else ("Golpear" if state.can_strike() else "Recarga")))
 	var action_font := 12 if pulse else 11
 	if deter_copy.get_theme_font_size("font_size")!=action_font:
 		deter_copy.add_theme_font_size_override("font_size",action_font)
-	deter_copy.visible = context in ["hit","repair","press_pulse"]
+	deter_copy.visible = context in ["hit","repair","press_pulse","dismantle"]
 	action_panel.tooltip_text = "Pulso de prensa · 1 tubo del saco" if pulse else ""
 	var style := action_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	style.bg_color = (ALARM if state.can_strike() else Color("#bc8d76")) if context=="hit" else YELLOW
@@ -505,6 +506,8 @@ func _context() -> String:
 		return "crane"
 	if state.at_service():
 		return "repair"
+	if state.at_dismantle():
+		return "dismantle"
 	if state.near(Yard.SHOP):
 		return "shop"
 	if state.near(Yard.STASH) or state.at_dispatch():
@@ -594,6 +597,7 @@ func _start_action() -> void:
 			elif not state.start_crane():
 				chart()
 		"repair": machine_menu()
+		"dismantle": dismantle_menu()
 		"drink": vending_menu()
 		"safe": vault_menu()
 		"shop": shop()
@@ -1028,6 +1032,29 @@ func _repair(mode: String) -> void:
 	if state.repair(mode):
 		_flush_event()
 	machine_menu()
+
+func dismantle_menu() -> void:
+	var motor: Array = Yard.PARTS[6]
+	var title := "Motor · $%d valor base · %d de energía" % [motor[2],Yard.DISMANTLE_ENERGY]
+	var sheet := _sheet("dismantle","Banco de despiece",title)
+	_icon(sheet,preload("res://assets/parts/thumbs/06.png"),Rect2(45,236,64,64))
+	_icon(sheet,preload("res://assets/parts/thumbs/01.png"),Rect2(219,244,45,45))
+	_icon(sheet,preload("res://assets/parts/thumbs/02.png"),Rect2(277,244,45,45))
+	_label(sheet,"→",Rect2(158,240,40,52),23,YELLOW)
+	_label(sheet,"Motor · %d kg" % motor[1],Rect2(39,305,147,34),16,INK)
+	var retained := int(Yard.PARTS[1][1])+int(Yard.PARTS[2][1])
+	_label(sheet,"Cable + tubo · %d kg" % retained,Rect2(196,305,173,34),15,INK)
+	_label(sheet,"Las piezas quedan en tu saco.",Rect2(31,362,322,27),15,MUTED,false)
+	_label(sheet,"No puedes recuperar el motor.",Rect2(31,396,322,27),15,MUTED,false)
+	var allowed: bool = state.can_dismantle_motor()
+	var copy := "Desmontar motor" if allowed else ("Lleva un motor" if state.bag[6]==0 else "Necesitas %d de energía" % Yard.DISMANTLE_ENERGY)
+	var button := _button(sheet,copy,Rect2(30,462,330,53),_dismantle_motor,allowed,17)
+	button.disabled = not allowed
+
+func _dismantle_motor() -> void:
+	if state.dismantle_motor():
+		_close()
+		_flush_event()
 
 func vending_menu() -> void:
 	var sheet := _sheet("vending","Expendedora","Energía %d%%  ·  Caja $%s" % [state.energy,_num(state.cash)])

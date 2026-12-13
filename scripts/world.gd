@@ -586,6 +586,7 @@ func _build_relay() -> void:
 	var badge := _pad(Shore.RELAY,"#5d7164","feed")
 	stations.erase("feed")
 	stations["relay"] = badge
+	_pad(Shore.DISMANTLE,"#566759","repair",Vector2(1.24,1.22),"#c4ab70","dismantle")
 	# Keep the central rails traversable; the relay loads explicitly from its green pad.
 	var by_track := p+Vector3(-2.44,0,.01)
 	_solid(by_track,Vector3(.80,0,1.43))
@@ -791,7 +792,7 @@ func _paint_bar(bar: Sprite3D,life: float,hit := false) -> void:
 	else:
 		bar.texture = ImageTexture.create_from_image(picture)
 
-func _pad(pos: Vector2,col: String,kind: String,footprint := Vector2(1.92,1.29),edge := "#ffda82") -> Sprite3D:
+func _pad(pos: Vector2,col: String,kind: String,footprint := Vector2(1.92,1.29),edge := "#ffda82",station := "") -> Sprite3D:
 	_box(stage,Vector3(pos.x,.014,pos.y),Vector3(footprint.x,.025,footprint.y),col)
 	for side: float in [-1,1]:
 		var x := side*(footprint.x*.5-.07)
@@ -802,7 +803,7 @@ func _pad(pos: Vector2,col: String,kind: String,footprint := Vector2(1.92,1.29),
 	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	badge.position = Vector3(pos.x,.65,pos.y+.42)
 	stage.add_child(badge)
-	stations[kind] = badge
+	stations[kind if station.is_empty() else station] = badge
 	return badge
 
 func _asset(id: String) -> Node3D:
@@ -1107,6 +1108,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var adjacent := yard.near(at)
 		match key:
 			"relay": badge.visible = yard.phase=="day" and yard.relay_open()
+			"dismantle": badge.visible = yard.phase=="day" and yard.zone>=2 and yard.tool>=2 and not yard.at_dismantle()
 			"dispatch": badge.visible = yard.phase=="day" and not yard.at_dispatch()
 			"drink": badge.visible = yard.phase=="day" and not yard.near_vending()
 			"bed": badge.visible = yard.phase=="day" and yard.energy>0 and not yard.at_bed()

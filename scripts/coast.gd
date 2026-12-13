@@ -5,6 +5,7 @@ const SOUTH := 12.25
 const CRANE := Vector2(-4.3,-38.5)
 const CRANE_RETURN := Vector2(-.15,-10.65)
 const RELAY := Vector2(1.05,-9.6)
+const DISMANTLE := Vector2(-2.44,-9.6)
 const DISPATCH := Vector2(1.70,-23.65)
 const RELAY_COMPONENT := 2
 # Point, territory, payout. First four carry the parts for the crane.

@@ -31,6 +31,7 @@ const VEND := Vector2(4.93,10.90)
 const VENDING_COST := 650
 const DRINK_COST := 45
 const DRINK_ENERGY := 35
+const DISMANTLE_ENERGY := 6
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
 const VERSION := 2
@@ -418,6 +419,22 @@ func jig_repair_edge() -> int:
 		return 0
 	var bonus := Projects.REINFORCE_REPAIR_BONUS if projects["reinforce"] else 0
 	return mini(100-integrity,23+bonus)-repair_gain("quick")
+
+func at_dismantle() -> bool:
+	return intro_step==Intro.DONE and zone>=2 and tool>=2 and phase=="day" and position.distance_squared_to(COAST.DISMANTLE)<=.76*.76
+
+func can_dismantle_motor() -> bool:
+	return at_dismantle() and energy>=DISMANTLE_ENERGY and bag[6]>0
+
+func dismantle_motor() -> bool:
+	if not can_dismantle_motor():
+		return false
+	bag[6] -= 1
+	bag[1] += 1
+	bag[2] += 1
+	energy -= DISMANTLE_ENERGY
+	_emit("dismantled")
+	return true
 
 func at_service() -> bool:
 	return position.distance_squared_to(SERVICE)<=.71*.71
