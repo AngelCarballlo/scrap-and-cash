@@ -272,7 +272,7 @@ func _build(yard: Yard) -> void:
 		for i_ in range(18):
 			_box(barrier,Vector3(-13.7+1.6*i_,.77,.079),Vector3(.24,.12,.021),ORANGE)
 		# Painted frames remain after opening; a gate reads as a place, not a lane.
-		for x: float in [-2.3,2.3]:
+		for x: float in [-Yard.GATE_POST_X,Yard.GATE_POST_X]:
 			_solid(Vector3(x,0,z),Vector3(.28,0,.35))
 			_box(stage,Vector3(x,.69,z),Vector3(.28,1.39,.35),SAGE)
 			_box(stage,Vector3(x,1.43,z),Vector3(.31,.1,.38),ORANGE)

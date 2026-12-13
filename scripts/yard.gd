@@ -9,6 +9,7 @@ const SCALE := Vector2(-2.8,8.0)
 const INTAKE_HALF := Vector2(.64,.66)
 const SERVICE := SCALE+Vector2(1.38,.05)
 const SHOP := Vector2(3.2,8.2)
+const GATE_POST_X := 2.3
 enum Port { NONE = -1, MAIN, RELAY, CRANE }
 enum Intro { PICK, SELL, BOOTS, DONE }
 enum TrapPlacement { SPLIT, VAULT, TILL }
@@ -192,7 +193,7 @@ func throughput(at_integrity := -1) -> float:
 func gate_z() -> float:
 	return -42.0 if zone == 3 else 3.0 - 9.5*zone
 func at_gate() -> bool:
-	return zone < 3 and position.y >= gate_z() and position.y <= gate_z()+1.48
+	return zone < 3 and absf(position.x)<=GATE_POST_X-.35 and position.y >= gate_z() and position.y <= gate_z()+1.48
 
 
 func area_at(at: Vector2) -> int:

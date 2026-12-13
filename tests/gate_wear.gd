@@ -18,6 +18,9 @@ func _initialize() -> void:
 	yard.mass_total = 35
 	yard.position = yard.SHOP
 	check(not yard.buy("zone") and yard.zone==0,"Zones can't be bought remotely in the shop")
+	for side in [-1,1]:
+		yard.position = Vector2(side*(yard.GATE_POST_X+1),yard.gate_z()+.45)
+		check(not yard.at_gate() and not yard.buy("zone") and yard.cash==300,"The side wall cannot accept payment")
 	yard.position = Vector2(0,yard.gate_z()+.45)
 	check(yard.at_gate() and yard.buy("zone") and yard.zone==1 and yard.cash==85,"The exact boundary takes the advertised payment once")
 	yard.position = yard.SCALE

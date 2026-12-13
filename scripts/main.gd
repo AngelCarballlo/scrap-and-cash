@@ -370,7 +370,7 @@ func _hud_gate() -> void:
 	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and state.at_gate()
 	if not gate_card.visible:
 		return
-	var edge: Vector2 = world.cam.unproject_position(Vector3(state.position.x,.5,state.gate_z()))
+	var edge: Vector2 = world.cam.unproject_position(Vector3(0,.5,state.gate_z()))
 	var left := clampf(edge.x-177,18,maxf(18,size.x-372))
 	var top_y := clampf(edge.y-156,top.position.y+158*top.scale.y,maxf(top.position.y+158*top.scale.y,size.y-254))
 	gate_card.position = Vector2(left,top_y)
