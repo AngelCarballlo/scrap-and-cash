@@ -1603,7 +1603,7 @@ func _update_staff(yard: Yard,dt: float) -> void:
 		var depot := Vector3(Yard.STASH.x+.58*i,.04,Yard.STASH.y-.55*i)
 		var lane := Vector3(-2.95+.42*i,0,5.13+.16*i)
 		var pos := depot
-		if job>=0 and not second and yard.worker_freight>=0:
+		if job>=0 and yard.worker_has_freight(second):
 			var route := Yard.freight_route(job)
 			var pose := _freight_pose(route,1.0-absf(2.0*progress-1.0))
 			pos = Vector3(pose[0].x,.04,pose[0].y)

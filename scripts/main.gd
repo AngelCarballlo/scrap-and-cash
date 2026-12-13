@@ -907,8 +907,8 @@ func _crew_order_row(sheet: Control, second := false) -> void:
 		else:
 			var missing: Dictionary = state.workshop_order_missing()
 			order = "Pedido · %d/3 · $%d" % [3-int(missing.get(1,0))-int(missing.get(2,0)),Yard.WORKSHOP_REWARD]
-	if not second and state.worker_freight>=0:
-		order = "Ayudante · "+Yard.PARTS[state.worker_freight][0]
+	if state.worker_has_freight(second):
+		order = ("Ayudante %d · " % (2 if second else 1) if state.workers==2 else "Ayudante · ")+Yard.PARTS[state.worker_freight][0]
 	var options: Array = Yard.SECOND_FOCUS if second else Yard.WORKER_FOCUS
 	var labels := ["Apoyo","Kit","Pedido"] if second else ["Variada","Cables","Tubos","Kit","Pedido"]
 	_label(card,order,Rect2(11,7,310,31),18)
@@ -1312,16 +1312,33 @@ func chart(part := -1, recipe := "") -> void:
 			var blocker: String = state.freight_problem(state.worker_freight)
 			var source: String = state.freight_source_name(state.worker_freight)
 			var trip := "%s · %s" % [Yard.PARTS[state.worker_freight][0],source]
-			_label(sheet,source+" · "+blocker if not blocker.is_empty() else trip,Rect2(31,695,328,28),16).name = "FreightSource"
+			var who := "%d · " % (2 if state.worker_freight_second else 1) if state.workers==2 else ""
+			_label(sheet,who+(source+" · "+blocker if not blocker.is_empty() else trip),Rect2(31,695,328,28),15).name = "FreightSource"
 			_button(sheet,"Cancelar viaje",Rect2(30,730,330,43),_freight_order.bind(part,recipe,true))
 		elif recipe_part==part and not state.projects[recipe] and Yard.FREIGHT_SITE.has(part):
-			var send := _button(sheet,"Enviar ayudante · 1 pieza",Rect2(30,730,330,43),_freight_order.bind(part,recipe,false),true)
 			var blocker: String = state.freight_problem(part)
-			send.disabled = not blocker.is_empty()
-			_label(sheet,blocker if send.disabled else state.freight_source_name(part),Rect2(31,695,328,28),16,MUTED if send.disabled else INK).name = "FreightSource"
+			var two: bool = state.workers==2
+			var quote: String = state.freight_source_name(part)
+			_label(sheet,blocker if not blocker.is_empty() else quote+(" · 1 pieza" if two else ""),Rect2(31,695,328,28),16,MUTED if not blocker.is_empty() else INK).name = "FreightSource"
+			for i in range(2 if two else 1):
+				var role: String = _freight_role(i==1)
+				var label := ("Primero · " if i==0 else "Segundo · ")+role if two else "Enviar ayudante · 1 pieza"
+				var send := _button(sheet,label,Rect2(30+i*170,730,160 if two else 330,66 if two else 43),_freight_order.bind(part,recipe,false,i==1),true,14 if two else 16)
+				send.name = "FreightSecond" if i==1 else "FreightFirst"
+				send.accessibility_name = "Enviar al ayudante %d · deja %s" % [i+1,role] if two else label
+				send.disabled = not blocker.is_empty()
 
-func _freight_order(part: int,recipe: String,cancel: bool) -> void:
-	var changed: bool = state.cancel_worker_freight() if cancel else state.request_worker_freight(part)
+func _freight_role(second: bool) -> String:
+	var focus: int = state.second_focus if second else state.worker_focus
+	match focus:
+		1: return "Cables"
+		2: return "Tubos"
+		Yard.WORKER_KIT: return "Kit"
+		Yard.WORKER_ORDER: return "Pedido"
+		_: return "Apoyo" if second else "Variada"
+
+func _freight_order(part: int,recipe: String,cancel: bool,second := false) -> void:
+	var changed: bool = state.cancel_worker_freight() if cancel else state.request_worker_freight(part,second)
 	if changed:
 		_save()
 		chart(part,recipe)

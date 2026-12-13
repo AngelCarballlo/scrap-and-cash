@@ -110,6 +110,7 @@ var workers := 0
 var worker_clock := 0.0
 var worker_freight := -1
 var worker_freight_site := -1
+var worker_freight_second := false
 var worker_focus := -1
 var second_focus := WORKER_SUPPORT
 var second_clock := 0.0
@@ -615,7 +616,7 @@ func tick(dt: float) -> void:
 		stock[0] = 3
 	if phase == "day" and workers > 0:
 		_worker_tick(minf(dt,.25))
-		if workers==2 and second_focus!=WORKER_SUPPORT:
+		if workers==2 and (second_focus!=WORKER_SUPPORT or worker_has_freight(true)):
 			_worker_tick(minf(dt,.25),true)
 	_tick_press(dt)
 	if phase == "night":
@@ -711,32 +712,52 @@ func set_worker_focus(part: int, second := false) -> bool:
 	if second:
 		var old_interval := worker_interval()
 		second_focus = part
-		second_clock = 0.0
+		if not worker_has_freight(true):
+			second_clock = 0.0
 		worker_clock *= worker_interval()/old_interval
 	else:
 		worker_focus = part
-		if worker_freight<0:
+		if not worker_has_freight():
 			worker_clock = 0.0
 	return true
 
 func can_dispatch_worker() -> bool:
 	return zone==3 and tool==3 and projects["dispatch"] and workers>0 and phase=="day" and energy>0 and near(SHOP)
 
-func request_worker_freight(part: int) -> bool:
-	if not can_dispatch_worker() or worker_freight>=0 or not freight_problem(part).is_empty():
+func worker_has_freight(second := false) -> bool:
+	return worker_freight>=0 and worker_freight_second==second
+
+func request_worker_freight(part: int, second := false) -> bool:
+	if not can_dispatch_worker() or (second and workers!=2) or worker_freight>=0 or not freight_problem(part).is_empty():
 		return false
+	var old_interval := worker_interval()
 	worker_freight_site = freight_source(part)
 	worker_freight = part
-	worker_clock = 0.0
+	worker_freight_second = second
+	if second:
+		second_clock = 0.0
+		worker_clock *= worker_interval()/old_interval
+	else:
+		worker_clock = 0.0
 	return true
 
 func cancel_worker_freight() -> bool:
 	if not can_dispatch_worker() or worker_freight<0:
 		return false
+	_clear_worker_freight()
+	return true
+
+func _clear_worker_freight() -> void:
+	var second := worker_freight_second
+	var old_interval := worker_interval()
 	worker_freight = -1
 	worker_freight_site = -1
-	worker_clock = 0.0
-	return true
+	worker_freight_second = false
+	if second:
+		second_clock = 0.0
+		worker_clock *= worker_interval()/old_interval
+	else:
+		worker_clock = 0.0
 
 func freight_source(part: int) -> int:
 	# A live route never changes its target; cancelling and reordering is explicit.
@@ -778,15 +799,17 @@ static func freight_duration(source: int) -> float:
 	return maxf(14.0,2.0*distance/3.0)
 
 func worker_interval(second := false) -> float:
-	if not second and worker_freight>=0:
+	if worker_has_freight(second):
 		return freight_duration(freight_source(worker_freight))
-	return 8.5 if not second and workers==2 and second_focus==WORKER_SUPPORT else 14.0
+	return 8.5 if not second and workers==2 and second_focus==WORKER_SUPPORT and not worker_has_freight(true) else 14.0
 
 func worker_site(second := false) -> int:
-	if phase!="day" or workers<(2 if second else 1) or (second and second_focus==WORKER_SUPPORT):
+	if phase!="day" or workers<(2 if second else 1):
 		return -1
-	if not second and worker_freight>=0:
+	if worker_has_freight(second):
 		return _freight_site(worker_freight)
+	if second and second_focus==WORKER_SUPPORT:
+		return -1
 	var focus := second_focus if second else worker_focus
 	var room := storage_capacity()-stored()
 	var needed: Dictionary = {}
@@ -807,8 +830,12 @@ func worker_site(second := false) -> int:
 
 func _worker_tick(dt: float, second := false) -> void:
 	var interval := worker_interval(second)
-	if not second and worker_freight>=0 and _freight_site(worker_freight)<0:
-		worker_clock=0.0
+	var freighting := worker_has_freight(second)
+	if freighting and _freight_site(worker_freight)<0:
+		if second:
+			second_clock = 0.0
+		else:
+			worker_clock = 0.0
 		return
 	var clock := minf(interval,(second_clock if second else worker_clock)+dt)
 	if clock>=interval:
@@ -818,10 +845,9 @@ func _worker_tick(dt: float, second := false) -> void:
 			stock[index] -= 1
 			warehouse[sites[index].part] += 1
 			clock = 0.0
-			if not second and worker_freight>=0:
+			if freighting:
 				var delivered := worker_freight
-				worker_freight=-1
-				worker_freight_site=-1
+				_clear_worker_freight()
 				_emit("worker_freight",delivered)
 	if second:
 		second_clock = clock
@@ -1370,7 +1396,7 @@ func snapshot() -> Dictionary:
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"efficiency":efficiency,"dog":dog,"vending":vending,"baton":baton,"trap":trap,"trap_placement":trap_placement,"foam":foam,"turret":turret,"workers":workers,"fortified":fortified,
-		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
+		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_freight_second":worker_freight_second,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
 	}
 
 func restore(data: Dictionary) -> bool:
@@ -1471,14 +1497,18 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if int(saved_freight)>=0 and int(saved_source)<0:
 		return false
-	var max_worker_clock := freight_duration(int(saved_source)) if int(saved_source)>=0 else 14.0
+	var saved_freight_second: Variant = data.get("worker_freight_second",false)
+	if not saved_freight_second is bool or (saved_freight_second and (int(saved_freight)<0 or saved_workers!=2)):
+		return false
+	var freight_clock := freight_duration(int(saved_source)) if int(saved_source)>=0 else 14.0
+	var max_worker_clock := 14.0 if saved_freight_second else freight_clock
 	if not _int(saved_energy,0,Energy.MAX_ENERGY) or not _int(saved_efficiency,0,2) or not _int(saved_workers,0,2) or not _finite(saved_worker_clock) or saved_worker_clock < 0 or saved_worker_clock > max_worker_clock:
 		return false
 	var saved_second: Variant = data.get("second_focus",WORKER_SUPPORT)
 	var saved_second_clock: Variant = data.get("second_clock",0.0)
-	if not _int(saved_second,WORKER_SUPPORT,WORKER_ORDER) or int(saved_second) not in SECOND_FOCUS or not _finite(saved_second_clock) or saved_second_clock<0 or saved_second_clock>14:
+	if not _int(saved_second,WORKER_SUPPORT,WORKER_ORDER) or int(saved_second) not in SECOND_FOCUS or not _finite(saved_second_clock) or saved_second_clock<0 or saved_second_clock>(freight_clock if saved_freight_second else 14.0):
 		return false
-	if (saved_second!=WORKER_SUPPORT and (saved_workers!=2 or saved_second==saved_focus)) or (saved_second==WORKER_SUPPORT and saved_second_clock!=0):
+	if (saved_second!=WORKER_SUPPORT and (saved_workers!=2 or saved_second==saved_focus)) or (saved_second==WORKER_SUPPORT and not saved_freight_second and saved_second_clock!=0):
 		return false
 	for key in ["dog","fortified","raid_salvage","raid_salvage_till","visitor_done","service_jig","workshop_order_done","music_muted","fast_render","vending","baton","trap","foam","turret"]:
 		if not data.get(key,false) is bool:
@@ -1554,6 +1584,7 @@ func restore(data: Dictionary) -> bool:
 	worker_clock = float(saved_worker_clock)
 	worker_freight = int(saved_freight)
 	worker_freight_site = int(saved_source)
+	worker_freight_second = saved_freight_second
 	worker_focus = int(saved_focus)
 	second_focus = int(saved_second)
 	second_clock = float(saved_second_clock)
