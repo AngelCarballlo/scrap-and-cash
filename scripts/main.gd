@@ -820,8 +820,8 @@ func shop() -> void:
 		"combat":
 			_shop_row(sheet,0,"baton","Porra del patio","Cada golpe quita 2 puntos de vida.")
 			_shop_row(sheet,1,"trap","Trampa de cierre","Golpea al ladrón al acercarse a la caja.")
-			_shop_row(sheet,2,"foam","Bomba de espuma","Frena con espuma a quien pase la trampa.")
-			_shop_row(sheet,3,"turret","Torreta del patio","Defiende el último tramo hasta la caja.")
+			_shop_row(sheet,2,"foam","Bomba de espuma","Quita 2 PV antes · no exige trampa.")
+			_shop_row(sheet,3,"turret","Torreta del patio","Quita 2 PV al final · suma con espuma.")
 			if state.has_raid_till() and state.trap:
 				_trap_placement_row(sheet)
 		"plant":
