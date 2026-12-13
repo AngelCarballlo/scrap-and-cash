@@ -1109,7 +1109,9 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	cam.size = 13.4 if wide else 17.4
 	var forward := 2.8 if wide else 3.68
 	var focus := Vector3(yard.position.x*.88-.66,0,yard.position.y-forward)
-	var offset := Vector3(3.7,11.25,12.7)
+	# Look over the crane beam on the barge without changing joystick yaw.
+	var deck_pitch := smoothstep(41.65,42.85,-yard.position.y) if yard.barge_state>0 and Shore.barge_lane(yard.position.x) else 0.0
+	var offset := Vector3(3.7,lerpf(11.25,19.5,deck_pitch),12.7)
 	cam.position = cam.position.lerp(focus+offset,1.0-exp(-dt*12.0)) if not snap_camera_next and cam.position.length()>.1 else focus+offset
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
