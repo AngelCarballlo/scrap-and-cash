@@ -17,7 +17,7 @@ func exercise() -> void:
 	await frames(65)
 	var hint:=game.world.stage.find_child("PrybarPileHint",true,false) as Sprite3D
 	check(y.zone==0 and y.tool==0 and y.bag[3]==0 and game.overlay_name=="","The real reachable radiator is unavailable with hands, without inventing interaction")
-	check(hint!=null and hint.visible and Vector2(hint.position.x,hint.position.z).distance_to(RADIATOR)<.1,"A single physical prybar marker identifies the specific blocked pile")
+	check(hint!=null and hint.visible and Vector2(hint.position.x,hint.position.z).distance_to(y.sites[4].at)<.1,"A single physical prybar marker identifies the specific blocked pile")
 	await go(Vector2(.2,5.15))
 	await sell_bag()
 	var light_piles := [Vector2(4.3,6.0),Vector2(-1.7,3.8),Vector2(8.2,6.3),Vector2(-4.2,6.4),Vector2(13.2,7.3)]
