@@ -166,6 +166,7 @@ var muted := false
 var music_muted := false
 var salvage := 0
 var crane := false
+var barge_state := 0 # Unmoored, moored with spares, moored and empty.
 
 func _init() -> void:
 	for i in range(PARTS.size()):
@@ -477,11 +478,16 @@ func walk(direction: Vector2,dt: float) -> void:
 	# Sweep each axis in short steps so diagonals slide without cutting across corners.
 	var steps := maxi(1,ceili(travel.length()/.20))
 	var step := travel/float(steps)
+	var mainland := gate_z()+.35
 	for i in range(steps):
+		var on_deck := barge_state>0 and COAST.barge_lane(position.x) and position.y<mainland
 		position = _walk_axis(position,0,step.x)
 		position = _walk_axis(position,1,step.y)
 		position.x = clampf(position.x,-COAST.WIDTH,COAST.WIDTH)
-		position.y = clampf(position.y,gate_z()+.35,COAST.SOUTH)
+		if on_deck and position.y<mainland:
+			position.x = clampf(position.x,COAST.BARGE_MOOR.x-COAST.BARGE_HALF_WIDTH,COAST.BARGE_MOOR.x+COAST.BARGE_HALF_WIDTH)
+		var lower: float = COAST.BARGE_END if barge_state>0 and COAST.barge_lane(position.x) else mainland
+		position.y = clampf(position.y,lower,COAST.SOUTH)
 
 # First contact is immediate. Remaining batches run at the ordinary tool cadence,
 # regardless of whether the joystick is still held.
@@ -489,7 +495,7 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0:
 		return
 	walk(direction,dt)
-	if recover_raid_stock() or recover() >= 0:
+	if recover_raid_stock() or recover_barge_spares() or recover() >= 0:
 		return
 	var index := nearest_site()
 	if index < 0:
@@ -544,6 +550,34 @@ func relay_open() -> bool:
 
 func can_take_crane_return() -> bool:
 	return crane and zone==3 and phase=="day" and energy>0 and near(COAST.CRANE) and kg()==0
+
+func at_barge_moor() -> bool:
+	return crane and barge_state==0 and intro_step==Intro.DONE and zone==3 and tool==3 and phase=="day" and energy>0 and position.distance_squared_to(COAST.BARGE_MOOR)<=.78*.78
+
+func can_moor_barge() -> bool:
+	return at_barge_moor() and bag[COAST.BARGE_ANCHOR]>0
+
+func moor_barge() -> bool:
+	if not can_moor_barge():
+		return false
+	bag[COAST.BARGE_ANCHOR] -= 1
+	barge_state = 1
+	reset_work()
+	_emit("barge_moored")
+	return true
+
+func near_barge_spares() -> bool:
+	return barge_state==1 and phase=="day" and position.distance_squared_to(COAST.BARGE_LOCKER)<=.64*.64
+
+func recover_barge_spares() -> bool:
+	if not near_barge_spares() or energy<=0 or capacity()-kg()<COAST.BARGE_SPARES_KG:
+		return false
+	bag[8] += 1
+	bag[9] += 1
+	barge_state = 2
+	reset_work()
+	_emit("barge_recovered",COAST.BARGE_SPARES_KG)
+	return true
 
 func take_crane_return() -> bool:
 	if not can_take_crane_return():
@@ -1336,7 +1370,7 @@ func snapshot() -> Dictionary:
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"efficiency":efficiency,"dog":dog,"vending":vending,"baton":baton,"trap":trap,"trap_placement":trap_placement,"foam":foam,"turret":turret,"workers":workers,"fortified":fortified,
-		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"music_muted":music_muted,"fast_render":fast_render,
+		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
 	}
 
 func restore(data: Dictionary) -> bool:
@@ -1363,6 +1397,9 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var saved_salvage: Variant = data.get("salvage",0)
 	var saved_crane: Variant = data.get("crane",false)
+	var saved_barge: Variant = data.get("barge_state",0)
+	if not _int(saved_barge,0,2) or (int(saved_barge)>0 and not saved_crane):
+		return false
 	if not _int(saved_salvage,0,(1 << COAST.CACHES.size())-1) or not saved_crane is bool:
 		return false
 	if saved_crane and (int(saved_salvage) & 15) != 15:
@@ -1393,7 +1430,9 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if data["night"] < 0 or data["night"] > 8.2 or data["process_left"] < 0 or data["elapsed"] < 0:
 		return false
-	if absf(data["x"]) > COAST.WIDTH or data["z"] < (-42.0 if data["zone"] == 3 else 3.0 - 9.5*data["zone"]) or data["z"] > COAST.SOUTH:
+	var legal_deck: bool = data["zone"]==3 and int(saved_barge)>0 and COAST.barge_lane(float(data["x"]))
+	var lower: float = COAST.BARGE_END if legal_deck else (-42.0 if data["zone"]==3 else 3.0-9.5*int(data["zone"]))
+	if absf(data["x"])>COAST.WIDTH or data["z"]<lower or data["z"]>COAST.SOUTH:
 		return false
 	if saved_crane and (data["zone"] != 3 or data["tool"] != 3):
 		return false
@@ -1489,6 +1528,7 @@ func restore(data: Dictionary) -> bool:
 		return false
 	salvage = int(saved_salvage)
 	crane = saved_crane
+	barge_state = int(saved_barge)
 	for entry: Array in [["cash_claim",0,1000000000],["wear_kg",0,17],["raid_hp",0,4],["player_hp",3,3],["defense_spent",0,31],["night_theft",0,1000000000]]:
 		if not _int(data.get(entry[0],entry[1]),0,entry[2]):
 			return false

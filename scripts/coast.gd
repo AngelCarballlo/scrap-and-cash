@@ -8,6 +8,16 @@ const RELAY := Vector2(1.05,-9.6)
 const DISMANTLE := Vector2(-2.44,-9.6)
 const DISPATCH := Vector2(1.70,-23.65)
 const RELAY_COMPONENT := 2
+const BARGE_MOOR := Vector2(-3.1,-40.65)
+const BARGE_LOCKER := Vector2(-3.1,-44.18)
+const BARGE_HALF_WIDTH := .93
+const BARGE_END := -44.98
+const BARGE_ANCHOR := 21
+const BARGE_SPARES_KG := 15
+
+static func barge_lane(x: float) -> bool:
+	return absf(x-BARGE_MOOR.x)<=BARGE_HALF_WIDTH+.001
+
 # Point, territory, payout. First four carry the parts for the crane.
 const CACHES := [
 	[Vector2(-10.7,5.9),0,48],

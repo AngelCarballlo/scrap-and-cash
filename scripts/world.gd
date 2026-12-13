@@ -34,6 +34,9 @@ var ready_light: Node3D
 var alarm_light: Node3D
 var gate_zones: Array[Node3D] = []
 var dispatch_siding: Node3D
+var mooring: Node3D
+var moored_barge: Node3D
+var barge_spares: Node3D
 var snap_camera_next := false
 var spotlight: Node3D
 var fence: Node3D
@@ -251,6 +254,7 @@ func _build(yard: Yard) -> void:
 	_terrain()
 	_landmarks()
 	_build_crane()
+	_build_barge()
 	_build_relay()
 	_build_dispatch()
 	_build_shelter()
@@ -562,6 +566,36 @@ func _build_crane() -> void:
 	_cyl(magnet,Vector3.ZERO,.40,.22,ORANGE)
 	_cyl(magnet,Vector3(0,-.14,0),.32,.08,IRON)
 	floor_.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _build_barge() -> void:
+	var center := Vector3(Shore.BARGE_MOOR.x,0,Shore.BARGE_MOOR.y)
+	mooring = Node3D.new()
+	mooring.name = "BargeMooring"
+	stage.add_child(mooring)
+	mooring.position = center
+	_cyl(mooring,Vector3(-.72,.23,-.27),.16,.47,IRON)
+	_cyl(mooring,Vector3(-.72,.48,-.27),.22,.11,ORANGE)
+	_box(mooring,Vector3(0,.026,-.09),Vector3(.80,.033,.24),"#c1ab72")
+	moored_barge = Node3D.new()
+	moored_barge.name = "MooredBarge"
+	stage.add_child(moored_barge)
+	moored_barge.position = center
+	_box(moored_barge,Vector3(0,-.17,-2.62),Vector3(2.40,.38,3.98),"#263f3b")
+	_box(moored_barge,Vector3(0,.04,-2.62),Vector3(2.16,.14,3.76),"#778075")
+	_box(moored_barge,Vector3(.0,.045,-.94),Vector3(1.95,.11,1.42),"#958363")
+	for i in range(7):
+		_box(moored_barge,Vector3(0,.114,-1.30-i*.44),Vector3(2.13,.019,.035),"#465951")
+	for side: float in [-1,1]:
+		_box(moored_barge,Vector3(side*1.08,.24,-2.81),Vector3(.11,.35,3.52),SAGE)
+		_box(moored_barge,Vector3(side*.81,.116,-1.11),Vector3(.09,.025,1.04),ORANGE)
+	_box(moored_barge,Vector3(0,.23,-4.53),Vector3(2.25,.25,.13),SAGE)
+	barge_spares = Node3D.new()
+	barge_spares.name = "BargeSpares"
+	moored_barge.add_child(barge_spares)
+	barge_spares.position = Vector3(0,.11,Shore.BARGE_LOCKER.y-center.z)
+	_box(barge_spares,Vector3(0,.26,0),Vector3(.79,.52,.65),"#a47c46")
+	_box(barge_spares,Vector3(0,.54,0),Vector3(.87,.10,.69),OYSTER)
+	_box(barge_spares,Vector3(0,.36,.33),Vector3(.16,.12,.038),"#e0b172")
 
 func _repaint_press(root: Node) -> void:
 	if root is MeshInstance3D:
@@ -1136,6 +1170,9 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		sockets[i].material_override = _mat("#87cfac",true) if yard.salvage & (1 << i) else _mat("#605e53")
 	if yard.crane and not yard.reduced:
 		magnet.position.y = 2.83+sin(ticker*1.9)*.26
+	mooring.visible = yard.crane
+	moored_barge.visible = yard.barge_state>0
+	barge_spares.visible = yard.barge_state==1
 	vendor_body.visible = yard.vending
 	var relay_busy := yard.mass_pending > 0 and yard.batch_port == Yard.Port.RELAY
 	relay_hatch.rotation.x = -.50 if relay_busy and not yard.reduced else 0.0

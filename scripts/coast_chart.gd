@@ -48,6 +48,13 @@ func _draw() -> void:
 	draw_colored_polygon(land,Paper)
 	land.append(land[0])
 	draw_polyline(land,Dark,2.0,true)
+	if yard.barge_state>0:
+		var near_edge := xy(Vector2(Shore.BARGE_MOOR.x-Shore.BARGE_HALF_WIDTH,Shore.BARGE_END))
+		var far_edge := xy(Vector2(Shore.BARGE_MOOR.x+Shore.BARGE_HALF_WIDTH,-41.65))
+		var deck := Rect2(near_edge,far_edge-near_edge)
+		draw_rect(deck,Paper)
+		draw_rect(deck,Dark,false,1.5)
+
 	var rail := PackedVector2Array([xy(Vector2(0,12)),xy(Vector2(0,3)),xy(Vector2(.8,-9)),xy(Vector2(-.35,-25)),xy(Shore.CRANE)])
 	draw_polyline(rail,Dark,3.0,true)
 	for j in range(3):

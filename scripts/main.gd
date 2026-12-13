@@ -323,7 +323,8 @@ func _hud() -> void:
 	fight_health.text = "♥".repeat(state.player_hp)+"♡".repeat(3-state.player_hp)
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var near_parcel := not night and state.raid_salvage and state.near(state.dawn_parcel_at())
-	status_panel.visible = night or state.mass_pending > 0 or shift_notice_time > 0 or state.cash_claim>0 or near_parcel or not quote.is_empty()
+	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
+	status_panel.visible = night or state.mass_pending > 0 or shift_notice_time > 0 or state.cash_claim>0 or near_parcel or barge_full or not quote.is_empty()
 	var arrival := state.raid_in_view()
 	raid_arrow.visible = arrival
 	raid_arrow.modulate = Color.WHITE if warning else YELLOW
@@ -352,6 +353,8 @@ func _hud() -> void:
 		status_label.text = "Vigila la caja fuerte"
 	elif state.mass_pending>0:
 		status_label.text = "%d kg  →  $%s  ·  %d s" % [state.mass_pending,_num(state.money_pending),maxi(1,ceili(state.process_left))]
+	elif barge_full:
+		status_label.text = "Haz hueco · 15 kg"
 	elif near_parcel:
 		status_label.text = "Haz hueco · 5 kg" if state.capacity()-state.kg()<Yard.DAWN_STOCK_KG else "Piezas recuperables · 5 kg"
 	elif not quote.is_empty() and state.cash_claim==0:
@@ -373,18 +376,19 @@ func _hud() -> void:
 	var context := _context()
 	var pulse := context=="press_pulse"
 	var dismantle := context=="dismantle"
-	action_panel.visible = GLYPHS.has(context) or pulse or dismantle
-	action_icon.texture = GLYPHS["press"] if pulse else (GLYPHS["repair"] if dismantle else GLYPHS.get(context))
+	var moor := context=="moor"
+	action_panel.visible = GLYPHS.has(context) or pulse or dismantle or moor
+	action_icon.texture = GLYPHS["press"] if pulse else (GLYPHS["repair"] if dismantle else (GLYPHS["crane"] if moor else GLYPHS.get(context)))
 	action_icon.modulate = DARK
-	action_icon.position = Vector2(22,5) if pulse else Vector2(19,11 if context in ["hit","repair","dismantle"] else 19)
+	action_icon.position = Vector2(22,5) if pulse else Vector2(19,11 if context in ["hit","repair","dismantle","moor"] else 19)
 	action_icon.size = Vector2.ONE*(32 if pulse else 38)
 	deter_copy.position.y = 39 if pulse else 53
 	deter_copy.size.y = 32 if pulse else 19
-	deter_copy.text = "Prensa\n1 tubo" if pulse else ("Despiece" if dismantle else ("Reparar" if context=="repair" else ("Golpear" if state.can_strike() else "Recarga")))
+	deter_copy.text = "Prensa\n1 tubo" if pulse else ("Despiece" if dismantle else ("Amarrar" if moor else ("Reparar" if context=="repair" else ("Golpear" if state.can_strike() else "Recarga"))))
 	var action_font := 12 if pulse else 11
 	if deter_copy.get_theme_font_size("font_size")!=action_font:
 		deter_copy.add_theme_font_size_override("font_size",action_font)
-	deter_copy.visible = context in ["hit","repair","press_pulse","dismantle"]
+	deter_copy.visible = context in ["hit","repair","press_pulse","dismantle","moor"]
 	action_panel.tooltip_text = "Pulso de prensa · 1 tubo del saco" if pulse else ""
 	var style := action_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	style.bg_color = (ALARM if state.can_strike() else Color("#bc8d76")) if context=="hit" else YELLOW
@@ -504,6 +508,8 @@ func _context() -> String:
 		return ""
 	if state.position.distance_squared_to(Yard.VAULT)<.82*.82:
 		return "safe"
+	if state.at_barge_moor():
+		return "moor"
 	if state.near(Shore.CRANE) and state.zone==3:
 		return "crane"
 	if state.at_service():
@@ -600,6 +606,7 @@ func _start_action() -> void:
 				chart()
 		"repair": machine_menu()
 		"dismantle": dismantle_menu()
+		"moor": moor_menu()
 		"drink": vending_menu()
 		"safe": vault_menu()
 		"shop": shop()
@@ -658,6 +665,10 @@ func _event() -> void:
 			if recipe_part==state.event_value and state.bag[recipe_part]+state.warehouse[recipe_part]>=recipe_need:
 				recipe_part = -1
 				recipe_need = 0
+		"barge_recovered":
+			receipt_text = "1 placa · 1 compresor"
+			receipt_time = 2.2
+			_play("pick")
 		"raid_recovered":
 			shift_notice_time = 0.0
 			receipt_text = "Recuperado · +%d kg" % state.event_value
@@ -1230,6 +1241,21 @@ func _withdraw_surplus() -> void:
 	if state.withdraw_surplus()>0:
 		_save()
 	jobs()
+
+func moor_menu() -> void:
+	var sheet := _sheet("moor","Amarre","1 ancla del saco")
+	_icon(sheet,GLYPHS["crane"],Rect2(34,220,53,53))
+	_label(sheet,"Barcaza de recambios",Rect2(105,220,245,29),19)
+	_label(sheet,"1 placa + 1 compresor · 15 kg",Rect2(105,253,245,28),14,MUTED)
+	var available := state.can_moor_barge()
+	var button := _button(sheet,"Amarrar · 1 ancla" if available else "Necesitas un ancla en el saco",
+		Rect2(30,320,330,48),_moor_barge,available,15)
+	button.disabled = not available
+
+func _moor_barge() -> void:
+	if state.moor_barge():
+		_close()
+		_flush_event()
 
 func crane_return() -> void:
 	var sheet := _sheet("crane_return","Vagón de vuelta","Dársena → Muelle")
