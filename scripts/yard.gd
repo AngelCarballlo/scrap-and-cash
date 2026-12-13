@@ -546,25 +546,7 @@ func tick(dt: float) -> void:
 		_worker_tick(minf(dt,.25))
 		if workers==2 and second_focus!=WORKER_SUPPORT:
 			_worker_tick(minf(dt,.25),true)
-	if mass_pending > 0:
-		process_left = maxf(0.0,process_left-dt)
-		if process_left <= .0001:
-			var earned := money_pending
-			mass_total += mass_pending
-			day_mass += mass_pending
-			wear_kg += mass_pending
-			@warning_ignore("integer_division")
-			var worn: int = wear_kg/18
-			integrity = maxi(35,integrity-worn)
-			wear_kg %= 18
-			var credited := _credit(earned)
-			var origin := batch_port
-			mass_pending = 0
-			money_pending = 0
-			batch_port = Port.NONE
-			if intro_step < Intro.BOOTS:
-				intro_step = Intro.BOOTS
-			_emit("sold",credited,origin)
+	_tick_press(dt)
 	if phase == "night":
 		var previous := night_clock
 		night_clock = minf(Raids.END_TIME,night_clock+dt)
@@ -613,6 +595,35 @@ func tick(dt: float) -> void:
 			defense_spent = 0
 			_restock_at_dawn()
 			_emit("dawn",night_theft)
+
+# An already-fed relay load keeps its own clock while the player visits the shop.
+# No other part of the day advances in that modal.
+func tick_relay_at_shop(dt: float) -> bool:
+	if phase!="day" or batch_port!=Port.RELAY or mass_pending<=0 or not near(SHOP) or not is_finite(dt) or dt<=0:
+		return false
+	_tick_press(dt)
+	return mass_pending==0
+
+func _tick_press(dt: float) -> void:
+	if mass_pending > 0:
+		process_left = maxf(0.0,process_left-dt)
+		if process_left <= .0001:
+			var earned := money_pending
+			mass_total += mass_pending
+			day_mass += mass_pending
+			wear_kg += mass_pending
+			@warning_ignore("integer_division")
+			var worn: int = wear_kg/18
+			integrity = maxi(35,integrity-worn)
+			wear_kg %= 18
+			var credited := _credit(earned)
+			var origin := batch_port
+			mass_pending = 0
+			money_pending = 0
+			batch_port = Port.NONE
+			if intro_step < Intro.BOOTS:
+				intro_step = Intro.BOOTS
+			_emit("sold",credited,origin)
 
 func can_assign_worker(part: int, second := false) -> bool:
 	if workers<(2 if second else 1) or phase!="day" or energy<=0 or not near(SHOP):

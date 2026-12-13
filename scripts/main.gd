@@ -105,6 +105,7 @@ const PAUSE_BACKGROUND := 1
 const PAUSE_UNFOCUSED := 2
 var pause_reasons := 0
 var first_frame := true
+var shop_cash_refresh: Array[Callable] = []
 var sounds: Dictionary = {}
 
 func _ready() -> void:
@@ -267,6 +268,10 @@ func _process(dt: float) -> void:
 			_save()
 	else:
 		current_dir = Vector2.ZERO
+		if overlay_name=="shop" and pause_reasons==0 and state.tick_relay_at_shop(minf(dt,.05)):
+			_flush_event()
+			for refresh: Callable in shop_cash_refresh:
+				refresh.call()
 	mute_debounce = maxf(0,mute_debounce-dt)
 	if overlay_name=="":
 		world.update_yard(state,dt,state.nearest_site(),current_dir)
@@ -745,6 +750,7 @@ func _fit_modal_header(card: Control) -> void:
 
 func _close() -> void:
 	overlay_name = ""
+	shop_cash_refresh.clear()
 	if is_instance_valid(overlay):
 		remove_child(overlay)
 		overlay.queue_free()
@@ -753,8 +759,15 @@ func _close() -> void:
 	_clear_touch()
 	state.reset_work()
 
+func _shop_balance_copy() -> String:
+	if state.batch_port==Yard.Port.RELAY and state.mass_pending>0:
+		return "Caja $%s · Cobro pendiente $%s" % [_num(state.cash),_num(state.money_pending)]
+	return "Caja disponible: $"+_num(state.cash)
+
 func shop() -> void:
-	var sheet := _sheet("shop","Puesto de mejoras","Caja disponible: $"+_num(state.cash))
+	var sheet := _sheet("shop","Puesto de mejoras",_shop_balance_copy())
+	var balance := sheet.get_node("ModalKicker") as Label
+	shop_cash_refresh.append(func(): balance.text = _shop_balance_copy())
 	if state.intro_step < Yard.Intro.DONE:
 		_panel(sheet,Rect2(28,220,334,243),SHEET,LINE,14)
 		_icon(sheet,BOOT_ART,Rect2(45,241,94,94))
@@ -779,10 +792,11 @@ func shop() -> void:
 			_shop_row(sheet,1,"fence","Valla","Reduce lo que se lleva un ladrón.")
 			_shop_row(sheet,2,"alarm","Alarma","Avisa antes y reduce el robo.")
 			_shop_row(sheet,3,"fortified","Refuerzos de patio","Reduce lo que se llevan de la caja.")
-			_label(sheet,"Riesgo sin repeler · $%s máx." % _num(state.passive_loss_quote()),
-				Rect2(40,688,310,26),13,MUTED,false)
-			_label(sheet,"Sin comprar · caja mín. $%s" % _num(state.remaining_after_passive_night()),
-				Rect2(40,715,310,26),14,YELLOW)
+			var risk := _label(sheet,"",Rect2(40,688,310,26),13,MUTED,false)
+			var floor_ := _label(sheet,"",Rect2(40,715,310,26),14,YELLOW)
+			_watch_shop_cash(func():
+				risk.text = "Riesgo sin repeler · $%s máx." % _num(state.passive_loss_quote())
+				floor_.text = "Sin comprar · caja mín. $%s" % _num(state.remaining_after_passive_night()))
 			_label(sheet,"Al cerrar con este saldo, sin repeler.",Rect2(40,740,310,26),12,MUTED,false)
 		"combat":
 			_shop_row(sheet,0,"baton","Porra del patio","Cada golpe quita 2 puntos de vida.")
@@ -881,21 +895,41 @@ func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> vo
 	if id=="tool" and state.tool==0:
 		_icon(sheet,preload("res://assets/ui/prybar.svg"),Rect2(326,y+6,23,23)).name = "PrybarShopHint"
 	_label(sheet,desc,Rect2(40,y+31,309,23),13,MUTED,false)
-	if id in ["lights","fence","alarm","fortified"] and state.price(id)>0:
-		var saving: int = state.passive_loss_quote()-state.passive_loss_quote(id)
-		if saving>0:
-			var price_effect := _label(sheet,"−$%s en robos" % _num(saving),Rect2(240,y+6,98,27),13,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
-			price_effect.name = "DefenseSaving"+id.capitalize()
-	var why: String = state.requirement(id)
-	if id=="worker" and not why.is_empty() and state.price(id)>0:
-		var price_tag := _label(sheet,"$"+_num(state.price(id)),Rect2(247,y+6,91,27),15,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
-		price_tag.name = "WorkerPrice"
-	var floor_balance: int = state.remaining_after_passive_night(id)
-	var buy_width := 180 if floor_balance>=0 else 311
-	var b := _button(sheet,"Comprar  $%s" % _num(state.price(id)) if why.is_empty() else why,Rect2(39,y+57,buy_width,35),_buy.bind(id),why.is_empty(),14)
-	b.disabled = not why.is_empty()
-	if floor_balance>=0:
-		_label(sheet,"Caja mín. $"+_num(floor_balance),Rect2(222,y+57,127,35),13,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT).name = "DefenseBalance"+id.capitalize()
+	var saving_label: Label
+	var floor_label: Label
+	var worker_price: Label
+	if id in ["lights","fence","alarm","fortified"]:
+		saving_label = _label(sheet,"",Rect2(240,y+6,98,27),13,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
+		saving_label.name = "DefenseSaving"+id.capitalize()
+		floor_label = _label(sheet,"",Rect2(222,y+57,127,31),13,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
+		floor_label.name = "DefenseBalance"+id.capitalize()
+	if id=="worker":
+		worker_price = _label(sheet,"",Rect2(247,y+6,91,27),15,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
+		worker_price.name = "WorkerPrice"
+	var b := _button(sheet,"",Rect2(39,y+57,311,35),_buy.bind(id),false,14)
+	_watch_shop_cash(func():
+		var why: String = state.requirement(id)
+		var price: int = state.price(id)
+		b.text = "Comprar  $%s" % _num(price) if why.is_empty() else why
+		b.disabled = not why.is_empty()
+		_skin_button(b,not b.disabled)
+		if worker_price:
+			worker_price.visible = b.disabled and price>0
+			worker_price.text = "$"+_num(price) if worker_price.visible else ""
+		if saving_label:
+			var saving: int = state.passive_loss_quote()-state.passive_loss_quote(id) if price>0 else 0
+			saving_label.visible = saving>0
+			saving_label.text = "−$%s en robos" % _num(saving) if saving_label.visible else ""
+			var floor_: int = state.remaining_after_passive_night(id)
+			floor_label.visible = floor_>=0
+			floor_label.text = "Caja mín. $"+_num(floor_) if floor_label.visible else ""
+			var width := 180.0 if floor_label.visible else 311.0
+			b.custom_minimum_size.x = width
+			b.size.x = width)
+
+func _watch_shop_cash(refresh: Callable) -> void:
+	shop_cash_refresh.append(refresh)
+	refresh.call()
 
 func _project_row(sheet: Control,i: int,id: String) -> void:
 	var y := 249+i*148
@@ -905,9 +939,10 @@ func _project_row(sheet: Control,i: int,id: String) -> void:
 	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	effect.text = Project.description(id)
 	_materials(sheet,Project.needs(id),Vector2(40,y+61),37,false,false,id)
-	var possible := Project.can_install(id,state)
-	var b := _button(sheet,"Instalar $"+_num(Project.price(id)) if not state.projects[id] else "Instalado",Rect2(40,y+102,309,33),_install.bind(id),possible,13)
-	b.disabled = not possible
+	var b := _button(sheet,"Instalar $"+_num(Project.price(id)) if not state.projects[id] else "Instalado",Rect2(40,y+102,309,33),_install.bind(id),false,13)
+	_watch_shop_cash(func():
+		b.disabled = not Project.can_install(id,state)
+		_skin_button(b,not b.disabled))
 
 func _install(id: String) -> void:
 	if state.install_project(id):
@@ -1299,6 +1334,12 @@ func _button(parent: Control,copy: String,rect: Rect2,fn: Callable,strong := fal
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	b.add_theme_font_override("font",BOLD)
 	b.add_theme_font_size_override("font_size",n)
+	_skin_button(b,strong)
+	b.pressed.connect(fn)
+	parent.add_child(b)
+	return b
+
+func _skin_button(b: Button,strong: bool) -> void:
 	for name_ in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
 		b.add_theme_color_override(name_,DARK if strong else INK)
 	b.add_theme_color_override("font_disabled_color",MUTED)
@@ -1306,9 +1347,6 @@ func _button(parent: Control,copy: String,rect: Rect2,fn: Callable,strong := fal
 	b.add_theme_stylebox_override("hover",_look(Color("#ffed9a") if strong else Color("#3d5745"),YELLOW if strong else LINE,8))
 	b.add_theme_stylebox_override("pressed",_look(Color("#eeb853") if strong else COLOR,LINE,8))
 	b.add_theme_stylebox_override("disabled",_look(COLOR,LINE,8))
-	b.pressed.connect(fn)
-	parent.add_child(b)
-	return b
 
 func _num(n: int) -> String:
 	var raw := str(n)
