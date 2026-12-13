@@ -369,12 +369,20 @@ func _hud() -> void:
 	bag_gain.modulate.a = 1.0 if state.reduced else minf(1,bag_gain_time/.22)
 	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else YELLOW)
 	var context := _context()
-	action_panel.visible = GLYPHS.has(context)
-	action_icon.texture = GLYPHS.get(context)
+	var pulse := context=="press_pulse"
+	action_panel.visible = GLYPHS.has(context) or pulse
+	action_icon.texture = GLYPHS["press"] if pulse else GLYPHS.get(context)
 	action_icon.modulate = DARK
-	action_icon.position.y = 11 if context in ["hit","repair"] else 19
-	deter_copy.text = "Reparar" if context=="repair" else ("Golpear" if state.can_strike() else "Recarga")
-	deter_copy.visible = context in ["hit","repair"]
+	action_icon.position = Vector2(22,5) if pulse else Vector2(19,11 if context in ["hit","repair"] else 19)
+	action_icon.size = Vector2.ONE*(32 if pulse else 38)
+	deter_copy.position.y = 39 if pulse else 53
+	deter_copy.size.y = 32 if pulse else 19
+	deter_copy.text = "Prensa\n1 tubo" if pulse else ("Reparar" if context=="repair" else ("Golpear" if state.can_strike() else "Recarga"))
+	var action_font := 12 if pulse else 11
+	if deter_copy.get_theme_font_size("font_size")!=action_font:
+		deter_copy.add_theme_font_size_override("font_size",action_font)
+	deter_copy.visible = context in ["hit","repair","press_pulse"]
+	action_panel.tooltip_text = "Pulso de prensa · 1 tubo del saco" if pulse else ""
 	var style := action_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	style.bg_color = (ALARM if state.can_strike() else Color("#bc8d76")) if context=="hit" else YELLOW
 	stick_thumb.position = STICK-Vector2(20+control_spread,20)+movement*27
@@ -486,7 +494,7 @@ func _update_intro_target() -> void:
 
 func _context() -> String:
 	if state.phase == "night":
-		return "hit" if state.can_reach_raid() else ""
+		return "hit" if state.can_reach_raid() else ("press_pulse" if state.can_press_pulse() else "")
 	if state.near_vending():
 		return "drink"
 	if state.energy<=0:
@@ -593,6 +601,10 @@ func _start_action() -> void:
 			warehouse_deposit = state.kg()>0 or state.at_dispatch()
 			warehouse_page = 0
 			jobs()
+		"press_pulse":
+			if state.press_pulse():
+				queued_wave = -1
+				_flush_event()
 		"hit":
 			if state.strike():
 				queued_wave = -1

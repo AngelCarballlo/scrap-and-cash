@@ -1441,6 +1441,8 @@ func event(yard: Yard) -> void:
 				var target := yard.raid_position()-yard.position
 				worker.rotation.y = atan2(target.x,target.y)
 				swing_left = .26
+			if yard.event_part==Yard.STRIKE_PRESS:
+				_fight_spark(Vector3(Yard.SERVICE.x,.65,Yard.SERVICE.y),yard.reduced)
 			_fight_spark(thief.position+Vector3(0,.85,0),yard.reduced)
 		"player_hit","hurt":
 			_fight_spark(worker.position+Vector3(0,.76,0),yard.reduced)

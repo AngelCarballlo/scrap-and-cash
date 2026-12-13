@@ -35,6 +35,8 @@ const HOME := Vector2(0,8.7)
 const REACH := 1.65
 const VERSION := 2
 const STRIKE_PLAYER := 1
+const STRIKE_PRESS := 2
+const DEFENSE_PRESS_USED := 16
 const MISSIONS_ENABLED := false
 const WORKSHOP_ORDER := {1:2,2:1}
 const WORKSHOP_REWARD := 75
@@ -324,6 +326,21 @@ func strike() -> bool:
 		return false
 	hit_cooldown = .28
 	_hit_raid(2 if baton else 1,STRIKE_PLAYER)
+	return true
+
+func can_press_pulse() -> bool:
+	if day<4 or zone<1 or bag[2]<1 or player_hp<=0 or not at_service() or (defense_spent & DEFENSE_PRESS_USED)!=0 or not is_warning() or not raid_in_view() or raid_target()!=VAULT or can_reach_raid():
+		return false
+	var intruder := raid_position()
+	# Only the open approach in front of this mat, never through the press.
+	return intruder.x>=SERVICE.x and intruder.distance_squared_to(SERVICE)<=3.1*3.1
+
+func press_pulse() -> bool:
+	if not can_press_pulse():
+		return false
+	bag[2] -= 1
+	defense_spent |= DEFENSE_PRESS_USED
+	_hit_raid(1,STRIKE_PRESS)
 	return true
 
 func _hit_raid(amount: int,source := -1) -> void:
@@ -1455,7 +1472,7 @@ func restore(data: Dictionary) -> bool:
 		return false
 	salvage = int(saved_salvage)
 	crane = saved_crane
-	for entry: Array in [["cash_claim",0,1000000000],["wear_kg",0,17],["raid_hp",0,4],["player_hp",3,3],["defense_spent",0,15],["night_theft",0,1000000000]]:
+	for entry: Array in [["cash_claim",0,1000000000],["wear_kg",0,17],["raid_hp",0,4],["player_hp",3,3],["defense_spent",0,31],["night_theft",0,1000000000]]:
 		if not _int(data.get(entry[0],entry[1]),0,entry[2]):
 			return false
 	var saved_hit: Variant = data.get("hit_cooldown",0)
