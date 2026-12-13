@@ -93,6 +93,7 @@ var receipt_time := 0.0
 var receipt_text := ""
 var shift_notice := ""
 var shift_notice_time := 0.0
+var dawn_hint_time := 0.0
 var bag_gain: Label
 var bag_gain_kg := 0
 var bag_gain_time := 0.0
@@ -288,6 +289,7 @@ func _process(dt: float) -> void:
 		cash_visible = float(state.cash)
 	receipt_time = maxf(0,receipt_time-dt)
 	shift_notice_time = maxf(0,shift_notice_time-dt)
+	dawn_hint_time = maxf(0,dawn_hint_time-dt)
 	bag_gain_time = maxf(0,bag_gain_time-dt)
 	_hud()
 	_update_intro_target()
@@ -454,7 +456,7 @@ func _update_intro_target() -> void:
 	intro_pointer.visible = false
 	var arrival := state.raid_in_view() and overlay_name==""
 	var next_goal := overlay_name=="" and state.previews_next_raid_target()
-	var dawn_goal := overlay_name=="" and state.phase=="day" and state.raid_salvage_till and shift_notice_time>0
+	var dawn_goal := overlay_name=="" and state.phase=="day" and state.intro_step==Yard.Intro.DONE and state.raid_salvage and dawn_hint_time>0
 	if not intro_card.visible and not arrival and not next_goal and not dawn_goal:
 		return
 	var target := Vector2.ZERO
@@ -680,13 +682,15 @@ func _event() -> void:
 			if state.event_value>0:
 				_play("warning")
 		"dawn":
-			if state.raid_salvage_till:
-				shift_notice = ("−$%s · " % _num(state.event_value) if state.event_value>0 else "")+"Piezas en tienda"
+			if state.raid_salvage:
+				var found := "Piezas en tienda" if state.raid_salvage_till else ("Piezas junto a caja" if state.event_value>0 else "Piezas junto a la caja")
+				shift_notice = ("−$%s · " % _num(state.event_value) if state.event_value>0 else "")+found
 			elif state.event_value>0:
 				shift_notice = "Día %d · −$%s" % [state.day,_num(state.event_value)]
 			else:
-				shift_notice = "Piezas junto a la caja" if state.raid_salvage else "Día %d · Caja a salvo" % state.day
+				shift_notice = "Día %d · Caja a salvo" % state.day
 			shift_notice_time = 3.2
+			dawn_hint_time = shift_notice_time if state.raid_salvage and (state.raid_salvage_till or state.event_value>0) else 0.0
 		"service_jig":
 			receipt_text = "Guía instalada"
 			receipt_time = 1.8
