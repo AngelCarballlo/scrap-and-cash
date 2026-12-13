@@ -1231,14 +1231,15 @@ func chart(part := -1, recipe := "") -> void:
 	if from_recipe and state.can_dispatch_worker():
 		if state.worker_freight>=0:
 			var blocker: String = state.freight_problem(state.worker_freight)
-			_label(sheet,blocker if not blocker.is_empty() else "%s · Viaje en curso" % Yard.PARTS[state.worker_freight][0],Rect2(31,695,328,28),16)
+			var source: String = state.freight_source_name(state.worker_freight)
+			var trip := "%s · %s" % [Yard.PARTS[state.worker_freight][0],source]
+			_label(sheet,source+" · "+blocker if not blocker.is_empty() else trip,Rect2(31,695,328,28),16).name = "FreightSource"
 			_button(sheet,"Cancelar viaje",Rect2(30,730,330,43),_freight_order.bind(part,recipe,true))
 		elif recipe_part==part and not state.projects[recipe] and Yard.FREIGHT_SITE.has(part):
 			var send := _button(sheet,"Enviar ayudante · 1 pieza",Rect2(30,730,330,43),_freight_order.bind(part,recipe,false),true)
 			var blocker: String = state.freight_problem(part)
 			send.disabled = not blocker.is_empty()
-			if send.disabled:
-				_label(sheet,blocker,Rect2(31,695,328,28),16,MUTED)
+			_label(sheet,blocker if send.disabled else state.freight_source_name(part),Rect2(31,695,328,28),16,MUTED if send.disabled else INK).name = "FreightSource"
 
 func _freight_order(part: int,recipe: String,cancel: bool) -> void:
 	var changed: bool = state.cancel_worker_freight() if cancel else state.request_worker_freight(part)

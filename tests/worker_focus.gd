@@ -54,6 +54,7 @@ func _initialize() -> void:
 	work(y,14.2)
 	expect(y.warehouse[0]==1,"The original mixed behavior stays intact")
 	freight_rules()
+	alternate_freight_rules()
 	print("Targeted crew stock: ", "PASS" if failures==0 else "FAIL (%d)"%failures)
 	quit(failures)
 
@@ -72,6 +73,10 @@ func freight_rules() -> void:
 	var save:=y.snapshot()
 	var loaded:=Yard.new()
 	expect(loaded.restore(save) and loaded.worker_freight==9 and loaded.worker_clock>14,"Long pending trip and old assignment survive save")
+	var legacy_active:=save.duplicate(true)
+	legacy_active.erase("worker_freight_site")
+	var historical:=Yard.new()
+	expect(historical.restore(legacy_active) and historical.worker_site()==18,"Old in-flight requests stay pinned to the original source")
 	var invalid:=save.duplicate(true)
 	invalid["worker_freight"]=5
 	expect(not loaded.restore(invalid),"An invalid freight part cannot enter the route table")
@@ -104,5 +109,31 @@ func freight_rules() -> void:
 	work(y,15)
 	expect(y.warehouse[9]==0 and y.cancel_worker_freight() and y.stock[18]==1,"Restocking does not give instant material, and cancellation gives nothing")
 	save.erase("worker_freight")
+	save.erase("worker_freight_site")
 	save["worker_clock"]=0.0
 	expect(loaded.restore(save) and loaded.worker_freight==-1 and loaded.worker_focus==Yard.WORKER_KIT,"Legacy saves continue the original role")
+
+func alternate_freight_rules() -> void:
+	var y:=Yard.new()
+	y.zone=3
+	y.tool=3
+	y.position=Yard.SHOP
+	y.workers=1
+	y.worker_focus=Yard.WORKER_KIT
+	y.projects["dispatch"]=true
+	y.stock[18]=0
+	expect(y.request_worker_freight(9) and y.worker_site()==21,"Only a new order may choose the stocked east source")
+	work(y,19.5)
+	expect(y.worker_clock>19 and y.warehouse[9]==0,"East is a longer physical trip, not the primary source's clock")
+	var saved:=y.snapshot()
+	var loaded:=Yard.new()
+	expect(loaded.restore(saved) and loaded.worker_site()==21 and loaded.worker_clock>19,"The second route and longer clock serialize")
+	for wrong in [-1,19,22,44]:
+		var broken:=saved.duplicate(true)
+		broken["worker_freight_site"]=wrong
+		expect(not Yard.new().restore(broken),"A persisted route must name a supported, matching source")
+	loaded.stock[18]=2
+	loaded.stock[21]=0
+	work(loaded,28)
+	expect(loaded.worker_site()==-1 and loaded.stock[18]==2 and loaded.warehouse[9]==0,"A pending east order never switches west after stock changes")
+	expect(loaded.cancel_worker_freight() and loaded.worker_freight_site==-1 and loaded.request_worker_freight(9) and loaded.worker_site()==18,"Cancel and explicitly reorder to choose the stocked west source")

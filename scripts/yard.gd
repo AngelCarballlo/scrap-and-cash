@@ -78,6 +78,7 @@ const WORKER_SUPPORT := -1
 const SECOND_FOCUS := [WORKER_SUPPORT,WORKER_KIT,WORKER_ORDER]
 # One freight trip serves the track-accessible pile for each heavy project part.
 const FREIGHT_SITE := {7:13,8:14,9:18,10:19}
+const FREIGHT_ALT_SITE := {9:21}
 var sites: Array[Dictionary] = []
 var stock: Array[int] = []
 var bag: Array[int] = []
@@ -105,6 +106,7 @@ var dog := false
 var workers := 0
 var worker_clock := 0.0
 var worker_freight := -1
+var worker_freight_site := -1
 var worker_focus := -1
 var second_focus := WORKER_SUPPORT
 var second_clock := 0.0
@@ -653,21 +655,39 @@ func can_dispatch_worker() -> bool:
 	return zone==3 and tool==3 and projects["dispatch"] and workers>0 and phase=="day" and energy>0 and near(SHOP)
 
 func request_worker_freight(part: int) -> bool:
-	if not can_dispatch_worker() or worker_freight>=0 or _freight_site(part)<0:
+	if not can_dispatch_worker() or worker_freight>=0 or not freight_problem(part).is_empty():
 		return false
-	worker_freight=part
-	worker_clock=0.0
+	worker_freight_site = freight_source(part)
+	worker_freight = part
+	worker_clock = 0.0
 	return true
 
 func cancel_worker_freight() -> bool:
 	if not can_dispatch_worker() or worker_freight<0:
 		return false
-	worker_freight=-1
-	worker_clock=0.0
+	worker_freight = -1
+	worker_freight_site = -1
+	worker_clock = 0.0
 	return true
 
+func freight_source(part: int) -> int:
+	# A live route never changes its target; cancelling and reordering is explicit.
+	if part==worker_freight and worker_freight_site>=0:
+		return worker_freight_site
+	var primary: int = FREIGHT_SITE.get(part,-1)
+	var alternate: int = FREIGHT_ALT_SITE.get(part,-1)
+	if primary>=0 and stock[primary]<=0 and alternate>=0 and stock[alternate]>0:
+		return alternate
+	return primary
+
+func freight_source_name(part: int) -> String:
+	var source := freight_source(part)
+	if source<0:
+		return ""
+	return "%s · %s" % [AREAS[sites[source].zone],"Este" if sites[source].at.x>0 else "Oeste"]
+
 func freight_problem(part: int) -> String:
-	var i: int = FREIGHT_SITE.get(part,-1)
+	var i := freight_source(part)
 	if i<0 or stock[i]<=0:
 		return "Pila agotada"
 	if int(PARTS[part][1])+stored()>storage_capacity():
@@ -675,15 +695,15 @@ func freight_problem(part: int) -> String:
 	return ""
 
 func _freight_site(part: int) -> int:
-	return int(FREIGHT_SITE[part]) if freight_problem(part).is_empty() else -1
+	return freight_source(part) if freight_problem(part).is_empty() else -1
 
-static func freight_route(part: int) -> PackedVector2Array:
-	var site: Array = SITE_DATA[FREIGHT_SITE[part]]
+static func freight_route(source: int) -> PackedVector2Array:
+	var site: Array = SITE_DATA[source]
 	var pile := Vector2(site[1],site[2])
 	return PackedVector2Array([STASH,Vector2(-.15,4.2),Vector2(-.15,pile.y),pile.move_toward(Vector2(-.15,pile.y),.72)])
 
-static func freight_duration(part: int) -> float:
-	var route := freight_route(part)
+static func freight_duration(source: int) -> float:
+	var route := freight_route(source)
 	var distance := 0.0
 	for i in range(1,route.size()):
 		distance += route[i-1].distance_to(route[i])
@@ -691,7 +711,7 @@ static func freight_duration(part: int) -> float:
 
 func worker_interval(second := false) -> float:
 	if not second and worker_freight>=0:
-		return freight_duration(worker_freight)
+		return freight_duration(freight_source(worker_freight))
 	return 8.5 if not second and workers==2 and second_focus==WORKER_SUPPORT else 14.0
 
 func worker_site(second := false) -> int:
@@ -733,6 +753,7 @@ func _worker_tick(dt: float, second := false) -> void:
 			if not second and worker_freight>=0:
 				var delivered := worker_freight
 				worker_freight=-1
+				worker_freight_site=-1
 				_emit("worker_freight",delivered)
 	if second:
 		second_clock = clock
@@ -1258,7 +1279,7 @@ func snapshot() -> Dictionary:
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"efficiency":efficiency,"dog":dog,"vending":vending,"baton":baton,"trap":trap,"trap_placement":trap_placement,"foam":foam,"turret":turret,"workers":workers,"fortified":fortified,
-		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"music_muted":music_muted,"fast_render":fast_render,
+		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"music_muted":music_muted,"fast_render":fast_render,
 	}
 
 func restore(data: Dictionary) -> bool:
@@ -1346,7 +1367,15 @@ func restore(data: Dictionary) -> bool:
 	var saved_freight: Variant = data.get("worker_freight",-1)
 	if not _int(saved_freight,-1,10) or (int(saved_freight)>=0 and (not FREIGHT_SITE.has(int(saved_freight)) or data["zone"]!=3 or data["tool"]!=3 or not saved_projects["dispatch"] or saved_workers==0)):
 		return false
-	var max_worker_clock := freight_duration(int(saved_freight)) if int(saved_freight)>=0 else 14.0
+	var legacy_source: int = FREIGHT_SITE.get(int(saved_freight),-1)
+	var saved_source: Variant = data.get("worker_freight_site",legacy_source)
+	if not _int(saved_source,-1,SITE_DATA.size()-1):
+		return false
+	if int(saved_source)!=legacy_source and (int(saved_freight)<0 or int(saved_source)!=FREIGHT_ALT_SITE.get(int(saved_freight),-1)):
+		return false
+	if int(saved_freight)>=0 and int(saved_source)<0:
+		return false
+	var max_worker_clock := freight_duration(int(saved_source)) if int(saved_source)>=0 else 14.0
 	if not _int(saved_energy,0,Energy.MAX_ENERGY) or not _int(saved_efficiency,0,2) or not _int(saved_workers,0,2) or not _finite(saved_worker_clock) or saved_worker_clock < 0 or saved_worker_clock > max_worker_clock:
 		return false
 	var saved_second: Variant = data.get("second_focus",WORKER_SUPPORT)
@@ -1427,6 +1456,7 @@ func restore(data: Dictionary) -> bool:
 	workers = int(saved_workers)
 	worker_clock = float(saved_worker_clock)
 	worker_freight = int(saved_freight)
+	worker_freight_site = int(saved_source)
 	worker_focus = int(saved_focus)
 	second_focus = int(saved_second)
 	second_clock = float(saved_second_clock)
