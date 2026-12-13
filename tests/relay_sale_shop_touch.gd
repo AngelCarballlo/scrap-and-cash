@@ -88,14 +88,22 @@ func exercise() -> void:
 	check(y.process_left==pending and y.cash==350,"Actual application pause still freezes sale from inside the shop")
 	game.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
 	var held_at:Vector2=awaiting.get_global_rect().get_center() if awaiting else Vector2.ZERO
+	var variant:=OS.get_cmdline_user_args()
+	var held_touch:=not variant.has("mouse")
+	var held_mouse:=not variant.has("touch")
 	if awaiting:
-		touch(held_at,7,true)
-		emulated_mouse(held_at,true)
+		if held_touch:
+			touch(held_at,7,true)
+		if held_mouse:
+			emulated_mouse(held_at,true)
 	await frames(610)
-	if awaiting:
+	check(y.cash==554 and not y.baton and game.overlay==overlay and game.overlay.get_node("Card/ModalKicker").text=="Caja disponible: $554","Wallet posts during the hold without committing any purchase")
+	check(is_instance_valid(awaiting) and awaiting.disabled,"A button held before funds posted remains disabled until its release")
+	if held_touch:
 		touch(held_at,7,false)
+	if held_mouse:
 		emulated_mouse(held_at,false)
-		await frames(2)
+	await frames(2)
 	check(y.cash==350+price and y.mass_pending==0 and y.day_mass==20+gross,"One already committed sale can settle while visiting the shop")
 	check(y.elapsed==elapsed and y.worker_clock==helper and y.energy==energy and y.stock==stock and y.warehouse==ware and y.position==position and y.phase=="day","Shopping only finishes the press; crew, yard time, position, stock and day do not run")
 	check(game.overlay==overlay and game.overlay_name=="shop" and game.shop_tab=="combat","The real tab stays in place under the player, with no replaced overlay")

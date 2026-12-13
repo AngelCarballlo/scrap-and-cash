@@ -106,6 +106,8 @@ const PAUSE_UNFOCUSED := 2
 var pause_reasons := 0
 var first_frame := true
 var shop_cash_refresh: Array[Callable] = []
+var shop_cash_refresh_pending := false
+var purchase_pointers := {}
 var sounds: Dictionary = {}
 
 func _ready() -> void:
@@ -268,10 +270,16 @@ func _process(dt: float) -> void:
 			_save()
 	else:
 		current_dir = Vector2.ZERO
-		if overlay_name=="shop" and pause_reasons==0 and state.tick_relay_at_shop(minf(dt,.05)):
-			_flush_event()
-			for refresh: Callable in shop_cash_refresh:
-				refresh.call()
+		if overlay_name=="shop" and pause_reasons==0:
+			if state.tick_relay_at_shop(minf(dt,.05)):
+				_flush_event()
+				overlay.get_node("Card/ModalKicker").text = _shop_balance_copy()
+				shop_cash_refresh_pending = true
+			# Never enable a purchase under the finger that pressed it while disabled.
+			if shop_cash_refresh_pending and purchase_pointers.is_empty():
+				shop_cash_refresh_pending = false
+				for refresh: Callable in shop_cash_refresh:
+					refresh.call()
 	mute_debounce = maxf(0,mute_debounce-dt)
 	if overlay_name=="":
 		world.update_yard(state,dt,state.nearest_site(),current_dir)
@@ -383,7 +391,8 @@ func _hud_gate() -> void:
 	gate_cost.text = "$"+_num(state.price("zone"))
 	var requirement := state.requirement("zone")
 	gate_hint.text = "Listo para abrir" if requirement.is_empty() else requirement
-	gate_pay.disabled = not requirement.is_empty()
+	# Re-enabling a disabled button under a held finger can treat release as a tap.
+	gate_pay.disabled = not requirement.is_empty() or (gate_pay.disabled and not purchase_pointers.is_empty())
 
 func _unlock_gate() -> void:
 	if state.buy("zone"):
@@ -498,6 +507,16 @@ func _input(e: InputEvent) -> void:
 	if pause_reasons!=0:
 		get_viewport().set_input_as_handled()
 		return
+	var pointer := -2
+	if e is InputEventScreenTouch:
+		pointer = e.index
+	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+		pointer = -1
+	if pointer!=-2:
+		if e.is_pressed() and not e.is_canceled():
+			purchase_pointers[pointer] = true
+		else:
+			purchase_pointers.erase(pointer)
 	if overlay_name != "":
 		return
 	if e is InputEventScreenTouch:
@@ -686,6 +705,7 @@ func _notification(what: int) -> void:
 		NOTIFICATION_WM_WINDOW_FOCUS_IN: pause_reasons &= ~PAUSE_UNFOCUSED
 		_: return
 	if previous==0 and pause_reasons!=0:
+		purchase_pointers.clear()
 		_clear_touch()
 		if not first_frame:
 			audio.stop()
@@ -750,6 +770,7 @@ func _fit_modal_header(card: Control) -> void:
 
 func _close() -> void:
 	overlay_name = ""
+	shop_cash_refresh_pending = false
 	shop_cash_refresh.clear()
 	if is_instance_valid(overlay):
 		remove_child(overlay)
@@ -766,8 +787,6 @@ func _shop_balance_copy() -> String:
 
 func shop() -> void:
 	var sheet := _sheet("shop","Puesto de mejoras",_shop_balance_copy())
-	var balance := sheet.get_node("ModalKicker") as Label
-	shop_cash_refresh.append(func(): balance.text = _shop_balance_copy())
 	if state.intro_step < Yard.Intro.DONE:
 		_panel(sheet,Rect2(28,220,334,243),SHEET,LINE,14)
 		_icon(sheet,BOOT_ART,Rect2(45,241,94,94))
