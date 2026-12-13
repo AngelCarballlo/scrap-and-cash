@@ -26,7 +26,8 @@ const DAWN_SALVAGE := Vector2(-4.2,9.58)
 const TILL_SALVAGE := Vector2(3.2,9.42)
 const DAWN_STOCK_KG := 5
 const VAULT_CAPACITY := [1200,3800,9600,22000]
-const VEND := Vector2(5.2,10.3)
+# Stand the dispenser fully in front of the service hut, facing the quay.
+const VEND := Vector2(4.93,10.90)
 const VENDING_COST := 650
 const DRINK_COST := 45
 const DRINK_ENERGY := 35
