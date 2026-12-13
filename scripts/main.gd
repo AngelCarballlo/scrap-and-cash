@@ -984,7 +984,17 @@ func machine_menu() -> void:
 	_label(sheet,"%d kg acumulados desde el último desgaste." % state.wear_kg,Rect2(31,225,323,29),15,MUTED,false)
 	_repair_card(sheet,"quick","Arreglo con guía" if state.service_jig else "Arreglo rápido",Vector2(29,286))
 	_repair_card(sheet,"service","Revisión completa",Vector2(29,466))
-	_label(sheet,"Puedes usar las piezas que guardaste en el almacén.",Rect2(31,651,326,31),13,MUTED,false)
+	var surplus: Dictionary = state.service_surplus_quote()
+	if surplus.is_empty():
+		_label(sheet,"Puedes usar las piezas que guardaste en el almacén.",Rect2(31,651,326,31),13,MUTED,false)
+	else:
+		_label(sheet,"En tu saco: 1 cable y 1 tubo para revisar.",Rect2(31,651,326,31),13,MUTED,false)
+		_button(sheet,"A la prensa · %d kg → $%s" % [surplus.kg,_num(surplus.total)],Rect2(30,689,330,49),_feed_service_surplus,true,15).name = "ServiceSellSurplus"
+
+func _feed_service_surplus() -> void:
+	if state.feed_service_surplus()>0:
+		_close()
+		_flush_event()
 
 func _repair_card(sheet: Control,mode: String,title: String,at: Vector2) -> void:
 	var rect := Rect2(at,Vector2(332,163))

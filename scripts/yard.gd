@@ -856,16 +856,37 @@ func feed(radius := REACH) -> int:
 	var port := _port_at(radius)
 	if phase != "day" or energy <= 0 or port == Port.NONE or mass_pending > 0:
 		return 0
-	var m := kg()
-	if m == 0:
+	var mass := kg()
+	return 0 if mass==0 else _begin_feed(port,mass,_sale_amount(port))
+
+func service_surplus_quote() -> Dictionary:
+	if intro_step!=Intro.DONE or zone<1 or phase!="day" or energy<=0 or not at_service() or mass_pending>0 or bag[1]<1 or bag[2]<1:
+		return {}
+	var mass := kg()-int(PARTS[1][1])-int(PARTS[2][1])
+	if mass<=0:
+		return {}
+	var value := _value(bag)-int(PARTS[1][2])-int(PARTS[2][2])
+	return {"kg":mass,"total":_sale_amount(Port.MAIN,value)}
+
+func feed_service_surplus() -> int:
+	var quote := service_surplus_quote()
+	if quote.is_empty():
 		return 0
-	mass_pending = m
+	return _begin_feed(Port.MAIN,int(quote.kg),int(quote.total),true)
+
+func _begin_feed(port: int,mass: int,value: int,keep_kit := false) -> int:
+	if mass<=0:
+		return 0
+	mass_pending = mass
 	batch_port = port
-	money_pending = _sale_amount(port)
-	process_left = maxf(.72,float(m)/throughput())
+	money_pending = value
+	process_left = maxf(.72,float(mass)/throughput())
 	bag.fill(0)
-	_emit("fed",m,port)
-	return m
+	if keep_kit:
+		bag[1] = 1
+		bag[2] = 1
+	_emit("fed",mass,port)
+	return mass
 
 func nearby_sale_quote() -> Dictionary:
 	if phase!="day" or energy<=0 or mass_pending>0 or kg()==0:
@@ -888,8 +909,10 @@ func boots_funded_by_sale() -> bool:
 	var sale := money_pending if mass_pending>0 else _sale_amount(Port.MAIN)
 	return cash+sale>=INTRO_GOAL
 
-func _sale_amount(port: int) -> int:
-	var amount: int = (_value(bag)*(100+6*belt+(25 if port == Port.CRANE else 0)+(Projects.SORTER_SALE_BONUS if projects["sorter"] else 0)))/100
+func _sale_amount(port: int,base := -1) -> int:
+	if base<0:
+		base = _value(bag)
+	var amount: int = (base*(100+6*belt+(25 if port == Port.CRANE else 0)+(Projects.SORTER_SALE_BONUS if projects["sorter"] else 0)))/100
 	# Starter commission is included in the invoice; it ends at the boots target.
 	if intro_step < Intro.DONE and cash < INTRO_GOAL:
 		var premium := 190 if intro_step < Intro.BOOTS else amount*2
