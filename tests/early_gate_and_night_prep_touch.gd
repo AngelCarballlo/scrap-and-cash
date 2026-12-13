@@ -68,6 +68,8 @@ func exercise() -> void:
 	await wait_for_dawn()
 	print("WORKSHOP night2 lights=",y.lights," cash before shop=",before_spend," pre-night=",before_night," dawn=",y.cash," raid=",y.last_shift," gate=",y.zone)
 	check(y.day==3,"Actual day three starts")
+	if y.day==3:
+		await after_second_night()
 	game.queue_free()
 	await frames(3)
 	quit(1 if failed else 0)
@@ -112,3 +114,6 @@ func open_workshop() -> void:
 			await _touch_button(game.gate_pay)
 		check(y.zone==1 and y.cash==money-215,"Actual center crossing still pays exactly $215 once")
 	print("GATE zone=",y.zone," cash=",y.cash," day=",y.day)
+
+func after_second_night() -> void:
+	pass
