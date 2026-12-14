@@ -140,7 +140,7 @@ func build(world) -> void:
 	actor = _agent(false)
 	night_only.add_child(story_debris)
 	for i in 12:
-		var scrap := w._box(story_debris,Vector3.ZERO,Vector3(.07,.08,.28+.075*(i%4)),"#b0a387" if i%3==0 else "#5c797d")
+		var scrap: MeshInstance3D = w._box(story_debris,Vector3.ZERO,Vector3(.07,.08,.28+.075*(i%4)),"#b0a387" if i%3==0 else "#5c797d")
 		scrap.rotation.z = .8*i
 	story_debris.hide()
 	night_only.hide()

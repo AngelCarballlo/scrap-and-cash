@@ -23,8 +23,11 @@ jobs:
           mv /tmp/Godot_v4.8-stable_linux.x86_64 /tmp/godot
       - name: Render real game frames
         run: |
-          /tmp/godot --headless --editor --import
-          timeout 180 xvfb-run -a /tmp/godot --path . --rendering-method gl_compatibility --resolution 390x844 --script res://tools/hud_preview.gd -- "$RUNNER_TEMP/hud-preview"
+          set -o pipefail
+          /tmp/godot --headless --editor --import 2>&1 | tee /tmp/import.log
+          if grep -q 'SCRIPT ERROR:' /tmp/import.log; then exit 1; fi
+          timeout 180 xvfb-run -a /tmp/godot --path . --rendering-method gl_compatibility --resolution 390x844 --script res://tools/hud_preview.gd -- "$RUNNER_TEMP/hud-preview" 2>&1 | tee /tmp/captures.log
+          if grep -q "SCRIPT ERROR:" /tmp/captures.log; then exit 1; fi
           test -s "$RUNNER_TEMP/hud-preview/01-inicio.png"
           test -s "$RUNNER_TEMP/hud-preview/04-noche.png"
           test -s "$RUNNER_TEMP/hud-preview/13-cinematica-rotura.png"
