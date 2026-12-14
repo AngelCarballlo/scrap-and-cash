@@ -112,7 +112,7 @@ func dismantle_wreck() -> bool:
 
 var field := preload("res://scripts/scatter.gd").new()
 func pickup_radius() -> float:
-	return TOOL_REACH[magnet_level]
+	return TOOL_REACH[magnet_level]+(.16 if has_cache(5) else 0.)
 
 var pickup_points: Array[Vector2] = []
 
@@ -315,7 +315,7 @@ func storage_capacity() -> int:
 func speed() -> float:
 	if driving:
 		return CAR_SPEED
-	return 4.25 + (1.22 if boots>0 else 0.0) + .68*maxi(0,boots-1) - .35*float(kg())/capacity()
+	return 4.25 + (1.22 if boots>0 else 0.0) + .68*maxi(0,boots-1) - .35*float(kg())/capacity()+(.35 if has_cache(4) else 0.)
 func throughput(_at_integrity := -1) -> float:
 	return 3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)
 func _batch_duration(mass: int,condition := -1) -> float:
@@ -571,7 +571,7 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 	if driving:
 		reset_work()
 		return
-	if recover_barge_spares() or recover() >= 0:
+	if recover_barge_spares():
 		return
 	var index := nearest_site()
 	if index < 0:
@@ -582,19 +582,30 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 		work_elapsed = work_duration(index)
 	work(index,dt,tool+1)
 
-func recover() -> int:
-	if phase != "day" or energy <= 0:
+func has_cache(i: int) -> bool:
+	return i>=0 and i<COAST.CACHES.size() and bool(salvage & (1 << i))
+
+func nearby_cache() -> int:
+	if phase!="day" or indoors or driving or energy<=0:
 		return -1
-	for i in range(COAST.CACHES.size()):
-		var cache: Array = COAST.CACHES[i]
-		var bit := 1 << i
-		if salvage & bit or cache[1] > zone or position.distance_squared_to(cache[0]) > 1.0:
-			continue
-		salvage |= bit
-		var credited := _credit(int(cache[2]))
-		_emit("salvage",credited,i)
-		return i
-	return -1
+	var closest := 1.65
+	var chosen := -1
+	for i in COAST.CACHES.size():
+		var entry: Array = COAST.CACHES[i]
+		var distance := position.distance_to(entry[0])
+		if not has_cache(i) and entry[1]<=zone and distance<=closest:
+			chosen = i
+			closest = distance
+	return chosen
+
+func recover() -> int:
+	var i := nearby_cache()
+	if i<0:
+		return -1
+	salvage |= 1 << i
+	var credited := _credit(int(COAST.CACHES[i][2]))
+	_emit("cache_opened",credited,i)
+	return i
 
 func crew_parts() -> int:
 	var count := 0

@@ -39,3 +39,7 @@ Al amanecer, usa el dinero de las ventas para reparar brechas y poner en marcha 
   <strong>Scrap &amp; Cash</strong> &nbsp; · &nbsp; Incremental 3D y defensa de torres &nbsp; · &nbsp; Táctil y escritorio<br>
   <sub>Abre el proyecto en Godot 4.8 y pulsa F5 para jugar. &nbsp; · &nbsp; <a href="assets/fonts/OFL.txt">Space Grotesk · SIL OFL</a></sub>
 </p>
+
+### En desarrollo: rework del mundo
+
+[Diseño del nuevo mapa, expansión, vehículos y cofres](docs/world-expansion/README.md). Primera fase: prototipo de cofres y recompensas únicas; el nuevo mapa todavía está en diseño.

@@ -94,6 +94,8 @@ var magnet: Node3D
 var relay_signal: MeshInstance3D
 var relay_hatch: MeshInstance3D
 var crate_glow: Array[MeshInstance3D] = []
+var crate_open: Array[float] = []
+var crate_contents: Array[Node3D] = []
 var west_cache_approach: Node3D
 var mats: Dictionary = {}
 var box_shapes: Dictionary = {}
@@ -326,21 +328,35 @@ func _build(yard: Yard) -> void:
 	site_visuals.resize(yard.sites.size())
 	sprite_counts.resize(yard.sites.size())
 	sprite_counts.fill(-1)
-	for entry: Array in Shore.CACHES:
+	for i in Shore.CACHES.size():
+		var entry: Array = Shore.CACHES[i]
 		var at: Vector2 = entry[0]
 		var crate := Node3D.new()
 		stage.add_child(crate)
 		crate.position = Vector3(at.x,.025,at.y)
 		crates.append(crate)
-		_box(crate,Vector3(0,.19,0),Vector3(.95,.39,.69),"#253733")
-		lids.append(_box(crate,Vector3(0,.40,0),Vector3(.97,.08,.72),"#837953"))
-		for x: float in [-.29,.29]:
-			_box(crate,Vector3(x,.25,.34),Vector3(.08,.51,.04),OYSTER)
-		var pulse := _box(crate,Vector3(0,.41,.35),Vector3(.20,.08,.065),"#e2af6a")
-		pulse.material_override = _mat("#e2af6a",true)
+		crate_open.append(1. if yard.has_cache(i) else 0.)
+		var tint: String = Shore.CACHE_COLORS[i]
+		_box(crate,Vector3(0,.22,0),Vector3(1.08,.44,.77),"#263844")
+		_box(crate,Vector3(0,.07,0),Vector3(1.13,.14,.82),"#52636a")
+		for side in [-1,1]:
+			_box(crate,Vector3(side*.48,.24,0),Vector3(.13,.41,.81),"#728289")
+			_box(crate,Vector3(side*.35,.27,.39),Vector3(.09,.32,.045),tint)
+			_box(crate,Vector3(side*.35,.27,-.39),Vector3(.09,.32,.045),tint)
+			_box(crate,Vector3(side*.44,.19,.41),Vector3(.075,.075,.05),"#c4b8a0")
+		_box(crate,Vector3(0,.27,.40),Vector3(.25,.22,.07),"#172b37")
+		lids.append(_box(crate,Vector3(0,.47,0),Vector3(1.13,.15,.82),tint))
+		var pulse := _box(crate,Vector3(0,.27,.45),Vector3(.13,.075,.055),tint)
+		pulse.material_override = _mat(tint,true)
 		crate_glow.append(pulse)
-		# The recover radius surrounds the crate even when its footprint is solid.
-		_solid(crate.position,Vector3(.95,0,.69))
+		var contents := Node3D.new()
+		crate.add_child(contents)
+		crate_contents.append(contents)
+		for j in 3:
+			_box(contents,Vector3((j-1)*.25,.25,.06*(j%2)),Vector3(.19,.24,.31),tint).rotation.y = .3*j
+		contents.visible = not yard.has_cache(i)
+		_register_meshes("cache_%d" % i,crate)
+		_solid(crate.position,Vector3(1.08,0,.77))
 	collision_yard = null
 
 # Painted quay markings turn around the van instead of pointing through it.
@@ -961,6 +977,8 @@ func _register_stage(key: String,first: int) -> void:
 		_register_meshes(key,stage.get_child(i))
 
 func _interaction_key(key: String) -> String:
+	if key=="cache":
+		return "cache_%d" % current_interaction_yard.nearby_cache()
 	if key=="wreck":
 		return "wreck_%d" % current_interaction_yard.nearby_wreck()
 	if key=="gate":
@@ -1461,11 +1479,14 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 			badge.modulate = tint
 	rest_light.material_override = _mat("#efc079",true) if yard.can_close() else _mat("#77684e")
 	for i in range(crates.size()):
-		var done := bool(yard.salvage & (1 << i))
+		var done := yard.has_cache(i)
+		crate_open[i] = 1. if done and yard.reduced else move_toward(crate_open[i],1. if done else 0.,dt*2.7)
+		var opening := smoothstep(0.,1.,crate_open[i])
 		crate_glow[i].visible = not done
-		lids[i].rotation.x = -.99 if done else 0.0
-		lids[i].position = Vector3(0,.62,-.13) if done else Vector3(0,.40,0)
-		crate_glow[i].scale.x = 1.0 if yard.reduced else 1.0+.26*sin(ticker*3.2+i)
+		lids[i].rotation.x = -1.35*opening
+		lids[i].position = Vector3(0,.47+.28*sin(opening*PI*.5),-.39+.39*cos(opening*PI*.5))
+		crate_contents[i].visible = not done or opening<.75
+		crate_glow[i].scale.x = 1.0 if yard.reduced else 1.0+.20*sin(ticker*3.2+i)
 	for i in range(sockets.size()):
 		sockets[i].material_override = _mat("#87cfac",true) if yard.salvage & (1 << i) else _mat("#605e53")
 	if yard.crane and not yard.reduced:
@@ -1737,7 +1758,10 @@ func event(yard: Yard) -> void:
 			_send_batch(yard.event_part,yard)
 			_gesture("drop",yard)
 		"sold": _sell_batch(yard.event_part,yard)
-	if yard.state_event == "salvage" and not yard.reduced:
+	if yard.state_event == "cache_opened" and not yard.reduced:
+		var origin := crates[yard.event_part].position+Vector3.UP*.65
+		_chips(origin,8,true)
+	if yard.state_event in ["salvage","cache_opened"] and not yard.reduced:
 		for i in range(3):
 			var chip := _box(fx,worker.position+Vector3(.13*(i-1),.43,0),Vector3(.16,.10,.10),"#e5af62")
 			var up := create_tween().set_parallel(true)

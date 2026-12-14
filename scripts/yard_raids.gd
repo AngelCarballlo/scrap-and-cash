@@ -130,7 +130,7 @@ func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
 	return true
 
 func _arm_tick(y) -> void:
-	combat_energy = minf(energy_max,combat_energy+STEP*(12.0+2.0*int(y.watch_modules[1])))
+	combat_energy = minf(energy_max,combat_energy+STEP*(12.0+2.0*int(y.watch_modules[1])+(2. if y.has_cache(6) else 0.)))
 	heat = maxf(0.,heat-STEP*22.)
 	if heat<35.:
 		overheated = false
@@ -234,7 +234,7 @@ func begin(y) -> void:
 	replay_cursor = 0
 	action_cursor = 0
 	energy_max = float(y.max_energy())
-	reactor = int(y.watch_modules[2])
+	reactor = int(y.watch_modules[2])+(1 if y.has_cache(7) else 0)
 	armor = int(y.watch_modules[0])
 	combat_energy = energy_max
 	heat = 0.

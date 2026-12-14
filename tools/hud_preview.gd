@@ -184,6 +184,17 @@ func exercise() -> void:
 	other.hp=1
 	game.state.watch.fire(1,other.at,other.at)
 	await capture("31-metralleta")
+	game.state.phase = "day"
+	game.state.day = 6
+	game.state.zone = 0
+	game.state.salvage = 0
+	game.state.position = Vector2(10.3,8.1)
+	game.state.energy = 100
+	game.state.cash = 300
+	await capture("32-cofre-cerrado")
+	assert(game.state.recover()==4,"Optional chest must open explicitly")
+	game._flush_event()
+	await capture("33-cofre-abierto")
 	game.queue_free()
 	await settle(2)
 	quit()

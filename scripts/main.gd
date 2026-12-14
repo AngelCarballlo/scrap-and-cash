@@ -840,6 +840,8 @@ func _available_objects() -> Array[String]:
 		result.append("shop")
 	if state.at_dispatch():
 		result.append("dispatch")
+	if state.nearby_cache()>=0:
+		result.append("cache")
 	if state.nearby_wreck()>=0:
 		result.append("wreck")
 	if state.at_gate():
@@ -983,6 +985,10 @@ func _start_action(target := "") -> void:
 		"press","relay":
 			state.feed_touched(Yard.Port.MAIN if target=="press" else Yard.Port.RELAY)
 			_flush_event()
+		"cache":
+			route.cancel()
+			if state.recover()>=0:
+				_flush_event()
 		"gate": _unlock_gate()
 		"wreck":
 			route.cancel()
@@ -1063,6 +1069,12 @@ func _event() -> void:
 			bag_gain_kg = (bag_gain_kg if bag_gain_time>.08 else 0)+state.event_value
 			bag_gain_time = .82
 			_play("heavy_pick" if state.event_value>=4 else "pick")
+		"cache_opened":
+			receipt_text = "+$"+_num(state.event_value) if state.event_value>0 else "Cobro pendiente"
+			receipt_time = 2.4
+			shift_notice = Shore.CACHE_NAMES[state.event_part]+" · "+Shore.CACHE_REWARDS[state.event_part]
+			shift_notice_time = 4.8
+			_play("upgrade")
 		"sold","order","salvage","visitor","cash_arrived":
 			receipt_text = "+$"+_num(state.event_value)+("  ·  Venta" if state.state_event=="sold" else "") if state.event_value>0 else "Caja llena · cobro pendiente"
 			receipt_time = 1.9
@@ -1851,7 +1863,7 @@ const HELP_SECTIONS := [
 		["lock","Nuevas zonas","Toca la puerta iluminada. Necesitas dinero, palanca y chatarra procesada. La propia puerta muestra los requisitos."],
 		["helmet","Recolectores","Contrata robots en Patio cuando abras el Taller. Recogen y venden por su cuenta. El segundo ayuda al primero."],
 		["jobs","Encargos y obras","Consulta los encargos en Planta. En Dársena compra obras y repara la grúa con dinero."],
-		["chart","Costa y atajos","Mejora la maza para abrir pasos. Busca cajas de costa: dan dinero y desbloquean la venta en el Muelle."]]]
+		["chart","Costa y atajos","Busca cofres y tócalos al iluminarse. Contienen dinero, piezas de grúa y mejoras permanentes exclusivas. La maza abre atajos."]]]
 ]
 
 func _help_text(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,bold := false) -> Label:

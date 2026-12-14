@@ -1,7 +1,7 @@
 name: HUD visual preview
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/night-arsenal]
     paths:
       - 'scripts/main.gd'
       - 'assets/ui/**'
@@ -44,6 +44,8 @@ jobs:
           test -s "$RUNNER_TEMP/hud-preview/29-impacto-misil.png"
           test -s "$RUNNER_TEMP/hud-preview/30-tajo.png"
           test -s "$RUNNER_TEMP/hud-preview/31-metralleta.png"
+          test -s "$RUNNER_TEMP/hud-preview/32-cofre-cerrado.png"
+          test -s "$RUNNER_TEMP/hud-preview/33-cofre-abierto.png"
       - uses: actions/upload-artifact@v4
         with:
           name: hud-preview-390x844

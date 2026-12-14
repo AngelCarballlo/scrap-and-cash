@@ -35,3 +35,8 @@ jobs:
           if grep -q "SCRIPT ERROR:" /tmp/night_arsenal.log; then exit 1; fi
           /tmp/godot --headless --path . --script res://tests/night_arsenal_touch.gd 2>&1 | tee /tmp/night_arsenal_touch.log
           if grep -q "SCRIPT ERROR:" /tmp/night_arsenal_touch.log; then exit 1; fi
+
+          /tmp/godot --headless --path . --script res://tests/explore.gd 2>&1 | tee /tmp/explore.log
+          if grep -q "SCRIPT ERROR:" /tmp/explore.log; then exit 1; fi
+          /tmp/godot --headless --path . --script res://tests/cache_rewards.gd 2>&1 | tee /tmp/cache_rewards.log
+          if grep -q "SCRIPT ERROR:" /tmp/cache_rewards.log; then exit 1; fi
