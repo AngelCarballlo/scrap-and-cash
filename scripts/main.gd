@@ -10,15 +10,14 @@ const World := preload("res://scripts/world.gd")
 const Save := preload("res://scripts/local_save.gd")
 const FACE := preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
 const BOLD := preload("res://assets/fonts/SpaceGrotesk_700Bold.ttf")
-const COLOR := Color("#101d2a")
-const SHEET := Color("#203547")
-const INK := Color("#fff5dd")
-const MUTED := Color("#b5cbd6")
-const LINE := Color("#385263")
-const YELLOW := Color("#ffc253")
-const DARK := Color("#172335")
+const COLOR := Color("#192525")
+const SHEET := Color("#2a3938")
+const INK := Color("#fff4d8")
+const MUTED := Color("#b6c4b8")
+const LINE := Color("#52635d")
+const YELLOW := Color("#ffbd61")
+const DARK := Color("#1b2727")
 const ALARM := Color("#ff9a76")
-const STICK := Vector2(88,761)
 const RIGHT := Rect2(284,724,76,76)
 const GLYPHS := {
 	"maul":preload("res://assets/ui/maul.svg"),
@@ -66,8 +65,6 @@ var action_panel: Panel
 var status_panel: Panel
 var status_label: Label
 var boost_button: Button
-var stick_track: Panel
-var stick_thumb: Panel
 var control_spread := 0.0
 var top: Control
 var bottom: Control
@@ -156,8 +153,6 @@ func _fit() -> void:
 	bottom.position = Vector2(center-195,size.y-844-maxf(0.0,safe_bottom-16.0))
 	control_spread = maxf(0.0,(size.x-520)*.5)
 	var control_scale := 1.27 if wide else 1.0
-	stick_track.position = Vector2(41-control_spread,716)
-	stick_track.scale = Vector2.ONE*control_scale
 	boost_button.position.x = 202+control_spread
 	action_panel.position = RIGHT.position+Vector2(control_spread,0)
 	action_panel.scale = Vector2.ONE*control_scale
@@ -174,31 +169,37 @@ func _build_hud() -> void:
 	for layer: Control in [top,bottom]:
 		layer.mouse_filter = MOUSE_FILTER_IGNORE
 		add_child(layer)
+	var instrument := _panel(top,Rect2(12,0,306,48),Color("#192525f5"),Color("#829087"),9)
+	instrument.name = "InstrumentCluster"
+	for x: float in [85,170,237]:
+		var seam := ColorRect.new()
+		seam.color = Color("#52635d")
+		seam.position = Vector2(x,8)
+		seam.size = Vector2(1,32)
+		seam.mouse_filter = MOUSE_FILTER_IGNORE
+		instrument.add_child(seam)
 	cash_label = _meter(Rect2(12,0,85,40),"safe",85)
 	cash_bar = ColorRect.new()
 	cash_bar.color = Color("#60e3bd")
-	cash_bar.position = Vector2(9,36)
+	cash_bar.position = Vector2(9,42)
 	cash_bar.size = Vector2(0,2)
 	cash_bar.mouse_filter = MOUSE_FILTER_IGNORE
 	cash_label.get_parent().add_child(cash_bar)
 	bag_label = _meter(Rect2(102,0,80,40),"bag",80)
 	energy_label = _meter(Rect2(187,0,62,40),"energy",62)
 	health_label = _meter(Rect2(254,0,62,40),"press",62)
-	var settings := _button(top,"",Rect2(327,0,50,40),guide)
+	var settings := _button(top,"",Rect2(327,0,50,48),guide)
 	settings.name = "YardSettings"
-	_icon(settings,GLYPHS["options"],Rect2(14,9,22,22))
-	_panel(top,Rect2(12,46,54,30),Color("#102337d6"),Color("#e7e4bf33"),11)
-	shift_icon = _icon(top,GLYPHS["day"],Rect2(19,53,16,16))
-	day_label = _label(top,"",Rect2(40,47,24,28),12,YELLOW)
-	var chart_button := _button(top,"",Rect2(73,46,74,30),chart)
+	_icon(settings,GLYPHS["options"],Rect2(14,13,22,22))
+	_panel(top,Rect2(12,54,54,30),Color("#192525ee"),LINE,6)
+	shift_icon = _icon(top,GLYPHS["day"],Rect2(19,61,16,16))
+	day_label = _label(top,"",Rect2(40,54,24,30),13,YELLOW)
+	var chart_button := _button(top,"",Rect2(73,54,74,30),chart)
 	chart_button.name = "CoastChartButton"
 	_icon(chart_button,GLYPHS["chart"],Rect2(8,6,18,18))
-	route_label = _label(top,"",Rect2(103,46,36,30),12,YELLOW)
-	status_panel = _panel(top,Rect2(155,46,222,30),Color("#102337ea"),Color("#e7e4bf55"),11)
-	status_label = _label(status_panel,"",Rect2(31,0,184,30),14,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
-	stick_track = _panel(bottom,Rect2(41,716,94,94),Color("#10233799"),Color("#fff4d882"),47)
-	stick_track.pivot_offset = Vector2(47,47)
-	stick_thumb = _panel(bottom,Rect2(STICK-Vector2(20,20),Vector2(40,40)),Color("#ffc253dd"),Color("#fff4d8cb"),20)
+	route_label = _label(top,"",Rect2(103,54,36,30),12,YELLOW)
+	status_panel = _panel(top,Rect2(155,54,222,30),Color("#192525ed"),LINE,6)
+	status_label = _label(status_panel,"",Rect2(5,0,212,30),13,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	boost_button = _button(bottom,"",Rect2(202,731,62,62),_boost,true,13)
 	boost_button.name = "Propulsor"
 	boost_button.tooltip_text = "Propulsor · Mayús"
@@ -208,7 +209,7 @@ func _build_hud() -> void:
 	action_icon = _icon(action_panel,null,Rect2(19,19,38,38))
 	deter_copy = _label(action_panel,"Golpear",Rect2(3,53,70,19),11,DARK,true,HORIZONTAL_ALIGNMENT_CENTER)
 
-	intro_card = _panel(top,Rect2(12,82,366,61),Color("#102337f7"),Color("#e6bc898e"),12)
+	intro_card = _panel(top,Rect2(12,91,366,61),Color("#192525f7"),Color("#b28d5b"),8)
 	intro_icon = _icon(intro_card,INTRO_PART,Rect2(14,11,38,38))
 	intro_title = _label(intro_card,"",Rect2(62,8,296,24),17,YELLOW)
 	intro_line = _label(intro_card,"",Rect2(62,34,296,18),12,INK,false)
@@ -222,9 +223,9 @@ func _build_hud() -> void:
 	intro_pointer.modulate = YELLOW
 	intro_pointer.pivot_offset = Vector2(13,13)
 	move_child(intro_pointer,1)
-	gain_pill = _panel(top,Rect2(12,151,202,36),Color("#1c382cf0"),Color("#a9dfad"),10)
+	gain_pill = _panel(top,Rect2(12,160,202,36),Color("#1c382cf0"),Color("#a9dfad"),10)
 	receipt = _label(gain_pill,"",Rect2(12,0,184,36),17,Color("#d0f0b5"))
-	bag_gain = _label(top,"",Rect2(153,46,74,30),15,Color("#ffe6b4"),true,HORIZONTAL_ALIGNMENT_CENTER)
+	bag_gain = _label(top,"",Rect2(153,54,74,30),15,Color("#ffe6b4"),true,HORIZONTAL_ALIGNMENT_CENTER)
 	_night_hud()
 
 	gate_card = _panel(self,Rect2(18,560,354,143),Color("#102337f6"),Color("#e9bd7a"),14)
@@ -235,10 +236,17 @@ func _build_hud() -> void:
 	gate_pay = _button(gate_card,"Abrir zona",Rect2(16,84,322,46),_unlock_gate,true,17)
 
 func _meter(rect: Rect2, kind: String, width: float) -> Label:
-	var pill := _panel(top,rect,Color("#101d2af8"),LINE,9)
-	var icon := _icon(pill,GLYPHS[kind],Rect2(5,10,19,19))
-	icon.modulate = Color({"safe":"#69f7bf","bag":"#ffcb71","energy":"#ffdf55","press":"#8cdeff"}[kind])
-	return _label(pill,"",Rect2(26,0,width-27,40),12 if width<70 else 14,INK)
+	var pill := Control.new()
+	pill.position = rect.position
+	pill.size = Vector2(rect.size.x,48)
+	pill.mouse_filter = MOUSE_FILTER_IGNORE
+	top.add_child(pill)
+	var tint := Color({"safe":"#b9dca2","bag":"#e7c89a","energy":"#ffbd61","press":"#9cc8c2"}[kind])
+	var icon := _icon(pill,GLYPHS[kind],Rect2(7,15,19,19))
+	icon.modulate = tint
+	var copy: String = {"safe":"CAJA","bag":"CARGA","energy":"ENERGÍA","press":"PRENSA"}[kind]
+	_label(pill,copy,Rect2(28,4,width-29,16),9,MUTED)
+	return _label(pill,"",Rect2(28,17,width-29,25),13 if width<70 else 15,INK)
 
 func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
 	var img := TextureRect.new()
@@ -409,18 +417,18 @@ var speed_button: Button
 var last_bark := 0
 
 func _night_hud() -> void:
-	narrator = _panel(self,Rect2(0,0,358,146),Color("#0b182af5"),Color("#826541"),15)
+	narrator = _panel(self,Rect2(0,0,358,146),Color("#192525f5"),Color("#a4804e"),9)
 	chapter = _label(narrator,"",Rect2(19,12,315,24),13,YELLOW)
 	line = _label(narrator,"",Rect2(19,37,319,96),18,INK,false)
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	skip = _button(self,"Saltar  ›",Rect2(0,0,97,46),_end_story)
-	night_top = _panel(self,Rect2(0,0,358,80),Color("#101b32f5"),Color("#48617f"),16)
+	night_top = _panel(self,Rect2(0,0,358,80),Color("#192525f5"),LINE,9)
 	_icon(night_top,GLYPHS.night,Rect2(16,14,25,25)).modulate = YELLOW
 	night_title = _label(night_top,"",Rect2(51,10,200,31),21)
 	night_cash = _label(night_top,"",Rect2(228,10,112,30),18,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in 3:
 		wave_bars.append(_panel(night_top,Rect2(17+110*i,55,104,7),LINE,LINE,3))
-	night_bottom = _panel(self,Rect2(0,0,358,84),Color("#101b32f5"),LINE,15)
+	night_bottom = _panel(self,Rect2(0,0,358,84),Color("#192525f5"),LINE,9)
 	night_icon = _icon(night_bottom,GLYPHS.shield,Rect2(15,15,23,23))
 	night_icon.modulate = Color("#74e2ce")
 	night_dog = _label(night_bottom,"",Rect2(47,10,232,32),16)
@@ -502,7 +510,7 @@ func _hud() -> void:
 	_hud_guide(night)
 	_hud_gate()
 	gain_pill.visible = receipt_time>0 and overlay_name==""
-	gain_pill.position.y = 151 if intro_card.visible else 83
+	gain_pill.position.y = 160 if intro_card.visible else 91
 	gain_pill.modulate.a = 1.0 if state.reduced else minf(1,receipt_time/.28)
 	receipt.text = receipt_text
 	bag_gain.position.x = 153 if not status_panel.visible else 334
@@ -552,9 +560,6 @@ func _hud() -> void:
 		deter_copy.text = "Imán" if state.magnet_cooldown<=0 else ("Atrayendo" if state.magnet_time>0 else "%.1f s" % state.magnet_cooldown)
 		style.bg_color = Color("#67f1db") if state.magnet_time>0 else (Color("#859fb5") if state.magnet_cooldown>0 else YELLOW)
 		action_panel.tooltip_text = "Atraer piezas cercanas · Espacio"
-	var center := joystick_from-bottom.position if move_finger!=-2 else STICK-Vector2(control_spread,0)
-	stick_track.position = center-Vector2(47,47)
-	stick_thumb.position = center-Vector2(20,20)+movement*27
 
 func _hud_gate() -> void:
 	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and state.at_gate()
