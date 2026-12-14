@@ -19,6 +19,7 @@ const YELLOW := Color("#ffc253")
 const DARK := Color("#172335")
 const ALARM := Color("#ff9a76")
 const GLYPHS := {
+	"sound":preload("res://assets/ui/pause-sound.svg"),"music":preload("res://assets/ui/pause-music.svg"),
 	"maul":preload("res://assets/ui/maul.svg"),
 	"boost":preload("res://assets/ui/boost.svg"),
 	"lock":preload("res://assets/ui/lock.svg"),
@@ -1604,35 +1605,47 @@ func _materials(parent: Control, needs: Dictionary, at: Vector2, height: int, al
 		_label(tile,"%d/%d" % [owned,required],Rect2(height-2,0,width-height-(13 if not project.is_empty() else 0),height),16 if wide else 12,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 		at.x += width+8
 
-func _pause_rule(parent: Control,y: float) -> void:
-	var rule := ColorRect.new()
-	rule.position = Vector2(30,y)
-	rule.size = Vector2(330,1)
-	rule.color = Color("#d5dbc222")
-	rule.mouse_filter = MOUSE_FILTER_IGNORE
-	parent.add_child(rule)
+func _cartoon_label(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var label := _label(parent,copy,rect,n,tint,true,align)
+	label.add_theme_color_override("font_outline_color",Color("#172737"))
+	label.add_theme_constant_override("outline_size",5)
+	return label
 
 func _pause_button(parent: Control,copy: String,rect: Rect2,fn: Callable,primary := false) -> Button:
-	var b := _button(parent,copy,rect,fn,primary,19 if primary else 16)
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var b := _button(parent,copy,rect,fn,primary,22 if primary else 16)
 	for mode in ["normal","hover","pressed","focus"]:
-		var bg := Color("#e7ba6c") if primary else Color.TRANSPARENT
+		var bg := Color("#ffc15b") if primary else Color("#38566b")
 		if mode=="hover":
-			bg = Color("#f3d09a") if primary else Color("#e0e5c813")
+			bg = Color("#ffda87") if primary else Color("#50758b")
 		elif mode=="pressed":
-			bg = Color("#cb9956") if primary else Color("#e0e5c825")
-		var style := _look(bg,Color.TRANSPARENT,3)
-		style.set_border_width_all(0)
-		style.shadow_size = 0
-		style.content_margin_left = 14
-		style.content_margin_right = 14
+			bg = Color("#eaa046") if primary else Color("#2d4356")
+		var style := _look(bg,Color("#162735"),12)
+		style.set_border_width_all(3)
+		style.border_width_bottom = 6 if mode!="pressed" else 3
+		style.shadow_color = Color("#0c172d99")
+		style.shadow_offset = Vector2(0,3)
+		style.shadow_size = 1
 		b.add_theme_stylebox_override(mode,style)
+	b.add_theme_color_override("font_outline_color",Color("#192b3b"))
+	b.add_theme_constant_override("outline_size",0 if primary else 3)
 	return b
 
-func _pause_setting(parent: Control,y: float,copy: String,value: String,fn: Callable,active: bool) -> void:
-	var b := _pause_button(parent,copy,Rect2(30,y,330,43),fn)
+func _pause_setting(parent: Control,rect: Rect2,copy: String,value: String,fn: Callable,active: bool,icon_name: String) -> void:
+	var b := _pause_button(parent,"",rect,fn)
 	b.accessibility_name = copy+": "+value
-	_label(b,value,Rect2(230,0,87,43),13,Color("#c7dbaf") if active else Color("#a6aaa0"),true,HORIZONTAL_ALIGNMENT_RIGHT)
+	_icon(b,GLYPHS.get(icon_name,GLYPHS["options"]),Rect2(11,14,25,25)).modulate = Color("#ffd477") if active else Color("#b1c6c5")
+	_label(b,copy,Rect2(43,5,rect.size.x-49,23),13,INK)
+	_label(b,value,Rect2(43,27,rect.size.x-49,21),12,Color("#a8ecc2") if active else Color("#e4c4a4"))
+
+func _pause_meter(parent: Control,at: Vector2,icon_name: String,copy: String,ratio: float,tint: Color) -> void:
+	_icon(parent,GLYPHS[icon_name],Rect2(at.x,at.y+1,19,19)).modulate = tint
+	_label(parent,copy,Rect2(at.x+24,at.y,142,24),14,INK)
+	var track := _panel(parent,Rect2(at.x,at.y+26,158,13),Color("#142b39"),Color("#0c2330"),5)
+	var style := track.get_theme_stylebox("panel") as StyleBoxFlat
+	style.shadow_size = 0
+	if ratio>0:
+		var fill := _panel(track,Rect2(2,2,154*clampf(ratio,0,1),9),tint,tint,3)
+		(fill.get_theme_stylebox("panel") as StyleBoxFlat).shadow_size = 0
 
 func guide() -> void:
 	_close()
@@ -1642,31 +1655,36 @@ func guide() -> void:
 	add_child(overlay)
 	var shade := ColorRect.new()
 	shade.name = "Shade"
-	shade.color = Color("#0c1516df")
+	shade.color = Color("#142432b9")
 	overlay.add_child(shade)
 	var card := Control.new()
 	card.name = "Card"
 	overlay.add_child(card)
-	# A pause screen is a separate composition, not the shop's generic modal.
-	_label(card,"DESGUACE / TURNO %02d" % state.day,Rect2(30,18,330,25),12,Color("#d3af79"))
-	_label(card,"Pausa",Rect2(27,41,330,65),48,Color("#fff0cf"))
-	_label(card,Yard.AREAS[state.zone],Rect2(30,106,330,26),15,Color("#aebbb0"),false)
-	var resume := _pause_button(card,"Continuar",Rect2(30,151,330,52),_close,true)
+	# Chunky painted lettering and mechanical shapes echo the robot, not a settings app.
+	_cartoon_label(card,"PAUSA",Rect2(20,7,350,73),55,Color("#ffbc57"),HORIZONTAL_ALIGNMENT_CENTER)
+	_cartoon_label(card,"DÍA %02d   ·   %s" % [state.day,Yard.AREAS[state.zone]],Rect2(20,75,350,27),15,Color("#fff0cf"),HORIZONTAL_ALIGNMENT_CENTER)
+	var resume := _pause_button(card,"CONTINUAR",Rect2(32,112,326,58),_close,true)
 	resume.name = "CloseModal"
-	_label(resume,"▶",Rect2(278,0,36,52),19,DARK,true,HORIZONTAL_ALIGNMENT_CENTER)
-	_label(card,"AJUSTES",Rect2(30,224,330,22),11,Color("#d3af79"))
-	_pause_rule(card,249)
-	_pause_setting(card,253,"Sonido","Activo" if not state.muted else "Silencio",_mute,not state.muted)
-	_pause_setting(card,296,"Música","Activa" if not state.music_muted else "Silencio",_toggle_music,not state.music_muted)
-	_pause_setting(card,339,"Movimiento reducido","Sí" if state.reduced else "No",_motion,state.reduced)
-	_pause_setting(card,382,"Gráficos","Fluidez" if state.fast_render else "Alta",_graphics,true)
-	_pause_rule(card,427)
-	_pause_button(card,"Mapa del desguace   ›",Rect2(30,437,330,43),chart)
-	_pause_button(card,"Cómo jugar   ›",Rect2(30,480,330,43),starter_help)
-	_pause_rule(card,534)
-	_label(card,"ESTADO DEL ROBOT",Rect2(30,546,330,22),11,Color("#d3af79"))
-	_label(card,"Energía %d%%    ·    Carga %d/%d kg" % [state.energy,state.kg(),state.capacity()],Rect2(30,570,330,27),15,INK)
-	_label(card,"Prensa %d%%    ·    Grúa %d/4" % [state.integrity,state.crew_parts()],Rect2(30,599,330,24),13,MUTED,false)
+	_icon(resume,preload("res://assets/ui/pause-play.svg"),Rect2(282,16,24,24))
+	# A single illustrated diagnostic readout: battery, scrap and machine condition.
+	var bay := _icon(card,preload("res://assets/ui/pause-bay.svg"),Rect2(20,189,350,181))
+	bay.stretch_mode = TextureRect.STRETCH_SCALE
+	_icon(card,preload("res://assets/ui/pause-robot.svg"),Rect2(35,210,120,143))
+	_cartoon_label(card,"TU ROBOT",Rect2(161,201,187,26),18,Color("#ffe6b3"))
+	var charge := clampf(state.energy/100.0,0,1)
+	var battery_color := Color("#ff7655").lerp(Color("#ffd45d"),charge*2) if charge<.5 else Color("#ffd45d").lerp(Color("#7fe58e"),(charge-.5)*2)
+	_pause_meter(card,Vector2(165,232),"energy","%d%%" % state.energy,charge,battery_color)
+	_pause_meter(card,Vector2(165,283),"bag","%d / %d kg" % [state.kg(),state.capacity()],float(state.kg())/maxi(1,state.capacity()),Color("#f5b667"))
+	_label(card,"PRENSA %d%%  ·  GRÚA %d/4" % [state.integrity,state.crew_parts()],Rect2(164,333,190,20),10,Color("#c1d9d4"))
+	_cartoon_label(card,"AJUSTES",Rect2(31,382,320,26),19,Color("#fff0cf"))
+	_pause_setting(card,Rect2(29,416,162,55),"Sonido","Activo" if not state.muted else "Silencio",_mute,not state.muted,"sound")
+	_pause_setting(card,Rect2(199,416,162,55),"Música","Activa" if not state.music_muted else "Silencio",_toggle_music,not state.music_muted,"music")
+	_pause_setting(card,Rect2(29,480,162,55),"Movimiento","Reducido" if state.reduced else "Normal",_motion,state.reduced,"boots")
+	_pause_setting(card,Rect2(199,480,162,55),"Gráficos","Fluidez" if state.fast_render else "Alta",_graphics,true,"chart")
+	var map := _pause_button(card,"MAPA",Rect2(29,552,162,56),chart)
+	_icon(map,GLYPHS["chart"],Rect2(13,17,22,22)).modulate = Color("#ffd477")
+	var help := _pause_button(card,"GUÍA",Rect2(199,552,162,56),starter_help)
+	_icon(help,GLYPHS["repair"],Rect2(13,17,22,22)).modulate = Color("#ffd477")
 	if not good_save:
 		_label(card,"No se pudo escribir el guardado.",Rect2(30,628,330,24),13,ALARM)
 	_fit()
