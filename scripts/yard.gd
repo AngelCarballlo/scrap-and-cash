@@ -38,7 +38,6 @@ const CAR_HOME := Vector2(-8.9,7.15)
 const CAR_REPAIR_COST := 450
 const CAR_SPEED := 10.0
 const COIL_REPAIR_COST := 90
-const CRANE_REPAIR_COST := 2200
 const BARGE_REPAIR_COST := 350
 const MISSIONS_ENABLED := false
 const WORKSHOP_ORDER := {1:2,2:1}
@@ -256,6 +255,8 @@ var car_repaired := false
 var driving := false
 var car_position := CAR_HOME
 var car_heading := -.28
+var bike_speed := 0.0
+var steering := 0.0
 var integrity := 100
 var wear_kg := 0
 var elapsed := 0.0
@@ -451,7 +452,7 @@ func add_solid(footprint: Rect2, unlock: StringName = &"") -> void:
 	solid_unlocks.append(unlock)
 
 func car_bounds() -> Rect2:
-	return Rect2(car_position-Vector2(1.20,1.40),Vector2(2.40,2.80))
+	return Rect2(car_position-Vector2(.94,.94),Vector2(1.88,1.88))
 
 func near_car() -> bool:
 	return phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65
@@ -493,6 +494,7 @@ func exit_car() -> bool:
 				blocked_exit = true
 		if not blocked_exit:
 			driving = false
+			bike_speed = 0.
 			position = at
 			reset_work()
 			_emit("car_exited")
@@ -536,13 +538,24 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 				next[axis] = maxf(next[axis],wall.end[axis])
 	return next
 
+func _ride(input: Vector2,dt: float) -> Vector2:
+	var target := input.limit_length()
+	var angle := angle_difference(car_heading,atan2(target.x,target.y)) if target.length_squared()>.001 else 0.
+	var backing := absf(angle)>2.85
+	steering = 0. if backing else clampf(angle,-.55,.55)
+	var grip := 1.0 - .52*absf(bike_speed)/CAR_SPEED
+	car_heading = wrapf(car_heading+clampf(steering*8.*grip*dt,-absf(angle),absf(angle)),-PI,PI)
+	var desired := -.75*target.length() if backing else CAR_SPEED*target.length()*maxf(.15,cos(angle))
+	bike_speed = move_toward(bike_speed,desired,dt*(8. if desired>bike_speed else 18.))
+	return Vector2(sin(car_heading),cos(car_heading))*bike_speed*dt
+
 func walk(direction: Vector2,dt: float) -> void:
 	if phase=="night":
 		return
-	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0 or direction.is_zero_approx():
+	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0 or (not driving and direction.is_zero_approx()):
 		return
 	var old_position := position
-	var travel := direction.limit_length() * movement_speed() * minf(dt,.25)
+	var travel := _ride(direction,minf(dt,.25)) if driving else direction.limit_length() * movement_speed() * minf(dt,.25)
 	# Sweep each axis in short steps so diagonals slide without cutting across corners.
 	var steps := maxi(1,ceili(travel.length()/.20))
 	var step := travel/float(steps)
@@ -558,9 +571,8 @@ func walk(direction: Vector2,dt: float) -> void:
 		position.y = clampf(position.y,lower+(.5 if driving else 0.),COAST.SOUTH-(.5 if driving else 0.))
 	if driving:
 		car_position = position
-		if position.distance_squared_to(old_position)>.00001:
-			var delta := position-old_position
-			car_heading = atan2(delta.x,delta.y)
+		if position.is_equal_approx(old_position):
+			bike_speed = 0.
 
 # First contact is immediate. Remaining batches run at the ordinary tool cadence,
 # regardless of whether the joystick is still held.
@@ -670,9 +682,8 @@ func _port_at(radius: float) -> int:
 	return Port.NONE
 
 func start_crane() -> bool:
-	if crane or zone != 3 or energy <= 0 or phase != "day" or tool < 3 or not near(COAST.CRANE) or cash<CRANE_REPAIR_COST:
+	if crane or zone != 3 or energy <= 0 or phase != "day" or tool < 3 or not near(COAST.CRANE) or driving or indoors or crew_parts()!=4:
 		return false
-	cash -= CRANE_REPAIR_COST
 	crane = true
 	# Repairing the crane underfoot is not an instruction to sell this sack.
 	crane_repair_hold = kg()>0 and _crane_intake()
@@ -1445,7 +1456,7 @@ func snapshot() -> Dictionary:
 		field.sync(i,stock[i])
 	return {
 		"arms_port_day":arms_port_day,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
-		"car_repaired":car_repaired,"driving":driving,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
+		"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
@@ -1673,7 +1684,13 @@ func restore(data: Dictionary) -> bool:
 	elapsed = float(data["elapsed"])
 	position = Vector2(data["x"],data["z"])
 	car_repaired = saved_car
-	driving = saved_driving
+	driving = saved_driving and data.get("vehicle_id","")=="V01"
+	bike_speed = 0.
+	steering = 0.
+	if saved_driving and not driving:
+		position = CAR_HOME+Vector2(1.65,0)
+		saved_car_x = CAR_HOME.x
+		saved_car_z = CAR_HOME.y
 	car_position = position if driving else Vector2(saved_car_x,saved_car_z)
 	car_heading = float(saved_car_heading)
 	crane_repair_hold = saved_crane_hold and crane and kg()>0 and _crane_intake()

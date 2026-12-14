@@ -660,9 +660,9 @@ func _hud() -> void:
 	elif crane_hold:
 		status_label.text = "Venta: sal y vuelve"
 	elif state.driving:
-		status_label.text = "Toca la furgoneta para bajar"
+		status_label.text = "Toca la moto para bajar"
 	elif state.near_car():
-		status_label.text = "Toca para subir" if state.car_repaired else "Reparar furgoneta · $%d" % Yard.CAR_REPAIR_COST
+		status_label.text = "Toca para subir" if state.car_repaired else "Reparar moto · $%d" % Yard.CAR_REPAIR_COST
 	elif state.nearby_panel()>=0:
 		status_label.text = "Reparar valla · $%d" % state.fence_repair_cost(state.nearby_panel())
 	elif barge_full:
@@ -1102,7 +1102,7 @@ func _event() -> void:
 			receipt_time = 2.2
 			_play("pick")
 		"car_repaired":
-			receipt_text = "Furgoneta reparada"
+			receipt_text = "Moto reparada"
 			receipt_time = 1.7
 			_play("upgrade")
 		"mended":
@@ -1500,7 +1500,7 @@ func _buy(id: String) -> void:
 	shop()
 
 func car_menu() -> void:
-	var sheet := _sheet("car","Furgoneta","Reparación única")
+	var sheet := _sheet("car","Moto","Reparación única")
 	_icon(sheet,GLYPHS["repair"],Rect2(44,238,55,55)).modulate = YELLOW
 	_label(sheet,"Motor averiado",Rect2(116,237,235,32),22)
 	_help_text(sheet,"Repárala para recorrer el desguace más rápido. No recoge chatarra mientras conduces.",Rect2(31,315,330,75),17)
@@ -1616,11 +1616,11 @@ func _moor_barge() -> void:
 		_flush_event()
 
 func crane_repair_menu() -> void:
-	var sheet := _sheet("crane","Grúa","Reparación · $%d" % Yard.CRANE_REPAIR_COST)
+	var sheet := _sheet("crane","Grúa","Componentes · %d/4" % state.crew_parts())
 	_icon(sheet,GLYPHS["crane"],Rect2(40,232,60,60))
 	_help_text(sheet,"Repara la grúa para vender aquí y volver al Muelle con el saco vacío.",Rect2(110,235,245,80),16)
-	var ready := state.cash>=Yard.CRANE_REPAIR_COST and state.tool==3 and state.zone==3
-	_button(sheet,"Reparar · $%d" % Yard.CRANE_REPAIR_COST,Rect2(30,340,330,54),_repair_crane,ready).disabled = not ready
+	var ready := state.crew_parts()==4 and state.tool==3 and state.zone==3
+	_button(sheet,"Montar componentes",Rect2(30,340,330,54),_repair_crane,ready).disabled = not ready
 
 func _repair_crane() -> void:
 	if state.start_crane():
@@ -1665,7 +1665,7 @@ func chart(part := -1, recipe := "") -> void:
 			_icon(general,GLYPHS["chart"],Rect2(13,10,23,22))
 	else:
 		_icon(sheet,GLYPHS["crane"],Rect2(32,169,22,22))
-		_label(sheet,("✓  +25%" if state.crane else "$%d" % Yard.CRANE_REPAIR_COST),Rect2(62,161,125,37),18,YELLOW)
+		_label(sheet,("✓  +25%" if state.crane else "%d/4" % state.crew_parts()),Rect2(62,161,125,37),18,YELLOW)
 		if state.projects["dispatch"]:
 			_icon(sheet,GLYPHS["jobs"],Rect2(191,169,22,22))
 			_label(sheet,"Expedición",Rect2(221,162,100,35),14,INK)
@@ -1838,7 +1838,7 @@ const HELP_SECTIONS := [
 		["chart","Moverte","Toca el suelo para ir allí o arrastra el dedo en cualquier dirección para dirigir al robot."],
 		["hit","Interactuar","Acércate a una máquina, tienda, puerta o valla. Cuando se ilumine, tócala para usarla."],
 		["boost","Propulsor","Cuando lo compres, pulsa su botón en pantalla para dar un impulso. Espera a que se recargue."],
-		["options","Furgoneta y pausa","Repara el coche con dinero, tócalo para subir o bajar y conduce arrastrando el dedo. En pausa tienes el mapa."]]],
+		["options","Moto y pausa","Repara la moto con dinero, tócalo para subir o bajar y conduce arrastrando el dedo. En pausa tienes el mapa."]]],
 	["cash","Chatarra y dinero","El ciclo de trabajo",[
 		["bag","Recoge","Pasa junto a las piezas. La mochila se llena y el casco pierde energía. Algunas piezas requieren una palanca."],
 		["press","Vende","Acércate a la placa de la trituradora con chatarra. Espera a que termine de procesarla y recibirás dinero."],
