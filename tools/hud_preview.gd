@@ -100,21 +100,22 @@ func exercise() -> void:
 	game.state.position=game.state.CAR_HOME+Vector2(1.7,0)
 	game.state.cash=2000
 	game.state.energy=100
-	await capture("17-furgoneta-rota")
+	await capture("17-moto-rota")
 	game.car_menu()
-	await capture("18-reparar-furgoneta")
+	await capture("18-reparar-moto")
 	game._repair_car()
 	game.state.board_car()
 	game.state.walk(Vector2.RIGHT,.12)
 	await capture("19-conduccion")
 	for mesh in game.world.interact_meshes["car"]:
-		assert(mesh.material_overlay==null,"Occupied truck must not be highlighted")
+		assert(mesh.material_overlay==null,"Occupied motorcycle must not be highlighted")
 	game.state.exit_car()
 	game.state.position=Vector2(0,3.04)
 	await capture("20-transicion-zona")
 	game.state.phase = "day"
 	game.state.day = 4
 	game.state.arms_port_day = 1
+	game.state.tick(3.)
 	game.state.position = game.state.ARMS_PORT
 	game.state.cash = 3000
 	await capture("23-contrabandista")

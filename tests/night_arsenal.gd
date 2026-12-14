@@ -12,6 +12,8 @@ func _initialize() -> void:
 	check(y.repair_arms_port() and y.cash==3600,"Port uses cash")
 	check(not y.merchant_present(),"No immediate visit")
 	y.day=4
+	check(not y.buy_weapon(1),"No trade before mooring")
+	y.tick(3.)
 	check(y.merchant_present() and y.buy_weapon(1),"Merchant sells gun after three nights")
 	check(not y.buy_weapon(2),"Missile not affordable")
 	y.day=5

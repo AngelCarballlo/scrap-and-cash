@@ -563,7 +563,10 @@ func _build_arms_port() -> void:
 
 func _update_arms_port(yard: Yard) -> void:
 	arms_broken.visible = yard.arms_port_day==0
-	arms_merchant.visible = yard.merchant_present()
+	arms_merchant.visible = yard.merchant_state()!="absent"
+	arms_merchant.set_meta("visor",yard.visor)
+	var distance := yard.night_clock if yard.phase=="night" else maxf(0.,2.-yard.visit_time)
+	arms_merchant.position.z = 0. if yard.reduced else distance*2.5
 	while loot_nodes.size()>yard.night_loot.size():
 		var old: Node3D = loot_nodes.pop_back()
 		old.queue_free()
@@ -1396,6 +1399,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		_overhead(yard)
 	for i in range(gate_zones.size()):
 		gate_zones[i].visible = yard.zone <= i
+		gate_zones[i].position.y = yard.construction/Yard.BUILD_SECONDS-1. if yard.zone==i and yard.construction>0. and not yard.reduced else 0.
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
 	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(310)
 	for i in range(site_visuals.size()):

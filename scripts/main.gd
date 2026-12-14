@@ -226,6 +226,8 @@ func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
 func _process(dt: float) -> void:
 	if first_frame or not is_instance_valid(world):
 		return
+	if overlay_name=="arms_port" and pause_reasons==0:
+		state.update_visor(dt)
 	var current_dir := movement
 	if current_dir.length_squared() < .001:
 		current_dir = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
@@ -698,13 +700,17 @@ func _hud_gate() -> void:
 	var left := clampf(edge.x-177,18,maxf(18,size.x-372))
 	var top_y := clampf(edge.y-98,top.position.y+215*top.scale.y,maxf(top.position.y+215*top.scale.y,size.y-110))
 	gate_card.position = Vector2(left,top_y)
-	gate_name.text = Yard.AREAS[state.zone+1]
+	gate_name.text = Yard.WORKS[state.zone]
+	if state.construction>0.:
+		gate_cost.text = "%d%%" % int(100.*(1.-state.construction/Yard.BUILD_SECONDS))
+		gate_hint.text = "Toca para terminar la obra"
+		return
 	gate_cost.text = "$"+_num(state.price("zone"))
 	var requirement := state.requirement("zone")
-	gate_hint.text = "Toca la verja para abrir" if requirement.is_empty() else requirement
+	gate_hint.text = "Toca para construir" if requirement.is_empty() else requirement
 
 func _unlock_gate() -> void:
-	if state.buy("zone"):
+	if state.advance_work(Yard.BUILD_SECONDS) or state.begin_work():
 		_flush_event()
 		_hud_gate()
 
@@ -1025,10 +1031,14 @@ func _start_action(target := "") -> void:
 		"mend": _mend(state.nearby_panel())
 
 func arms_port_menu() -> void:
+	if state.merchant_present() and state.visor=="neutral":
+		state.react("unsure")
 	var sheet := _sheet("arms_port","Contrabandista","Puerto del desguace")
 	if state.arms_port_day==0:
 		_help_text(sheet,"Repara el embarcadero para que el comerciante pueda atracar. Regresará cada tres noches.",Rect2(31,230,328,90),19)
 		_button(sheet,"Reparar · $%d" % Yard.ARMS_PORT_PRICE,Rect2(31,345,328,54),_repair_arms_port,state.cash>=Yard.ARMS_PORT_PRICE).disabled = state.cash<Yard.ARMS_PORT_PRICE
+	elif state.merchant_state() in ["approaching","mooring"]:
+		_label(sheet,"Lancha en maniobra de amarre",Rect2(31,250,328,55),19)
 	elif not state.merchant_present():
 		var remaining := 3-(state.day-state.arms_port_day)%3
 		_label(sheet,"Próxima visita en %d noches" % remaining,Rect2(31,250,328,55),20)
@@ -1037,11 +1047,11 @@ func arms_port_menu() -> void:
 			var yy := 218+130*i
 			var row := _panel(sheet,Rect2(29,yy,332,120),Color("#304e60"),Color("#172737"),12)
 			_icon(row,arm_icons[i],Rect2(15,15,42,42))
-			_label(row,Raids.ARM_NAMES[i],Rect2(67,9,250,33),21)
+			_label(row,Raids.ARM_NAMES[i]+(" ★" if i==state.featured_arm() else ""),Rect2(67,9,250,33),21)
 			var level: int = state.watch.arsenal[i]
 			_label(row,"Nivel %d / 3" % level,Rect2(67,45,250,23),14,MUTED)
 			var price := state.watch.arm_price(i)
-			var b := _button(row,"Máximo" if price<0 else ("Comprar" if level==0 else "Mejorar")+" · $%d" % price,Rect2(14,77,304,35),_buy_arm.bind(i),price>=0 and state.cash>=price,15)
+			var b := _button(row,"Máximo" if price<0 else ("Comprar" if level==0 else "Mejorar")+" · $%d" % price,Rect2(14,77,304,35),_buy_arm.bind(i,level),price>=0 and state.cash>=price,15)
 			b.disabled = price<0 or state.cash<price
 
 func _repair_arms_port() -> void:
@@ -1049,8 +1059,8 @@ func _repair_arms_port() -> void:
 		_flush_event()
 		arms_port_menu()
 
-func _buy_arm(kind: int) -> void:
-	if state.buy_weapon(kind):
+func _buy_arm(kind: int,level: int) -> void:
+	if state.buy_weapon(kind,level):
 		_flush_event()
 		arms_port_menu()
 

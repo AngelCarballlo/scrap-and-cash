@@ -164,8 +164,61 @@ var night_loot: Array[Dictionary] = []
 func near_arms_port() -> bool:
 	return phase=="day" and not indoors and not driving and position.distance_to(ARMS_PORT)<2.45
 
+signal visor_changed(expression: String)
+signal construction_changed(id: String,stage: int)
+const WORKS := ["Puente","Compuerta","Pasarela"]
+const BUILD_SECONDS := 3.0
+var construction := 0.0
+var visit_time := 0.0
+var visor := "neutral"
+var expression_left := 0.0
+
+func merchant_state() -> String:
+	if arms_port_day<=0 or day<=arms_port_day or (day-arms_port_day)%3!=0:
+		return "absent"
+	if phase=="night":
+		return "leaving" if night_clock<2. else "absent"
+	if visit_time<2.:
+		return "approaching"
+	return "mooring" if visit_time<3. else "trading"
+
 func merchant_present() -> bool:
-	return arms_port_day>0 and phase=="day" and day>arms_port_day and (day-arms_port_day)%3==0
+	return merchant_state()=="trading"
+
+func featured_arm() -> int:
+	return (int((day-arms_port_day)/3.)-1)%3 if merchant_present() else -1
+
+func react(expression: String) -> void:
+	visor = expression
+	expression_left = .8 if expression!="neutral" else 0.
+	visor_changed.emit(visor)
+
+func update_visor(dt: float) -> void:
+	if expression_left>0.:
+		expression_left -= dt
+		if expression_left<=0.:
+			react("neutral")
+
+func begin_work() -> bool:
+	if construction>0. or driving or indoors or phase!="day" or energy<=0 or not at_gate() or not requirement("zone").is_empty():
+		return false
+	cash -= price("zone")
+	construction = BUILD_SECONDS
+	construction_changed.emit(WORKS[zone],0)
+	_emit("construction")
+	return true
+
+func advance_work(dt: float) -> bool:
+	if construction<=0. or dt<=0. or not is_finite(dt) or phase!="day":
+		return false
+	var previous := ceili(construction)
+	construction = maxf(0.,construction-dt)
+	for step in range(previous-1,ceili(construction)-1,-1):
+		construction_changed.emit(WORKS[zone],3-step)
+	if construction==0.:
+		zone += 1
+		_emit("gate",zone)
+	return true
 
 func repair_arms_port() -> bool:
 	if not near_arms_port() or arms_port_day>0 or cash<ARMS_PORT_PRICE:
@@ -175,10 +228,13 @@ func repair_arms_port() -> bool:
 	_emit("upgrade")
 	return true
 
-func buy_weapon(kind: int) -> bool:
+func buy_weapon(kind: int,expected_level := -1) -> bool:
 	var cost := watch.arm_price(kind)
-	if not near_arms_port() or not merchant_present() or cost<0 or cash<cost:
+	if not near_arms_port() or not merchant_present() or cost<0 or cash<cost or (expected_level>=0 and watch.arsenal[kind]!=expected_level):
+		if near_arms_port() and merchant_present():
+			react("angry")
 		return false
+	react("happy")
 	cash -= cost
 	watch.arsenal[kind] += 1
 	_emit("upgrade")
@@ -697,7 +753,11 @@ func tick(dt: float) -> void:
 	if not is_finite(dt) or dt <= 0:
 		return
 	elapsed += dt
+	update_visor(dt)
 	if phase == "day":
+		advance_work(dt)
+		if merchant_state() in ["approaching","mooring"]:
+			visit_time = minf(3.,visit_time+dt)
 		collect_night_loot()
 	if phase == "day" and cash_claim > 0:
 		settle_cash_claim()
@@ -720,6 +780,7 @@ func tick(dt: float) -> void:
 			last_shift = {"shift":day,"kg":day_mass,"stolen":watch.lost,"repelled":watch.stopped,"gaps":watch.gaps(),"crossed":watch.entered}
 			phase = "day"
 			day += 1
+			visit_time = 0.
 			night_clock = 0
 			day_mass = 0
 			energy = max_energy()
@@ -1201,9 +1262,11 @@ func requirement(command: String) -> String:
 	return ""
 
 func buy(command: String) -> bool:
+	if command=="zone":
+		return begin_work() and advance_work(BUILD_SECONDS)
 	if phase != "day" or energy <= 0 or not requirement(command).is_empty():
 		return false
-	if not (at_gate() if command=="zone" else near(SHOP)):
+	if not near(SHOP):
 		return false
 	cash -= price(command)
 	match command:
@@ -1225,8 +1288,7 @@ func buy(command: String) -> bool:
 		"dog": dog = true
 		"worker": workers += 1
 		"vending": vending = true
-		"zone": zone += 1
-	_emit("gate" if command == "zone" else "upgrade",zone if command == "zone" else 0)
+	_emit("upgrade")
 	return true
 
 func near_vending() -> bool:
@@ -1455,6 +1517,7 @@ func snapshot() -> Dictionary:
 	for i in field.points.size():
 		field.sync(i,stock[i])
 	return {
+		"construction":construction,"visit_time":visit_time,
 		"arms_port_day":arms_port_day,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
 		"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
@@ -1600,6 +1663,12 @@ func restore(data: Dictionary) -> bool:
 			return false
 	if data.get("service_jig",false) and not data.get("workshop_order_done",false):
 		return false
+	var build: Variant = data.get("construction",0.)
+	var visit: Variant = data.get("visit_time",0.)
+	if not _finite(build) or build<0 or build>BUILD_SECONDS or (build>0 and data.zone>=3):
+		return false
+	if not _finite(visit) or visit<0 or visit>3.:
+		return false
 	var saved_port_day: Variant = data.get("arms_port_day",0)
 	var saved_modules: Variant = data.get("watch_modules",[0,0,0])
 	var saved_loot: Variant = data.get("night_loot",[])
@@ -1633,6 +1702,10 @@ func restore(data: Dictionary) -> bool:
 		if not _int(data.get(entry[0],entry[1]),0,entry[2]):
 			return false
 	watch = saved_watch
+	construction = float(build)
+	visit_time = float(visit)
+	visor = "neutral"
+	expression_left = 0.
 	arms_port_day = int(saved_port_day)
 	show_blood = data.get("show_blood",true) if data.get("show_blood",true) is bool else true
 	watch_modules.assign(saved_modules)
