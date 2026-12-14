@@ -145,8 +145,13 @@ func _fit() -> void:
 		overlay.size = size
 		overlay.get_node("Shade").size = size
 		var card := overlay.get_node("Card") as Control
-		card.position = Vector2(center-195,(size.y-844)*.5)
-		_fit_modal_header(card)
+		if overlay_name=="guide":
+			var pause_scale := minf(1.0,minf(size.x/390.0,(size.y-safe_top-safe_bottom)/660.0))
+			card.scale = Vector2.ONE*pause_scale
+			card.position = Vector2(center-195*pause_scale,safe_top+(size.y-safe_top-safe_bottom-660*pause_scale)*.5)
+		else:
+			card.position = Vector2(center-195,(size.y-844)*.5)
+			_fit_modal_header(card)
 
 func _build_hud() -> void:
 	top = Control.new()
@@ -156,14 +161,20 @@ func _build_hud() -> void:
 		add_child(layer)
 
 	# Only cash remains in the normal screen-space HUD.
-	cash_label = _label(top,"",Rect2(16,0,180,48),30,YELLOW)
+	cash_label = _label(top,"",Rect2(16,1,192,42),25,Color("#fff0cf"))
 	cash_label.name = "CashCounter"
 	cash_label.add_theme_color_override("font_outline_color",Color("#14201b"))
-	cash_label.add_theme_constant_override("outline_size",7)
+	cash_label.add_theme_constant_override("outline_size",3)
+	cash_label.add_theme_color_override("font_shadow_color",Color("#111b18ad"))
+	cash_label.add_theme_constant_override("shadow_offset_y",2)
 	var settings := _button(top,"",Rect2(333,3,45,44),guide)
 	settings.name = "YardSettings"
-	_icon(settings,GLYPHS["options"],Rect2(11,11,22,22))
-	settings.add_theme_stylebox_override("normal",_look(Color("#14201b96"),Color("#cba76b66"),5))
+	_icon(settings,preload("res://assets/ui/pause-mark.svg"),Rect2(12,11,21,22))
+	settings.tooltip_text = "Pausa"
+	settings.accessibility_name = "Pausa"
+	settings.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	settings.add_theme_stylebox_override("hover",_look(Color("#14201b85"),Color("#ffffff24"),5))
+	settings.add_theme_stylebox_override("pressed",_look(Color("#14201bb0"),Color("#ffffff24"),5))
 	status_panel = _panel(top,Rect2(17,58,356,29),Color("#192525c9"),Color("#697a6d78"),5)
 	status_label = _label(status_panel,"",Rect2(8,0,340,29),13,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	boost_button = _button(bottom,"",Rect2(302,731,62,62),_boost,true,13)
@@ -423,8 +434,8 @@ func _hud() -> void:
 	night_top.visible = night and not _story_open()
 	night_bottom.visible = night_top.visible
 	if night:
-		cash_label.text = "$"+_num(maxi(0,state.cash-state.watch.lost))
-		cash_label.add_theme_color_override("font_color",ALARM if state.watch.lost>0 else YELLOW)
+		cash_label.text = _num(maxi(0,state.cash-state.watch.lost))+" $"
+		cash_label.add_theme_color_override("font_color",ALARM if state.watch.lost>0 else Color("#fff0cf"))
 		bag_gain.hide()
 		intro_card.hide()
 		status_panel.hide()
@@ -433,7 +444,7 @@ func _hud() -> void:
 		gate_card.hide()
 		_show_watch()
 		return
-	cash_label.text = "$"+_num(roundi(cash_visible))
+	cash_label.text = _num(roundi(cash_visible))+" $"
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
 	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
@@ -464,7 +475,7 @@ func _hud() -> void:
 	var pickup_at: Vector2 = world.cam.unproject_position(world.worker.global_position+Vector3.UP*2.15)
 	bag_gain.position = world.position+pickup_at*world.size/Vector2(world.viewport.size)+Vector2(-46,-32-18*(1.0-bag_gain_time/.82))
 	bag_gain.modulate.a = 1.0 if state.reduced else minf(1,bag_gain_time/.22)
-	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else YELLOW)
+	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else Color("#fff0cf"))
 	boost_button.visible = state.boost>0 and state.phase=="day" and not state.indoors and state.energy>0
 	boost_button.disabled = state.boost_wait>0
 	boost_button.get_child(0).visible = not boost_button.disabled
@@ -662,6 +673,13 @@ func _input(e: InputEvent) -> void:
 			purchase_pointers[pointer] = true
 		else:
 			purchase_pointers.erase(pointer)
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE:
+		if overlay_name!="":
+			_close()
+		else:
+			guide()
+		get_viewport().set_input_as_handled()
+		return
 	if overlay_name != "":
 		return
 	if e is InputEventScreenTouch:
@@ -1583,18 +1601,72 @@ func _materials(parent: Control, needs: Dictionary, at: Vector2, height: int, al
 		_label(tile,"%d/%d" % [owned,required],Rect2(height-2,0,width-height-(13 if not project.is_empty() else 0),height),16 if wide else 12,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 		at.x += width+8
 
+func _pause_rule(parent: Control,y: float) -> void:
+	var rule := ColorRect.new()
+	rule.position = Vector2(30,y)
+	rule.size = Vector2(330,1)
+	rule.color = Color("#d5dbc222")
+	rule.mouse_filter = MOUSE_FILTER_IGNORE
+	parent.add_child(rule)
+
+func _pause_button(parent: Control,copy: String,rect: Rect2,fn: Callable,primary := false) -> Button:
+	var b := _button(parent,copy,rect,fn,primary,19 if primary else 16)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	for mode in ["normal","hover","pressed","focus"]:
+		var bg := Color("#e7ba6c") if primary else Color.TRANSPARENT
+		if mode=="hover":
+			bg = Color("#f3d09a") if primary else Color("#e0e5c813")
+		elif mode=="pressed":
+			bg = Color("#cb9956") if primary else Color("#e0e5c825")
+		var style := _look(bg,Color.TRANSPARENT,3)
+		style.set_border_width_all(0)
+		style.shadow_size = 0
+		style.content_margin_left = 14
+		style.content_margin_right = 14
+		b.add_theme_stylebox_override(mode,style)
+	return b
+
+func _pause_setting(parent: Control,y: float,copy: String,value: String,fn: Callable,active: bool) -> void:
+	var b := _pause_button(parent,copy,Rect2(30,y,330,43),fn)
+	b.accessibility_name = copy+": "+value
+	_label(b,value,Rect2(230,0,87,43),13,Color("#c7dbaf") if active else Color("#a6aaa0"),true,HORIZONTAL_ALIGNMENT_RIGHT)
+
 func guide() -> void:
-	var sheet := _sheet("guide","Ajustes","Día %d · %s" % [state.day,Yard.AREAS[state.zone]])
-	_label(sheet,"Energía %d%%  ·  Carga %d/%d kg" % [state.energy,state.kg(),state.capacity()],Rect2(31,204,323,25),15,INK)
-	_label(sheet,"Prensa %d%%  ·  Piezas grúa %d/4" % [state.integrity,state.crew_parts()],Rect2(31,230,323,24),13,MUTED)
-	_button(sheet,"Efectos: "+("No" if state.muted else "Sí"),Rect2(30,270,330,45),_mute)
-	_button(sheet,"Música: "+("No" if state.music_muted else "Sí"),Rect2(30,326,330,45),_toggle_music)
-	_button(sheet,"Movimiento reducido: "+("Sí" if state.reduced else "No"),Rect2(30,382,330,45),_motion)
-	_button(sheet,"Gráficos: "+("Fluidez" if state.fast_render else "Alta"),Rect2(30,438,330,45),_graphics)
-	_button(sheet,"Ver guía",Rect2(30,494,330,45),starter_help)
-	_button(sheet,"Carta del desguace",Rect2(30,550,330,45),chart)
+	_close()
+	overlay_name = "guide"
+	world.set_menu_open(true)
+	overlay = Control.new()
+	add_child(overlay)
+	var shade := ColorRect.new()
+	shade.name = "Shade"
+	shade.color = Color("#0c1516df")
+	overlay.add_child(shade)
+	var card := Control.new()
+	card.name = "Card"
+	overlay.add_child(card)
+	# A pause screen is a separate composition, not the shop's generic modal.
+	_label(card,"DESGUACE / TURNO %02d" % state.day,Rect2(30,18,330,25),12,Color("#d3af79"))
+	_label(card,"Pausa",Rect2(27,41,330,65),48,Color("#fff0cf"))
+	_label(card,Yard.AREAS[state.zone],Rect2(30,106,330,26),15,Color("#aebbb0"),false)
+	var resume := _pause_button(card,"Continuar",Rect2(30,151,330,52),_close,true)
+	resume.name = "CloseModal"
+	_label(resume,"▶",Rect2(278,0,36,52),19,DARK,true,HORIZONTAL_ALIGNMENT_CENTER)
+	_label(card,"AJUSTES",Rect2(30,224,330,22),11,Color("#d3af79"))
+	_pause_rule(card,249)
+	_pause_setting(card,253,"Sonido","Activo" if not state.muted else "Silencio",_mute,not state.muted)
+	_pause_setting(card,296,"Música","Activa" if not state.music_muted else "Silencio",_toggle_music,not state.music_muted)
+	_pause_setting(card,339,"Movimiento reducido","Sí" if state.reduced else "No",_motion,state.reduced)
+	_pause_setting(card,382,"Gráficos","Fluidez" if state.fast_render else "Alta",_graphics,true)
+	_pause_rule(card,427)
+	_pause_button(card,"Mapa del desguace   ›",Rect2(30,437,330,43),chart)
+	_pause_button(card,"Cómo jugar   ›",Rect2(30,480,330,43),starter_help)
+	_pause_rule(card,534)
+	_label(card,"ESTADO DEL ROBOT",Rect2(30,546,330,22),11,Color("#d3af79"))
+	_label(card,"Energía %d%%    ·    Carga %d/%d kg" % [state.energy,state.kg(),state.capacity()],Rect2(30,570,330,27),15,INK)
+	_label(card,"Prensa %d%%    ·    Grúa %d/4" % [state.integrity,state.crew_parts()],Rect2(30,599,330,24),13,MUTED,false)
 	if not good_save:
-		_label(sheet,"No se pudo escribir el guardado.",Rect2(31,612,325,31),14,ALARM)
+		_label(card,"No se pudo escribir el guardado.",Rect2(30,628,330,24),13,ALARM)
+	_fit()
 
 func starter_help() -> void:
 	var sheet := _sheet("how","Tu turno","")
