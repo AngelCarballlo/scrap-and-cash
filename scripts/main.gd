@@ -1042,7 +1042,14 @@ func _repair_card(sheet: Control,mode: String,title: String,at: Vector2) -> void
 	var allowed := state.can_repair(mode)
 	if allowed:
 		var rate := "→ %.1f kg/s" % state.throughput(state.integrity+gain)
-		_label(card,rate,Rect2(199,49,119,38),14,INK,true,HORIZONTAL_ALIGNMENT_RIGHT).name = "RepairRate"+mode.capitalize()
+		var saved: float = state.process_left-state.repair_batch_time(gain)
+		var shows_time := saved>=.05
+		_label(card,rate,Rect2(199,43 if shows_time else 49,119,29 if shows_time else 38),14,INK,true,HORIZONTAL_ALIGNMENT_RIGHT).name = "RepairRate"+mode.capitalize()
+		if shows_time:
+			var timing := _label(card,"−%.1f s esta tanda" % saved,Rect2(199,71,119,25),12,INK,true,HORIZONTAL_ALIGNMENT_RIGHT)
+			timing.name = "RepairTime"+mode.capitalize()
+			timing.clip_text = true
+			timing.size = Vector2(119,25)
 	var button := _button(card,"Reparar" if allowed else ("Sin desgaste" if state.integrity>=100 else "Faltan piezas"),Rect2(13,103,306,44),_repair.bind(mode),allowed,15)
 	button.disabled = not allowed
 

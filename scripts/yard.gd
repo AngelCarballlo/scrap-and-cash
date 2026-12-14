@@ -199,6 +199,15 @@ func speed() -> float:
 func throughput(at_integrity := -1) -> float:
 	var condition := integrity if at_integrity<0 else at_integrity
 	return (3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)) * (.44 + .56*condition/100.0)
+func _batch_duration(mass: int,condition := -1) -> float:
+	return maxf(.72,float(mass)/throughput(condition))
+
+func repair_batch_time(gain: int) -> float:
+	if mass_pending==0 or process_left<=.0001 or gain<=0:
+		return process_left
+	# Scale work still outstanding, never recalculate the already-processed portion.
+	return process_left*_batch_duration(mass_pending,integrity+gain)/_batch_duration(mass_pending)
+
 
 func gate_z() -> float:
 	return -42.0 if zone == 3 else 3.0 - 9.5*zone
@@ -983,7 +992,7 @@ func _begin_feed(port: int,mass: int,value: int,keep_kit := false) -> int:
 	mass_pending = mass
 	batch_port = port
 	money_pending = value
-	process_left = maxf(.72,float(mass)/throughput())
+	process_left = _batch_duration(mass)
 	bag.fill(0)
 	if keep_kit:
 		bag[1] = 1
@@ -1071,6 +1080,7 @@ func repair(mode := "quick") -> bool:
 		_take_repair_piece(2)
 	else:
 		_take_repair_piece(repair_piece())
+	process_left = repair_batch_time(gain)
 	integrity += gain
 	_emit("repaired",gain)
 	return true
