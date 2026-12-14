@@ -112,6 +112,22 @@ func exercise() -> void:
 	game.state.exit_car()
 	game.state.position=Vector2(0,3.04)
 	await capture("20-transicion-zona")
+	game.state.phase = "day"
+	game.state.day = 4
+	game.state.arms_port_day = 1
+	game.state.position = game.state.ARMS_PORT
+	game.state.cash = 3000
+	await capture("23-contrabandista")
+	game.arms_port_menu()
+	await capture("24-arsenal-tienda")
+	game._close()
+	game.state.phase = "night"
+	game.state.day = 5
+	game.state.watch.arsenal.assign([1,1,1])
+	game.state.watch.begin(game.state)
+	game.state.watch.advance(game.state,17.0)
+	game.state.night_clock = 17.0
+	await capture("25-noche-arsenal")
 	game.queue_free()
 	await settle(2)
 	quit()

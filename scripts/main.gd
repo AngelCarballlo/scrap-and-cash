@@ -122,6 +122,8 @@ func _ready() -> void:
 
 func _fit() -> void:
 	world.size = size
+	if is_instance_valid(combat_canvas):
+		combat_canvas.size = size
 	var safe_top := 0.0
 	var safe_bottom := 0.0
 	var center := size.x*.5
@@ -400,12 +402,14 @@ func _combat_world(at: Vector2) -> Vector2:
 		return Vector2(clampf(p.x,-20.,20.),clampf(p.z,0.,18.))
 	return Vector2.INF
 
-func _fire_at(a: Vector2,b: Vector2) -> void:
+func _fire_at(a: Vector2,b: Vector2) -> bool:
 	var start := _combat_world(a)
 	var end := _combat_world(b)
 	if state.watch.fire(selected_arm,start,end):
 		_play("heavy_pick" if selected_arm==2 else "pick")
 		_save()
+		return true
+	return false
 
 func _pick_arm(kind: int) -> void:
 	if state.watch.arsenal[kind]>0:
@@ -424,7 +428,7 @@ func _combat_input(e: InputEvent) -> void:
 		pointer = -1
 	if pointer!=-2:
 		if e.is_pressed():
-			if night_top.get_global_rect().has_point(e.position) or night_bottom.get_global_rect().has_point(e.position) or top.get_global_rect().has_point(e.position):
+			if night_top.get_global_rect().has_point(e.position) or night_bottom.get_global_rect().has_point(e.position) or cash_label.get_global_rect().has_point(e.position):
 				return
 			if combat_finger!=-2:
 				return
@@ -437,12 +441,14 @@ func _combat_input(e: InputEvent) -> void:
 			if selected_arm==0 and combat_anchor.distance_to(e.position)>12.:
 				_fire_at(combat_anchor,e.position)
 			combat_finger = -2
+		else:
+			return
 		get_viewport().set_input_as_handled()
 	elif (e is InputEventScreenDrag and e.index==combat_finger) or (e is InputEventMouseMotion and combat_finger==-1):
 		combat_at = e.position
 		if selected_arm==0 and combat_anchor.distance_to(combat_at)>22.:
-			_fire_at(combat_anchor,combat_at)
-			combat_anchor = combat_at
+			if _fire_at(combat_anchor,combat_at):
+				combat_anchor = combat_at
 		get_viewport().set_input_as_handled()
 
 func _combat_screen(at: Vector2) -> Vector2:
@@ -474,6 +480,7 @@ func _night_hud() -> void:
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	skip = _button(self,"Saltar  ›",Rect2(0,0,97,46),_end_story)
 	combat_canvas = Control.new()
+	combat_canvas.size = size
 	combat_canvas.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(combat_canvas)
 	combat_canvas.draw.connect(_draw_combat)

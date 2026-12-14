@@ -35,6 +35,9 @@ jobs:
           test -s "$RUNNER_TEMP/hud-preview/16-guia-6.png"
           test -s "$RUNNER_TEMP/hud-preview/21-ladrones-entrada.png"
           test -s "$RUNNER_TEMP/hud-preview/22-ladrones-dentro.png"
+          test -s "$RUNNER_TEMP/hud-preview/23-contrabandista.png"
+          test -s "$RUNNER_TEMP/hud-preview/24-arsenal-tienda.png"
+          test -s "$RUNNER_TEMP/hud-preview/25-noche-arsenal.png"
       - uses: actions/upload-artifact@v4
         with:
           name: hud-preview-390x844

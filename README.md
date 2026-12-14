@@ -21,11 +21,15 @@ Recoge chatarra al acercarte, llena el saco y pisa la placa de la prensa para co
 
 ### Algo se mueve al otro lado de la valla
 
-La primera noche, la bobina está rota y el robot duerme como un tronco. Te toca a ti. Pulsa sobre los intrusos antes de que alcancen la caja.
+La primera noche, la bobina está rota y el robot duerme como un tronco. Te toca a ti. Desliza el dedo para lanzar tajos de plasma antes de que alcancen la caja.
 
-### ¿Vendes el cable o arreglas la bobina?
+### Cada noche cambia el negocio
 
-Al amanecer, la chatarra también sirve para cerrar brechas y poner en marcha tus defensas. Y por $280, **Tuerca** se queda a vivir contigo. De día te sigue entre los montones de metal. De noche persigue a quien se cuele.
+Al amanecer, usa el dinero de las ventas para reparar brechas y poner en marcha tus defensas. Y por $280, **Tuerca** se queda a vivir contigo. De día te sigue entre los montones de metal. De noche persigue a quien se cuele.
+
+### En desarrollo: arsenal nocturno
+
+[Diseño completo de la expansión, con conceptos visuales y plan de implementación](docs/night-combat/README.md).
 
 ---
 

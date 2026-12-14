@@ -26,6 +26,12 @@ func _initialize() -> void:
 	check(y.watch.fire(0,at-Vector2.LEFT,at+Vector2.LEFT) and target.hp<hp and y.watch.combat_energy<before,"Swipe damages and consumes energy")
 	var clone := Yard.new()
 	check(clone.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and clone.watch.arsenal[1]==1 and clone.arms_port_day==1,"Arsenal save")
+	y.watch.arsenal[2]=1
+	var point: Vector2 = target.at
+	check(y.watch.fire(2,point,point),"Missile is delayed")
+	check(y.watch.missiles.size()==1,"Projectile waits before impact")
+	y.watch.advance(y,2.7)
+	check(y.watch.missiles.is_empty(),"Missile detonates")
 	y.day=10
 	y.watch.begin(y)
 	check(y.watch.enemies[-1].kind=="boss_spider","Second boss")

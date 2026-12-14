@@ -52,6 +52,8 @@ var arsenal: Array[int] = [1,0,0]
 var actions: Array = []
 var action_cursor := 0
 var energy_max := 100.0
+var reactor := 0
+var armor := 0
 var combat_energy := 100.0
 var heat := 0.0
 var overheated := false
@@ -91,7 +93,7 @@ func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
 	var tier := arsenal[kind]
 	match kind:
 		0:
-			var cost := 5.0-(tier-1)
+			var cost := (5.0-(tier-1))*(1.-.08*reactor)
 			if a.distance_to(b)<.35 or combat_energy<cost:
 				return false
 			combat_energy -= cost
@@ -101,9 +103,9 @@ func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
 					_hurt(e,1+tier,"blade")
 			combat_fx.append({"kind":"blade","a":a,"b":b,"end":time+.18})
 		1:
-			if overheated or combat_energy<1.:
+			if overheated or combat_energy<1.*(1.-.08*reactor):
 				return false
-			combat_energy -= 1.
+			combat_energy -= 1.*(1.-.08*reactor)
 			heat = minf(100.,heat+9.-tier)
 			overheated = heat>=100.
 			arm_wait[1] = .16-.018*tier
@@ -117,9 +119,9 @@ func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
 				_hurt(target,tier,"gun")
 			combat_fx.append({"kind":"gun","a":Vector2(-4.2,8.35),"b":b,"end":time+.10})
 		2:
-			if combat_energy<30.:
+			if combat_energy<30.*(1.-.08*reactor):
 				return false
-			combat_energy -= 30.
+			combat_energy -= 30.*(1.-.08*reactor)
 			arm_wait[2] = 3.8-.4*tier
 			missiles.append({"at":b,"impact":time+.55,"tier":tier})
 			combat_fx.append({"kind":"warning","a":b,"b":b,"end":time+.55})
@@ -127,7 +129,7 @@ func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
 
 func _arm_tick(y) -> void:
 	combat_energy = minf(energy_max,combat_energy+STEP*(12.0+2.0*int(y.watch_modules[1])))
-	heat = maxf(0.,heat-STEP*(22.+5.*int(y.watch_modules[0])))
+	heat = maxf(0.,heat-STEP*22.)
 	if heat<35.:
 		overheated = false
 	for i in 3:
@@ -227,6 +229,8 @@ func begin(y) -> void:
 	replay_cursor = 0
 	action_cursor = 0
 	energy_max = float(y.max_energy())
+	reactor = int(y.watch_modules[2])
+	armor = int(y.watch_modules[0])
 	combat_energy = energy_max
 	heat = 0.
 	overheated = false
@@ -341,7 +345,7 @@ func _advance(e: Dictionary,y) -> void:
 		if panels[id]<=0:
 			e.state = "cross"
 		elif e.delay<=0:
-			panels[id] = maxi(0,panels[id]-(4 if e.kind=="boss_hammer" else (3 if e.kind=="sapper" else (2 if e.big else 1))))
+			panels[id] = maxi(0,panels[id]-maxi(1,(4 if e.kind=="boss_hammer" else (3 if e.kind=="sapper" else (2 if e.big else 1)))-armor))
 			e.delay = 1.05 if e.kind=="sapper" else .78
 			_hurt(e,1)
 			if panels[id]==0:
