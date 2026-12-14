@@ -46,6 +46,16 @@ func exercise() -> void:
 	touch(game.arm_buttons[1].get_global_rect().get_center(),true)
 	touch(game.arm_buttons[1].get_global_rect().get_center(),false)
 	check(game.state.watch.combat_energy==energy and game.combat_finger==-2,"Arsenal touches never attack")
+	game.state.watch.arm_wait[0]=0.
+	touch(p-Vector2(30,0),true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = p+Vector2(30,0)
+	game._combat_input(drag)
+	var hit_once: int = enemy.hp
+	game.state.watch.arm_wait[0]=0.
+	touch(p-Vector2(30,0),false)
+	check(hit_once<before-2 and enemy.hp==hit_once,"Backtracking cannot hit twice in a gesture")
 	game.state.watch.arsenal[1]=1
 	game._pick_arm(1)
 	var before_gun: int=enemy.hp

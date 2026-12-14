@@ -1,5 +1,7 @@
 extends RefCounted
 
+const MAX_BYTES := 262144
+
 static func read(path: String,state) -> bool:
 	for candidate in [path,path+".bak"]:
 		var data := _decode(candidate)
@@ -9,7 +11,8 @@ static func read(path: String,state) -> bool:
 
 static func write(path: String,state) -> bool:
 	var pending := path+".tmp"
-	if not _write_text(pending,JSON.stringify(state.snapshot())):
+	var payload := JSON.stringify(state.snapshot())
+	if payload.to_utf8_buffer().size()>MAX_BYTES or not _write_text(pending,payload):
 		return false
 	var previous := _decode(path)
 	var validator: RefCounted = state.get_script().new()
@@ -25,7 +28,7 @@ static func _decode(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {}
 	var input := FileAccess.open(path,FileAccess.READ)
-	if input == null or input.get_length() > 32768:
+	if input == null or input.get_length() > MAX_BYTES:
 		return {}
 	var parser := JSON.new()
 	if parser.parse(input.get_as_text()) == OK and parser.data is Dictionary:

@@ -412,10 +412,18 @@ func _combat_world(at: Vector2) -> Vector2:
 		return Vector2(clampf(p.x,-20.,20.),clampf(p.z,0.,18.))
 	return Vector2.INF
 
+func _combat_ui(point: Vector2) -> bool:
+	for panel in [night_top,night_bottom,boss_panel,cash_label]:
+		if panel.visible and panel.get_global_rect().has_point(point):
+			return true
+	return not get_viewport_rect().has_point(point)
+
 func _fire_at(a: Vector2,b: Vector2) -> bool:
+	if _combat_ui(a) or _combat_ui(b):
+		return false
 	var start := _combat_world(a)
 	var end := _combat_world(b)
-	if state.watch.fire(selected_arm,start,end):
+	if state.watch.fire(selected_arm,start,end,true):
 		_weapon_feedback(selected_arm)
 		_save()
 		return true
@@ -465,17 +473,19 @@ func _combat_input(e: InputEvent) -> void:
 		pointer = -1
 	if pointer!=-2:
 		if e.is_pressed():
-			if night_top.get_global_rect().has_point(e.position) or night_bottom.get_global_rect().has_point(e.position) or (boss_panel.visible and boss_panel.get_global_rect().has_point(e.position)) or cash_label.get_global_rect().has_point(e.position):
+			if _combat_ui(e.position):
 				return
 			if combat_finger!=-2:
 				return
 			combat_finger = pointer
+			if selected_arm==0:
+				state.watch.start_swipe()
 			combat_at = e.position
 			combat_anchor = combat_at
 			if selected_arm!=0:
 				_fire_at(combat_at,combat_at)
 		elif combat_finger==pointer:
-			if selected_arm==0 and combat_anchor.distance_to(e.position)>12.:
+			if selected_arm==0 and not e.canceled and combat_anchor.distance_to(e.position)>12.:
 				_fire_at(combat_anchor,e.position)
 			combat_finger = -2
 		else:
@@ -483,6 +493,9 @@ func _combat_input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif (e is InputEventScreenDrag and e.index==combat_finger) or (e is InputEventMouseMotion and combat_finger==-1):
 		combat_at = e.position
+		if _combat_ui(combat_at):
+			combat_finger = -2
+			return
 		if selected_arm==0 and combat_anchor.distance_to(combat_at)>22.:
 			if _fire_at(combat_anchor,combat_at):
 				combat_anchor = combat_at

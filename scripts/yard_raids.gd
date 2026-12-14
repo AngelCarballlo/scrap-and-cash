@@ -50,6 +50,9 @@ var taps: Array = []
 var replay_cursor := 0
 var arsenal: Array[int] = [1,0,0]
 var actions: Array = []
+signal impact(enemy: Dictionary,source: String,damage: int,killed: bool)
+signal fired(kind: int,tier: int,origin: Vector2,target: Vector2)
+var gesture := 0
 var action_cursor := 0
 var energy_max := 100.0
 var reactor := 0
@@ -77,13 +80,19 @@ func arm_price(kind: int) -> int:
 		return -1
 	return ARM_PRICES[kind][arsenal[kind]]
 
-func fire(kind: int,a: Vector2,b: Vector2) -> bool:
+func start_swipe() -> void:
+	gesture += 1
+
+func fire(kind: int,a: Vector2,b: Vector2,continuous := false) -> bool:
 	if not planned or actions.size()>=900 or not a.is_finite() or not b.is_finite():
 		return false
+	if kind==0 and not continuous:
+		start_swipe()
 	if not _fire(kind,a,b):
 		return false
-	actions.append([roundi(time/STEP),kind,a.x,a.y,b.x,b.y])
+	actions.append([roundi(time/STEP),kind,a.x,a.y,b.x,b.y,gesture])
 	action_cursor = actions.size()
+	fired.emit(kind,arsenal[kind],a,b)
 	return true
 
 func _active(e: Dictionary) -> bool:
@@ -101,7 +110,8 @@ func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
 			combat_energy -= cost
 			arm_wait[0] = .10
 			for e in enemies:
-				if _active(e) and Geometry2D.get_closest_point_to_segment(e.at,a,b).distance_to(e.at)<(.74+.13*tier+(0.45 if e.has("boss") else 0.)):
+				if _active(e) and e.get("last_swipe",-1)!=gesture and Geometry2D.get_closest_point_to_segment(e.at,a,b).distance_to(e.at)<(.74+.13*tier+(0.45 if e.has("boss") else 0.)):
+					e.last_swipe = gesture
 					_hurt(e,1+tier,"blade")
 			combat_fx.append({"kind":"blade","a":a,"b":b,"end":time+.18})
 		1:
@@ -197,7 +207,7 @@ func unpack(data: Dictionary) -> bool:
 	if not saved_actions is Array or saved_actions.size()>900:
 		return false
 	for hit in saved_actions:
-		if not hit is Array or hit.size()!=6:
+		if not hit is Array or hit.size() not in [6,7]:
 			return false
 		for n in hit:
 			if not (n is int or n is float) or not is_finite(n):
@@ -207,6 +217,8 @@ func unpack(data: Dictionary) -> bool:
 		for i in range(2,6):
 			if absf(hit[i])>50.:
 				return false
+		if hit.size()==7 and (hit[6]<0 or hit[6]>2147483647 or hit[6]!=int(hit[6])):
+			return false
 		actions.append(hit.duplicate())
 	for hit in data.get("taps",[]):
 		if not hit is Array or hit.size()!=2:
@@ -233,6 +245,7 @@ func begin(y) -> void:
 	planned = true
 	replay_cursor = 0
 	action_cursor = 0
+	gesture = 0
 	energy_max = float(y.max_energy())
 	reactor = int(y.watch_modules[2])+(1 if y.has_cache(7) else 0)
 	armor = int(y.watch_modules[0])
@@ -313,6 +326,7 @@ func _hurt(e: Dictionary,power: int,weapon := "defense") -> void:
 		var blocked := mini(power,int(e.shield))
 		e.shield -= blocked
 		power -= blocked
+	var damage := mini(int(e.hp),power)
 	e.hp -= power
 	e.flash = .16
 	if e.hp<=0:
@@ -324,6 +338,8 @@ func _hurt(e: Dictionary,power: int,weapon := "defense") -> void:
 			boss_rewards.append({"kind":int(e.boss),"x":e.at.x,"z":e.at.y,"cash":400+100*int(e.boss)})
 		elif e.kind in ["brute","sapper"] and (int(e.spawn*10.)+e.panel*3)%5==0:
 			boss_rewards.append({"kind":3,"x":e.at.x,"z":e.at.y,"cash":75})
+
+	impact.emit(e,weapon,damage,e.hp<=0)
 
 func _boss_ability(e: Dictionary) -> void:
 	if not e.has("boss"):
@@ -495,6 +511,7 @@ func advance(y,clock: float) -> bool:
 		_arm_tick(y)
 		while action_cursor<actions.size() and actions[action_cursor][0]<=roundi(time/STEP):
 			var hit: Array = actions[action_cursor]
+			gesture = int(hit[6]) if hit.size()==7 else action_cursor+1
 			_fire(int(hit[1]),Vector2(hit[2],hit[3]),Vector2(hit[4],hit[5]))
 			action_cursor += 1
 		while replay_cursor<taps.size() and taps[replay_cursor][0]<=roundi(time/STEP):
