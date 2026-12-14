@@ -32,6 +32,9 @@ const DISMANTLE_ENERGY := 6
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
 const VERSION := 4
+const CAR_HOME := Vector2(-8.9,7.15)
+const CAR_REPAIR_COST := 450
+const CAR_SPEED := 10.0
 const COIL_REPAIR_COST := 90
 const CRANE_REPAIR_COST := 2200
 const BARGE_REPAIR_COST := 350
@@ -140,7 +143,7 @@ var heading := Vector2.UP
 var burst_dir := Vector2.UP
 
 func propel() -> bool:
-	if boost==0 or indoors or energy<=0 or phase!="day" or boost_wait>0:
+	if boost==0 or indoors or driving or energy<=0 or phase!="day" or boost_wait>0:
 		return false
 	burst_dir = heading.normalized()
 	boost_left = .20+.05*boost
@@ -205,6 +208,10 @@ var efficiency := 0
 var day := 1
 var phase := "day"
 var night_clock := 0.0
+var car_repaired := false
+var driving := false
+var car_position := CAR_HOME
+var car_heading := -.28
 var integrity := 100
 var wear_kg := 0
 var elapsed := 0.0
@@ -262,6 +269,8 @@ func capacity() -> int:
 func storage_capacity() -> int:
 	return 34 + 14*pack
 func speed() -> float:
+	if driving:
+		return CAR_SPEED
 	return 4.25 + (1.22 if boots>0 else 0.0) + .68*maxi(0,boots-1) - .35*float(kg())/capacity()
 func throughput(_at_integrity := -1) -> float:
 	return 3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)
@@ -288,7 +297,7 @@ func near(target: Vector2) -> bool:
 func close_quota() -> int:
 	return 20 + mini(21,day*3)
 func can_close() -> bool:
-	return phase == "day" and (energy <= 0 or day_mass >= close_quota()) and mass_pending == 0
+	return not driving and phase == "day" and (energy <= 0 or day_mass >= close_quota()) and mass_pending == 0
 func vault_capacity() -> int:
 	return VAULT_CAPACITY[zone]
 
@@ -397,6 +406,55 @@ func add_solid(footprint: Rect2, unlock: StringName = &"") -> void:
 	solids.append(footprint.grow(.18))
 	solid_unlocks.append(unlock)
 
+func car_bounds() -> Rect2:
+	return Rect2(car_position-Vector2(1.20,1.40),Vector2(2.40,2.80))
+
+func near_car() -> bool:
+	return phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65
+
+func can_repair_car() -> bool:
+	return near_car() and not car_repaired and intro_step==Intro.DONE and cash>=CAR_REPAIR_COST
+
+func repair_car() -> bool:
+	if not can_repair_car():
+		return false
+	cash -= CAR_REPAIR_COST
+	car_repaired = true
+	_emit("car_repaired")
+	return true
+
+func board_car() -> bool:
+	if not near_car() or not car_repaired:
+		return false
+	position = car_position
+	driving = true
+	boost_left = 0.
+	reset_work()
+	_emit("car_boarded")
+	return true
+
+func exit_car() -> bool:
+	if not driving:
+		return false
+	for offset: Vector2 in [Vector2(1.65,0),Vector2(-1.65,0),Vector2(0,1.95),Vector2(0,-1.95),Vector2(1.65,1.65),Vector2(-1.65,-1.65)]:
+		var at := car_position+offset
+		if absf(at.x)>COAST.WIDTH-.3 or at.y<gate_z()+.45 or at.y>COAST.SOUTH-.3:
+			continue
+		var blocked_exit := false
+		for i in solids.size():
+			if (solid_unlocks[i].is_empty() or bool(get(solid_unlocks[i]))) and solids[i].grow(.2).has_point(at):
+				blocked_exit = true
+		for i in Wrecks.CENTERS.size():
+			if blocked(i) and Wrecks.bounds(i).grow(.4).has_point(at):
+				blocked_exit = true
+		if not blocked_exit:
+			driving = false
+			position = at
+			reset_work()
+			_emit("car_exited")
+			return true
+	return false
+
 func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 	if is_zero_approx(step):
 		return origin
@@ -406,7 +464,7 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 	for i in Wrecks.CENTERS.size():
 		if not blocked(i):
 			continue
-		var wall := Wrecks.bounds(i).grow(.18)
+		var wall := Wrecks.bounds(i).grow(.58 if driving else .18)
 		if origin[cross]<=wall.position[cross] or origin[cross]>=wall.end[cross]:
 			continue
 		if step>0 and origin[axis]<=wall.position[axis]:
@@ -415,7 +473,7 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 			next[axis] = maxf(next[axis],wall.end[axis])
 	for i in range(solids.size()):
 		var gate := solid_unlocks[i]
-		var solid := solids[i]
+		var solid := solids[i].grow(.42) if driving else solids[i]
 		if origin[cross]<=solid.position[cross] or origin[cross]>=solid.end[cross]:
 			continue
 		if not gate.is_empty() and not bool(get(gate)):
@@ -425,6 +483,13 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 		elif step < 0 and origin[axis]>=solid.end[axis] and next[axis]<solid.end[axis]:
 			next[axis] = solid.end[axis]
 		# When importing a save already inside a new footprint, let the player leave.
+	if not driving:
+		var wall := car_bounds().grow(.18)
+		if origin[cross]>wall.position[cross] and origin[cross]<wall.end[cross]:
+			if step>0 and origin[axis]<=wall.position[axis]:
+				next[axis] = minf(next[axis],wall.position[axis])
+			elif step<0 and origin[axis]>=wall.end[axis]:
+				next[axis] = maxf(next[axis],wall.end[axis])
 	return next
 
 func walk(direction: Vector2,dt: float) -> void:
@@ -432,6 +497,7 @@ func walk(direction: Vector2,dt: float) -> void:
 		return
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0 or direction.is_zero_approx():
 		return
+	var old_position := position
 	var travel := direction.limit_length() * movement_speed() * minf(dt,.25)
 	# Sweep each axis in short steps so diagonals slide without cutting across corners.
 	var steps := maxi(1,ceili(travel.length()/.20))
@@ -444,8 +510,13 @@ func walk(direction: Vector2,dt: float) -> void:
 		position.x = clampf(position.x,-COAST.WIDTH,COAST.WIDTH)
 		if on_deck and position.y<mainland:
 			position.x = clampf(position.x,COAST.BARGE_MOOR.x-COAST.BARGE_HALF_WIDTH,COAST.BARGE_MOOR.x+COAST.BARGE_HALF_WIDTH)
-		var lower: float = COAST.BARGE_END if barge_state>0 and COAST.barge_lane(position.x) else mainland
-		position.y = clampf(position.y,lower,COAST.SOUTH)
+		var lower: float = COAST.BARGE_END if not driving and barge_state>0 and COAST.barge_lane(position.x) else mainland
+		position.y = clampf(position.y,lower+(.5 if driving else 0.),COAST.SOUTH-(.5 if driving else 0.))
+	if driving:
+		car_position = position
+		if position.distance_squared_to(old_position)>.00001:
+			var delta := position-old_position
+			car_heading = atan2(delta.x,delta.y)
 
 # First contact is immediate. Remaining batches run at the ordinary tool cadence,
 # regardless of whether the joystick is still held.
@@ -453,6 +524,9 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0:
 		return
 	walk(direction,dt)
+	if driving:
+		reset_work()
+		return
 	if recover_barge_spares() or recover() >= 0:
 		return
 	var index := nearest_site()
@@ -779,7 +853,7 @@ func _worker_tick(dt: float, second := false) -> void:
 		worker_clock = clock
 
 func can_work(index: int, reach_check := true) -> bool:
-	if phase != "day" or energy <= 0 or index < 0 or index >= sites.size() or stock[index] <= 0:
+	if driving or phase != "day" or energy <= 0 or index < 0 or index >= sites.size() or stock[index] <= 0:
 		return false
 	var d: Dictionary = sites[index]
 	var item: Array = PARTS[d["part"]]
@@ -887,7 +961,7 @@ func unload_if_ready() -> int:
 
 func feed(radius := REACH) -> int:
 	var port := _port_at(radius)
-	if phase != "day" or indoors or port == Port.NONE or mass_pending > 0:
+	if driving or phase != "day" or indoors or port == Port.NONE or mass_pending > 0:
 		return 0
 	var mass := kg()
 	return 0 if mass==0 else _begin_feed(port,mass,_sale_amount(port))
@@ -895,7 +969,7 @@ func feed(radius := REACH) -> int:
 # A direct touch on the machine can sell from the indicated interaction range.
 # Walking onto the intake retains the original narrower automatic trigger.
 func feed_touched(port: int) -> int:
-	if phase!="day" or indoors or mass_pending>0 or kg()==0:
+	if driving or phase!="day" or indoors or mass_pending>0 or kg()==0:
 		return 0
 	if port==Port.MAIN and near(SCALE) and not at_service():
 		return _begin_feed(port,kg(),_sale_amount(port))
@@ -933,7 +1007,7 @@ func _begin_feed(port: int,mass: int,value: int,keep_kit := false) -> int:
 	return mass
 
 func nearby_sale_quote() -> Dictionary:
-	if phase!="day" or indoors or mass_pending>0 or kg()==0:
+	if driving or phase!="day" or indoors or mass_pending>0 or kg()==0:
 		return {}
 	var port := Port.NONE
 	var radius_sq := 2.10*2.10
@@ -964,6 +1038,8 @@ func _sale_amount(port: int,base := -1) -> int:
 	return amount
 
 func at_bed() -> bool:
+	if driving:
+		return false
 	return Cabin.beside_cot(room_position) if indoors else position.distance_squared_to(REST) <= .74*.74
 
 func rest_if_ready(dt: float) -> bool:
@@ -1306,6 +1382,7 @@ func snapshot() -> Dictionary:
 	for i in field.points.size():
 		field.sync(i,stock[i])
 	return {
+		"car_repaired":car_repaired,"driving":driving,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
@@ -1337,6 +1414,15 @@ func restore(data: Dictionary) -> bool:
 			if not original is Array or original.size() != (24 if key == "stock" else 11):
 				return false
 			data[key] = original + extra
+	var saved_car: Variant = data.get("car_repaired",false)
+	var saved_driving: Variant = data.get("driving",false)
+	var saved_car_x: Variant = data.get("car_x",CAR_HOME.x)
+	var saved_car_z: Variant = data.get("car_z",CAR_HOME.y)
+	var saved_car_heading: Variant = data.get("car_heading",-.28)
+	if not saved_car is bool or not saved_driving is bool or (saved_driving and (not saved_car or data["phase"]!="day")):
+		return false
+	if not _finite(saved_car_x) or not _finite(saved_car_z) or not _finite(saved_car_heading) or absf(saved_car_x)>COAST.WIDTH or saved_car_z< -42.0 or saved_car_z>COAST.SOUTH:
+		return false
 	var saved_intro: Variant = data.get("intro_step",Intro.DONE)
 	if not _int(saved_intro,Intro.PICK,Intro.DONE):
 		return false
@@ -1508,6 +1594,10 @@ func restore(data: Dictionary) -> bool:
 	wear_kg = 0
 	elapsed = float(data["elapsed"])
 	position = Vector2(data["x"],data["z"])
+	car_repaired = saved_car
+	driving = saved_driving
+	car_position = position if driving else Vector2(saved_car_x,saved_car_z)
+	car_heading = float(saved_car_heading)
 	crane_repair_hold = saved_crane_hold and crane and kg()>0 and _crane_intake()
 	mass_total = int(data["mass_total"])
 	day_mass = int(data["day_mass"])
@@ -1528,7 +1618,7 @@ func restore(data: Dictionary) -> bool:
 	cleared = int(data.cleared) if _int(data.get("cleared"),0,(1<<Wrecks.CENTERS.size())-1) else 0
 	var room: Variant = data.get("cabin",[])
 	indoors = false
-	if phase=="day" and room is Array and room.size()==2 and _finite(room[0]) and _finite(room[1]):
+	if not driving and phase=="day" and room is Array and room.size()==2 and _finite(room[0]) and _finite(room[1]):
 		var saved_at := Vector2(room[0],room[1])
 		enter_cabin()
 		if Cabin.valid_position(saved_at):
