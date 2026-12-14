@@ -1,6 +1,10 @@
 # Scrap & Cash · Guardia nocturna
 > Diseño de expansión | Gherkin Games | Rama `feature/night-arsenal`  
-> **Estado:** prototipo funcional en desarrollo. Las imágenes de concepto son ilustraciones de diseño; las capturas del juego actual sirven de referencia artística. No representan funcionalidades terminadas.
+> **Estado: prototipo jugable v0.1 · arte provisional.** El objetivo de esta versión es validar controles, progresión y combate, no fijar la calidad gráfica final. Las ilustraciones SVG son conceptos; las capturas de Godot son renders reales del prototipo, no arte final.
+
+## Nota de producción artística
+
+**Pendiente de una segunda pasada artística (Astra):** los iconos de las tres armas, modelos y siluetas de enemigos y jefes, contrabandista y lancha, animaciones de combate y muertes, partículas, sonido y HUD nocturno son prototipos reemplazables. Los iconos deben representar literalmente el objeto adquirido (cuchilla, ametralladora y misil), compartir lenguaje visual y conservar legibilidad en tamaño móvil. La nueva pasada deberá conservar los gestos, reglas, precios, guardados y progresión salvo cambios de balance deliberados. No confundir la aprobación de las mecánicas con la aprobación del acabado gráfico.
 
 <p align="center"><img src="../preview/portada.png" width="100%" alt="Scrap & Cash"></p>
 
@@ -72,12 +76,12 @@ El jefe derrotado deja una caja física en el desguace para recoger durante el d
 - Guardado compatible con partidas anteriores: niveles de armas, puerto, inventario de botín, módulos y registro de acciones de noche. Simulación fija de 30 Hz; al cargar se reconstruye la noche desde el inicio.
 - Rendimiento: recursos reutilizados, número limitado de partículas, sin cuerpos persistentes ilimitados, sin físicas pesadas por cada partícula. Controles táctiles y ratón equivalentes. No disparar al pulsar la UI.
 
-## 09 · Implementación y criterios de aceptación
+## 09 · Implementación y criterios de aceptación (prototipo v0.1)
 | Entrega | Alcance | Estado inicial |
 |---|---|---|
 | A | Gestos, tres armas, energía, calor, recarga, HUD y guardado | Prototipo en código |
 | B | Puerto 3D, comerciante y compra de niveles | Prototipo en código |
 | C | Rotación de jefes, módulos y botín físico | Prototipo en código |
-| D | Efectos/muertes diferenciados, audio, vibración, barra de jefe y habilidades | Implementación en revisión; ofertas rotatorias pendientes |
-| E | Pruebas ampliadas, render de Godot, balance y auditoría visual | En validación; móvil físico pendiente |
+| D | Efectos/muertes diferenciados, audio, vibración, barra de jefe y habilidades | Prototipo implementado; acabado artístico y ofertas rotatorias pendientes |
+| E | Pruebas ampliadas, render de Godot, balance y auditoría visual | Validación automatizada y render realizados; móvil físico y auditoría artística definitiva pendientes |
 No fusionar hasta comprobar la rama. Las pruebas deben cubrir primera noche, consumo/regeneración, deslizamientos, disparo sostenido, misil demorado, aturdimiento, persistencia, calendario del mercader, jefes 5/10/15 y recogida única. CI añade `tests/night_arsenal.gd`; el renderizador captura puerto, tienda y HUD nocturno. Las capturas anteriores de esta página no se hacen pasar por el prototipo.

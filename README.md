@@ -27,7 +27,9 @@ La primera noche, la bobina está rota y el robot duerme como un tronco. Te toca
 
 Al amanecer, usa el dinero de las ventas para reparar brechas y poner en marcha tus defensas. Y por $280, **Tuerca** se queda a vivir contigo. De día te sigue entre los montones de metal. De noche persigue a quien se cuele.
 
-### En desarrollo: arsenal nocturno
+### En desarrollo: arsenal nocturno (prototipo v0.1)
+
+**Prototipo jugable, no acabado artístico final.** Modelos, iconos, animaciones, efectos y HUD son recursos provisionales destinados a validar las mecánicas. Se sustituirán o pulirán en una fase artística posterior.
 
 [Diseño completo de la expansión, con conceptos visuales y plan de implementación](docs/night-combat/README.md).
 
