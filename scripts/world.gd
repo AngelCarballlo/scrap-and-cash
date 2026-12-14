@@ -1136,15 +1136,10 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		last_room_at = yard.room_position
 	var camera_jump := last_position.distance_squared_to(yard.position)>36.0
 	last_position = yard.position
-	flux.visible = yard.magnet_time>0 and not yard.reduced
-	if flux.visible:
-		flux.position = worker.position+Vector3.UP*.11
-		for i in 2:
-			var radius := .38+(yard.pickup_radius()-.38)*fmod(yard.magnet_time*1.72+i*.5,1.0)
-			flux.get_child(i).scale = Vector3(radius,1.,radius)
+	flux.hide()
 	for jet in jets:
 		jet.visible = yard.boost_left>0 and not yard.reduced
-	visor_light.visible = yard.magnet_time>0
+	visor_light.hide()
 	for eye in eyes:
 		eye.scale.y = .12 if dreaming or (not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105) else 1.0
 	gesture = maxf(0,gesture-dt)
