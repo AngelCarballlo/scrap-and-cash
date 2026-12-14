@@ -282,6 +282,7 @@ func _build(yard: Yard) -> void:
 		hazard_marks.append(mark)
 	_box(stage,Vector3(8,.022,-2.5),Vector3(6,.03,5),"#70543b")
 	art.districts(self)
+	art.atmosphere(self)
 	_landmarks()
 	var crane_begin := stage.get_child_count()
 	_build_crane()
@@ -508,8 +509,14 @@ func _landmarks() -> void:
 	for x: float in [-12.1,10.25]:
 		for i in range(3):
 			_barrel(Vector3(x+i*.46,0,11.38),i%2==0)
-	for p: Vector3 in [Vector3(-12.2,0,-.82),Vector3(11.1,0,-5.25),Vector3(6.7,0,-.70)]:
+	for p: Vector3 in [Vector3(-12.2,0,-.82),Vector3(11.1,0,-5.25)]:
 		_container(p,2.82,RUST)
+	# Retain the collision footprint from #10, with a recessed service bed.
+	var bay := Vector3(6.7,0,-.70)
+	_solid(bay,Vector3(1.38,0,2.82))
+	_box(stage,bay+Vector3.UP*.036,Vector3(1.38,.072,2.82),IRON)
+	for i in 8:
+		_box(stage,bay+Vector3(0,.081,i*.34-1.19),Vector3(1.24,.024,.18),art.TRIM)
 	_shed(Vector3(-7.3,0,-1.7),Vector3(3.2,2.15,2.9),"#74786a")
 	_box(stage,Vector3(-8.3,1.8,-1.55),Vector3(.22,3.42,.24),IRON)
 	_box(stage,Vector3(-8.3,3.50,-1.55),Vector3(.37,.16,.37),RUST)
@@ -583,6 +590,7 @@ func _update_arms_port(yard: Yard) -> void:
 	arms_broken.visible = yard.arms_port_day==0
 	arms_merchant.visible = yard.merchant_state()!="absent"
 	art.animate(yard,ticker)
+	art.weather(yard)
 	if arms_merchant.visible:
 		art.react(yard,ticker)
 	arms_merchant.set_meta("visor",yard.visor)
@@ -613,7 +621,10 @@ func _build_recovery(yard: Yard) -> void:
 	_box(stage,Vector3(panel.x+1.6,.12,panel.y),Vector3(3.2,.23,.5),"#454a51")
 	belt_piece = _box(stage,Vector3(panel.x,.36,panel.y),Vector3(.25,.25,.25),"#c59549")
 	_box(stage,Vector3(-11,-.18,-54),Vector3(2.2,.36,2.2),"#d3ae7f")
-	_box(stage,Vector3(-10,-.51,-49.5),Vector3(8,.04,3),"#4c9ca3")
+	for k in 6:
+		for side in [-1,1]:
+			var wake := _box(stage,Vector3(-13.25+1.3*k,-.50,-49.5+side*1.35),Vector3(.68,.025,.085),"#a1f2de")
+			wake.rotation.y = side*.34
 	for machine in [yard.boat,yard.digger]:
 		var model := Node3D.new()
 		model.name = machine.id()
@@ -632,6 +643,19 @@ func _build_recovery(yard: Yard) -> void:
 		for i in machine.sources().size():
 			var source: Vector2 = machine.sources()[i]
 			var node := _box(stage,Vector3(source.x,-.4 if machine.marine else .36,source.y),Vector3(1.,.75,1.),"#619598" if machine.marine else "#91593f")
+			if machine.marine:
+				node.rotation.z=.35*(i-1)
+				_box(node,Vector3(0,.35,0),Vector3(1.1,.12,.17),art.LEATHER)
+				_box(node,Vector3(.32,.23,0),Vector3(.18,.58,.77),art.IRON)
+			else:
+				var ore := CylinderMesh.new()
+				ore.height = 1.04
+				ore.top_radius = .48
+				ore.bottom_radius = .85
+				ore.radial_segments = 7
+				node.mesh = ore
+				node.rotation.z = .18*(i-1)
+				_box(node,Vector3(.16,.42,0),Vector3(.78,.32,.61),"#bf7650").rotation.y = i
 			nodes.append(node)
 			_register_meshes(machine.id()+str(i),node)
 		recovery_models[machine.id()] = [model,pivot,hook,nodes]
@@ -1519,9 +1543,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	look_ahead = Vector2.ZERO if jump or yard.reduced else look_ahead.lerp(lead,1.-exp(-dt*4.6))
 	var deck_pitch := smoothstep(41.65,42.85,-yard.position.y) if yard.barge_state>0 and Shore.barge_lane(yard.position.x) else 0.0
 	var focus := Vector3(yard.position.x+look_ahead.x-.45,0,yard.position.y+look_ahead.y-lerpf(2.45,.36,deck_pitch))
-	if yard.near_arms_port():
-		focus.z += 2.45
-	var offset := Vector3(2.1,lerpf(12.4,16.0,deck_pitch),11.85)
+	var approach := 1.-smoothstep(1.25,3.8,yard.position.distance_to(Yard.ARMS_PORT))
+	if yard.driving:
+		approach = 0.
+	focus = focus.lerp(Vector3(Yard.ARMS_PORT.x,.85,Yard.ARMS_PORT.y+.56),approach)
+	var offset := Vector3(2.1,lerpf(12.4,16.0,deck_pitch),11.85).lerp(Vector3(2.6,5.25,8.35),approach)
 	cam.fov = (39.0 if wide else 46.0)+look_ahead.length()*2.2
 	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
 	snap_camera_next = false

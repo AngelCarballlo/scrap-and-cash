@@ -10,6 +10,7 @@ var towers := []
 var agents := []
 var effects := {}
 var rear_gate: Node3D
+var crossings: Array[Node3D] = []
 var night_only := Node3D.new()
 var clock := 0.
 var actor
@@ -128,8 +129,10 @@ func build(world) -> void:
 		_span(Vector2(left,12.72),Vector2(x-1.2,12.72))
 		left = x+1.2
 	_span(Vector2(left,12.72),Vector2(14.45,12.72))
-	_span(Vector2(-14.45,-42.6),Vector2(-4.1,-42.6))
-	_span(Vector2(-2.1,-42.6),Vector2(14.45,-42.6))
+	for span in [[-14.45,-10.6],[-10.6,-7.4],[-7.4,-4.1],[-2.1,6.6],[6.6,11.4],[11.4,14.45]]:
+		_span(Vector2(span[0],-42.6),Vector2(span[1],-42.6))
+		if span[0] in [-10.6,6.6]:
+			crossings.append(get_child(-1))
 	_span(Vector2(-4.1,-42.6),Vector2(-2.1,-42.6))
 	rear_gate = get_child(-1)
 	for p: Vector2 in Raid.PADS:
@@ -269,7 +272,7 @@ func _agent(big: bool,kind := "runner") -> Array:
 			w._box(shield,Vector3(-.08,.06,.17),Vector3(.09,.47,.045),edge)
 			w._box(shield,Vector3(-.08,.06,.18),Vector3(.34,.09,.045),edge)
 	if boss:
-		model.scale = Vector3.ONE*1.65
+		model.scale = Vector3.ONE*1.91
 		w._box(head,Vector3(0,.52,0),Vector3(.76,.13,.56),"#e4ad55")
 		if kind=="boss_hammer":
 			w._box(arms[1],Vector3(0,-.45,.42),Vector3(.15,.83,.15),"#ad8e64")
@@ -433,6 +436,8 @@ func update(y,dt: float) -> void:
 					variants[tier].visible = tier==watch.fence_tier
 	night_only.visible = active
 	rear_gate.visible = y.barge_state==0
+	crossings[0].visible = active or y.zone<3
+	crossings[1].visible = active or not y.ridge_open
 	for key in effects.keys():
 		if not active or key<watch.time or y.reduced:
 			effects[key].queue_free()

@@ -126,6 +126,10 @@ func exercise() -> void:
 	game.state.react("neutral")
 	game.arms_port_menu()
 	await capture("24-arsenal-tienda")
+	for expression in ["neutral","unsure","angry","happy"]:
+		game.state.react(expression)
+		game.state.expression_left = 10.
+		await capture("tienda-"+expression)
 	game._close()
 	game.state.phase = "night"
 	game.state.day = 5

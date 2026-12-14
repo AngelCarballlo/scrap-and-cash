@@ -82,6 +82,7 @@ func merchant(w,boat):
 func react(y,t):
 	for id in faces:
 		faces[id].visible = id==y.visor
+	head.rotation.x = -.35
 	head.rotation.z = 0. if y.reduced else (.21 if y.visor=="unsure" else .035*sin(t*2))
 	arm.rotation.x = 0. if y.reduced else (-2.32+.24*sin(t*9) if y.visit_time<3. or y.visor=="happy" else -.12)
 
@@ -116,8 +117,9 @@ func fleet(w,model,turret,grab,marine):
 			w._box(model,Vector3(s*.66,.5,0),Vector3(.105,.25,2.1),"#b35439")
 			for z in [-.67,0,.67]:
 				w._cyl(model,Vector3(s*.74,.5,z),.19,.1,IRON).rotation.z=PI/2
-			w._cyl(grab,Vector3(0,-.25,0),.34,.16,IRON)
-			w._cyl(grab,Vector3(0,-.33,0),.32,.04,AMBER)
+			if s==1:
+				w._cyl(grab,Vector3(0,-.25,0),.34,.16,IRON)
+				w._cyl(grab,Vector3(0,-.33,0),.32,.04,AMBER)
 		else:
 			w._box(model,Vector3(s*.65,.22,0),Vector3(.4,.44,2.22),IRON)
 			for k in range(-2,3):
@@ -139,6 +141,10 @@ func districts(w):
 			for s in [-1,1]:
 				w._box(plank,Vector3(1.48*s,.126,0),Vector3(.32,.026,.26),GOLD if k%2 else IRON)
 	for s in [-1,1]:
+		for i in 5:
+			var drift := Vector3(9+s*4.86,.19,-45.5-2.6*i)
+			w._cyl(base,drift,.85,.67,"#80544b",7)
+			w._cyl(base,drift+Vector3(.12,.49,0),.64,.48,"#b76b42",6)
 		var x: float = 15.96*s
 		for i in 8:
 			w._cyl(base,Vector3(x+.64*cos(i),-.27,2.-i),1.24,.5,"#587c56",9)
@@ -263,3 +269,72 @@ func preview(row: Control,index: int,level: int):
 	icon.position = Vector2(4,5)
 	icon.size = Vector2(62,62)
 	row.add_child(icon)
+
+# One ambient emitter per district. Stop simulation outside the camera area.
+var emitters: Array[CPUParticles3D] = []
+
+func atmosphere(w):
+	var origins := [Vector3(-2.8,1.55,7),Vector3(7.5,.12,-2),Vector3(8,.12,-12),Vector3(-14.65,-.42,-29),Vector3(7,.09,-50)]
+	var colors := ["#e6c6a9","#b8ea58","#daf7ff","#8ff2ff","#fab977"]
+	for i in origins.size():
+		var puff := CPUParticles3D.new()
+		puff.emitting = false
+		puff.amount = 10
+		puff.lifetime = 1.65
+		puff.local_coords = true
+		puff.position = origins[i]
+		puff.direction = Vector3.UP
+		puff.spread = 32
+		puff.gravity = Vector3(.38,0,0)
+		puff.initial_velocity_min = .32
+		puff.initial_velocity_max = 1.12
+		puff.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		puff.emission_sphere_radius = .44
+		var mesh := SphereMesh.new()
+		mesh.radial_segments = 6
+		mesh.rings = 3
+		mesh.material = w._mat(colors[i])
+		puff.mesh = mesh
+		puff.scale_amount_min = .05
+		puff.scale_amount_max = .14 if i!=2 else .25
+		puff.scale_amount_curve = Curve.new()
+		puff.scale_amount_curve.add_point(Vector2.ZERO)
+		puff.scale_amount_curve.add_point(Vector2(.38,1))
+		puff.scale_amount_curve.add_point(Vector2(1,0))
+		w.stage.add_child(puff)
+		emitters.append(puff)
+
+func weather(y):
+	for i in emitters.size():
+		var p := emitters[i]
+		var active: bool = not y.reduced and not y.indoors and y.phase=="day" and y.position.distance_squared_to(Vector2(p.position.x,p.position.z))<100.
+		if active:
+			match i:
+				0: active = y.process_left>0.
+				1: active = y.hazard_state(0)=="active"
+				2: active = y.hazard_state(2)=="active"
+				4: active = y.hazard_state(3) in ["warning","active"]
+		p.emitting = active
+		p.visible = active
+
+# A second camera into the same world keeps the shop portrait on C01's live rig.
+func portrait(sheet: Control):
+	var view := SubViewport.new()
+	view.size = Vector2i(640,316)
+	view.world_3d = head.get_world_3d()
+	view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	sheet.add_child(view)
+	var camera := Camera3D.new()
+	view.add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 1.53
+	var target := head.global_position-Vector3.UP*.21
+	camera.global_position = target+Vector3(.32,.44,1.66)
+	camera.look_at(target)
+	var image := TextureRect.new()
+	image.position = Vector2(35,626)
+	image.size = Vector2(320,158)
+	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	image.texture = view.get_texture()
+	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sheet.add_child(image)

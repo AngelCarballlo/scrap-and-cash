@@ -190,6 +190,7 @@ func _build_hud() -> void:
 	# Only cash remains in the normal screen-space HUD.
 	cash_label = _label(top,"",Rect2(16,1,192,42),25,Color("#fff0cf"))
 	cash_label.name = "CashCounter"
+	cash_label.add_theme_font_override("font",bold_money)
 	cash_label.add_theme_color_override("font_outline_color",Color("#14201b"))
 	cash_label.add_theme_constant_override("outline_size",3)
 	cash_label.add_theme_color_override("font_shadow_color",Color("#111b18ad"))
@@ -253,6 +254,7 @@ func _process(dt: float) -> void:
 	if overlay_name=="arms_port" and pause_reasons==0:
 		state.update_visor(dt)
 		world.arms_merchant.set_meta("visor",state.visor)
+		world.art.react(state,Time.get_ticks_msec()*.001)
 	var current_dir := movement
 	if current_dir.length_squared() < .001:
 		current_dir = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
@@ -1151,13 +1153,16 @@ func arms_port_menu() -> void:
 		var remaining := 3-(state.day-state.arms_port_day)%3
 		_label(sheet,"Próxima visita en %d noches" % remaining,Rect2(31,250,328,55),20)
 	else:
+		world.art.portrait(sheet)
 		for i in 3:
 			var yy := 218+130*i
 			var row := _panel(sheet,Rect2(29,yy,332,120),Color("#304e60"),Color("#172737"),12)
 			world.art.preview(row,i,state.watch.arsenal[i])
-			_label(row,Raids.ARM_NAMES[i]+(" ★" if i==state.featured_arm() else ""),Rect2(67,9,250,33),21)
+			_label(row,Raids.ARM_NAMES[i],Rect2(67,9,250,33),21)
 			var level: int = state.watch.arsenal[i]
 			_label(row,"Nivel %d / 3" % level,Rect2(67,45,250,23),14,MUTED)
+			if i==state.featured_arm():
+				_label(row,"Destacada",Rect2(199,45,110,23),14,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 			var price := state.watch.arm_price(i)
 			var b := _button(row,"Máximo" if price<0 else ("Comprar" if level==0 else "Mejorar")+" · %s" % Yard.money(price),Rect2(14,77,304,35),_buy_arm.bind(i,level),price>=0 and state.cash>=price,15)
 			b.disabled = price<0
@@ -2105,7 +2110,7 @@ func _label(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,bold
 	l.horizontal_alignment = alignment
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.mouse_filter = MOUSE_FILTER_IGNORE
-	l.add_theme_font_override("font",bold_money if bold else regular_money)
+	l.add_theme_font_override("font",(bold_money if bold else regular_money) if "●" in copy else (BOLD if bold else FACE))
 	l.add_theme_font_size_override("font_size",n)
 	l.add_theme_color_override("font_color",tint)
 	parent.add_child(l)
@@ -2125,6 +2130,10 @@ func _fit_text(control: Control) -> void:
 	var font_size: int = control.get_meta("fit_font",16)
 	var outline := control.get_theme_constant("outline_size")
 	var copy: String = control.text
+	if "●" in copy:
+		var current := control.get_theme_font("font")
+		if current==FACE or current==BOLD:
+			control.add_theme_font_override("font",bold_money if current==BOLD else regular_money)
 	var wrap: bool = control is Label and control.autowrap_mode!=TextServer.AUTOWRAP_OFF
 	var key := [copy,box,font_size,outline,wrap]
 	if control.get_meta("fit_key",[])==key:
@@ -2182,7 +2191,7 @@ func _button(parent: Control,copy: String,rect: Rect2,fn: Callable,strong := fal
 	b.size = rect.size
 	b.custom_minimum_size = rect.size
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	b.add_theme_font_override("font",bold_money)
+	b.add_theme_font_override("font",bold_money if "●" in copy else BOLD)
 	b.add_theme_font_size_override("font_size",n)
 	_skin_button(b,strong)
 	b.pressed.connect(fn)
