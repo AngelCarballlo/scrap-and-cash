@@ -308,6 +308,8 @@ var day := 1
 var phase := "day"
 var night_clock := 0.0
 var car_repaired := false
+const Loader = preload("res://scripts/loader.gd")
+var shovel := Loader.new(PARTS.size())
 var driving := false
 var car_position := CAR_HOME
 var car_heading := -.28
@@ -524,6 +526,27 @@ func repair_car() -> bool:
 	_emit("car_repaired")
 	return true
 
+func near_loader() -> bool:
+	return zone>=1 and phase=="day" and not indoors and not driving and position.distance_to(shovel.at)<=2.6
+
+func use_loader() -> bool:
+	if not near_loader() or intro_step!=Intro.DONE:
+		return false
+	if not shovel.repaired:
+		if cash<CAR_REPAIR_COST:
+			return false
+		cash -= CAR_REPAIR_COST
+		shovel.repaired = true
+		_emit("upgrade")
+	else:
+		driving = true
+		shovel.occupied = true
+		position = shovel.at
+		boost_left = 0.
+		reset_work()
+		_emit("loader_boarded")
+	return true
+
 func board_car() -> bool:
 	if not near_car() or not car_repaired:
 		return false
@@ -535,10 +558,12 @@ func board_car() -> bool:
 	return true
 
 func exit_car() -> bool:
-	if not driving:
+	if not driving or shovel.dump_left>0.:
 		return false
 	for offset: Vector2 in [Vector2(1.65,0),Vector2(-1.65,0),Vector2(0,1.95),Vector2(0,-1.95),Vector2(1.65,1.65),Vector2(-1.65,-1.65)]:
-		var at := car_position+offset
+		var at := position+offset
+		if shovel.occupied and car_bounds().grow(.18).has_point(at):
+			continue
 		if absf(at.x)>COAST.WIDTH-.3 or at.y<gate_z()+.45 or at.y>COAST.SOUTH-.3:
 			continue
 		var blocked_exit := false
@@ -550,6 +575,8 @@ func exit_car() -> bool:
 				blocked_exit = true
 		if not blocked_exit:
 			driving = false
+			shovel.occupied = false
+			shovel.speed = 0.
 			bike_speed = 0.
 			position = at
 			reset_work()
@@ -585,7 +612,7 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 		elif step < 0 and origin[axis]>=solid.end[axis] and next[axis]<solid.end[axis]:
 			next[axis] = solid.end[axis]
 		# When importing a save already inside a new footprint, let the player leave.
-	if not driving:
+	if not driving or shovel.occupied:
 		var wall := car_bounds().grow(.18)
 		if origin[cross]>wall.position[cross] and origin[cross]<wall.end[cross]:
 			if step>0 and origin[axis]<=wall.position[axis]:
@@ -595,6 +622,8 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 	return next
 
 func _ride(input: Vector2,dt: float) -> Vector2:
+	if shovel.occupied:
+		return shovel.move(input,dt,self)
 	var target := input.limit_length()
 	var angle := angle_difference(car_heading,atan2(target.x,target.y)) if target.length_squared()>.001 else 0.
 	var backing := absf(angle)>2.85
@@ -625,7 +654,11 @@ func walk(direction: Vector2,dt: float) -> void:
 			position.x = clampf(position.x,COAST.BARGE_MOOR.x-COAST.BARGE_HALF_WIDTH,COAST.BARGE_MOOR.x+COAST.BARGE_HALF_WIDTH)
 		var lower: float = COAST.BARGE_END if not driving and barge_state>0 and COAST.barge_lane(position.x) else mainland
 		position.y = clampf(position.y,lower+(.5 if driving else 0.),COAST.SOUTH-(.5 if driving else 0.))
-	if driving:
+	if shovel.occupied:
+		shovel.at = position
+		if position.is_equal_approx(old_position):
+			shovel.speed = 0.
+	elif driving:
 		car_position = position
 		if position.is_equal_approx(old_position):
 			bike_speed = 0.
@@ -636,6 +669,8 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0:
 		return
 	walk(direction,dt)
+	if shovel.occupied:
+		shovel.scoop(self)
 	if driving:
 		reset_work()
 		return
@@ -768,6 +803,8 @@ func tick(dt: float) -> void:
 		if workers==2 and (second_focus!=WORKER_SUPPORT or worker_has_freight(true)):
 			_worker_tick(minf(dt,.25),true)
 	_tick_press(dt)
+	if phase=="day":
+		shovel.tick(self,dt)
 	if phase == "night":
 		night_clock = minf(Raids.LIMIT,night_clock+dt)
 		if watch.advance(self,night_clock):
@@ -1126,14 +1163,15 @@ func feed_service_surplus() -> int:
 		return 0
 	return _begin_feed(Port.MAIN,int(quote.kg),int(quote.total),true)
 
-func _begin_feed(port: int,mass: int,value: int,keep_kit := false) -> int:
+func _begin_feed(port: int,mass: int,value: int,keep_kit := false,from_bag := true) -> int:
 	if mass<=0:
 		return 0
 	mass_pending = mass
 	batch_port = port
 	money_pending = value
 	process_left = _batch_duration(mass)
-	bag.fill(0)
+	if from_bag:
+		bag.fill(0)
 	if keep_kit:
 		bag[1] = 1
 		bag[2] = 1
@@ -1519,7 +1557,8 @@ func snapshot() -> Dictionary:
 	return {
 		"construction":construction,"visit_time":visit_time,
 		"arms_port_day":arms_port_day,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
-		"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
+		"loader":shovel.pack(),
+		"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
@@ -1663,6 +1702,9 @@ func restore(data: Dictionary) -> bool:
 			return false
 	if data.get("service_jig",false) and not data.get("workshop_order_done",false):
 		return false
+	var loaded := Loader.new(PARTS.size())
+	if data.has("loader") and not loaded.unpack(data.loader,self,data):
+		return false
 	var build: Variant = data.get("construction",0.)
 	var visit: Variant = data.get("visit_time",0.)
 	if not _finite(build) or build<0 or build>BUILD_SECONDS or (build>0 and data.zone>=3):
@@ -1766,6 +1808,8 @@ func restore(data: Dictionary) -> bool:
 		saved_car_z = CAR_HOME.y
 	car_position = position if driving else Vector2(saved_car_x,saved_car_z)
 	car_heading = float(saved_car_heading)
+	shovel = loaded
+	driving = driving or shovel.occupied
 	crane_repair_hold = saved_crane_hold and crane and kg()>0 and _crane_intake()
 	mass_total = int(data["mass_total"])
 	day_mass = int(data["day_mass"])

@@ -40,3 +40,7 @@ jobs:
           if grep -q "SCRIPT ERROR:" /tmp/explore.log; then exit 1; fi
           /tmp/godot --headless --path . --script res://tests/cache_rewards.gd 2>&1 | tee /tmp/cache_rewards.log
           if grep -q "SCRIPT ERROR:" /tmp/cache_rewards.log; then exit 1; fi
+          for suite in transitions loader; do
+            /tmp/godot --headless --path . --script "res://tests/$suite.gd" 2>&1 | tee "/tmp/$suite.log"
+            if grep -q 'SCRIPT ERROR:' "/tmp/$suite.log"; then exit 1; fi
+          done

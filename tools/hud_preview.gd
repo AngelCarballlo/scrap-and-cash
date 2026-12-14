@@ -196,6 +196,12 @@ func exercise() -> void:
 	assert(game.state.recover()==4,"Optional chest must open explicitly")
 	game._flush_event()
 	await capture("33-cofre-abierto")
+	game.state.zone = 1
+	game.state.position = game.state.shovel.at+Vector2.RIGHT*1.7
+	game.state.cash = 1000
+	await capture("34-pala")
+	assert(game.state.use_loader() and game.state.use_loader())
+	await capture("35-pala-conduccion")
 	game.queue_free()
 	await settle(2)
 	quit()

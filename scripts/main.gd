@@ -654,13 +654,17 @@ func _hud() -> void:
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
 	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
-	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0 or state.near_car() or state.driving)
+	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0 or state.near_car() or state.near_loader() or state.driving)
 	if shift_notice_time>0:
 		status_label.text = shift_notice
 	elif state.mass_pending>0:
 		status_label.text = "%d kg  →  $%s  ·  %d s" % [state.mass_pending,_num(state.money_pending),maxi(1,ceili(state.process_left))]
 	elif crane_hold:
 		status_label.text = "Venta: sal y vuelve"
+	elif state.shovel.occupied:
+		status_label.text = "Pala · %d/%d kg · %s" % [state._mass(state.shovel.cargo),state.shovel.CAPACITY,"Toca la prensa" if state.shovel.can_dump(state) else "Toca para bajar"]
+	elif state.near_loader():
+		status_label.text = "Subir a la pala" if state.shovel.repaired else "Reparar pala · $%d" % Yard.CAR_REPAIR_COST
 	elif state.driving:
 		status_label.text = "Toca la moto para bajar"
 	elif state.near_car():
@@ -815,6 +819,14 @@ func _available_objects() -> Array[String]:
 	var result: Array[String] = []
 	if state.indoors or state.phase!="day" or overlay_name!="" or pause_reasons!=0:
 		return result
+	if state.shovel.occupied:
+		if state.shovel.dump_left<=0.:
+			if state.shovel.can_dump(state):
+				result.append("press")
+			result.append("loader")
+		return result
+	if state.near_loader():
+		result.append("loader")
 	if state.driving:
 		result.append("car")
 		return result
@@ -989,7 +1001,10 @@ func _start_action(target := "") -> void:
 		return
 	match target:
 		"press","relay":
-			state.feed_touched(Yard.Port.MAIN if target=="press" else Yard.Port.RELAY)
+			if state.shovel.occupied:
+				state.shovel.start_dump(state)
+			else:
+				state.feed_touched(Yard.Port.MAIN if target=="press" else Yard.Port.RELAY)
 			_flush_event()
 		"cache":
 			route.cancel()
@@ -1012,6 +1027,13 @@ func _start_action(target := "") -> void:
 		"moor": moor_menu()
 		"drink": vending_menu()
 		"safe": vault_menu()
+		"loader":
+			route.cancel()
+			if state.shovel.occupied:
+				state.exit_car()
+			else:
+				state.use_loader()
+			_flush_event()
 		"car":
 			route.cancel()
 			if state.driving:

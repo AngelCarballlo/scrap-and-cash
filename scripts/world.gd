@@ -50,6 +50,10 @@ var drum: Node3D
 var ready_light: Node3D
 var alarm_light: Node3D
 var gate_zones: Array[Node3D] = []
+var loader_root := Node3D.new()
+var loader_front := Node3D.new()
+var bucket := Node3D.new()
+var bucket_fill: MeshInstance3D
 var drive_van: Node3D
 var van_body: MeshInstance3D
 var van_broken: Node3D
@@ -468,6 +472,7 @@ func _landmarks() -> void:
 	var start := stage.get_child_count()
 	_shed(Vector3(5.15,0,9.23),Vector3(1.9,1.44,2.25),SAGE)
 	_register_stage("shop",start)
+	_build_loader()
 	_van(Vector3(Yard.CAR_HOME.x,0,Yard.CAR_HOME.y),true)
 	_build_arms_port()
 	for x: float in [-12.1,10.25]:
@@ -582,6 +587,41 @@ func _update_arms_port(yard: Yard) -> void:
 		loot_nodes[i].visible = yard.phase=="day"
 		loot_nodes[i].position = Vector3(item.x,0,item.z)
 
+func _build_loader() -> void:
+	stage.add_child(loader_root)
+	loader_root.name = "V02"
+	loader_root.add_child(loader_front)
+	loader_front.name = "Joint"
+	loader_front.add_child(bucket)
+	bucket.name = "Bucket"
+	_box(loader_root,Vector3(0,.61,-.53),Vector3(1.34,.73,1.08),"#d39338")
+	_box(loader_root,Vector3(0,1.32,-.38),Vector3(.88,.85,.82),"#334755")
+	for side in [-1,1]:
+		for z in [-.67,.66]:
+			_cyl(loader_front if z>0 else loader_root,Vector3(side*.65,.39,z),.39,.33,"#242b32",12).rotation.z = PI*.5
+		_box(loader_front,Vector3(side*.42,.61,.72),Vector3(.15,.23,1.42),"#d39338")
+	_box(bucket,Vector3.ZERO,Vector3(1.72,.12,.76),"#6a747b")
+	_box(bucket,Vector3(0,.24,-.36),Vector3(1.72,.5,.1),"#6a747b")
+	bucket_fill = _box(bucket,Vector3(0,.27,0),Vector3(1.52,.46,.58),"#aa6944")
+	_register_meshes("loader",loader_root)
+
+func _sync_loader(yard: Yard) -> void:
+	loader_root.visible = yard.zone>=1
+	if not loader_root.visible:
+		return
+	var machine := yard.shovel
+	loader_root.position = Vector3(machine.at.x,0,machine.at.y)
+	loader_root.rotation.y = machine.heading
+	loader_front.rotation.y = machine.joint
+	var fill := yard._mass(machine.cargo)/float(machine.CAPACITY)
+	bucket_fill.visible = fill>0.
+	bucket_fill.scale.y = maxf(.01,fill)
+	bucket_fill.position.y = .06+.23*fill
+	var lift := 1.-machine.dump_left/machine.DUMP_SECONDS if machine.dump_left>0. and not yard.reduced else 0.
+	bucket.position = Vector3(0,.16+.35*fill+lift,1.42)
+	bucket.rotation.x = lift*1.3
+	bucket.set_meta("state",machine.bucket(yard))
+
 func _van(at: Vector3,_usable := true) -> void:
 	# V01 blockout. Keep the historical interaction ID for saved routes.
 	drive_van = Node3D.new()
@@ -635,13 +675,13 @@ func _update_van(yard: Yard,dt: float) -> void:
 		wheel.rotation.x = van_travel
 	for steer in van_steering:
 		steer.rotation.y = clampf(turn*1.1,-.48,.48) if yard.driving and not yard.reduced else 0.
-	var moving := yard.driving and not yard.reduced
+	var moving := yard.driving and not yard.shovel.occupied and not yard.reduced
 	van_chassis.position.y = .022*sin(van_travel*2.0)*clampf(van_velocity/5.,0.,1.) if moving else 0.
 	van_chassis.rotation.z = lerpf(van_chassis.rotation.z,clampf(-turn*speed*.08,-.39,.39) if moving else 0.,minf(1.,dt*9.))
 	van_chassis.rotation.x = lerpf(van_chassis.rotation.x,-.035*clampf((speed-van_velocity)/3.,-1.,1.) if moving else 0.,minf(1.,dt*9.))
 	van_broken.visible = not yard.car_repaired
 	van_lights.visible = yard.car_repaired
-	van_driver.visible = yard.driving
+	van_driver.visible = yard.driving and not yard.shovel.occupied
 	van_body.material_override = _mat("#649b90" if yard.car_repaired else "#8a7563")
 
 func _container(at: Vector3,length: float,col: String) -> void:
@@ -967,7 +1007,7 @@ func set_interaction_highlights(keys: Array) -> void:
 		interaction_material.shader = shader
 	var active: Array[MeshInstance3D] = []
 	for key in keys:
-		if key=="car" and current_interaction_yard.driving:
+		if key in ["car","loader"] and current_interaction_yard.driving:
 			continue # Still tappable to exit, but never highlighted while occupied.
 		for mesh: MeshInstance3D in interact_meshes.get(_interaction_key(key),[]):
 			if mesh.is_visible_in_tree() and mesh not in active:
@@ -1324,6 +1364,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	worker.rotation.x = 0.
 	boot_shadow.visible = not sleeping and not yard.driving
 	_update_van(yard,dt)
+	_sync_loader(yard)
 	_update_arms_port(yard)
 	if not sleeping and night_view.previous_night:
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
