@@ -101,7 +101,7 @@ func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
 			combat_energy -= cost
 			arm_wait[0] = .10
 			for e in enemies:
-				if _active(e) and Geometry2D.get_closest_point_to_segment(e.at,a,b).distance_to(e.at)<.74+.13*tier:
+				if _active(e) and Geometry2D.get_closest_point_to_segment(e.at,a,b).distance_to(e.at)<(.74+.13*tier+(0.45 if e.has("boss") else 0.)):
 					_hurt(e,1+tier,"blade")
 			combat_fx.append({"kind":"blade","a":a,"b":b,"end":time+.18})
 		1:
@@ -114,8 +114,8 @@ func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
 			var target: Dictionary = {}
 			var distance := .90
 			for e in enemies:
-				if _active(e) and e.at.distance_to(b)<distance:
-					distance = e.at.distance_to(b)
+				if _active(e) and e.at.distance_to(b)-(0.35 if e.has("boss") else 0.)<distance:
+					distance = e.at.distance_to(b)-(0.35 if e.has("boss") else 0.)
 					target = e
 			if not target.is_empty():
 				_hurt(target,tier,"gun")
@@ -502,7 +502,8 @@ func advance(y,clock: float) -> bool:
 			if index<enemies.size() and enemies[index].state not in ["waiting","done"]:
 				_hurt(enemies[index],1)
 			replay_cursor += 1
-		if enemies.all(func(e): return e.state=="done") or time>=LIMIT-.001:
+		var settled := enemies.all(func(e): return e.state=="done" and time-float(e.get("death_time",-10.))>=.65)
+		if settled or time>=LIMIT-.001:
 			planned = false
 			initial.clear()
 			taps.clear()

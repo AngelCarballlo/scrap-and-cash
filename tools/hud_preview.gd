@@ -164,6 +164,26 @@ func exercise() -> void:
 	game.state.watch._hurt(boss,100,"missile")
 	game.state.watch.combat_fx.append({"kind":"blast","a":boss.at,"b":boss.at,"end":game.state.watch.time+.6})
 	await capture("29-impacto-misil")
+	game.state.phase="day"
+	await settle(2)
+	game.state.phase="night"
+	game.state.day=2
+	game.state.watch.begin(game.state)
+	game.state.watch.advance(game.state,2.)
+	game.state.night_clock=2.
+	var target: Dictionary = game.state.watch.enemies[0]
+	target.at=Vector2(0,8)
+	target.state="inside"
+	target.hp=2
+	game.state.watch.fire(0,Vector2(-1,8),Vector2(1,8))
+	await capture("30-tajo")
+	game.selected_arm=1
+	var other: Dictionary=game.state.watch.enemies[1]
+	other.state="inside"
+	other.at=Vector2(1,8)
+	other.hp=1
+	game.state.watch.fire(1,other.at,other.at)
+	await capture("31-metralleta")
 	game.queue_free()
 	await settle(2)
 	quit()

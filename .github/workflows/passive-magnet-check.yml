@@ -33,3 +33,5 @@ jobs:
           if grep -q "SCRIPT ERROR:" /tmp/yard_progression.log; then exit 1; fi
           /tmp/godot --headless --path . --script res://tests/night_arsenal.gd 2>&1 | tee /tmp/night_arsenal.log
           if grep -q "SCRIPT ERROR:" /tmp/night_arsenal.log; then exit 1; fi
+          /tmp/godot --headless --path . --script res://tests/night_arsenal_touch.gd 2>&1 | tee /tmp/night_arsenal_touch.log
+          if grep -q "SCRIPT ERROR:" /tmp/night_arsenal_touch.log; then exit 1; fi

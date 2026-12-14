@@ -74,4 +74,23 @@ func _initialize() -> void:
 	check(y.night_loot.is_empty() and y.watch_modules[2]==1,"Persistent module picked up")
 	y.collect_night_loot()
 	check(y.watch_modules[2]==1,"No duplicate loot")
+	var first := Yard.new()
+	first.cash = 500
+	first.phase = "night"
+	first.watch.begin(first)
+	var finished := false
+	for k in 300:
+		var clock := float(k)*.15
+		if first.watch.advance(first,clock):
+			finished = true
+			break
+		var active: Dictionary = {}
+		for enemy in first.watch.enemies:
+			if enemy.state not in ["waiting","done"]:
+				active = enemy
+				break
+		if not active.is_empty():
+			var pos: Vector2 = active.at
+			first.watch.fire(0,pos-Vector2(1,0),pos+Vector2(1,0))
+	check(finished and first.watch.lost==0,"First night is winnable with base blade and no defenses")
 	quit(int(failures>0))

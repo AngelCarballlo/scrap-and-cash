@@ -526,7 +526,9 @@ func _build_arms_port() -> void:
 		_box(arms_merchant,Vector3(side*.84,.51,3.36),Vector3(.53,.48,.61),"#aa7951")
 	var robot := Node3D.new()
 	arms_merchant.add_child(robot)
-	robot.position = Vector3(0,.12,2.1)
+	robot.position = Vector3(.65,.03,-.83)
+	robot.rotation.y = PI
+	robot.scale = Vector3.ONE*1.14
 	_box(robot,Vector3(0,.85,0),Vector3(.68,1.04,.43),"#605047")
 	_box(robot,Vector3(0,1.53,0),Vector3(.51,.43,.42),"#9a805d")
 	_box(robot,Vector3(0,1.53,-.23),Vector3(.39,.21,.08),"#223344")
@@ -534,6 +536,10 @@ func _build_arms_port() -> void:
 		_box(robot,Vector3(side*.10,1.54,-.281),Vector3(.07,.08,.04),"#ff9b55").material_override = _mat("#ff9b55",true)
 		_box(robot,Vector3(side*.40,.78,0),Vector3(.17,.61,.20),"#73695c")
 		_box(robot,Vector3(side*.17,.25,0),Vector3(.23,.48,.26),"#303b47")
+	_box(robot,Vector3(0,.74,.24),Vector3(.75,.55,.09),"#79644d")
+	for side in [-1,1]:
+		_box(robot,Vector3(side*.27,.72,-.245),Vector3(.10,.70,.06),"#c1a477").rotation.z = side*.12
+		_box(robot,Vector3(side*.18,.55,-.28),Vector3(.19,.20,.09),"#473e38")
 	_box(robot,Vector3(0,1.77,0),Vector3(.68,.09,.58),"#b48c5e")
 	_box(robot,Vector3(0,1.87,0),Vector3(.39,.18,.40),"#806a54")
 	arms_merchant.hide()
@@ -1309,7 +1315,7 @@ func _overhead(yard: Yard) -> void:
 	var offset := Vector3(-9,33,.01) if portrait else Vector3(.01,33,9)
 	var aspect := size.x/maxf(1.,size.y)
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = maxf(45.,15.4/aspect) if portrait else maxf(18.5,36.4/aspect)
+	cam.size = maxf(48.,15.4/aspect) if portrait else maxf(18.5,36.4/aspect)
 	if night_view.story>=0:
 		var t: float = night_view.story
 		var shot := mini(3,int(t/4.))
@@ -1396,6 +1402,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	look_ahead = Vector2.ZERO if jump or yard.reduced else look_ahead.lerp(lead,1.-exp(-dt*4.6))
 	var deck_pitch := smoothstep(41.65,42.85,-yard.position.y) if yard.barge_state>0 and Shore.barge_lane(yard.position.x) else 0.0
 	var focus := Vector3(yard.position.x+look_ahead.x-.45,0,yard.position.y+look_ahead.y-lerpf(2.45,.36,deck_pitch))
+	if yard.near_arms_port():
+		focus.z += 2.45
 	var offset := Vector3(2.1,lerpf(12.4,16.0,deck_pitch),11.85)
 	cam.fov = (39.0 if wide else 46.0)+look_ahead.length()*2.2
 	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))

@@ -463,7 +463,7 @@ func _combat_input(e: InputEvent) -> void:
 		pointer = -1
 	if pointer!=-2:
 		if e.is_pressed():
-			if night_top.get_global_rect().has_point(e.position) or night_bottom.get_global_rect().has_point(e.position) or cash_label.get_global_rect().has_point(e.position):
+			if night_top.get_global_rect().has_point(e.position) or night_bottom.get_global_rect().has_point(e.position) or (boss_panel.visible and boss_panel.get_global_rect().has_point(e.position)) or cash_label.get_global_rect().has_point(e.position):
 				return
 			if combat_finger!=-2:
 				return
@@ -568,7 +568,7 @@ func _night_hud() -> void:
 		var b := _pause_button(night_bottom,"",Rect2(13+111*i,42,103,54),_pick_arm.bind(i))
 		arm_buttons.append(b)
 		_icon(b,arm_icons[i],Rect2(4,8,31,31))
-		_label(b,Raids.ARM_NAMES[i],Rect2(34,7,65,21),12)
+		_label(b,["Cuchilla","Metralleta","Misil"][i],Rect2(34,7,65,21),12)
 		_label(b,"",Rect2(34,27,65,17),10,MUTED).name = "ArmStatus"
 	night_dog = _label(night_top,"",Rect2(47,58,264,16),10,MUTED,true,HORIZONTAL_ALIGNMENT_CENTER)
 	night_stats = _label(night_bottom,"",Rect2(13,96,330,12),9,MUTED,true,HORIZONTAL_ALIGNMENT_CENTER)
@@ -579,8 +579,12 @@ func _night_speed() -> void:
 
 func _show_watch() -> void:
 	var w := state.watch
-	night_top.position = Vector2((size.x-358)*.5,maxf(14,top.position.y+52*top.scale.y))
-	night_bottom.position = Vector2(night_top.position.x,bottom.position.y+718)
+	var hud_scale := minf(1.,(size.x-20.)/358.)
+	night_top.scale = Vector2.ONE*hud_scale
+	night_bottom.scale = Vector2.ONE*hud_scale
+	boss_panel.scale = Vector2.ONE*hud_scale
+	night_top.position = Vector2((size.x-358.*hud_scale)*.5,maxf(14,top.position.y+52*top.scale.y))
+	night_bottom.position = Vector2(night_top.position.x,bottom.position.y+844.-110.*hud_scale-16.)
 	night_title.text = "NOCHE %d" % state.day
 	energy_fill.size.x = 235.*clampf(w.combat_energy/maxf(1.,w.energy_max),0.,1.)
 	energy_fill.color = Color("#8bd58b") if w.combat_energy>w.energy_max*.3 else Color("#ed9b52")
@@ -608,7 +612,7 @@ func _show_watch() -> void:
 	if not _story_open():
 		for enemy in w.enemies:
 			if enemy.has("boss") and enemy.state not in ["waiting","done"]:
-				boss_panel.position = night_top.position+Vector2(44,81)
+				boss_panel.position = night_top.position+Vector2(44,81)*hud_scale
 				boss_panel.show()
 				boss_name.text = Raids.BOSS_NAMES[enemy.boss]
 				boss_life.text = "%d/%d" % [enemy.hp,enemy.max]

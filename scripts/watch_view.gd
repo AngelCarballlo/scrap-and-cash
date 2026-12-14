@@ -319,7 +319,7 @@ func _pose_agent(a: Array,t: float,action: String,reduced: bool,flash := 0.0) ->
 		elif action=="pry":
 			arm.rotation.x = -.95-.28*sin(t*11.) if not reduced else -.95
 		arm.rotation.z = side*.06
-	if rig.kind=="shield":
+	if rig.kind in ["shield","boss_king"]:
 		arms[0].rotation.x = -.78
 	if flash>0 and not reduced:
 		body.position.y += .035
