@@ -21,8 +21,18 @@ func run():
 		y.zone=zone
 		w.update_yard(y,.016,-1,Vector2.ZERO)
 		assert(w.loader_root.visible==(zone>0))
-		assert(w.art.bridge[0].get_child(24).visible==(zone>0))
-		assert(w.art.bridge[1].get_child(24).visible==(zone>2))
+		assert(w.art.bridge[0].get_child(8).visible==(zone>0))
+		assert(w.art.bridge[1].get_child(8).visible==(zone>2))
+	var row := Control.new()
+	root.add_child(row)
+	for index in 3:
+		w.art.preview(row,index,2)
+	y.phase="night"
+	y.watch.arsenal.assign([1,2,3])
+	for index in 3:
+		w.art.equip(y,index,.016)
+		assert(w.art.tools[index].visible)
+		assert(not w.art.tools[(index+1)%3].visible)
 	for kind in ["boss_spider","boss_hammer","boss_king"]:
 		var agent = w.night_view._agent(true,kind)
 		w.night_view._pose_agent(agent,1.,"strike",false)

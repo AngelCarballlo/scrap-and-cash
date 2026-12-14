@@ -134,9 +134,10 @@ func districts(w):
 		var deck := pivot(base,"Bridge",Vector3(0,0,gate))
 		bridge.append(deck)
 		for k in 9:
-			w._box(deck,Vector3(0,.064,-k*.32),Vector3(3.35,.105,.305),STEEL if k%2 else TRIM)
+			var plank := pivot(deck,"Plank",Vector3(0,0,-k*.32))
+			w._box(plank,Vector3(0,.064,0),Vector3(3.35,.105,.305),STEEL if k%2 else TRIM)
 			for s in [-1,1]:
-				w._box(deck,Vector3(1.48*s,.126,-k*.32),Vector3(.32,.026,.26),GOLD if k%2 else IRON)
+				w._box(plank,Vector3(1.48*s,.126,0),Vector3(.32,.026,.26),GOLD if k%2 else IRON)
 	for s in [-1,1]:
 		var x: float = 15.96*s
 		for i in 8:
@@ -179,10 +180,8 @@ func animate(y,t):
 		var amount := 1. if y.zone>gate else 0.
 		if y.zone==gate and y.construction>0. and not y.reduced:
 			amount = 1.-y.construction/y.BUILD_SECONDS
-		for j in 9:
-			bridge[i].get_child(j*3).visible = j==0 or amount*9>=j
-			for side in [1,2]:
-				bridge[i].get_child(j*3+side).visible = j==0 or amount*9>=j
+		for plank in bridge[i].get_children():
+			plank.visible = amount*9>=plank.get_index()
 
 func coin(w,p):
 	w._cyl(p,Vector3.ZERO,.121,.046,"#e49913",12).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -231,3 +230,36 @@ func equip(y,index,dt):
 			item.rotation.y = PI+(0. if y.reduced or i!=0 else recoil*5.)
 			for k in 3:
 				item.get_node("Rank%d"%k).visible = k<y.watch.arsenal[i]
+
+# Render one small transparent image per row, only when opening the shop.
+func preview(row: Control,index: int,level: int):
+	var view := SubViewport.new()
+	view.size = Vector2i(128,128)
+	view.own_world_3d = true
+	view.transparent_bg = true
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	row.add_child(view)
+	var sample := tools[index].duplicate() as Node3D
+	view.add_child(sample)
+	sample.transform = Transform3D.IDENTITY
+	sample.show()
+	for k in 3:
+		sample.get_node("Rank%d"%k).visible = k<level
+	var camera := Camera3D.new()
+	view.add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 1.65
+	camera.position = Vector3(3,1.9,.92)
+	camera.look_at(Vector3(0,0,.29))
+	camera.rotate_object_local(Vector3.FORWARD,-.64)
+	var key := DirectionalLight3D.new()
+	view.add_child(key)
+	key.rotation_degrees = Vector3(-42,58,0)
+	key.light_energy = 1.7
+	var icon := TextureRect.new()
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.texture = view.get_texture()
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.position = Vector2(4,5)
+	icon.size = Vector2(62,62)
+	row.add_child(icon)

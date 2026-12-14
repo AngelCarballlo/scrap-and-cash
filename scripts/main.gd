@@ -104,7 +104,31 @@ var purchase_pointers := {}
 var sounds: Dictionary = {}
 var fitted_text: Array[Control] = []
 
+# Only the money marker is supplied by this bitmap font. Numbers and
+# translated text keep the original Space Grotesk metrics.
+var regular_money: FontFile
+var bold_money: FontFile
+
+func _money_font(base: Font) -> FontFile:
+	var font := FontFile.new()
+	var glyph := "●".unicode_at(0)
+	var px := Vector2i(64,0)
+	font.fixed_size = 64
+	font.fixed_size_scale_mode = TextServer.FIXED_SIZE_SCALE_ENABLED
+	font.set_cache_ascent(0,64,50)
+	font.set_cache_descent(0,64,14)
+	font.set_texture_image(0,px,0,preload("res://assets/ui/cash.svg").get_image())
+	font.set_glyph_texture_idx(0,px,glyph,0)
+	font.set_glyph_uv_rect(0,px,glyph,Rect2(0,0,64,64))
+	font.set_glyph_size(0,px,glyph,Vector2(62,62))
+	font.set_glyph_offset(0,px,glyph,Vector2(0,-53))
+	font.set_glyph_advance(0,64,glyph,Vector2(64,0))
+	font.fallbacks = [base]
+	return font
+
 func _ready() -> void:
+	regular_money = _money_font(FACE)
+	bold_money = _money_font(BOLD)
 	if not Save.read(save_path,state):
 		state.begin_intro()
 	cash_visible = float(state.cash)
@@ -166,7 +190,6 @@ func _build_hud() -> void:
 	# Only cash remains in the normal screen-space HUD.
 	cash_label = _label(top,"",Rect2(16,1,192,42),25,Color("#fff0cf"))
 	cash_label.name = "CashCounter"
-	_icon(cash_label,preload("res://assets/ui/cash.svg"),Rect2(-4,7,27,27))
 	cash_label.add_theme_color_override("font_outline_color",Color("#14201b"))
 	cash_label.add_theme_constant_override("outline_size",3)
 	cash_label.add_theme_color_override("font_shadow_color",Color("#111b18ad"))
@@ -1131,7 +1154,7 @@ func arms_port_menu() -> void:
 		for i in 3:
 			var yy := 218+130*i
 			var row := _panel(sheet,Rect2(29,yy,332,120),Color("#304e60"),Color("#172737"),12)
-			_icon(row,arm_icons[i],Rect2(15,15,42,42))
+			world.art.preview(row,i,state.watch.arsenal[i])
 			_label(row,Raids.ARM_NAMES[i]+(" ★" if i==state.featured_arm() else ""),Rect2(67,9,250,33),21)
 			var level: int = state.watch.arsenal[i]
 			_label(row,"Nivel %d / 3" % level,Rect2(67,45,250,23),14,MUTED)
@@ -2082,7 +2105,7 @@ func _label(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,bold
 	l.horizontal_alignment = alignment
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.mouse_filter = MOUSE_FILTER_IGNORE
-	l.add_theme_font_override("font",BOLD if bold else FACE)
+	l.add_theme_font_override("font",bold_money if bold else regular_money)
 	l.add_theme_font_size_override("font_size",n)
 	l.add_theme_color_override("font_color",tint)
 	parent.add_child(l)
@@ -2159,7 +2182,7 @@ func _button(parent: Control,copy: String,rect: Rect2,fn: Callable,strong := fal
 	b.size = rect.size
 	b.custom_minimum_size = rect.size
 	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	b.add_theme_font_override("font",BOLD)
+	b.add_theme_font_override("font",bold_money)
 	b.add_theme_font_size_override("font_size",n)
 	_skin_button(b,strong)
 	b.pressed.connect(fn)
