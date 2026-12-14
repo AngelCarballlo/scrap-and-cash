@@ -694,6 +694,9 @@ func _input(e: InputEvent) -> void:
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		# Web and mobile can emit an emulated mouse event before the physical touch.
 		if e.device == InputEvent.DEVICE_ID_EMULATION:
+			var pause_button := top.get_node("YardSettings") as Button
+			if move_finger==-2 and pause_button.is_visible_in_tree() and pause_button.get_global_rect().has_point(e.position):
+				return # Let native mobile GUI buttons receive the synthetic mouse click.
 			get_viewport().set_input_as_handled()
 			return
 		if move_finger >= 0:
