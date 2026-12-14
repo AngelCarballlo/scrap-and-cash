@@ -62,6 +62,12 @@ func _draw() -> void:
 
 	var rail := PackedVector2Array([xy(Vector2(0,12)),xy(Vector2(0,3)),xy(Vector2(.8,-9)),xy(Vector2(-.35,-25)),xy(Shore.CRANE)])
 	draw_polyline(rail,Dark,3.0,true)
+	for i in yard.Wrecks.CENTERS.size():
+		var at: Vector2 = yard.Wrecks.CENTERS[i]
+		if yard.blocked(i) and yard.area_at(at)<=yard.zone:
+			var center := xy(at)
+			draw_rect(Rect2(center-Vector2(13,3),Vector2(26,6)),Dark)
+			draw_line(center-Vector2(11,0),center+Vector2(11,0),Color(yard.Wrecks.COLORS[yard.Wrecks.LEVEL[i]]),3.)
 	for j in range(3):
 		var z := 3.0-j*9.5
 		draw_dashed_line(xy(Vector2(-13.8,z)),xy(Vector2(13.8,z)),Rust if yard.zone<=j else Color("#76867b"),2.0,7.0)

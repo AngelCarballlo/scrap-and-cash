@@ -10,17 +10,26 @@ const World := preload("res://scripts/world.gd")
 const Save := preload("res://scripts/local_save.gd")
 const FACE := preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
 const BOLD := preload("res://assets/fonts/SpaceGrotesk_700Bold.ttf")
-const COLOR := Color("#112338")
-const SHEET := Color("#233c54")
+const COLOR := Color("#101d2a")
+const SHEET := Color("#203547")
 const INK := Color("#fff5dd")
-const MUTED := Color("#a7c5d2")
-const LINE := Color("#496680")
+const MUTED := Color("#b5cbd6")
+const LINE := Color("#385263")
 const YELLOW := Color("#ffc253")
 const DARK := Color("#172335")
 const ALARM := Color("#ff9a76")
 const STICK := Vector2(88,761)
 const RIGHT := Rect2(284,724,76,76)
 const GLYPHS := {
+	"maul":preload("res://assets/ui/maul.svg"),
+	"boost":preload("res://assets/ui/boost.svg"),
+	"lock":preload("res://assets/ui/lock.svg"),
+	"helmet":preload("res://assets/ui/helmet.svg"),
+	"light":preload("res://assets/ui/light.svg"),
+	"paw":preload("res://assets/ui/paw.svg"),
+	"shield":preload("res://assets/ui/shield.svg"),
+	"boots":preload("res://assets/ui/boots.svg"),
+
 	"magnet":preload("res://assets/ui/magnet.svg"),
 	"cash":preload("res://assets/ui/cash.svg"), "bag":preload("res://assets/ui/bag.svg"),
 	"energy":preload("res://assets/ui/energy.svg"), "press":preload("res://assets/ui/press.svg"),
@@ -58,6 +67,7 @@ var status_panel: Panel
 var status_label: Label
 var raid_arrow: TextureRect
 var raid_pips: Array[ColorRect] = []
+var boost_button: Button
 var stick_track: Panel
 var stick_thumb: Panel
 var control_spread := 0.0
@@ -66,6 +76,8 @@ var bottom: Control
 var thumbs: Dictionary = {}
 var movement := Vector2.ZERO
 var joystick_from := Vector2.ZERO
+var route := preload("res://scripts/route.gd").new()
+var dragged := false
 var move_finger := -2
 const STRIKE_BUFFER := .085
 var queued_wave := -1
@@ -151,6 +163,7 @@ func _fit() -> void:
 	var control_scale := 1.27 if wide else 1.0
 	stick_track.position = Vector2(41-control_spread,716)
 	stick_track.scale = Vector2.ONE*control_scale
+	boost_button.position.x = 202+control_spread
 	action_panel.position = RIGHT.position+Vector2(control_spread,0)
 	action_panel.scale = Vector2.ONE*control_scale
 	if is_instance_valid(overlay):
@@ -199,6 +212,10 @@ func _build_hud() -> void:
 	stick_track = _panel(bottom,Rect2(41,716,94,94),Color("#10233799"),Color("#fff4d882"),47)
 	stick_track.pivot_offset = Vector2(47,47)
 	stick_thumb = _panel(bottom,Rect2(STICK-Vector2(20,20),Vector2(40,40)),Color("#ffc253dd"),Color("#fff4d8cb"),20)
+	boost_button = _button(bottom,"",Rect2(202,731,62,62),_boost,true,13)
+	boost_button.name = "Propulsor"
+	boost_button.tooltip_text = "Propulsor · Mayús"
+	_icon(boost_button,GLYPHS["boost"],Rect2(14,14,34,34)).modulate = DARK
 	action_panel = _panel(bottom,RIGHT,YELLOW,Color("#fff4d8ca"),24)
 	action_panel.pivot_offset = RIGHT.size*.5
 	action_icon = _icon(action_panel,null,Rect2(19,19,38,38))
@@ -231,8 +248,8 @@ func _build_hud() -> void:
 	gate_pay = _button(gate_card,"Abrir zona",Rect2(16,84,322,46),_unlock_gate,true,17)
 
 func _meter(rect: Rect2, kind: String, width: float) -> Label:
-	var pill := _panel(top,rect,Color("#102337e8"),Color("#fff5dd4c"),12)
-	var icon := _icon(pill,GLYPHS[kind],Rect2(6,11,17,17))
+	var pill := _panel(top,rect,Color("#101d2af8"),LINE,9)
+	var icon := _icon(pill,GLYPHS[kind],Rect2(5,10,19,19))
 	icon.modulate = Color({"safe":"#69f7bf","bag":"#ffcb71","energy":"#ffdf55","press":"#8cdeff"}[kind])
 	return _label(pill,"",Rect2(26,0,width-27,40),12 if width<70 else 14,INK)
 
@@ -256,6 +273,14 @@ func _process(dt: float) -> void:
 	current_dir = world.ground_direction(current_dir)
 	if overlay_name == "" and pause_reasons==0:
 		var step := minf(dt,.05)
+		if not current_dir.is_zero_approx():
+			route.cancel()
+		elif not route.path.is_empty():
+			current_dir = route.steer(state,step)
+		if state.boost_left>0:
+			current_dir = state.burst_dir*minf(1.,state.boost_left/maxf(step,.001))
+		elif not current_dir.is_zero_approx():
+			state.heading = current_dir.normalized()
 		state.tick(step)
 		_flush_event()
 		var was_inside := state.indoors
@@ -297,6 +322,10 @@ func _process(dt: float) -> void:
 	mute_debounce = maxf(0,mute_debounce-dt)
 	if overlay_name=="":
 		world.update_yard(state,dt,-1 if state.indoors else state.nearest_site(),current_dir)
+		world.destination.visible = not route.path.is_empty()
+		if world.destination.visible:
+			var end := route.path[-1]
+			world.destination.position = Vector3(end.x,.144,end.y)+(Yard.Cabin.ORIGIN if state.indoors else Vector3.ZERO)
 	cash_visible = move_toward(cash_visible,float(state.cash),maxf(60.0,absf(state.cash-cash_visible)*5.5)*dt)
 	if state.reduced:
 		cash_visible = float(state.cash)
@@ -389,6 +418,10 @@ func _hud() -> void:
 	bag_gain.text = "+%d kg" % bag_gain_kg
 	bag_gain.modulate.a = 1.0 if state.reduced else minf(1,bag_gain_time/.22)
 	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else YELLOW)
+	boost_button.visible = state.boost>0 and state.phase=="day" and not state.indoors and state.energy>0
+	boost_button.disabled = state.boost_wait>0
+	boost_button.get_child(0).visible = not boost_button.disabled
+	boost_button.text = "%.1f s" % state.boost_wait if boost_button.disabled else ""
 	var context := _context()
 	var pulse := context=="press_pulse"
 	var dismantle := context=="dismantle"
@@ -408,6 +441,20 @@ func _hud() -> void:
 	action_panel.tooltip_text = "Pulso de prensa · 1 tubo del saco" if pulse else ""
 	var style := action_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	style.bg_color = (ALARM if state.can_strike() else Color("#bc8d76")) if context=="hit" else YELLOW
+	if context=="wreck":
+		var index := state.nearby_wreck()
+		var level: int = Yard.Wrecks.LEVEL[index]
+		var ready := state.maul>=level
+		action_panel.visible = true
+		action_icon.texture = GLYPHS["maul" if ready else "lock"]
+		action_icon.position = Vector2(21,10)
+		action_icon.size = Vector2(34,34)
+		deter_copy.visible = true
+		deter_copy.text = "Despejar" if ready else "Nivel %d" % level
+		style.bg_color = Color(Yard.Wrecks.COLORS[level]) if ready else ALARM
+		status_panel.show()
+		status_label.text = Yard.Wrecks.NAMES[level] if ready else "Necesitas maza N%d" % level
+		action_panel.tooltip_text = "Despejar · Espacio" if ready else "Compra la herramienta en Equipo"
 	if context=="magnet":
 		action_icon.position = Vector2(20,10)
 		action_icon.size = Vector2(36,36)
@@ -415,7 +462,9 @@ func _hud() -> void:
 		deter_copy.text = "Imán" if state.magnet_cooldown<=0 else ("Atrayendo" if state.magnet_time>0 else "%.1f s" % state.magnet_cooldown)
 		style.bg_color = Color("#67f1db") if state.magnet_time>0 else (Color("#859fb5") if state.magnet_cooldown>0 else YELLOW)
 		action_panel.tooltip_text = "Atraer piezas cercanas · Espacio"
-	stick_thumb.position = STICK-Vector2(20+control_spread,20)+movement*27
+	var center := joystick_from-bottom.position if move_finger!=-2 else STICK-Vector2(control_spread,0)
+	stick_track.position = center-Vector2(47,47)
+	stick_thumb.position = center-Vector2(20,20)+movement*27
 
 func _hud_gate() -> void:
 	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and state.at_gate()
@@ -557,7 +606,14 @@ func _context() -> String:
 		return "shop"
 	if state.near(Yard.STASH) or state.at_dispatch():
 		return "jobs"
+	if state.nearby_wreck()>=0:
+		return "wreck"
 	return "magnet" if state.kg()<state.capacity() else ""
+
+func _boost() -> void:
+	if overlay_name=="" and pause_reasons==0 and state.propel():
+		route.cancel()
+		_play("upgrade")
 
 func _input(e: InputEvent) -> void:
 	if pause_reasons!=0:
@@ -597,16 +653,17 @@ func _input(e: InputEvent) -> void:
 			_end_touch(-1,e.position)
 	elif e is InputEventMouseMotion and move_finger == -1:
 		_steer(e.position)
+	elif e is InputEventKey and e.keycode==KEY_SHIFT and e.pressed and not e.echo:
+		_boost()
 	elif e is InputEventKey and e.physical_keycode==KEY_SPACE and e.pressed and not e.echo:
 		_start_action()
 
 func _begin_touch(at: Vector2,finger: int) -> void:
-	var local := at-bottom.position
-	if Rect2(10-control_spread,700,160,130).has_point(local) and move_finger==-2:
-		move_finger = finger
-		joystick_from = at
+	if boost_button.visible and boost_button.get_global_rect().has_point(at):
+		_boost()
 		get_viewport().set_input_as_handled()
-	elif action_panel.get_global_rect().has_point(at) and action_panel.visible and action_finger==-2:
+		return
+	if action_panel.visible and action_panel.get_global_rect().has_point(at) and action_finger==-2:
 		action_finger = finger
 		var context := _context()
 		if context=="hit":
@@ -614,9 +671,32 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 		else:
 			modal_press = context
 		get_viewport().set_input_as_handled()
+	elif move_finger==-2:
+		for control in [top,bottom,gate_card]:
+			for child in control.get_children():
+				if child is Button and child.is_visible_in_tree() and child.get_global_rect().has_point(at):
+					return
+		route.cancel()
+		move_finger = finger
+		joystick_from = at
+		dragged = false
+		get_viewport().set_input_as_handled()
+
+func _walk_to(at: Vector2) -> void:
+	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
+	var origin: Vector3 = world.cam.project_ray_origin(pixel)
+	var direction: Vector3 = world.cam.project_ray_normal(pixel)
+	var hit: Variant = Plane(Vector3.UP,0).intersects_ray(origin,direction)
+	if hit is Vector3:
+		var point: Vector3 = hit
+		if state.indoors:
+			point -= Yard.Cabin.ORIGIN
+		route.plan(state,Vector2(point.x,point.z))
 
 func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 	if finger == move_finger:
+		if not canceled and not dragged and joystick_from.distance_to(at)<9.:
+			_walk_to(at)
 		move_finger = -2
 		movement = Vector2.ZERO
 		get_viewport().set_input_as_handled()
@@ -631,11 +711,21 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 			_start_action()
 
 func _steer(at: Vector2) -> void:
+	if not dragged and at.distance_to(joystick_from)<8.:
+		return
+	dragged = true
 	var direction := (at-joystick_from)/39.0
 	movement = Vector2.ZERO if direction.length()<.10 else direction.limit_length(1.0)
 
 func _start_action() -> void:
 	match _context():
+		"wreck":
+			route.cancel()
+			if state.dismantle_wreck():
+				_flush_event()
+			else:
+				receipt_text = "Tienda · Equipo"
+				receipt_time = 1.6
 		"magnet": state.pulse_magnet()
 		"crane":
 			if state.crane:
@@ -677,6 +767,10 @@ func _event() -> void:
 	world.event(state)
 	_save()
 	match state.state_event:
+		"cleared":
+			receipt_text = "Paso abierto"
+			receipt_time = 1.35
+			_play("heavy_pick")
 		"picked":
 			if recipe_part>=0 and state.event_part==recipe_part and state.bag[recipe_part]+state.warehouse[recipe_part]>=recipe_need:
 				recipe_part = -1
@@ -781,6 +875,7 @@ func _notification(what: int) -> void:
 			_save()
 
 func _clear_touch() -> void:
+	route.cancel()
 	queued_wave = -1
 	move_finger = -2
 	action_finger = -2
@@ -795,13 +890,16 @@ func _sheet(name_: String,title: String,kicker: String) -> Control:
 	add_child(overlay)
 	var shade := ColorRect.new()
 	shade.name = "Shade"
-	shade.color = Color("#121f1bcc")
+	shade.color = Color("#08111ecf")
 	overlay.add_child(shade)
 	var card := Control.new()
 	card.name = "Card"
 	overlay.add_child(card)
 	_panel(card,Rect2(14,101,362,706),COLOR,LINE,13).name = "ModalPanel"
-	_label(card,title,Rect2(30,119,270,43),29).name = "ModalTitle"
+	var symbol: String = {"shop":"shop","jobs":"jobs","guide":"options","chart":"chart","vault":"safe","machine":"press","vending":"drink","moor":"crane","crane_return":"crane","how":"chart"}.get(name_,"repair")
+	_panel(card,Rect2(29,120,40,40),Color("#354134"),Color("#7e7042"),10)
+	_icon(card,GLYPHS[symbol],Rect2(37,128,24,24)).modulate = YELLOW
+	_label(card,title,Rect2(79,119,220,43),26).name = "ModalTitle"
 	_label(card,kicker,Rect2(31,164,270,32),14,MUTED,false).name = "ModalKicker"
 	var close := _button(card,"×",Rect2(309,113,51,51),_close,false,29)
 	close.name = "CloseModal"
@@ -830,8 +928,9 @@ func _fit_modal_header(card: Control) -> void:
 	var available := close.position.x-41.0
 	for key: String in ["ModalTitle","ModalKicker"]:
 		var title := card.get_node(key) as Label
+		available = close.position.x-title.position.x-9
 		title.size.x = available
-		var point := 29 if key=="ModalTitle" else 14
+		var point := 26 if key=="ModalTitle" else 14
 		var font := title.get_theme_font("font")
 		while point>12 and font.get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,point).x>available:
 			point -= 1
@@ -876,7 +975,10 @@ func shop(starter_boots_paid := false) -> void:
 		tab_labels.append("Obras")
 	var tab_w := 325.0/tabs.size()
 	for i in range(tabs.size()):
-		_button(sheet,tab_labels[i],Rect2(29+i*tab_w,198,tab_w-4,38),_shop_page.bind(tabs[i]),shop_tab==tabs[i],14)
+		var active: bool = shop_tab==tabs[i]
+		var tab := _button(sheet,tab_labels[i],Rect2(29+i*tab_w,198,tab_w-4,38),_shop_page.bind(tabs[i]),active,13 if tabs.size()==6 else 14)
+		if active:
+			_panel(tab,Rect2(9,33,tab_w-22,2),DARK,DARK,1)
 	match shop_tab:
 		"security":
 			_shop_row(sheet,0,"lights","Foco de entrada","Advierte antes y alumbra la prensa.")
@@ -897,6 +999,8 @@ func shop(starter_boots_paid := false) -> void:
 			if state.has_raid_till() and state.trap:
 				_trap_placement_row(sheet)
 		"plant":
+			_shop_row(sheet,1,"pack","Saco de %d kg" % Yard.PACKS[mini(3,state.pack+1)],"Transporta más por viaje.")
+			_shop_row(sheet,2,"efficiency","Correas eficientes","Usa menos energía con las mismas piezas.")
 			_shop_row(sheet,0,"belt","Cinta de la prensa","Procesa más rápido y mejora el valor.")
 		"yard":
 			_shop_row(sheet,0,"dog","Perro del patio","Te acompaña y avisa antes de cada intruso.")
@@ -910,10 +1014,15 @@ func shop(starter_boots_paid := false) -> void:
 			for i in range(Project.IDS.size()):
 				_project_row(sheet,i,Project.IDS[i])
 		_:
-			_shop_row(sheet,0,"tool",Yard.TOOLS[mini(3,state.tool+1)],"%d piezas por pasada  ·  +%d kg de carga" % [mini(4,state.tool+2),Yard.TOOL_LOAD[mini(3,state.tool+1)]])
-			_shop_row(sheet,1,"pack","Saco de %d kg" % Yard.PACKS[mini(3,state.pack+1)],"Transporta más por viaje.")
-			_shop_row(sheet,2,"boots","Botas de taller","Aumentan tu velocidad.")
-			_shop_row(sheet,3,"efficiency","Correas eficientes","Usa menos energía con las mismas piezas.")
+			var m := mini(3,state.tool+1)
+			var h := mini(3,state.maul+1)
+			var b := mini(3,state.boots+1)
+			var d := mini(3,state.boost+1)
+			_shop_row(sheet,0,"tool",Yard.TOOLS[m],"Radio %.1f m  ·  %d s de recarga  ·  +%d kg" % [Yard.TOOL_REACH[m]+2.15,6-m,Yard.TOOL_LOAD[m]])
+			_shop_row(sheet,1,"maul","Maza N%d" % h,["","Rompe palés y despeja vías.","Rompe palés y rejas oxidadas.","Rompe palés, rejas y bloques de motor."][h])
+			_shop_row(sheet,2,"boots","Botas N%d" % b,"Velocidad sin carga  ·  %.2f m/s" % (5.47+.68*(b-1)))
+			_shop_row(sheet,3,"boost","Propulsor N%d" % d,"Impulso de %.1f m  ·  %d s de recarga" % [(.2+.05*d)*(10+2*d),6-d])
+			_tool_progress(sheet)
 
 func _trap_placement_row(sheet: Control) -> void:
 	var vault: int = state.trap_plates(false)
@@ -979,12 +1088,37 @@ func _shop_page(tab: String) -> void:
 	shop_tab = tab
 	shop()
 
+func _tool_progress(sheet: Control) -> void:
+	_label(sheet,"Atajos abiertos",Rect2(31,684,200,23),14)
+	var total := 0
+	for i in Yard.Wrecks.CENTERS.size():
+		total += int(not state.blocked(i))
+	_label(sheet,"%d / %d" % [total,Yard.Wrecks.CENTERS.size()],Rect2(267,684,90,23),14,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	for level in range(1,4):
+		var x := 29+(level-1)*112
+		var tint := Color(Yard.Wrecks.COLORS[level])
+		var panel := _panel(sheet,Rect2(x,712,108,49),SHEET,tint if state.maul>=level else LINE,8)
+		_label(panel,"N%d  %s" % [level,"✓" if state.maul>=level else ""],Rect2(8,3,95,20),13,tint)
+		_label(panel,["","Palés","Rejas","Motores"][level],Rect2(8,23,95,20),13)
+	_label(sheet,"Cada nivel abre también los pasos anteriores.",Rect2(30,766,330,25),13,MUTED,false)
+
 func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> void:
 	var y := 251+i*107
 	_panel(sheet,Rect2(28,y,334,100),SHEET,LINE,9)
-	_label(sheet,copy,Rect2(39,y+6,309,27),18)
-	if id=="tool" and state.tool==0:
-		_icon(sheet,preload("res://assets/ui/prybar.svg"),Rect2(326,y+6,23,23)).name = "PrybarShopHint"
+	var ranks := {"tool":state.tool,"maul":state.maul,"boost":state.boost,"boots":state.boots}
+	var level := mini(3,int(ranks.get(id,0))+1)
+	var symbol: String = {"tool":"magnet","maul":"maul","boost":"boost","pack":"bag","boots":"boots","efficiency":"energy","worker":"helmet","dog":"paw","lights":"light","belt":"press","vending":"drink","alarm":"options","fence":"shield","fortified":"safe"}.get(id,"deter")
+	var tint := Color(Yard.Wrecks.COLORS[level]) if id in ranks else Color("#81e2d4")
+	var mark := _icon(sheet,GLYPHS[symbol],Rect2(39,y+7,22,22))
+	mark.modulate = Color.WHITE if id=="boots" else tint
+	if id in ranks:
+		if id=="tool" and state.tool==0:
+			mark.name = "PrybarShopHint"
+		for slot in 3:
+			var filled: bool = slot<ranks[id]
+			var edge := tint if slot<=ranks[id] else LINE
+			_panel(sheet,Rect2(299+slot*17,y+14,13,7),edge if filled else COLOR,edge,2)
+	_label(sheet,copy,Rect2(69,y+5,235,27),16)
 	_label(sheet,desc,Rect2(40,y+31,309,23),13,MUTED,false)
 	var saving_label: Label
 	var floor_label: Label
@@ -1448,7 +1582,18 @@ func starter_help() -> void:
 	_label(sheet,"01   Pasa sobre la chatarra",Rect2(31,225,323,31),18)
 	_label(sheet,"02   Pisa la placa y espera al cobro",Rect2(31,281,323,31),18)
 	_label(sheet,"03   Las primeras botas cuestan $500",Rect2(31,337,323,31),16)
-	_label(sheet,"Sin energía, descansa en la cama del cobertizo.",Rect2(31,418,323,31),14,MUTED)
+	_label(sheet,"Sin energía, descansa en la cama del cobertizo.",Rect2(31,390,323,31),13,MUTED)
+	var controls := [
+		["chart","Desplazamiento","Toca el suelo o arrastra desde donde quieras."],
+		["magnet","Imán · Espacio","Atrae piezas cercanas que quepan en el saco."],
+		["maul","Maza · Espacio junto a un bloqueo","Abre atajos permanentes en las zonas nuevas."],
+		["boost","Propulsor · Mayús","Avanza de golpe. Combínalo con el imán."]
+	]
+	for i in controls.size():
+		var y := 444+81*i
+		_icon(sheet,GLYPHS[controls[i][0]],Rect2(33,y,21,21)).modulate = YELLOW
+		_label(sheet,controls[i][1],Rect2(62,y,285,22),15)
+		_label(sheet,controls[i][2],Rect2(33,y+25,321,25),13,MUTED,false)
 
 func _graphics() -> void:
 	state.fast_render = not state.fast_render
@@ -1494,6 +1639,8 @@ func _look(bg: Color,stroke: Color,r: int) -> StyleBoxFlat:
 	s.border_color = stroke
 	s.set_corner_radius_all(r)
 	s.set_border_width_all(1)
+	if bg==YELLOW or bg==SHEET:
+		s.border_width_bottom = 3
 	return s
 
 func _panel(parent: Control,rect: Rect2,bg: Color,stroke: Color,r: int) -> Panel:

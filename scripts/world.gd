@@ -183,6 +183,14 @@ func setup(yard: Yard) -> void:
 	cam.current = true
 	_build(yard)
 	yard.field.build(yard)
+	stage.add_child(destination)
+	_torus(destination,Vector3.ZERO,.21,.26,"#fbd16b")
+	destination.get_child(0).material_override = _mat("#ffe177",true)
+	destination.hide()
+	for i in Yard.Wrecks.CENTERS.size():
+		var wreck := Yard.Wrecks.build(self,i)
+		wreck.visible = yard.blocked(i)
+		wrecks.append(wreck)
 	for port in [Yard.Port.MAIN,Yard.Port.RELAY,Yard.Port.CRANE]:
 		var indicator := _cyl(stage,_intake(port)+Vector3(0,.075,.08),.076,.065,"#6c8271",12)
 		indicator.name = "IntakeStatus%d" % port
@@ -248,7 +256,7 @@ func setup(yard: Yard) -> void:
 	aim.hide()
 	prybar_hint = Sprite3D.new()
 	prybar_hint.name = "PrybarPileHint"
-	prybar_hint.texture = preload("res://assets/ui/prybar.svg")
+	prybar_hint.texture = preload("res://assets/ui/magnet.svg")
 	prybar_hint.pixel_size = .024
 	prybar_hint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	stage.add_child(prybar_hint)
@@ -1138,6 +1146,9 @@ func _boulder(at: Vector3,factor: float,hex: String) -> void:
 	b.scale = Vector3(factor*1.8,factor*.8,factor)
 
 var flux: Node3D
+var jets: Array[MeshInstance3D] = []
+var destination := Node3D.new()
+var wrecks: Array[Node3D] = []
 var eyes: Array[MeshInstance3D] = []
 var look_ahead := Vector2.ZERO
 var gesture := 0.0
@@ -1179,6 +1190,11 @@ func _salvager() -> void:
 	_box(torso,Vector3(0,.14,-.33),Vector3(.39,.34,.115),shell)
 	for i in range(3):
 		_box(torso,Vector3(0,.05+i*.076,-.396),Vector3(.25,.033,.02),dark).material_override = _mat("#8cfff6",true)
+	for side in [-1,1]:
+		var jet := _cyl(torso,Vector3(.14*side,.15,-.72),.076,.64,dark,8)
+		jet.rotation.x = PI*.5
+		jet.material_override = _mat("#6dfffc",true)
+		jets.append(jet)
 	visor_light = OmniLight3D.new()
 	visor_light.light_color = Color("#84e5ff")
 	visor_light.omni_range = 2.45
@@ -1277,6 +1293,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		for i in 2:
 			var radius := .38+(yard.pickup_radius()-.38)*fmod(yard.magnet_time*1.72+i*.5,1.0)
 			flux.get_child(i).scale = Vector3(radius,1.,radius)
+	for jet in jets:
+		jet.visible = yard.boost_left>0 and not yard.reduced
 	visor_light.visible = yard.phase=="night" or yard.magnet_time>0
 	for eye in eyes:
 		eye.scale.y = .12 if not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105 else 1.0
@@ -1670,6 +1688,31 @@ func _sell_batch(port: int,yard: Yard) -> void:
 
 func event(yard: Yard) -> void:
 	match yard.state_event:
+		"cleared":
+			var wreck := wrecks[yard.event_part]
+			if yard.reduced:
+				wreck.hide()
+			else:
+				var target := wreck.position-worker.position
+				worker.rotation.y = atan2(target.x,target.z)
+				var mallet := Node3D.new()
+				worker.add_child(mallet)
+				mallet.position = Vector3(.25,.95,.18)
+				_box(mallet,Vector3(0,.52,0),Vector3(.085,1.04,.085),IRON)
+				_box(mallet,Vector3(0,1.02,0),Vector3(.51,.32,.34),IRON)
+				for side in [-1,1]:
+					_box(mallet,Vector3(side*.27,1.02,0),Vector3(.08,.35,.37),Yard.Wrecks.COLORS[yard.maul])
+				mallet.rotation.x = -.52
+				var impact := mallet.create_tween()
+				impact.tween_property(mallet,"rotation:x",1.92,.17).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				impact.tween_callback(_chips.bind(wreck.position+Vector3.UP*.64,9,true))
+				impact.tween_property(mallet,"scale",Vector3.ZERO,.14)
+				impact.tween_callback(mallet.queue_free)
+				var fall := wreck.create_tween()
+				fall.tween_interval(.17)
+				fall.tween_property(wreck,"rotation:x",-.17,.09)
+				fall.tween_property(wreck,"scale",Vector3(.96,.01,.95),.19).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				fall.tween_callback(wreck.hide)
 		"picked":
 			_take_scrap(yard)
 			_gesture("pickup",yard)

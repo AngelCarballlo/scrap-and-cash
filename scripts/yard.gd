@@ -45,7 +45,7 @@ const WORKSHOP_REWARD := 75
 const JIG_PRICE := 75
 const JIG_PARTS := {0:3,1:2}
 const AREAS := ["Entrada","Taller","Muelle","Dársena"]
-const TOOLS := ["Manos","Palanca","Cizalla","Pinza hidráulica"]
+const TOOLS := ["Imán básico","Imán N1","Imán N2","Imán N3"]
 const PACKS := [8,13,21,30]
 const TOOL_REACH := [.62,.94,1.26,1.58]
 const TOOL_LOAD := [0,2,4,8]
@@ -70,7 +70,7 @@ const JOBS := [
 ]
 const COST_TOOL := [0,86,365,1450]
 const COST_PACK := [0,140,450,1250]
-const COST_BOOTS := [0,INTRO_GOAL,950]
+const COST_BOOTS := [0,INTRO_GOAL,950,1750]
 const COST_BELT := [0,170,600]
 const COST_ZONE := [0,215,1450,7600]
 const COST_EFFICIENCY := [0,160,540]
@@ -83,6 +83,28 @@ const SECOND_FOCUS := [WORKER_SUPPORT,WORKER_KIT,WORKER_ORDER]
 # One freight trip serves the track-accessible pile for each heavy project part.
 const FREIGHT_SITE := {7:13,8:14,9:18,10:19}
 const FREIGHT_ALT_SITE := {9:21}
+const Wrecks := preload("res://scripts/wrecks.gd")
+var cleared := 0
+
+func blocked(i: int) -> bool:
+	return not (cleared & (1<<i))
+
+func nearby_wreck() -> int:
+	if indoors or phase!="day":
+		return -1
+	for i in Wrecks.CENTERS.size():
+		if blocked(i) and area_at(Wrecks.CENTERS[i])<=zone and Wrecks.bounds(i).grow(1.04).has_point(position):
+			return i
+	return -1
+
+func dismantle_wreck() -> bool:
+	var i := nearby_wreck()
+	if i<0 or energy<=0 or maul<Wrecks.LEVEL[i]:
+		return false
+	cleared |= 1<<i
+	_emit("cleared",Wrecks.LEVEL[i],i)
+	return true
+
 var field := preload("res://scripts/scatter.gd").new()
 var magnet_time := 0.0
 var magnet_cooldown := 0.0
@@ -94,8 +116,8 @@ func pickup_radius() -> float:
 func pulse_magnet() -> bool:
 	if indoors or phase!="day" or energy<=0 or kg()>=capacity() or magnet_cooldown>0:
 		return false
-	magnet_time = 1.15
-	magnet_cooldown = 6.0
+	magnet_time = 1.15+.15*tool
+	magnet_cooldown = 6.0-tool
 	magnet_interval = 0.0
 	return true
 
@@ -121,6 +143,24 @@ var zone := 0
 var tool := 0
 var pack := 0
 var boots := 0
+var maul := 0
+var boost := 0
+var boost_left := 0.0
+var boost_wait := 0.0
+var heading := Vector2.UP
+var burst_dir := Vector2.UP
+
+func propel() -> bool:
+	if boost==0 or indoors or energy<=0 or phase!="day" or boost_wait>0:
+		return false
+	burst_dir = heading.normalized()
+	boost_left = .20+.05*boost
+	boost_wait = 6.-boost
+	return true
+
+func movement_speed() -> float:
+	return 10.+2.*boost if boost_left>0 else speed()
+
 var belt := 0
 var lights := false
 var fence := false
@@ -155,6 +195,7 @@ func enter_cabin() -> void:
 	position = REST
 	room_position = Cabin.ENTRY
 	magnet_time = 0
+	boost_left = 0
 	reset_work()
 
 func leave_cabin() -> void:
@@ -248,7 +289,7 @@ func capacity() -> int:
 func storage_capacity() -> int:
 	return 34 + 14*pack
 func speed() -> float:
-	return 4.25 + (1.22 if boots>0 else 0.0) + (.68 if boots>1 else 0.0) - .35*float(kg())/capacity()
+	return 4.25 + (1.22 if boots>0 else 0.0) + .68*maxi(0,boots-1) - .35*float(kg())/capacity()
 func throughput(at_integrity := -1) -> float:
 	var condition := integrity if at_integrity<0 else at_integrity
 	return (3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)) * (.44 + .56*condition/100.0)
@@ -523,6 +564,16 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 	var next := origin
 	next[axis] += step
 	var cross := 1-axis
+	for i in Wrecks.CENTERS.size():
+		if not blocked(i):
+			continue
+		var wall := Wrecks.bounds(i).grow(.18)
+		if origin[cross]<=wall.position[cross] or origin[cross]>=wall.end[cross]:
+			continue
+		if step>0 and origin[axis]<=wall.position[axis]:
+			next[axis] = minf(next[axis],wall.position[axis])
+		elif step<0 and origin[axis]>=wall.end[axis]:
+			next[axis] = maxf(next[axis],wall.end[axis])
 	for i in range(solids.size()):
 		var gate := solid_unlocks[i]
 		var solid := solids[i]
@@ -540,7 +591,7 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 func walk(direction: Vector2,dt: float) -> void:
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0 or direction.is_zero_approx():
 		return
-	var travel := direction.limit_length() * speed() * minf(dt,.25)
+	var travel := direction.limit_length() * movement_speed() * minf(dt,.25)
 	# Sweep each axis in short steps so diagonals slide without cutting across corners.
 	var steps := maxi(1,ceili(travel.length()/.20))
 	var step := travel/float(steps)
@@ -682,6 +733,8 @@ func start_crane() -> bool:
 
 func tick(dt: float) -> void:
 	if dt>0 and is_finite(dt):
+		boost_left = maxf(0,boost_left-dt) if phase=="day" else 0.0
+		boost_wait = maxf(0,boost_wait-dt)
 		magnet_time = maxf(0,magnet_time-dt) if phase=="day" else 0.0
 		magnet_interval = maxf(0,magnet_interval-dt)
 		magnet_cooldown = maxf(0,magnet_cooldown-dt)
@@ -1179,7 +1232,9 @@ func price(command: String) -> int:
 	match command:
 		"tool": return COST_TOOL[tool+1] if tool < 3 else -1
 		"pack": return COST_PACK[pack+1] if pack < 3 else -1
-		"boots": return COST_BOOTS[boots+1] if boots < 2 else -1
+		"boots": return COST_BOOTS[boots+1] if boots < 3 else -1
+		"maul": return [125,440,1200][maul] if maul<3 else -1
+		"boost": return [190,620,1350][boost] if boost<3 else -1
 		"belt": return COST_BELT[belt+1] if belt < 2 else -1
 		"zone": return COST_ZONE[zone+1] if zone < 3 else -1
 		"lights": return -1 if lights else 120
@@ -1245,6 +1300,8 @@ func buy(command: String) -> bool:
 		return false
 	cash -= price(command)
 	match command:
+		"maul": maul += 1
+		"boost": boost += 1
 		"tool": tool += 1
 		"pack": pack += 1
 		"boots":
@@ -1501,6 +1558,7 @@ func snapshot() -> Dictionary:
 	for i in field.points.size():
 		field.sync(i,stock[i])
 	return {
+		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"magnet_cooldown":magnet_cooldown,"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
 		"version":VERSION,"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
@@ -1568,7 +1626,7 @@ func restore(data: Dictionary) -> bool:
 			return false
 	if data["integrity"] < 35 or data["integrity"] > 100 or data["day"] < 1:
 		return false
-	if data["zone"] > 3 or data["tool"] > 3 or data["pack"] > 3 or data["boots"] > 2 or data["belt"] > 2:
+	if data["zone"] > 3 or data["tool"] > 3 or data["pack"] > 3 or data["boots"] > 3 or data["belt"] > 2:
 		return false
 	if data["night"] < 0 or data["night"] > 8.2 or data["process_left"] < 0 or data["elapsed"] < 0:
 		return false
@@ -1722,6 +1780,10 @@ func restore(data: Dictionary) -> bool:
 	tool = int(data["tool"])
 	pack = int(data["pack"])
 	boots = int(data["boots"])
+	maul = int(data.maul) if _int(data.get("maul"),0,3) else 0
+	boost = int(data.boost) if _int(data.get("boost"),0,3) else 0
+	boost_wait = clampf(data.boost_wait,0,5) if _finite(data.get("boost_wait")) else 0.
+	boost_left = 0.
 	belt = int(data["belt"])
 	lights = data["lights"]
 	fence = data["fence"]
@@ -1762,6 +1824,7 @@ func restore(data: Dictionary) -> bool:
 	fast_render = data.get("fast_render",false)
 	muted = data["muted"]
 	music_muted = data.get("music_muted",false)
+	cleared = int(data.cleared) if _int(data.get("cleared"),0,(1<<Wrecks.CENTERS.size())-1) else 0
 	var room: Variant = data.get("cabin",[])
 	indoors = false
 	if phase=="day" and room is Array and room.size()==2 and _finite(room[0]) and _finite(room[1]):

@@ -120,8 +120,19 @@ func go(y, at: Vector2) -> void:
 		if difference.length() <= (.28 if at in [y.SCALE,y.SERVICE,y.REST] else .84):
 			return
 		var dt: float = minf(.12,difference.length()/y.speed())
+		var before: Vector2 = y.position
 		y.walk(difference.normalized(),dt)
 		y.tick(dt)
+		if y.position.distance_squared_to(before)<.00001:
+			# The economy route does not buy a maul. Walk the public detour.
+			var route := preload("res://scripts/route.gd").new()
+			route.plan(y,at)
+			for step in 500:
+				if route.path.is_empty():
+					break
+				y.walk(route.steer(y,.05),.05)
+				y.tick(.05)
+			return
 
 func work_once(y, i: int) -> void:
 	for tick in range(36):

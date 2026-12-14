@@ -42,8 +42,16 @@ func build(yard) -> void:
 					clearance = distance
 				if clearance>.55:
 					break
+			# Preserve the seeded stream for existing saves. Move only obstructed slots.
+			var visible := best
+			for obstacle in yard.Wrecks.CENTERS.size():
+				var wall: Rect2 = yard.Wrecks.bounds(obstacle).grow(.35)
+				if wall.has_point(best):
+					visible.y = wall.end.y if best.y>=wall.get_center().y else wall.position.y
+					if not clear_of_props(visible,yard):
+						visible.y = wall.end.y if visible.y==wall.position.y else wall.position.y
 			occupied.append(best)
-			slots.append(best)
+			slots.append(visible)
 		points.append(slots)
 		var all := (1<<slots.size())-1
 		masks.append(int(saved_masks[i]) if i<saved_masks.size() and yard._int(saved_masks[i],0,all) else all)
