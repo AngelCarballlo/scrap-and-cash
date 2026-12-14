@@ -1,5 +1,16 @@
 extends "res://tests/dawn_salvage_touch.gd"
 
+# Keep supply identical across investment strategies. Random layout, persistence
+# and individual pickups are covered by scatter.gd and magnet_touch.gd.
+class TradeRoute extends "res://scripts/scatter.gd":
+	func build(yard) -> void:
+		super.build(yard)
+		for i in points.size():
+			var slots := points[i]
+			for j in slots.size():
+				slots[j] = yard.sites[i].at
+			points[i] = slots
+
 func invest_in_jig() -> bool:
 	return OS.get_cmdline_user_args().has("invest")
 
@@ -8,6 +19,7 @@ func exercise() -> void:
 	root.size=Vector2i(320,568)
 	game=(load("res://main.tscn") as PackedScene).instantiate()
 	game.save_path="user://two-shift-tradeoff.json"
+	game.state.field = TradeRoute.new()
 	root.add_child(game)
 	await frames(4)
 	game.world.viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
@@ -77,6 +89,9 @@ func night_and_report(label: String) -> void:
 	await go(Vector2(-.9,8.35))
 	await go(Vector2(1.0,8.7))
 	await go(Yard.REST)
+	check(y.indoors,"Crossing the threshold enters the cabin")
+	await walk_room(Vector2.UP,15)
+	await walk_room(Vector2.LEFT,12)
 	await frames(24)
 	check(y.phase=="night","Actual bed closes "+label)
 	await wait_for_dawn()
@@ -84,3 +99,14 @@ func night_and_report(label: String) -> void:
 
 func after_two_shifts() -> void:
 	pass
+
+func walk_room(direction: Vector2, steps: int) -> void:
+	var thumb: Vector2 = game.stick_track.get_global_rect().get_center()
+	touch(thumb,4,true)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 4
+	drag.position = thumb+direction*48
+	root.push_input(drag,true)
+	await frames(steps)
+	touch(thumb,4,false)
+	await frames(2)
