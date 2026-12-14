@@ -91,6 +91,20 @@ func exercise() -> void:
 	game.state.watch.advance(game.state,10.0)
 	game.state.night_clock=10.0
 	await capture("14-enemigos")
+	game.state.phase="day"
+	game.state.zone=1
+	game.state.position=game.state.CAR_HOME+Vector2(1.7,0)
+	game.state.cash=2000
+	game.state.energy=100
+	await capture("17-furgoneta-rota")
+	game.car_menu()
+	await capture("18-reparar-furgoneta")
+	game._repair_car()
+	game.state.board_car()
+	await capture("19-conduccion")
+	game.state.exit_car()
+	game.state.position=Vector2(0,3.04)
+	await capture("20-transicion-zona")
 	game.queue_free()
 	await settle(2)
 	quit()

@@ -50,6 +50,10 @@ var drum: Node3D
 var ready_light: Node3D
 var alarm_light: Node3D
 var gate_zones: Array[Node3D] = []
+var drive_van: Node3D
+var van_body: MeshInstance3D
+var van_broken: Node3D
+var van_lights: Node3D
 var dispatch_siding: Node3D
 var mooring: Node3D
 var moored_barge: Node3D
@@ -437,7 +441,7 @@ func _landmarks() -> void:
 	var start := stage.get_child_count()
 	_shed(Vector3(5.15,0,9.23),Vector3(1.9,1.44,2.25),SAGE)
 	_register_stage("shop",start)
-	_van(Vector3(-8.9,0,7.15))
+	_van(Vector3(Yard.CAR_HOME.x,0,Yard.CAR_HOME.y),true)
 	_van(Vector3(9.28,0,3.98))
 	for x: float in [-12.1,10.25]:
 		for i in range(3):
@@ -487,16 +491,17 @@ func _barrel(at: Vector3,orange: bool) -> void:
 	for y: float in [.12,.42,.60]:
 		_cyl(stage,at+Vector3(0,y,0),.238,.044,IRON,12)
 
-func _van(at: Vector3) -> void:
+func _van(at: Vector3,usable := false) -> void:
 	var van := Node3D.new()
 	stage.add_child(van)
 	van.position = at
 	van.rotation.y = -.28 if at.x<0 else .44
 	# Two small body sections follow the van angle without an oversized invisible corner.
-	for z: float in [-.63,.63]:
-		var middle := Basis(Vector3.UP,van.rotation.y)*Vector3(0,0,z)
-		_solid(at+middle,Vector3(1.32,0,1.31))
-	_box(van,Vector3(0,.48,0),Vector3(1.37,.64,2.7),OYSTER)
+	if not usable:
+		for z: float in [-.63,.63]:
+			var middle := Basis(Vector3.UP,van.rotation.y)*Vector3(0,0,z)
+			_solid(at+middle,Vector3(1.32,0,1.31))
+	var body := _box(van,Vector3(0,.48,0),Vector3(1.37,.64,2.7),OYSTER)
 	_box(van,Vector3(0,.96,-.42),Vector3(1.37,.64,1.8),"#747e68")
 	_box(van,Vector3(0,1.28,-.38),Vector3(1.44,.09,1.94),OYSTER)
 	_box(van,Vector3(0,1.01,.50),Vector3(1.14,.36,.045),"#303e3a")
@@ -505,6 +510,20 @@ func _van(at: Vector3) -> void:
 		for z: float in [-.91,.89]:
 			_cyl(van,Vector3(side*.72,.28,z),.28,.19,"#242b2b").rotation_degrees.z = 90
 		_box(van,Vector3(side*.69,.92,-.10),Vector3(.04,.31,.52),"#303e3a")
+
+	if usable:
+		drive_van = van
+		van_body = body
+		van_broken = Node3D.new()
+		van.add_child(van_broken)
+		for i in 5:
+			_box(van_broken,Vector3((i-2)*.23,.56,1.35),Vector3(.17,.18,.045),"#8c5038")
+		_box(van_broken,Vector3(.12,1.03,.53),Vector3(.07,.34,.025),"#b9ad91").rotation.z = .53
+		van_lights = Node3D.new()
+		van.add_child(van_lights)
+		for side in [-1,1]:
+			_box(van_lights,Vector3(side*.48,.59,1.38),Vector3(.25,.16,.055),"#fff0b0").material_override = _mat("#fff0b0",true)
+		_register_meshes("car",van)
 
 func _container(at: Vector3,length: float,col: String) -> void:
 	_solid(at,Vector3(1.38,0,length))
@@ -1178,9 +1197,15 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
 	var sleeping := yard.phase=="night"
 	var dreaming := sleeping and night_view.story>=0 and night_view.story<4.
-	worker.visible = not sleeping or dreaming
+	worker.visible = (not sleeping or dreaming) and not yard.driving
 	worker.rotation.x = 0.
-	boot_shadow.visible = not sleeping
+	boot_shadow.visible = not sleeping and not yard.driving
+	if is_instance_valid(drive_van):
+		drive_van.position = Vector3(yard.car_position.x,0,yard.car_position.y)
+		drive_van.rotation.y = yard.car_heading
+		van_broken.visible = not yard.car_repaired
+		van_lights.visible = yard.car_repaired
+		van_body.material_override = _mat("#7eaaa0" if yard.car_repaired else "#8a7563")
 	if not sleeping and night_view.previous_night:
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 		snap_camera_next = true

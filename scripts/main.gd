@@ -448,13 +448,17 @@ func _hud() -> void:
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
 	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
-	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0)
+	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0 or state.near_car() or state.driving)
 	if shift_notice_time>0:
 		status_label.text = shift_notice
 	elif state.mass_pending>0:
 		status_label.text = "%d kg  →  $%s  ·  %d s" % [state.mass_pending,_num(state.money_pending),maxi(1,ceili(state.process_left))]
 	elif crane_hold:
 		status_label.text = "Venta: sal y vuelve"
+	elif state.driving:
+		status_label.text = "Toca la furgoneta para bajar"
+	elif state.near_car():
+		status_label.text = "Toca para subir" if state.car_repaired else "Reparar furgoneta · $%d" % Yard.CAR_REPAIR_COST
 	elif state.nearby_panel()>=0:
 		status_label.text = "Reparar valla · $%d" % state.fence_repair_cost(state.nearby_panel())
 	elif barge_full:
@@ -476,14 +480,14 @@ func _hud() -> void:
 	bag_gain.position = world.position+pickup_at*world.size/Vector2(world.viewport.size)+Vector2(-46,-32-18*(1.0-bag_gain_time/.82))
 	bag_gain.modulate.a = 1.0 if state.reduced else minf(1,bag_gain_time/.22)
 	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else Color("#fff0cf"))
-	boost_button.visible = state.boost>0 and state.phase=="day" and not state.indoors and state.energy>0
+	boost_button.visible = not state.driving and state.boost>0 and state.phase=="day" and not state.indoors and state.energy>0
 	boost_button.disabled = state.boost_wait>0
 	boost_button.get_child(0).visible = not boost_button.disabled
 	boost_button.text = "%.1f s" % state.boost_wait if boost_button.disabled else ""
 	world.set_interaction_highlights(_available_objects())
 
 func _hud_gate() -> void:
-	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and state.at_gate()
+	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
 	if not gate_card.visible:
 		return
 	var edge: Vector2 = world.cam.unproject_position(Vector3(0,.5,state.gate_z()))
@@ -601,6 +605,11 @@ func _available_objects() -> Array[String]:
 	var result: Array[String] = []
 	if state.indoors or state.phase!="day" or overlay_name!="" or pause_reasons!=0:
 		return result
+	if state.driving:
+		result.append("car")
+		return result
+	if state.near_car():
+		result.append("car")
 	if state.nearby_panel()>=0:
 		result.append("mend")
 	if state.near_vending():
@@ -788,6 +797,19 @@ func _start_action(target := "") -> void:
 		"moor": moor_menu()
 		"drink": vending_menu()
 		"safe": vault_menu()
+		"car":
+			route.cancel()
+			if state.driving:
+				if state.exit_car():
+					_flush_event()
+				else:
+					receipt_text = "Busca espacio para bajar"
+					receipt_time = 1.5
+			elif state.car_repaired:
+				if state.board_car():
+					_flush_event()
+			else:
+				car_menu()
 		"shop": shop()
 		"dispatch": jobs()
 		"mend": _mend(state.nearby_panel())
@@ -833,8 +855,12 @@ func _event() -> void:
 			receipt_text = "1 placa · 1 compresor"
 			receipt_time = 2.2
 			_play("pick")
+		"car_repaired":
+			receipt_text = "Furgoneta reparada"
+			receipt_time = 1.7
+			_play("upgrade")
 		"mended":
-			receipt_text = "Malla reparada"
+			receipt_text = "Valla reparada"
 			receipt_time = 1.7
 			_play("upgrade")
 		"closed":
@@ -1221,6 +1247,20 @@ func _buy(id: String) -> void:
 			return
 	shop()
 
+func car_menu() -> void:
+	var sheet := _sheet("car","Furgoneta","Reparación única")
+	_icon(sheet,GLYPHS["repair"],Rect2(44,238,55,55)).modulate = YELLOW
+	_label(sheet,"Motor averiado",Rect2(116,237,235,32),22)
+	_help_text(sheet,"Repárala para recorrer el desguace más rápido. No recoge chatarra mientras conduces.",Rect2(31,315,330,75),17)
+	var ready := state.can_repair_car()
+	var b := _button(sheet,"Reparar · $%d" % Yard.CAR_REPAIR_COST,Rect2(31,410,328,56),_repair_car,ready,18)
+	b.disabled = not ready
+
+func _repair_car() -> void:
+	if state.repair_car():
+		_close()
+		_flush_event()
+
 func dismantle_menu() -> void:
 	var motor: Array = Yard.PARTS[6]
 	var title := "Motor · $%d valor base · %d de energía" % [motor[2],Yard.DISMANTLE_ENERGY]
@@ -1545,7 +1585,7 @@ const HELP_SECTIONS := [
 		["chart","Moverte","Toca el suelo para ir allí o arrastra el dedo en cualquier dirección para dirigir al robot."],
 		["hit","Interactuar","Acércate a una máquina, tienda, puerta o valla. Cuando se ilumine, tócala para usarla."],
 		["boost","Propulsor","Cuando lo compres, pulsa su botón en pantalla para dar un impulso. Espera a que se recargue."],
-		["options","Pausa y mapa","Desde pausa puedes consultar tu batería, carga, ajustes, mapa y esta guía."]]],
+		["options","Furgoneta y pausa","Repara el coche con dinero, tócalo para subir o bajar y conduce arrastrando el dedo. En pausa tienes el mapa."]]],
 	["cash","Chatarra y dinero","El ciclo de trabajo",[
 		["bag","Recoge","Pasa junto a las piezas. La mochila se llena y el casco pierde energía. Algunas piezas requieren una palanca."],
 		["press","Vende","Acércate a la placa de la trituradora con chatarra. Espera a que termine de procesarla y recibirás dinero."],
