@@ -10,7 +10,7 @@ func check(condition: bool, why: String) -> void:
 func _initialize() -> void:
 	var model = load("res://scripts/yard.gd")
 	var y = model.new()
-	if not y.has_method("raid_anchor") or not y.has_method("visitor_available"):
+	if not y.has_method("mend") or not y.has_method("visitor_available"):
 		printerr("FAIL: shop energy, waves and yard activities are not wired")
 		quit(1)
 		return
@@ -29,7 +29,7 @@ func _initialize() -> void:
 	check(y.energy==0 and y.bag[1]==count,"Fatigue blocks work until recovery")
 	y.position = y.REST
 	check(y.close_shift(),"A drained player can always sleep")
-	y.tick(10)
+	y.tick(43)
 	check(y.energy==100,"Sleep resets energy for free")
 	y.position = y.SHOP
 	y.day = 4
@@ -49,26 +49,18 @@ func _initialize() -> void:
 	y.day_mass = y.close_quota()
 	y.mass_total = y.day_mass
 	check(y.close_shift(),"deliberate closure enters the evening")
-	check(y.wave_cursor==0 and y.raid_schedule.size()==3,"day four has three distinct scheduled attackers")
-	check(y.raid_label() != "" and y.raid_anchor().x != 0,"the upcoming attacker has a readable lane")
-	y.tick(y.warn_after()+.02)
-	var saved_cash: int = y.cash
-	for i in range(4):
-		if y.deterred:
-			break
-		y.position = y.raid_position()
-		y.strike()
-		y.tick(.30)
-	check(y.deterred and not y.strike(),"Fighting stops one arrival, not every attacker")
-	var first_hit: float = y.threat_at()
-	y.tick(first_hit-y.night_clock+.02)
-	check(y.cash==saved_cash and y.wave_cursor==1,"Deterred first arrival leaves vault intact and next arrival is active")
+	y.tick(1.2)
+	check(y.watch.tap(0),"Hit the first intruder")
 	var restored = model.new()
-	check(restored.restore(y.snapshot()) and restored.wave_cursor==1 and restored.dog and restored.workers==1 and restored.visitor_done,"night and shop state resume without replaying first result")
-	restored.tick(20.0)
-	check(restored.phase=="day" and restored.day==5 and restored.energy==100 and restored.integrity==100 and restored.cash<y.cash and restored.night_theft>0,"later attacks steal cash while dawn refills energy")
+	check(restored.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and restored.workers==1 and restored.visitor_done,"Midnight snapshot")
+	restored.tick(.1)
+	y.tick(.1)
+	check(restored.watch.enemies[0].hp==y.watch.enemies[0].hp,"Replay includes the tap exactly once")
+	restored.tick(43.)
+	y.tick(43.)
+	check(restored.day==5 and restored.cash==y.cash and restored.last_shift==y.last_shift,"Identical result after loading")
 	var legacy: Dictionary = y.snapshot()
-	for key in ["energy","efficiency","fortified","dog","workers","worker_clock","visitor_done","wave_cursor"]: legacy.erase(key)
+	for key in ["energy","efficiency","fortified","dog","workers","worker_clock","visitor_done","watch"]: legacy.erase(key)
 	var from_old = model.new()
 	check(from_old.restore(legacy) and from_old.energy==100,"older snapshots get safe new defaults")
 	print("Yard life: ", "all checks passed" if failed==0 else str(failed)+" failed")

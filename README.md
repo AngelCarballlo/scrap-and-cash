@@ -6,7 +6,7 @@ Controlas un robot de rescate con un imán y una prensa junto al agua. Cada part
 
 **La dársena** abre el mapa hacia los lados y hasta el fondo del astillero. Hay 23 tipos de material, 76 focos de chatarra y ocho alijos en cuatro zonas. El mapa marca el objetivo: devolverle la corriente a la grúa. Cuatro alijos guardan sus componentes; los demás recompensan el desvío sin ser obligatorios. El del Muelle enciende su plataforma ferroviaria: [vende allí](docs/preview/06-relevo.jpg) con el mismo precio y la misma prensa, sin caminar hasta la Entrada. Al volver a ponerla en marcha, la grúa sirve de otro punto de venta y paga un 25 % más, además de las mejoras de planta.
 
-Entra en la placa de la prensa con el saco cargado y se descarga automáticamente. De día puedes ampliar el equipo, contratar ayudantes, adoptar un perro y guardar material en el almacén. La caja fuerte está al lado de la prensa. Empieza con un tope de $1.200 y crece al abrir zonas; los cobros que no caben quedan pendientes. Por la noche los ladrones van a la caja y se llevan parte del efectivo si llegan. Empiezas defendiendo a puñetazos y más adelante puedes colocar trampas, una bomba de espuma y una torreta. Las misiones y encargos están en pausa; las zonas se abren procesando chatarra.
+Entra en la placa de la prensa con el saco cargado y se descarga automáticamente. De día puedes ampliar el equipo, contratar ayudantes y guardar material en el almacén. La caja fuerte está al lado de la prensa. Empieza con un tope de $1.200 y crece al abrir zonas; los cobros que no caben quedan pendientes. Por la noche los ladrones van a la caja y se llevan parte del efectivo si llegan. En la primera noche el robot duerme y la bobina está averiada. Toca a los intrusos para quitarles un punto de vida por toque. En la pestaña Guardia puedes instalar bobinas, focos y sirenas o reparar cada tramo con un cable y un tubo. Si cierras todas las brechas, tendrán que forzar la malla antes de entrar. Las misiones y encargos están en pausa; las zonas se abren procesando chatarra.
 
 ### Controles y equipo
 
@@ -28,9 +28,9 @@ Las ventas se cobran una vez terminada la tanda: ves las piezas entrar, el impor
 
 - **Vallas:** acércate al límite de una zona para ver el precio y sus requisitos. Paga en ese punto, no en la tienda.
 - **Prensa:** solo se desgasta al procesar material, un punto por cada 18 kg. Arréglala rápido con una pieza común o haz una revisión con cable y tubo; admite piezas del almacén.
-- **Caja fuerte:** el dinero visible es el que cabe en la caja. Si se llena, el resto del cobro entra cuando quede sitio. Puñetazos al principio; porra, trampas, bomba de espuma y torreta se desbloquean más adelante.
+- **Caja fuerte:** el dinero visible es el que cabe en la caja. Si se llena, el resto del cobro entra cuando quede sitio. Desde el segundo día, en Guardia → Caja puedes reparar la bobina con dos cables y un tubo o comprar a Tuerca por $280. La bobina descarga sobre los ladrones cercanos. Tuerca persigue a los que cruzan la malla.
 
-<img src="docs/preview/08-turno-y-defensa.jpg" width="760" alt="Capturas reales del cobertizo, la compra en la valla, las dos reparaciones y la pelea nocturna.">
+<img src="docs/preview/guardia.jpg" width="760" alt="La primera guardia, la defensa manual y la tienda del segundo día.">
 
 ## En la dársena
 
@@ -59,7 +59,7 @@ GDScript, 3D original y guardado JSON local. Cinco pistas originales se funden a
 
 Prueba gráfica y capturas:
 
-    godot --path . --audio-driver Dummy --fixed-fps 30 -s tools/defense_touch.gd -- /tmp/scrap-defense
+    godot --path . --audio-driver Dummy --fixed-fps 30 -s tests/dawn_salvage_touch.gd
     godot --path . --audio-driver Dummy --fixed-fps 30 -s tools/intro_touch.gd -- /tmp/scrap-first-shift
     godot --path . --audio-driver Dummy --fixed-fps 30 -s tools/coast_touch.gd -- /tmp/yard-coast-shots
     godot --path . --audio-driver Dummy -s tools/coast_cover.gd

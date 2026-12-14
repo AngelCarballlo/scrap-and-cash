@@ -41,8 +41,7 @@ func exercise() -> void:
 	check(y.bag[3] == 1, "pry tool opens bolted starter scrap before the workshop")
 	go(y,y.SCALE)
 	feed_and_wait(y)
-	buy_after_funding(y,"lights",60)
-	check(y.lights and y.defense_rating() > 0, "early cash can legitimately buy the first defense")
+	check(y.watch.towers.count(0)==5,"No working coil at the start")
 	while not y.can_close():
 		trip(y)
 	go(y,y.REST)
@@ -52,8 +51,8 @@ func exercise() -> void:
 	check(before.close_shift(),"physical completed load quota allows closing")
 	var bank: int = before.cash
 	var old_tool: int = before.tool
-	before.tick(20.0)
-	check(before.day == 2 and before.integrity == saved["integrity"] and before.cash == bank-before.night_theft and before.tool == old_tool, "A breach steals from the safe without damaging the press or tools")
+	before.tick(43.)
+	check(before.day == 2 and before.integrity == saved["integrity"] and before.cash == bank-before.last_shift.stolen and before.tool == old_tool, "A breach steals from the safe without damaging the press or tools")
 	before.integrity = 71 # Existing damaged saves still support repair.
 	var compromised: float = before.throughput()
 	var small := find_resource(before,0)
@@ -62,14 +61,10 @@ func exercise() -> void:
 	var direct = model.new()
 	direct.restore(saved)
 	direct.close_shift();direct.tick(1.05)
-	direct.position = direct.raid_position()
-	check(direct.strike(),"First melee strike reaches an actual intruder")
-	direct.tick(.36)
-	direct.position = direct.raid_position()
-	check(direct.strike() and direct.deterred,"Two timed strikes stop the first intruder")
+	check(direct.watch.tap(0) and direct.watch.enemies[0].hp==2,"One tap removes one hit point")
 	var corrupt := saved.duplicate(true)
 	corrupt["bag"][0] = -1
-	check(not before.restore(corrupt) and before.cash == bank-before.night_theft, "corrupt state is rejected without partial mutation")
+	check(not before.restore(corrupt) and before.cash == bank-before.last_shift.stolen, "corrupt state is rejected without partial mutation")
 
 	var full = model.new()
 	var crossed_five := false
@@ -193,10 +188,9 @@ func sleep_safe(y) -> void:
 	go(y,y.REST)
 	if not y.close_shift():
 		return
-	for i in range(580):
+	for i in range(1100):
 		if y.phase!="night":
 			break
-		if y.is_warning():
-			y.position = y.raid_position()
-			y.strike()
+		for j in y.watch.enemies.size():
+			if y.watch.tap(j): break
 		y.tick(.04)

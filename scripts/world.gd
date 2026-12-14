@@ -40,9 +40,7 @@ var env: Environment
 var sun: DirectionalLight3D
 var lamp: OmniLight3D
 var worker: Node3D
-var thief: Node3D
 var mover: AnimationPlayer
-var suspect: AnimationPlayer
 var socket: Node3D
 var cargo: Node3D
 var machine: Node3D
@@ -57,34 +55,16 @@ var mooring: Node3D
 var moored_barge: Node3D
 var barge_spares: Node3D
 var snap_camera_next := false
-var spotlight: Node3D
-var fence: Node3D
-var braces: Node3D
-var alarm: Node3D
+var night_view := preload("res://scripts/watch_view.gd").new()
 var site_visuals: Array[Node3D] = []
 var sprite_counts := PackedInt32Array()
 var menu_open := false
 var stations: Dictionary = {}
 var vault_body: Node3D
-var dawn_salvage: Node3D
 var vault_leds: Array[MeshInstance3D] = []
 var vault_dial: Node3D
 var vault_signal: MeshInstance3D
 var collision_yard: Yard
-var defense_props: Dictionary = {}
-var till_defenses: Dictionary = {}
-var extra_vault_trap: Node3D
-var extra_till_trap: Node3D
-var shop_till: Node3D
-var shop_warning: MeshInstance3D
-var till_robbed := false
-var worker_baton: Node3D
-var enemy_health: Sprite3D
-var worker_health: Sprite3D
-var raid_hit_left := 0.0
-var swing_left := 0.0
-var strike_ring: Node3D
-var theft_left := 0.0
 var rest_light: MeshInstance3D
 var vendor_body: Node3D
 var vera_bubble: Sprite3D
@@ -122,11 +102,9 @@ var generation := -1
 var capture_anchor := false
 var dog: Node3D
 var dog_motion: AnimationPlayer
-var dog_alert := 0.0
 var staff: Array[Node3D] = []
 var staff_loads: Array[Node3D] = []
 var vera: Node3D
-var last_wave := -1
 
 func setup(yard: Yard) -> void:
 	stretch = true
@@ -210,12 +188,6 @@ func setup(yard: Yard) -> void:
 		ring_mesh.material_override = _mat("#82ffeb",true)
 		ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mover = worker.find_child("AnimationPlayer",true,false) as AnimationPlayer
-	_add_swing()
-	strike_ring = Node3D.new()
-	stage.add_child(strike_ring)
-	_torus(strike_ring,Vector3.ZERO,.40,.48,"#ebb470")
-	strike_ring.get_child(0).scale.y = .12
-	strike_ring.hide()
 	_setup_anim(mover)
 	socket = worker.find_child("carry_socket",true,false) as Node3D
 	if not socket:
@@ -225,22 +197,7 @@ func setup(yard: Yard) -> void:
 	socket.add_child(cargo)
 	if socket==worker:
 		cargo.position = Vector3(0,1.08,.46)
-	thief = WORKER.instantiate() as Node3D
-	stage.add_child(thief)
-	thief.scale = Vector3.ONE*.99
-	_dark(thief)
-	suspect = thief.find_child("AnimationPlayer",true,false) as AnimationPlayer
-	_setup_anim(suspect)
-	enemy_health = _combat_bar("#ffab87",false)
-	worker_health = _combat_bar("#a7e4bf",true)
-	worker_baton = Node3D.new()
-	worker.add_child(worker_baton)
-	worker_baton.position = Vector3(.26,.64,-.10)
-	worker_baton.rotation.z = .35
-	_box(worker_baton,Vector3.ZERO,Vector3(.073,.52,.085),"#aa843c")
-	_box(worker_baton,Vector3(0,-.17,0),Vector3(.085,.20,.095),"#4c4540")
-	worker_baton.hide()
-	thief.hide()
+	night_view.build(self)
 	aim = Node3D.new()
 	stage.add_child(aim)
 	var ring := MeshInstance3D.new()
@@ -300,7 +257,6 @@ func _build(yard: Yard) -> void:
 	_build_shelter()
 	_build_vendor()
 	_build_vault()
-	_build_dawn_salvage()
 	for i in range(3):
 		var z := 3.04-9.5*i
 		_box(stage,Vector3(0,-.018,z),Vector3(28.6,.035,.29),"#a69b76")
@@ -363,30 +319,6 @@ func _build(yard: Yard) -> void:
 	stage.add_child(plate)
 	_pad(Yard.SHOP, "#556e63", "shop")
 	_pad(Yard.STASH, "#687e7d", "jobs")
-	spotlight = _asset("yard-floodlight")
-	stage.add_child(spotlight)
-	spotlight.position = Vector3(-5.15,0,7.15)
-	_solid(spotlight.position,Vector3(.27,0,.27),&"lights")
-	spotlight.hide()
-	fence = Node3D.new()
-	stage.add_child(fence)
-	for i in range(3):
-		var rail := _asset("yard-fence")
-		fence.add_child(rail)
-		rail.position = Vector3(-5.55+i*1.72,0,10.38)
-		_solid(rail.position,Vector3(1.70,0,.18),&"fence")
-	fence.hide()
-	braces = Node3D.new()
-	stage.add_child(braces)
-	for i in range(3):
-		_box(braces,Vector3(-5.55+i*1.72,.47,10.26),Vector3(1.63,.37,.11),"#788f7b")
-	_box(braces,Vector3(-4.52,.36,7.23),Vector3(.32,.68,.44),"#967153")
-	braces.hide()
-	alarm = _asset("yard-alarm")
-	stage.add_child(alarm)
-	alarm.position = Vector3(-4.75,0,8.75)
-	_solid(alarm.position,Vector3(.36,0,.25),&"alarm")
-	alarm.hide()
 	# The roster keeps its original indexes; a site's meshes are made when it can enter frame.
 	site_visuals.resize(yard.sites.size())
 	sprite_counts.resize(yard.sites.size())
@@ -797,22 +729,6 @@ func _build_vendor() -> void:
 	vendor_body.add_child(badge)
 	stations["drink"] = badge
 
-func _build_dawn_salvage() -> void:
-	dawn_salvage = Node3D.new()
-	dawn_salvage.name = "DawnSalvage"
-	dawn_salvage.position = Vector3(Yard.DAWN_SALVAGE.x,.035,Yard.DAWN_SALVAGE.y)
-	stage.add_child(dawn_salvage)
-	_box(dawn_salvage,Vector3(0,.05,0),Vector3(.82,.10,.53),"#545b48")
-	for x: float in [-.39,.39]:
-		_box(dawn_salvage,Vector3(x,.13,0),Vector3(.045,.15,.54),"#cb9460")
-	for i in [1,2]:
-		var part := _part(i)
-		dawn_salvage.add_child(part)
-		part.position = Vector3(-.21 if i==1 else .21,.12,0)
-		part.rotation_degrees.y = 25.0 if i==1 else -40.0
-		part.scale = Vector3.ONE*.65
-	dawn_salvage.hide()
-
 func _build_vault() -> void:
 	vault_body = Node3D.new()
 	vault_body.name = "YardSafe"
@@ -840,55 +756,6 @@ func _build_vault() -> void:
 	_box(vault_body,Vector3(.34,.935,.17),Vector3(.36,.14,.23),"#2b3639")
 	vault_signal = _box(vault_body,Vector3(.34,.971,.29),Vector3(.27,.105,.055),"#597261")
 	vault_signal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Low props do not obstruct the pick-up path or hide the safe door.
-	var mat := _defense_prop("trap",Vector3(-1.04,0,.75))
-	_box(mat,Vector3(0,.074,0),Vector3(.72,.15,.68),"#384745")
-	for i in range(3):
-		_box(mat,Vector3(-.18+i*.18,.154,0),Vector3(.073,.028,.53),"#d5a25f")
-	var foam := _defense_prop("foam",Vector3(-.98,0,-.62))
-	_cyl(foam,Vector3(0,.30,0),.21,.56,"#639487",12)
-	_cyl(foam,Vector3(0,.59,0),.139,.080,"#a4b9a2",12)
-	_box(foam,Vector3(.06,.68,0),Vector3(.21,.083,.086),"#374d45")
-	for i in range(3):
-		_cyl(foam,Vector3(-.19-.069*i,.08+i*.033,.15+.076*i),.063,.043,"#d3e2cf",8)
-	var turret := _defense_prop("turret",Vector3(.91,0,-.48))
-	_cyl(turret,Vector3(0,.08,0),.34,.16,"#36464a",12)
-	_box(turret,Vector3(0,.33,0),Vector3(.245,.39,.244),"#477875")
-	_box(turret,Vector3(0,.60,0),Vector3(.48,.28,.40),"#677d70")
-	_cyl(turret,Vector3(0,.59,.276),.122,.19,"#9bae9c",12).rotation.x = PI*.5
-	_cyl(turret,Vector3(0,.77,0),.078,.07,"#e8b764",10).material_override = _mat("#e8b764",true)
-
-	shop_till = Node3D.new()
-	shop_till.position = Vector3(Yard.SHOP.x,0,Yard.SHOP.y)
-	stage.add_child(shop_till)
-	_box(shop_till,Vector3(0,.27,-.55),Vector3(.88,.52,.45),"#484d3e")
-	_box(shop_till,Vector3(0,.58,-.55),Vector3(.61,.20,.39),"#786342")
-	_box(shop_till,Vector3(0,.61,-.344),Vector3(.47,.055,.025),"#dcc283")
-	shop_warning = _box(shop_till,Vector3(0,.725,-.55),Vector3(.47,.06,.24),"#c59446")
-	for key: String in defense_props:
-		var second: Node3D = defense_props[key].duplicate()
-		shop_till.add_child(second)
-		second.position.x *= -1
-		till_defenses[key] = second
-	extra_vault_trap = defense_props["trap"].duplicate()
-	vault_body.add_child(extra_vault_trap)
-	extra_vault_trap.name = "ExtraVaultTrap"
-	extra_vault_trap.position += Vector3(.80,0,0)
-	extra_till_trap = till_defenses["trap"].duplicate()
-	shop_till.add_child(extra_till_trap)
-	extra_till_trap.name = "ExtraTillTrap"
-	extra_till_trap.position += Vector3(-.80,0,0)
-	shop_till.hide()
-
-func _defense_prop(key: String,offset: Vector3) -> Node3D:
-	var prop := Node3D.new()
-	vault_body.add_child(prop)
-	prop.name = key.capitalize()
-	prop.position = offset
-	prop.hide()
-	defense_props[key] = prop
-	return prop
-
 func _combat_bar(color: String,pips: bool) -> Sprite3D:
 	var bar := Sprite3D.new()
 	bar.pixel_size = .020
@@ -1203,38 +1070,11 @@ func _salvager() -> void:
 	visor_light.position = Vector3(0,1.52,.68)
 
 func _gesture(clip: String, yard: Yard) -> void:
-	if not yard.reduced and swing_left<=0.0 and mover.has_animation(clip):
+	if not yard.reduced and mover.has_animation(clip):
 		gesture = .32
 		gesture_name = clip
 		anim = clip
 		mover.play(clip,.065,1.65)
-
-func _add_swing() -> void:
-	if not mover or not mover.has_animation("idle"):
-		return
-	var clip := Animation.new()
-	clip.length = .26
-	var idle := mover.get_animation("idle")
-	var poses := {
-		"Body":[Vector3(0,-18,-5),Vector3(10,18,4)],
-		"Shoulder_R":[Vector3(-32,-26,20),Vector3(-106,12,-4)],
-		"Elbow_R":[Vector3(-71,0,0),Vector3(-9,0,0)]
-	}
-	for i in range(idle.get_track_count()):
-		var path := idle.track_get_path(i)
-		var joint := str(path).get_file()
-		if not poses.has(joint) or idle.track_get_type(i)!=Animation.TYPE_ROTATION_3D:
-			continue
-		var track := clip.add_track(Animation.TYPE_ROTATION_3D)
-		clip.track_set_path(track,path)
-		var rest: Quaternion = idle.track_get_key_value(i,0)
-		var wind: Vector3 = poses[joint][0]
-		var reach: Vector3 = poses[joint][1]
-		clip.rotation_track_insert_key(track,0,rest)
-		clip.rotation_track_insert_key(track,.04,rest*Quaternion.from_euler(wind*PI/180.0))
-		clip.rotation_track_insert_key(track,.095,rest*Quaternion.from_euler(reach*PI/180.0))
-		clip.rotation_track_insert_key(track,.26,rest)
-	mover.get_animation_library("").add_animation("ward_off",clip)
 
 func _setup_anim(player: AnimationPlayer) -> void:
 	if not player:
@@ -1245,41 +1085,50 @@ func _setup_anim(player: AnimationPlayer) -> void:
 	if player.has_animation("idle"):
 		player.play("idle")
 
-func _dark(n: Node) -> void:
-	if n is MeshInstance3D:
-		n.material_override = _mat("#414253" if "Head" not in str(n.name) else "#967057")
-	for child in n.get_children():
-		_dark(child)
-
-func _tint_thief(n: Node,shade: String) -> void:
-	if n is MeshInstance3D:
-		n.material_override = _mat(shade if "Head" not in str(n.name) else "#967057")
-	for child in n.get_children():
-		_tint_thief(child,shade)
+func _overhead(yard: Yard) -> void:
+	var portrait := size.y>size.x
+	var target := Vector3(0,0,8.35)
+	var offset := Vector3(-9,33,.01) if portrait else Vector3(.01,33,9)
+	var aspect := size.x/maxf(1.,size.y)
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(45.,15.4/aspect) if portrait else maxf(18.5,36.4/aspect)
+	if night_view.story>=0:
+		var t: float = night_view.story
+		var shot := mini(3,int(t/4.))
+		target = [Vector3(2.75,.8,11.),Vector3(-14.95,.9,9.),Vector3(-5.65,1.,9.54),Vector3(-12.4,.7,9.)][shot]
+		offset = [Vector3(3,6,9),Vector3(-6,4,8),Vector3(-4,4,7),Vector3(3,5,5)][shot]
+		cam.size = maxf(3.3,(4.5)/aspect)*(1. if yard.reduced else 1.06-fmod(t,4.)*.041)
+		target.y -= .18
+	cam.position = target+offset
+	cam.look_at(target,Vector3.UP)
+	snap_camera_next = true
 
 func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if not is_setup:
 		return
 	ticker += dt
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
-	dawn_salvage.visible = yard.phase=="day" and yard.raid_salvage
-	if dawn_salvage.visible:
-		var parcel := yard.dawn_parcel_at()
-		dawn_salvage.position = Vector3(parcel.x,.035,parcel.y)
+	var sleeping := yard.phase=="night"
+	var dreaming := sleeping and night_view.story>=0 and night_view.story<4.
+	worker.visible = not sleeping or dreaming
+	worker.rotation.x = 0.
+	boot_shadow.visible = not sleeping
+	if not sleeping and night_view.previous_night:
+		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+		snap_camera_next = true
 	west_cache_approach.visible = yard.phase=="day" and not bool(yard.salvage & 1) and yard.position.distance_squared_to(Vector2(-8.20,9.52))<18.49
 	withdraw_fx = maxf(0,withdraw_fx-dt)
 	flash = maxf(0,flash-dt)
 	worker.position = Vector3(yard.position.x,.03,yard.position.y)
 	if yard.indoors:
 		worker.position = Cabin.ORIGIN+Vector3(yard.room_position.x,.062,yard.room_position.y)
-	elif cabin and cabin.visible:
+	elif cabin and cabin.visible and not dreaming:
 		cabin.hide()
 		sun.show()
 		env.background_color = Color("#526967")
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 	boot_shadow.position = worker.position + Vector3(0,.086,0)
-	swing_left = maxf(0,swing_left-dt)
-	if movement.length_squared() > .001 and swing_left<=0.0:
+	if movement.length_squared() > .001:
 		worker.rotation.y = lerp_angle(worker.rotation.y,atan2(movement.x,movement.y),minf(1,dt*19))
 	var shifted := last_position.distance_squared_to(yard.position) > .000009
 	if yard.indoors:
@@ -1295,14 +1144,14 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 			flux.get_child(i).scale = Vector3(radius,1.,radius)
 	for jet in jets:
 		jet.visible = yard.boost_left>0 and not yard.reduced
-	visor_light.visible = yard.phase=="night" or yard.magnet_time>0
+	visor_light.visible = yard.magnet_time>0
 	for eye in eyes:
-		eye.scale.y = .12 if not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105 else 1.0
+		eye.scale.y = .12 if dreaming or (not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105) else 1.0
 	gesture = maxf(0,gesture-dt)
 	if mover:
 		var travel_pose := ("carry" if shifted else "carry_idle") if yard.kg()!=0 else ("walk" if shifted else "idle")
-		var action := "ward_off" if swing_left>0.0 and not yard.reduced else travel_pose
-		if swing_left<=0.0 and gesture>0.0 and not shifted and not yard.reduced:
+		var action := travel_pose
+		if gesture>0.0 and not shifted and not yard.reduced:
 			action = gesture_name
 		elif shifted:
 			gesture = 0.0
@@ -1314,6 +1163,15 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if last_cargo != cargo_hash:
 		last_cargo = cargo_hash
 		_sync_cargo(yard)
+	if dreaming:
+		_room_view(yard)
+		worker.position = Cabin.ORIGIN+Vector3(-2.18,1.08,.87)
+		worker.rotation = Vector3(-PI*.5,0,0)
+		var focus_cot := Cabin.ORIGIN+Vector3(-1.75,.85,.05)
+		cam.position = focus_cot+Vector3(3,6,4)
+		cam.look_at(focus_cot,Vector3.UP)
+		cam.size = maxf(3.7,3.8*size.y/size.x)*(1. if yard.reduced else 1.06-night_view.story*.038)
+		return
 	if yard.indoors:
 		_room_view(yard)
 		return
@@ -1329,13 +1187,15 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
+	if sleeping:
+		_overhead(yard)
 	for i in range(gate_zones.size()):
 		gate_zones[i].visible = yard.zone <= i
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
 	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(310)
 	for i in range(site_visuals.size()):
 		var at: Vector2 = yard.sites[i]["at"]
-		var in_range := yard.position.distance_squared_to(at) < 320
+		var in_range := not sleeping and yard.position.distance_squared_to(at) < 320
 		var holder := site_visuals[i]
 		if not in_range:
 			if is_instance_valid(holder):
@@ -1394,10 +1254,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var relay_busy := yard.mass_pending > 0 and yard.batch_port == Yard.Port.RELAY
 	relay_hatch.rotation.x = -.50 if relay_busy and not yard.reduced else 0.0
 	relay_signal.material_override = _mat("#99ddb1",true) if yard.relay_open() and not relay_busy else _mat("#ad7545")
-	spotlight.visible = yard.lights
-	fence.visible = yard.fence
-	braces.visible = yard.get("fortified") == true
-	alarm.visible = yard.alarm
 	aim.visible = selection >= 0
 	var blocked := yard.prybar_blocked_site() if selection<0 else -1
 	prybar_hint.visible = blocked>=0
@@ -1417,6 +1273,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		alarm_light.visible = yard.integrity < 65 or flash > 0
 	_update_safe(yard,dt)
 	_night(yard,dt)
+	night_view.update(yard,dt)
 	_yard_people(yard,dt,shifted)
 
 func _sync_cargo(yard: Yard) -> void:
@@ -1437,29 +1294,8 @@ func _sync_cargo(yard: Yard) -> void:
 			slot += 1
 
 func _update_safe(yard: Yard,dt: float) -> void:
-	theft_left = maxf(0,theft_left-dt)
-	raid_hit_left = maxf(0,raid_hit_left-dt)
-	for key: String in defense_props:
-		defense_props[key].visible = bool(yard.get(key))
-	worker_baton.visible = yard.baton
-	shop_till.visible = yard.has_raid_till()
-	for key: String in till_defenses:
-		till_defenses[key].visible = bool(yard.get(key))
-	defense_props["trap"].visible = yard.trap_plates(false)>0
-	till_defenses["trap"].visible = yard.trap_plates(true)>0
-	extra_vault_trap.visible = yard.trap_plates(false)==2
-	extra_till_trap.visible = yard.trap_plates(true)==2
-	var current_till := yard.raid_target()==Yard.SHOP
-	var next_till := yard.previews_next_raid_target() and yard.raid_target(1)==Yard.SHOP
-	var till_alert := yard.phase=="night" and (next_till or (current_till and not yard.deterred))
-	shop_warning.visible = till_alert or (theft_left>0 and till_robbed)
-	shop_warning.material_override = _mat("#ff7d69" if theft_left>0 and till_robbed else "#ffb45c",true)
-	var robbed := theft_left > 0 and not till_robbed
-	var next_safe := yard.previews_next_raid_target() and not next_till
-	var exposed := next_safe or (not current_till and yard.is_warning() and yard.vault_exposure()>0)
-	var vault_tint := "#ff7d69" if robbed else ("#ffb45c" if exposed else ("#a5e5ad" if yard.phase=="night" else "#597261"))
-	vault_signal.material_override = _mat(vault_tint,robbed or yard.phase=="night")
-	vault_dial.rotation.z = sin(theft_left*12.0)*.46 if robbed and not yard.reduced else 0.0
+	var robbed := yard.phase=="night" and yard.watch.lost>0
+	vault_signal.material_override = _mat("#ff7d69" if robbed else "#a5e5ad",true)
 	var capacity := float(maxi(1,yard.vault_capacity()))
 	var lit := ceili(vault_leds.size()*float(yard.cash)/capacity)
 	for i in range(vault_leds.size()):
@@ -1471,72 +1307,8 @@ func _night(yard: Yard,dt: float) -> void:
 	sun.light_color = sun.light_color.lerp(Color("#85afff") if active else Color("#ffe2b4"),minf(1,dt*5.0))
 	env.ambient_light_color = env.ambient_light_color.lerp(Color("#728dda") if active else Color("#a4caff"),minf(1,dt*5.0))
 	env.ambient_light_energy = lerpf(env.ambient_light_energy,.38 if active else .49,minf(1,dt*5.0))
-	lamp.visible = active and yard.lights
+	lamp.visible = active
 	porch.visible = active
-	thief.visible = yard.raid_in_view()
-	strike_ring.visible = thief.visible and yard.can_strike()
-	enemy_health.visible = thief.visible
-	worker_health.visible = active and (thief.visible or yard.player_hp < 3)
-	if worker_health.visible:
-		worker_health.global_position = worker.global_position+Vector3(-.28,1.52,0)
-		_paint_bar(worker_health,float(yard.player_hp)/3.0)
-	if not thief.visible:
-		return
-	var current_wave: int = yard.wave_cursor
-	if last_wave != current_wave:
-		last_wave = current_wave
-		var kind := yard.raid_kind()
-		thief.scale = Vector3.ONE*(.90 if kind == "runner" else (1.14 if kind == "sapper" else .99))
-		_tint_thief(thief,"#605d83" if kind=="runner" else ("#903e57" if kind=="sapper" else "#414253"))
-	var at: Vector2 = yard.raid_position()
-	strike_ring.position = Vector3(at.x,.028,at.y)
-	var old := thief.position
-	thief.position = Vector3(at.x,.04,at.y)
-	var drift := thief.position-old
-	var goal: Vector2 = yard.raid_target()
-	var route := Vector3(goal.x,0,goal.y)-thief.position
-	var direction := drift if drift.length_squared()>.0004 and drift.length_squared()<3.0 else route
-	if direction.length_squared() > .001:
-		thief.rotation.y = lerp_angle(thief.rotation.y,atan2(direction.x,direction.z),minf(1.0,12.0*dt))
-	if suspect:
-		var pose := "pickup" if route.length_squared() < .34 else "walk"
-		if suspect.current_animation != pose and suspect.has_animation(pose):
-			suspect.play(pose,.09)
-	enemy_health.global_position = thief.global_position+Vector3(.26,1.87,0)
-	_paint_bar(enemy_health,float(yard.raid_hp)/maxi(1,yard.raid_max_hp()),raid_hit_left>0)
-
-func _fight_spark(origin: Vector3,reduced: bool) -> void:
-	if reduced:
-		return
-	for i in range(4):
-		var ray := Vector3(cos(i*1.57+.4),.65+(.12*i),sin(i*1.57+.4))
-		var chip := _box(fx,origin,Vector3(.12,.065,.068),"#e6b270" if i%2==0 else "#eee1b9")
-		chip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var glint := create_tween().bind_node(chip).set_parallel(true)
-		glint.tween_property(chip,"position",origin+ray*.43,.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		glint.tween_property(chip,"scale",Vector3.ZERO,.24)
-		glint.chain().tween_callback(chip.queue_free)
-
-func _vault_loss(yard: Yard) -> void:
-	if yard.event_value <= 0:
-		return
-	theft_left = .90
-	till_robbed = yard.raid_target(-1)==Yard.SHOP
-	if yard.reduced:
-		return
-	var start := shop_till.global_position+Vector3(0,.61,-.34) if till_robbed else vault_body.global_position+Vector3(.12,.50,.42)
-	var reach := thief.position+Vector3(0,.71,0)
-	var count := clampi(ceili(float(yard.event_value)/21.0),2,6)
-	for i in range(count):
-		var scrap := _box(fx,start,Vector3(.14,.035,.075),"#e3b168")
-		scrap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var fly := create_tween().bind_node(scrap)
-		fly.tween_interval(i*.032)
-		fly.tween_method(func(t: float):
-			scrap.position = start.lerp(reach+Vector3(.12*(i%3-1),.05*i,0),t)+Vector3.UP*sin(t*PI)*.43
-			scrap.rotation.y = TAU*t*.5
-		,0.0,1.0,.31)
-		fly.tween_callback(scrap.queue_free)
 
 func _intake(port: int) -> Vector3:
 	match port:
@@ -1716,30 +1488,10 @@ func event(yard: Yard) -> void:
 		"picked":
 			_take_scrap(yard)
 			_gesture("pickup",yard)
-		"raid_recovered":
-			if not yard.reduced:
-				_chips(dawn_salvage.position,4)
 		"fed":
 			_send_batch(yard.event_part,yard)
 			_gesture("drop",yard)
 		"sold": _sell_batch(yard.event_part,yard)
-		"raid_hit":
-			raid_hit_left = .20
-			if yard.event_part==Yard.STRIKE_PLAYER and not yard.reduced:
-				var target := yard.raid_position()-yard.position
-				worker.rotation.y = atan2(target.x,target.y)
-				swing_left = .26
-			if yard.event_part==Yard.STRIKE_PRESS:
-				_fight_spark(Vector3(Yard.SERVICE.x,.65,Yard.SERVICE.y),yard.reduced)
-			_fight_spark(thief.position+Vector3(0,.85,0),yard.reduced)
-		"player_hit","hurt":
-			_fight_spark(worker.position+Vector3(0,.76,0),yard.reduced)
-		"theft": _vault_loss(yard)
-	if yard.state_event == "warning":
-		flash = .72
-		dog_alert = .89
-		if dog_motion and dog_motion.has_animation("alert"):
-			dog_motion.play("alert",.08)
 	if yard.state_event == "salvage" and not yard.reduced:
 		for i in range(3):
 			var chip := _box(fx,worker.position+Vector3(.13*(i-1),.43,0),Vector3(.16,.10,.10),"#e5af62")
@@ -1754,6 +1506,14 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 		if model:
 			dog = model.instantiate() as Node3D
 			stage.add_child(dog)
+			var head := dog.find_child("DogHead",true,false) as Node3D
+			if head:
+				for part in head.get_children():
+					if part is MeshInstance3D:
+						part.scale *= 1.29
+				var scarf := _box(head,Vector3(.0,-.071,.0),Vector3(.25,.07,.17),"#ec4d32")
+				scarf.rotation.x = -.21
+				_cyl(head,Vector3(0,-.085,.102),.039,.028,"#ffcf55").rotation.x = PI*.5
 			dog.position = worker.position + Vector3(.8,0,.65)
 			dog_motion = dog.find_child("AnimationPlayer",true,false) as AnimationPlayer
 			if dog_motion:
@@ -1761,14 +1521,27 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 					if dog_motion.has_animation(clip):
 						dog_motion.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	if is_instance_valid(dog):
-		dog_alert = maxf(0,dog_alert-dt)
 		var behind := worker.position-Vector3(sin(worker.rotation.y),0,cos(worker.rotation.y))*.75+Vector3(.32,0,.15)
-		var drift := behind - dog.position
-		dog.position += drift.limit_length(dt*5.7)
-		if drift.length()> .05:
+		var night := yard.phase=="night"
+		dog.scale = Vector3.ONE*(2.08 if night and night_view.story<0 else 1.48)
+		if night:
+			var spot := yard.watch.dog_at
+			behind = Vector3(spot.x,.095,spot.y)
+		var drift := behind-dog.position
+		if night or drift.length()>7.:
+			dog.position = behind
+		else:
+			dog.position += drift.limit_length(dt*5.7)
+		if drift.length()>.002:
 			dog.rotation.y = lerp_angle(dog.rotation.y,atan2(drift.x,drift.z),minf(1,dt*12))
-		var clip := "trot" if shifted or drift.length()>.24 else "idle"
-		if dog_alert<=0 and dog_motion and dog_motion.current_animation!=clip and dog_motion.has_animation(clip):
+		if night_view.story>=0:
+			dog.rotation.y = .3
+		var clip := "trot" if (drift.length()>.001 if night else shifted or drift.length()>.24) else "idle"
+		if night and yard.watch.bite>.57:
+			clip = "alert"
+			if not yard.reduced:
+				dog.position.y += .25*sin((.72-yard.watch.bite)*PI/.15)
+		if dog_motion and dog_motion.has_animation(clip) and dog_motion.current_animation!=clip:
 			dog_motion.play(clip,.10)
 	_update_staff(yard,dt)
 	var offer: bool = yard.visitor_available()

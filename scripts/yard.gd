@@ -13,7 +13,6 @@ const SHOP := Vector2(3.2,8.2)
 const GATE_POST_X := 2.3
 enum Port { NONE = -1, MAIN, RELAY, CRANE }
 enum Intro { PICK, SELL, BOOTS, DONE }
-enum TrapPlacement { SPLIT, VAULT, TILL }
 const INTRO_GOAL := 500
 
 const STASH := Vector2(-3.4,4.2)
@@ -23,9 +22,6 @@ const VISITOR_REWARD := 185
 const VISITOR_NEEDS := {1:2,4:1}
 const REST := Vector2(2.75,11.02)
 const VAULT := Vector2(-4.2,8.35)
-const DAWN_SALVAGE := Vector2(-4.2,9.58)
-const TILL_SALVAGE := Vector2(3.2,9.42)
-const DAWN_STOCK_KG := 5
 const VAULT_CAPACITY := [1200,3800,9600,22000]
 # Stand the dispenser fully in front of the service hut, facing the quay.
 const VEND := Vector2(4.93,10.90)
@@ -36,9 +32,6 @@ const DISMANTLE_ENERGY := 6
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
 const VERSION := 2
-const STRIKE_PLAYER := 1
-const STRIKE_PRESS := 2
-const DEFENSE_PRESS_USED := 16
 const MISSIONS_ENABLED := false
 const WORKSHOP_ORDER := {1:2,2:1}
 const WORKSHOP_REWARD := 75
@@ -162,15 +155,7 @@ func movement_speed() -> float:
 	return 10.+2.*boost if boost_left>0 else speed()
 
 var belt := 0
-var lights := false
-var fence := false
-var alarm := false
-var baton := false
-var trap := false
-var trap_placement := TrapPlacement.SPLIT
-var foam := false
-var turret := false
-var fortified := false
+var watch := Raids.new()
 var vending := false
 var dog := false
 var workers := 0
@@ -215,15 +200,11 @@ func walk_inside(direction: Vector2,dt: float) -> void:
 var rest_seconds := 0.0
 var energy := Energy.MAX_ENERGY
 var efficiency := 0
-var wave_cursor := 0
-var raid_schedule: Array[Dictionary] = []
 var day := 1
 var phase := "day"
 var night_clock := 0.0
 var integrity := 100
 var wear_kg := 0
-var attacked := false
-var deterred := false
 var elapsed := 0.0
 var position := HOME
 # Static scene footprints are attached after a load, never serialized.
@@ -244,17 +225,7 @@ var event_part := -1
 var pickup_origin := Vector2.ZERO
 var serial := 0
 var damaged := 0
-var night_theft := 0
-var repelled_waves := 0
 var last_shift: Dictionary = {}
-# -1 = driven away; zero = reached the vault, without taking any cash.
-var night_waves: Array[int] = []
-var raid_salvage := false
-var raid_salvage_till := false
-var player_hp := 3
-var raid_hp := 0
-var hit_cooldown := 0.0
-var defense_spent := 0
 var projects: Dictionary = {"sorter":false,"reinforce":false,"dispatch":false}
 var reduced := false
 var fast_render := false
@@ -317,8 +288,6 @@ func close_quota() -> int:
 	return 20 + mini(21,day*3)
 func can_close() -> bool:
 	return phase == "day" and (energy <= 0 or day_mass >= close_quota()) and mass_pending == 0
-func defense_rating() -> int:
-	return (8 if lights else 0)+(17 if fence else 0)+(12 if alarm else 0)+(7 if fortified else 0)
 func vault_capacity() -> int:
 	return VAULT_CAPACITY[zone]
 
@@ -337,180 +306,49 @@ func settle_cash_claim(announce := true) -> void:
 			_emit("cash_arrived",moved)
 
 
-func raid_current() -> Dictionary:
-	return raid_schedule[wave_cursor] if wave_cursor < raid_schedule.size() else {}
-func raid_side() -> int:
-	return int(raid_current().get("side",1))
-func raid_label() -> String:
-	return str(raid_current().get("label","Patio despejado"))
-func raid_kind() -> String:
-	return str(raid_current().get("kind",""))
-func raid_anchor() -> Vector2:
-	return Vector2(INTRUDER.x*raid_side(),INTRUDER.y)
-func warn_after() -> float:
-	var early := (.42 if lights else 0.0)+(.32 if alarm else 0.0)+(.73 if dog else 0.0)
-	return maxf(.2,float(raid_current().get("warning",Raids.END_TIME))-early)
-func threat_at() -> float:
-	return float(raid_current().get("at",Raids.END_TIME))
-func raid_in_view() -> bool:
-	return phase=="night" and not raid_current().is_empty() and not attacked and not deterred and raid_hp>0 and night_clock>=maxf(0.0,warn_after()-.90)
-
-func is_warning() -> bool:
-	return phase == "night" and not raid_current().is_empty() and night_clock >= warn_after() and not attacked and not deterred
-func night_damage() -> int:
-	return _passive_damage(raid_current())
-
-func _passive_damage(wave: Dictionary, prospective := "") -> int:
-	return maxi(0,Raids.damage_for(wave,lights or prospective=="lights",
-		fence or prospective=="fence",alarm or prospective=="alarm",fortified or prospective=="fortified")
-		-(Projects.REINFORCE_DAMAGE_BLOCK if projects["reinforce"] else 0))
-
-# Compare passive protection on the same present balance. Fighting and devices
-# that repel an intruder can make the eventual loss lower than this ceiling.
-func passive_loss_quote(prospective := "") -> int:
-	return cash-_cash_after_raids(cash,prospective)
-
-func remaining_after_passive_night(purchase := "") -> int:
-	if purchase.is_empty():
-		return _cash_after_raids(cash,"")
-	if purchase not in ["lights","fence","alarm","fortified"] or not requirement(purchase).is_empty():
+func nearby_panel() -> int:
+	if phase!="day" or indoors:
 		return -1
-	return _cash_after_raids(cash-price(purchase),purchase)
+	for i in Raids.PORTS.size():
+		if watch.panels[i]<3 and position.distance_to(Raids.PORTS[i])<1.88:
+			return i
+	return -1
 
-func _cash_after_raids(starting_balance: int,prospective:String) -> int:
-	var balance := starting_balance
-	for wave in Raids.plan(day,zone):
-		balance -= _loss_for(balance,_passive_damage(wave,prospective))
-	return balance
+func can_mend() -> bool:
+	return bag[1]+warehouse[1]>0 and bag[2]+warehouse[2]>0
 
-func raid_max_hp() -> int:
-	if raid_current().is_empty():
-		return 0
-	var hp := 2 if day < 3 else 3
-	if raid_kind() == Raids.SAPPER:
-		hp += 1
-	return hp
-
-func has_raid_till() -> bool:
-	return zone==3 and day>=6
-
-func raid_target(offset := 0) -> Vector2:
-	# The remote yard has enough trade to maintain a second till.
-	var index := wave_cursor+offset
-	if has_raid_till() and index>=0 and index<raid_schedule.size() and raid_schedule[index].kind==Raids.RUNNER:
-		return SHOP
-	return VAULT
-
-func previews_next_raid_target() -> bool:
-	return has_raid_till() and phase=="night" and deterred and wave_cursor+1<raid_schedule.size()
-
-func raid_position() -> Vector2:
-	var start := Vector2(6.75*raid_side(),INTRUDER.y)
-	var appearing := maxf(0,warn_after()-.52)
-	var progress := clampf((night_clock-appearing)/maxf(.1,threat_at()-appearing),0,1)
-	var target := raid_target()
-	if target!=SHOP or raid_side()>0:
-		return start.lerp(target,progress)
-	# Opposite-side runners skirt the vault and press along the open front aisle.
-	var west := Vector2(start.x,9.52)
-	var east := Vector2(.1,west.y)
-	var entry := start.distance_to(west)
-	var crossing := west.distance_to(east)
-	var exit := east.distance_to(target)
-	var moved := (entry+crossing+exit)*progress
-	if moved<entry:
-		return start.lerp(west,moved/entry)
-	if moved<entry+crossing:
-		return west.lerp(east,(moved-entry)/crossing)
-	return east.lerp(target,(moved-entry-crossing)/exit)
-
-func can_reach_raid() -> bool:
-	return is_warning() and player_hp>0 and raid_hp>0 and position.distance_squared_to(raid_position()) <= 1.53*1.53
-
-func can_strike() -> bool:
-	return hit_cooldown<=0.0 and can_reach_raid()
-
-func strike() -> bool:
-	if not can_strike():
+func mend(i: int) -> bool:
+	if i<0 or i>=watch.panels.size() or phase!="day" or indoors or watch.panels[i]==3 or not can_mend():
 		return false
-	hit_cooldown = .28
-	_hit_raid(2 if baton else 1,STRIKE_PLAYER)
+	if i!=nearby_panel() and not near(SHOP):
+		return false
+	_take_repair_piece(1)
+	_take_repair_piece(2)
+	watch.panels[i] = 3
+	_emit("mended",i)
 	return true
 
-func can_press_pulse() -> bool:
-	if day<4 or zone<1 or bag[2]<1 or player_hp<=0 or not at_service() or (defense_spent & DEFENSE_PRESS_USED)!=0 or not is_warning() or not raid_in_view() or raid_target()!=VAULT or can_reach_raid():
-		return false
-	var intruder := raid_position()
-	# Only the open approach in front of this mat, never through the press.
-	return intruder.x>=SERVICE.x and intruder.distance_squared_to(SERVICE)<=3.1*3.1
+func can_rewire() -> bool:
+	return day>=2 and phase=="day" and not indoors and near(SHOP) and watch.towers[0]==0 and bag[1]+warehouse[1]>=2 and bag[2]+warehouse[2]>=1
 
-func press_pulse() -> bool:
-	if not can_press_pulse():
+func rewire() -> bool:
+	if not can_rewire():
 		return false
-	bag[2] -= 1
-	defense_spent |= DEFENSE_PRESS_USED
-	_hit_raid(1,STRIKE_PRESS)
+	for i in [1,1,2]:
+		_take_repair_piece(i)
+	watch.towers[0] = 1
+	_emit("upgrade")
 	return true
 
-func _hit_raid(amount: int,source := -1) -> void:
-	if deterred or raid_hp <= 0:
-		return
-	raid_hp = maxi(0,raid_hp-amount)
-	deterred = raid_hp == 0
-	_emit("raid_hit",raid_hp,source)
-
-func can_place_traps() -> bool:
-	return trap and has_raid_till() and phase=="day" and energy>0 and near(SHOP)
-
-func place_traps(layout: int) -> bool:
-	if not can_place_traps() or layout<TrapPlacement.SPLIT or layout>TrapPlacement.TILL or layout==trap_placement:
+func install(site: int, kind: int) -> bool:
+	if day<2 or phase!="day" or indoors or not near(SHOP) or site<=0 or site>=watch.towers.size() or kind<1 or kind>3:
 		return false
-	trap_placement = layout
+	if watch.towers[site]!=0 or cash<Raids.COST[kind]:
+		return false
+	cash -= Raids.COST[kind]
+	watch.towers[site] = kind
+	_emit("upgrade")
 	return true
-
-func trap_plates(till: bool) -> int:
-	if not trap or (till and not has_raid_till()):
-		return 0
-	if not has_raid_till() or trap_placement==TrapPlacement.SPLIT:
-		return 1
-	return 2 if (trap_placement==TrapPlacement.TILL)==till else 0
-
-func _defend_raid() -> void:
-	if not is_warning() or raid_hp <= 0:
-		return
-	var target := raid_target()
-	var remaining := raid_position().distance_to(target)
-	var plates := trap_plates(target==SHOP)
-	if plates>0 and not (defense_spent & 1) and remaining <= 4.65:
-		defense_spent |= 1
-		_hit_raid(plates)
-	if foam and not deterred and not (defense_spent & 2) and remaining <= 2.85:
-		defense_spent |= 2
-		_hit_raid(2)
-	if turret and not deterred and not (defense_spent & 4) and remaining <= 2.05:
-		defense_spent |= 4
-		_hit_raid(2)
-	if not deterred and not (defense_spent & 8) and player_hp>0 and night_clock >= warn_after()+1.0 and position.distance_squared_to(raid_position()) < .9*.9:
-		defense_spent |= 8
-		player_hp -= 1
-		_emit("player_hit",player_hp)
-		if player_hp == 0:
-			position = REST
-
-func _loss_for(balance: int,risk: int) -> int:
-	if risk <= 0:
-		return 0
-	return mini(balance,mini(58+22*zone+mini(day,10)*8,maxi(5,ceili(float(balance)*risk/100.0))))
-
-func vault_exposure() -> int:
-	return _loss_for(cash,night_damage())
-
-func _rob_vault() -> int:
-	var loss := vault_exposure()
-	cash -= loss
-	night_theft += loss
-	return loss
-
 
 func repair_piece() -> int:
 	for i in range(3):
@@ -589,6 +427,8 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 	return next
 
 func walk(direction: Vector2,dt: float) -> void:
+	if phase=="night":
+		return
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0 or direction.is_zero_approx():
 		return
 	var travel := direction.limit_length() * movement_speed() * minf(dt,.25)
@@ -612,7 +452,7 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0:
 		return
 	walk(direction,dt)
-	if recover_raid_stock() or recover_barge_spares() or recover() >= 0:
+	if recover_barge_spares() or recover() >= 0:
 		return
 	if magnet_time>0.0 and magnet_interval>0:
 		return
@@ -627,24 +467,6 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 		work_elapsed = work_duration(index)
 		magnet_interval = .135
 	work(index,dt,tool+1)
-
-func dawn_parcel_at() -> Vector2:
-	return TILL_SALVAGE if raid_salvage_till else DAWN_SALVAGE
-
-func recover_raid_stock() -> bool:
-	if not raid_salvage or phase!="day" or energy<=0 or capacity()-kg()<DAWN_STOCK_KG:
-		return false
-	if position.distance_squared_to(dawn_parcel_at())>.72*.72:
-		return false
-	bag[1] += 1
-	bag[2] += 1
-	raid_salvage = false
-	raid_salvage_till = false
-	reset_work()
-	if intro_step == Intro.PICK:
-		intro_step = Intro.SELL
-	_emit("raid_recovered",DAWN_STOCK_KG)
-	return true
 
 func recover() -> int:
 	if phase != "day" or energy <= 0:
@@ -741,7 +563,6 @@ func tick(dt: float) -> void:
 	if not is_finite(dt) or dt <= 0:
 		return
 	elapsed += dt
-	hit_cooldown = maxf(0,hit_cooldown-dt)
 	if phase == "day" and cash_claim > 0:
 		settle_cash_claim()
 	if phase == "day" and energy > 0 and kg() == 0 and mass_pending == 0 and best_site() < 0:
@@ -752,53 +573,17 @@ func tick(dt: float) -> void:
 			_worker_tick(minf(dt,.25),true)
 	_tick_press(dt)
 	if phase == "night":
-		var previous := night_clock
-		night_clock = minf(Raids.END_TIME,night_clock+dt)
-		while wave_cursor < raid_schedule.size():
-			if previous < warn_after() and night_clock >= warn_after() and not deterred:
-				_emit("warning",night_damage())
-			_defend_raid()
-			if night_clock < threat_at():
-				break
-			var stopped := deterred
-			repelled_waves += int(stopped)
-			var stolen := 0 if stopped else _rob_vault()
-			# Resuming an older night can never reconstruct already resolved waves.
-			if night_waves.size()==wave_cursor:
-				night_waves.append(-1 if stopped else stolen)
-			# One pending parcel, never a pile of rewards from repeated waves.
-			if stopped and not raid_salvage:
-				raid_salvage = true
-				raid_salvage_till = raid_target()==SHOP
-			_emit("theft",stolen,1 if stopped else 0)
-			wave_cursor += 1
-			attacked = wave_cursor == raid_schedule.size()
-			deterred = false
-			raid_hp = raid_max_hp()
-			defense_spent = 0
-		if night_clock >= Raids.END_TIME:
-			last_shift = {"shift":day,"kg":day_mass,"stolen":night_theft,"repelled":repelled_waves}
-			if night_waves.size()==raid_schedule.size() and not night_waves.is_empty():
-				last_shift["waves"] = night_waves.duplicate()
-				for i in range(raid_schedule.size()):
-					if raid_target(i-wave_cursor)==SHOP:
-						last_shift["till_wave"] = i
-						break
-			night_waves.clear()
-			repelled_waves = 0
+		night_clock = minf(Raids.LIMIT,night_clock+dt)
+		if watch.advance(self,night_clock):
+			cash -= watch.lost
+			last_shift = {"shift":day,"kg":day_mass,"stolen":watch.lost,"repelled":watch.stopped,"gaps":watch.gaps(),"crossed":watch.entered}
 			phase = "day"
 			day += 1
 			night_clock = 0
 			day_mass = 0
 			energy = Energy.MAX_ENERGY
-			wave_cursor = 0
-			raid_schedule.clear()
-			attacked = false
-			raid_hp = 0
-			player_hp = 3
-			defense_spent = 0
 			_restock_at_dawn()
-			_emit("dawn",night_theft)
+			_emit("dawn",watch.lost)
 
 # An already-fed relay load keeps its own clock while the player visits the shop.
 # No other part of the day advances in that modal.
@@ -1192,18 +977,10 @@ func close_shift() -> bool:
 		leave_cabin()
 	phase = "night"
 	night_clock = 0
-	raid_schedule = Raids.plan(day,zone)
-	night_waves.clear()
-	wave_cursor = 0
+	watch.begin(self)
 	damaged = 0
-	night_theft = 0
-	repelled_waves = 0
-	player_hp = 3
-	raid_hp = raid_max_hp()
-	defense_spent = 0
-	hit_cooldown = 0
-	attacked = false
-	deterred = false
+	boost_left = 0.
+	magnet_time = 0.
 	reset_work()
 	_emit("closed",day)
 	return true
@@ -1237,18 +1014,10 @@ func price(command: String) -> int:
 		"boost": return [190,620,1350][boost] if boost<3 else -1
 		"belt": return COST_BELT[belt+1] if belt < 2 else -1
 		"zone": return COST_ZONE[zone+1] if zone < 3 else -1
-		"lights": return -1 if lights else 120
-		"fence": return -1 if fence else 390
-		"alarm": return -1 if alarm else 780
-		"fortified": return -1 if fortified else 920
 		"efficiency": return COST_EFFICIENCY[efficiency+1] if efficiency < 2 else -1
 		"dog": return -1 if dog else 280
 		"worker": return COST_WORKER[workers+1] if workers < 2 else -1
 		"vending": return -1 if vending else VENDING_COST
-		"baton": return -1 if baton else 380
-		"trap": return -1 if trap else 520
-		"foam": return -1 if foam else 780
-		"turret": return -1 if turret else 1450
 		_: return -1
 
 func requirement(command: String) -> String:
@@ -1261,14 +1030,6 @@ func requirement(command: String) -> String:
 		return "Completado"
 	if command == "vending" and (zone < 1 or day < 3):
 		return "Taller abierto · Turno 3"
-	if command == "baton" and day < 2:
-		return "Turno 2"
-	if command == "trap" and (zone < 1 or day < 3):
-		return "Taller abierto · Turno 3"
-	if command == "foam" and (zone < 2 or day < 4):
-		return "Muelle abierto · Turno 4"
-	if command == "turret" and (zone < 2 or day < 5):
-		return "Muelle abierto · Turno 5"
 	if command == "tool" and tool > zone:
 		return "Abre primero " + AREAS[tool]
 	if command == "zone":
@@ -1280,10 +1041,8 @@ func requirement(command: String) -> String:
 			return "Taller: 100 kg procesados"
 		if zone == 2 and (mass_total < 445 or day < 4):
 			return "Muelle: 445 kg y día 4"
-	if command == "alarm" and not lights:
-		return "Instala el foco primero"
-	if command == "fortified" and (not fence or zone < 2):
-		return "Instala vallas y abre el Muelle"
+	if command=="dog" and day<2:
+		return "Completa la primera noche"
 	if command == "worker":
 		if zone < workers+1:
 			return "Abre " + AREAS[workers+1]
@@ -1308,18 +1067,10 @@ func buy(command: String) -> bool:
 			boots += 1
 			intro_step = Intro.DONE
 		"belt": belt += 1
-		"lights": lights = true
-		"fence": fence = true
-		"alarm": alarm = true
-		"fortified": fortified = true
 		"efficiency": efficiency += 1
 		"dog": dog = true
 		"worker": workers += 1
 		"vending": vending = true
-		"baton": baton = true
-		"trap": trap = true
-		"foam": foam = true
-		"turret": turret = true
 		"zone": zone += 1
 	_emit("gate" if command == "zone" else "upgrade",zone if command == "zone" else 0)
 	return true
@@ -1562,12 +1313,12 @@ func snapshot() -> Dictionary:
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"magnet_cooldown":magnet_cooldown,"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
 		"version":VERSION,"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
-		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"pack":pack,"boots":boots,"belt":belt,"lights":lights,"fence":fence,"alarm":alarm,
-		"day":day,"phase":phase,"night":night_clock,"raid_hp":raid_hp,"player_hp":player_hp,"defense_spent":defense_spent,"night_theft":night_theft,"repelled_waves":repelled_waves,"last_shift":last_shift.duplicate(true),"night_waves":night_waves.duplicate(),"raid_salvage":raid_salvage,"raid_salvage_till":raid_salvage_till,"hit_cooldown":hit_cooldown,"integrity":integrity,"wear_kg":wear_kg,"attacked":attacked,"deterred":deterred,"elapsed":elapsed,
+		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"pack":pack,"boots":boots,"belt":belt,
+		"dog":dog,"watch":watch.pack(),"day":day,"phase":phase,"night":night_clock,"last_shift":last_shift.duplicate(),"integrity":integrity,"wear_kg":wear_kg,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
-		"energy":energy,"efficiency":efficiency,"dog":dog,"vending":vending,"baton":baton,"trap":trap,"trap_placement":trap_placement,"foam":foam,"turret":turret,"workers":workers,"fortified":fortified,
-		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_freight_second":worker_freight_second,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"crane_repair_hold":crane_repair_hold,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
+		"energy":energy,"efficiency":efficiency,"vending":vending,"workers":workers,
+		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_freight_second":worker_freight_second,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"salvage":salvage,"crane":crane,"crane_repair_hold":crane_repair_hold,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
 	}
 
 func restore(data: Dictionary) -> bool:
@@ -1618,7 +1369,7 @@ func restore(data: Dictionary) -> bool:
 	for key in ["cash","day","mass_total","day_mass","mass_pending","money_pending","jobs_done","zone","tool","pack","boots","belt","integrity","damaged"]:
 		if not _int(data.get(key),0,1000000000):
 			return false
-	for key in ["lights","fence","alarm","attacked","deterred","reduced","muted"]:
+	for key in ["reduced","muted"]:
 		if not data.get(key) is bool:
 			return false
 	for key in ["night","elapsed","x","z","process_left"]:
@@ -1628,7 +1379,7 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if data["zone"] > 3 or data["tool"] > 3 or data["pack"] > 3 or data["boots"] > 3 or data["belt"] > 2:
 		return false
-	if data["night"] < 0 or data["night"] > 8.2 or data["process_left"] < 0 or data["elapsed"] < 0:
+	if data["night"] < 0 or data["night"] > Raids.LIMIT or data["process_left"] < 0 or data["elapsed"] < 0:
 		return false
 	var legal_deck: bool = data["zone"]==3 and int(saved_barge)>0 and COAST.barge_lane(float(data["x"]))
 	var lower: float = COAST.BARGE_END if legal_deck else (-42.0 if data["zone"]==3 else 3.0-9.5*int(data["zone"]))
@@ -1684,76 +1435,37 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if (saved_second!=WORKER_SUPPORT and (saved_workers!=2 or saved_second==saved_focus)) or (saved_second==WORKER_SUPPORT and not saved_freight_second and saved_second_clock!=0):
 		return false
-	for key in ["dog","fortified","raid_salvage","raid_salvage_till","visitor_done","service_jig","workshop_order_done","music_muted","fast_render","vending","baton","trap","foam","turret"]:
+	for key in ["dog","visitor_done","service_jig","workshop_order_done","music_muted","fast_render","vending"]:
 		if not data.get(key,false) is bool:
 			return false
-	var saved_placement: Variant = data.get("trap_placement",TrapPlacement.SPLIT)
-	if not _int(saved_placement,TrapPlacement.SPLIT,TrapPlacement.TILL):
-		return false
-	if int(saved_placement)!=TrapPlacement.SPLIT and (not data.get("trap",false) or data["zone"]!=3 or data["day"]<6):
-		return false
-	if data.get("raid_salvage_till",false) and (not data.get("raid_salvage",false) or data["zone"]!=3 or data["day"]<6):
-		return false
 	if data.get("service_jig",false) and not data.get("workshop_order_done",false):
 		return false
-	var schedule: Array[Dictionary] = []
-	if data["phase"] == "night":
-		schedule = Raids.plan(int(data["day"]),int(data["zone"]))
-	var legacy_cursor := 0
-	for wave in schedule:
-		if float(wave["at"]) <= float(data["night"]):
-			legacy_cursor += 1
+	var saved_watch := Raids.new()
+	if data.has("watch") and (not data.watch is Dictionary or not saved_watch.unpack(data.watch)):
+		return false
 	var saved_report: Variant = data.get("last_shift",{})
 	if not saved_report is Dictionary:
 		return false
-	if not saved_report.is_empty() and (saved_report.size()!=(4+int(saved_report.has("waves"))+int(saved_report.has("till_wave"))) or
-		not _int(saved_report.get("shift"),1,int(data["day"])-1) or
-		not _int(saved_report.get("kg"),0,1000000000) or
-		not _int(saved_report.get("stolen"),0,1000000000) or
-		not _int(saved_report.get("repelled"),0,8)):
-		return false
-	if saved_report.has("waves") and not _wave_totals(saved_report["waves"],
-			Raids.plan(int(saved_report["shift"]),0).size(),int(saved_report["stolen"]),int(saved_report["repelled"])):
-		return false
-	if saved_report.has("till_wave"):
-		var sequence := Raids.plan(int(saved_report["shift"]),0)
-		var till: Variant = saved_report["till_wave"]
-		if data["zone"]!=3 or int(saved_report["shift"])<6 or not saved_report.has("waves") or not _int(till,0,sequence.size()-1) or sequence[int(till)].kind!=Raids.RUNNER:
+	if not saved_report.is_empty():
+		for key in ["shift","kg","stolen","repelled"]:
+			if not _int(saved_report.get(key),0,1000000000):
+				return false
+		if saved_report.shift<1 or saved_report.shift>=data.day:
 			return false
-	var defeated: Variant = data.get("repelled_waves",0)
-	if not _int(defeated,0,legacy_cursor):
-		return false
-	var saved_cursor = data.get("wave_cursor",legacy_cursor)
-	if not _int(saved_cursor,0,schedule.size()) or int(saved_cursor) != legacy_cursor:
-		return false
-	var saved_waves: Variant = data.get("night_waves",[])
-	if not saved_waves is Array or (not saved_waves.is_empty() and
-			not _wave_totals(saved_waves,int(saved_cursor),data.get("night_theft",0),int(defeated))):
-		return false
+		for key in ["gaps","crossed"]:
+			if not _int(saved_report.get(key,0),0,12):
+				return false
 	salvage = int(saved_salvage)
 	crane = saved_crane
 	barge_state = int(saved_barge)
-	for entry: Array in [["cash_claim",0,1000000000],["wear_kg",0,17],["raid_hp",0,4],["player_hp",3,3],["defense_spent",0,31],["night_theft",0,1000000000]]:
+	for entry: Array in [["cash_claim",0,1000000000],["wear_kg",0,17]]:
 		if not _int(data.get(entry[0],entry[1]),0,entry[2]):
 			return false
-	var saved_hit: Variant = data.get("hit_cooldown",0)
-	if not _finite(saved_hit) or saved_hit<0 or saved_hit>.28:
-		return false
+	watch = saved_watch
+	dog = data.get("dog",false)
 	energy = int(saved_energy)
 	efficiency = int(saved_efficiency)
-	dog = data.get("dog",false)
 	vending = data.get("vending",false)
-	baton = data.get("baton",false)
-	trap = data.get("trap",false)
-	trap_placement = int(saved_placement)
-	foam = data.get("foam",false)
-	turret = data.get("turret",false)
-	player_hp = int(data.get("player_hp",3))
-	defense_spent = int(data.get("defense_spent",0))
-	night_theft = int(data.get("night_theft",0))
-	raid_salvage = data.get("raid_salvage",false)
-	raid_salvage_till = data.get("raid_salvage_till",false)
-	hit_cooldown = float(saved_hit)
 	workers = int(saved_workers)
 	worker_clock = float(saved_worker_clock)
 	worker_freight = int(saved_freight)
@@ -1762,12 +1474,9 @@ func restore(data: Dictionary) -> bool:
 	worker_focus = int(saved_focus)
 	second_focus = int(saved_second)
 	second_clock = float(saved_second_clock)
-	fortified = data.get("fortified",false)
 	visitor_done = data.get("visitor_done",false)
 	workshop_order_done = data.get("workshop_order_done",false)
 	service_jig = data.get("service_jig",false)
-	raid_schedule = schedule
-	wave_cursor = int(saved_cursor)
 	projects = saved_projects.duplicate()
 	stock.assign(data["stock"])
 	bag.assign(data["bag"])
@@ -1785,17 +1494,11 @@ func restore(data: Dictionary) -> bool:
 	boost_wait = clampf(data.boost_wait,0,5) if _finite(data.get("boost_wait")) else 0.
 	boost_left = 0.
 	belt = int(data["belt"])
-	lights = data["lights"]
-	fence = data["fence"]
-	alarm = data["alarm"]
 	day = int(data["day"])
 	phase = data["phase"]
-	night_clock = float(data["night"])
+	night_clock = float(data["night"]) if data.has("watch") else 0.
 	integrity = int(data["integrity"])
 	wear_kg = int(data.get("wear_kg",0))
-	attacked = not raid_schedule.is_empty() and wave_cursor >= raid_schedule.size()
-	deterred = data["deterred"] if wave_cursor == 0 or data.has("wave_cursor") else false
-	raid_hp = 0 if phase=="day" or deterred else clampi(int(data.get("raid_hp",raid_max_hp())),0,raid_max_hp())
 	elapsed = float(data["elapsed"])
 	position = Vector2(data["x"],data["z"])
 	crane_repair_hold = saved_crane_hold and crane and kg()>0 and _crane_intake()
@@ -1808,18 +1511,9 @@ func restore(data: Dictionary) -> bool:
 	jobs_done = int(data["jobs_done"])
 	damaged = int(data["damaged"])
 	last_shift.clear()
-	for key: String in saved_report:
-		if key != "waves":
+	for key in ["shift","kg","stolen","repelled","gaps","crossed"]:
+		if saved_report.has(key):
 			last_shift[key] = int(saved_report[key])
-	if saved_report.has("waves"):
-		var wave_amounts: Array[int] = []
-		for value: Variant in saved_report["waves"]:
-			wave_amounts.append(int(value))
-		last_shift["waves"] = wave_amounts
-	night_waves.clear()
-	for value: Variant in saved_waves:
-		night_waves.append(int(value))
-	repelled_waves = int(defeated)
 	reduced = data["reduced"]
 	fast_render = data.get("fast_render",false)
 	muted = data["muted"]
@@ -1840,18 +1534,6 @@ func restore(data: Dictionary) -> bool:
 			field.saved_masks = data.field_masks.duplicate()
 	reset_work()
 	return true
-
-func _wave_totals(values: Variant,count: int,stolen: Variant,repelled: int) -> bool:
-	if not values is Array or values.size()!=count or not _int(stolen,0,1000000000):
-		return false
-	var debit := 0
-	var stopped := 0
-	for v: Variant in values:
-		if not _int(v,-1,1000000000):
-			return false
-		debit += maxi(0,int(v))
-		stopped += int(v==-1)
-	return debit==int(stolen) and stopped==repelled
 
 func _int(n: Variant,lo: int,hi: int) -> bool:
 	return _finite(n) and n >= lo and n <= hi and float(int(n))==float(n)

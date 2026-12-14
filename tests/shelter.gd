@@ -43,8 +43,8 @@ func exercise() -> void:
 			break
 	check(y.phase=="night" and y.position==bed,"The bed alone closes the shift in place, with no press or button")
 	y.tick(1.12)
-	check(y.is_warning(),"Shelter does not skip the first night")
-	y.tick(12)
+	check(y.watch.wave==1,"Shelter does not skip the first night")
+	y.tick(42)
 	check(y.day==2 and y.energy==100 and y.phase=="day","Dawn restores energy")
 	check(not y.rest_if_ready(.5) and y.phase=="day","Standing beside the bed cannot start another night at dawn")
 	game.queue_free()
