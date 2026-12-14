@@ -819,8 +819,9 @@ func _shop_balance_copy() -> String:
 		return "Caja $%s · Cobro pendiente $%s" % [_num(state.cash),_num(state.money_pending)]
 	return "Caja disponible: $"+_num(state.cash)
 
-func shop() -> void:
-	var sheet := _sheet("shop","Puesto de mejoras",_shop_balance_copy())
+func shop(starter_boots_paid := false) -> void:
+	var balance := "Botas equipadas · Caja $"+_num(state.cash) if starter_boots_paid else _shop_balance_copy()
+	var sheet := _sheet("shop","Puesto de mejoras",balance)
 	if state.intro_step < Yard.Intro.DONE:
 		_panel(sheet,Rect2(28,220,334,243),SHEET,LINE,14)
 		_icon(sheet,BOOT_ART,Rect2(45,241,94,94))
@@ -1007,9 +1008,13 @@ func _buy(id: String) -> void:
 	if state.buy(id):
 		_save()
 		if starter:
-			_close()
 			receipt_text = "Pedido en almacén"
 			receipt_time = 3.2
+			if state.tool==0 and state.requirement("tool").is_empty():
+				shop_tab = "tool"
+				shop(true)
+			else:
+				_close()
 			return
 	shop()
 
