@@ -31,3 +31,5 @@ jobs:
 
           /tmp/godot --headless --path . --script res://tests/yard_progression.gd 2>&1 | tee /tmp/yard_progression.log
           if grep -q "SCRIPT ERROR:" /tmp/yard_progression.log; then exit 1; fi
+          /tmp/godot --headless --path . --script res://tests/night_arsenal.gd 2>&1 | tee /tmp/night_arsenal.log
+          if grep -q "SCRIPT ERROR:" /tmp/night_arsenal.log; then exit 1; fi

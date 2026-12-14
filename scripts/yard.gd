@@ -31,7 +31,9 @@ const DRINK_ENERGY := 35
 const DISMANTLE_ENERGY := 6
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
-const VERSION := 4
+const VERSION := 5
+const ARMS_PORT := Vector2(12.1,12.0)
+const ARMS_PORT_PRICE := 900
 const CAR_HOME := Vector2(-8.9,7.15)
 const CAR_REPAIR_COST := 450
 const CAR_SPEED := 10.0
@@ -155,6 +157,46 @@ func movement_speed() -> float:
 
 var belt := 0
 var watch := Raids.new()
+var arms_port_day := 0
+var watch_modules: Array[int] = [0,0,0]
+var night_loot: Array[Dictionary] = []
+
+func near_arms_port() -> bool:
+	return phase=="day" and not indoors and not driving and position.distance_to(ARMS_PORT)<2.45
+
+func merchant_present() -> bool:
+	return arms_port_day>0 and phase=="day" and day>arms_port_day and (day-arms_port_day)%3==0
+
+func repair_arms_port() -> bool:
+	if not near_arms_port() or arms_port_day>0 or cash<ARMS_PORT_PRICE:
+		return false
+	cash -= ARMS_PORT_PRICE
+	arms_port_day = day
+	_emit("upgrade")
+	return true
+
+func buy_weapon(kind: int) -> bool:
+	var cost := watch.arm_price(kind)
+	if not near_arms_port() or not merchant_present() or cost<0 or cash<cost:
+		return false
+	cash -= cost
+	watch.arsenal[kind] += 1
+	_emit("upgrade")
+	return true
+
+func collect_night_loot() -> void:
+	if phase!="day" or indoors or driving:
+		return
+	for i in range(night_loot.size()-1,-1,-1):
+		var item: Dictionary = night_loot[i]
+		if position.distance_to(Vector2(item.x,item.z))>1.25:
+			continue
+		var kind: int = item.kind
+		watch_modules[kind] = mini(3,watch_modules[kind]+1)
+		var earned := _credit(int(item.cash))
+		night_loot.remove_at(i)
+		_emit("salvage",earned)
+
 var vending := false
 var dog := false
 var workers := 0
@@ -631,6 +673,8 @@ func tick(dt: float) -> void:
 	if not is_finite(dt) or dt <= 0:
 		return
 	elapsed += dt
+	if phase == "day":
+		collect_night_loot()
 	if phase == "day" and cash_claim > 0:
 		settle_cash_claim()
 	if phase == "day" and energy > 0 and kg() == 0 and mass_pending == 0 and best_site() < 0:
@@ -644,6 +688,11 @@ func tick(dt: float) -> void:
 		night_clock = minf(Raids.LIMIT,night_clock+dt)
 		if watch.advance(self,night_clock):
 			cash -= watch.lost
+			for reward: Dictionary in watch.boss_rewards:
+				var item := reward.duplicate()
+				item.x = clampf(item.x,-12.8,12.8)
+				item.z = clampf(item.z,4.2,11.8)
+				night_loot.append(item)
 			last_shift = {"shift":day,"kg":day_mass,"stolen":watch.lost,"repelled":watch.stopped,"gaps":watch.gaps(),"crossed":watch.entered}
 			phase = "day"
 			day += 1
@@ -1382,6 +1431,7 @@ func snapshot() -> Dictionary:
 	for i in field.points.size():
 		field.sync(i,stock[i])
 	return {
+		"arms_port_day":arms_port_day,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
 		"car_repaired":car_repaired,"driving":driving,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
 		"cabin":[room_position.x,room_position.y] if indoors else [],
@@ -1526,6 +1576,17 @@ func restore(data: Dictionary) -> bool:
 			return false
 	if data.get("service_jig",false) and not data.get("workshop_order_done",false):
 		return false
+	var saved_port_day: Variant = data.get("arms_port_day",0)
+	var saved_modules: Variant = data.get("watch_modules",[0,0,0])
+	var saved_loot: Variant = data.get("night_loot",[])
+	if not _int(saved_port_day,0,int(data.day)) or not saved_modules is Array or saved_modules.size()!=3 or not saved_loot is Array or saved_loot.size()>100:
+		return false
+	for n in saved_modules:
+		if not _int(n,0,3):
+			return false
+	for item in saved_loot:
+		if not item is Dictionary or not _int(item.get("kind"),0,2) or not _int(item.get("cash"),0,10000) or not _finite(item.get("x")) or not _finite(item.get("z")) or absf(item.x)>14. or item.z<3. or item.z>13.:
+			return false
 	var saved_watch := Raids.new()
 	if data.has("watch") and (not data.watch is Dictionary or not saved_watch.unpack(data.watch)):
 		return false
@@ -1548,6 +1609,9 @@ func restore(data: Dictionary) -> bool:
 		if not _int(data.get(entry[0],entry[1]),0,entry[2]):
 			return false
 	watch = saved_watch
+	arms_port_day = int(saved_port_day)
+	watch_modules.assign(saved_modules)
+	night_loot.assign(saved_loot)
 	dog = data.get("dog",false)
 	battery_tier = int(saved_battery)
 	energy = int(saved_energy)

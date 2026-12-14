@@ -243,6 +243,8 @@ func _process(dt: float) -> void:
 			_story_frame(dt)
 		else:
 			state.tick(step*(2 if sleeping and fast_night else 1))
+			if sleeping and state.phase=="night" and combat_finger!=-2 and selected_arm==1:
+				_fire_at(combat_at,combat_at)
 		_flush_event()
 		var was_inside := state.indoors
 		if sleeping:
@@ -295,6 +297,8 @@ func _process(dt: float) -> void:
 	shift_notice_time = maxf(0,shift_notice_time-dt)
 	bag_gain_time = maxf(0,bag_gain_time-dt)
 	_hud()
+	if is_instance_valid(combat_canvas):
+		combat_canvas.queue_redraw()
 	_fit_all_text()
 	_update_intro_target()
 	if DisplayServer.get_name()!="headless":
@@ -312,7 +316,7 @@ const TALE := [
 	"Al cerrar el taller, el pequeño robot soñó que la lluvia golpeaba el tejado.",
 	"Pero no llovía. Los ladrones arrancaron la malla y abrieron un boquete.",
 	"«Mañana pagaré la reparación de la valla y arreglaré la bobina», pensó el robot.",
-	"Pero aún faltaba para el alba. Solo quedabas tú. Toca a cada ladrón varias veces."
+	"Pero aún faltaba para el alba. Solo quedabas tú. Desliza el dedo para lanzar tajos de plasma antes de que lleguen a la caja."
 ]
 var tale_time := 0.
 var narrator: Panel
@@ -367,6 +371,15 @@ func _tap_intruder(at: Vector2) -> void:
 		fx.tween_property(mark,"modulate:a",0.,.16)
 		fx.tween_callback(mark.queue_free)
 
+var selected_arm := 0
+var combat_finger := -2
+var combat_at := Vector2.ZERO
+var combat_anchor := Vector2.ZERO
+var arm_buttons: Array[Button] = []
+var energy_fill: ColorRect
+var energy_text: Label
+var heat_label: Label
+var combat_canvas: Control
 var night_top: Panel
 var night_bottom: Panel
 var night_title: Label
@@ -378,23 +391,117 @@ var fast_night := false
 var speed_button: Button
 var last_bark := 0
 
+func _combat_world(at: Vector2) -> Vector2:
+	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
+	var origin: Vector3 = world.cam.project_ray_origin(pixel)
+	var direction: Vector3 = world.cam.project_ray_normal(pixel)
+	var p: Variant = Plane(Vector3.UP,.9).intersects_ray(origin,direction)
+	if p is Vector3:
+		return Vector2(clampf(p.x,-20.,20.),clampf(p.z,0.,18.))
+	return Vector2.INF
+
+func _fire_at(a: Vector2,b: Vector2) -> void:
+	var start := _combat_world(a)
+	var end := _combat_world(b)
+	if state.watch.fire(selected_arm,start,end):
+		_play("heavy_pick" if selected_arm==2 else "pick")
+		_save()
+
+func _pick_arm(kind: int) -> void:
+	if state.watch.arsenal[kind]>0:
+		selected_arm = kind
+		combat_finger = -2
+		_show_watch()
+
+func _combat_input(e: InputEvent) -> void:
+	if pause_reasons!=0 or overlay_name!="":
+		combat_finger = -2
+		return
+	var pointer := -2
+	if e is InputEventScreenTouch:
+		pointer = e.index
+	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
+		pointer = -1
+	if pointer!=-2:
+		if e.is_pressed():
+			if night_top.get_global_rect().has_point(e.position) or night_bottom.get_global_rect().has_point(e.position) or top.get_global_rect().has_point(e.position):
+				return
+			if combat_finger!=-2:
+				return
+			combat_finger = pointer
+			combat_at = e.position
+			combat_anchor = combat_at
+			if selected_arm!=0:
+				_fire_at(combat_at,combat_at)
+		elif combat_finger==pointer:
+			if selected_arm==0 and combat_anchor.distance_to(e.position)>12.:
+				_fire_at(combat_anchor,e.position)
+			combat_finger = -2
+		get_viewport().set_input_as_handled()
+	elif (e is InputEventScreenDrag and e.index==combat_finger) or (e is InputEventMouseMotion and combat_finger==-1):
+		combat_at = e.position
+		if selected_arm==0 and combat_anchor.distance_to(combat_at)>22.:
+			_fire_at(combat_anchor,combat_at)
+			combat_anchor = combat_at
+		get_viewport().set_input_as_handled()
+
+func _combat_screen(at: Vector2) -> Vector2:
+	return world.cam.unproject_position(Vector3(at.x,.9,at.y))*world.size/Vector2(world.viewport.size)+world.global_position
+
+func _draw_combat() -> void:
+	if state.phase!="night" or _story_open():
+		return
+	for effect in state.watch.combat_fx:
+		var a := _combat_screen(effect.a)
+		var b := _combat_screen(effect.b)
+		var alpha := clampf((float(effect.end)-state.watch.time)/.15,0.,1.)
+		match effect.kind:
+			"blade":
+				combat_canvas.draw_line(a,b,Color(.25,.94,.87,alpha*.45),12.,true)
+				combat_canvas.draw_line(a,b,Color(.84,1.,.95,alpha),3.,true)
+			"gun":
+				combat_canvas.draw_line(a,b,Color(1.,.81,.32,alpha),2.,true)
+			"warning":
+				combat_canvas.draw_arc(b,22.,0.,TAU,32,Color(1.,.60,.28,.8),2.,true)
+			"blast":
+				combat_canvas.draw_circle(b,30.+(1.-alpha)*22.,Color(1.,.46,.13,alpha*.65))
+				combat_canvas.draw_arc(b,38.+(1.-alpha)*20.,0.,TAU,32,Color(1.,.84,.39,alpha),4.,true)
+
 func _night_hud() -> void:
 	narrator = _panel(self,Rect2(0,0,358,146),Color("#192525f5"),Color("#a4804e"),5)
 	chapter = _label(narrator,"",Rect2(19,12,315,24),13,YELLOW)
 	line = _label(narrator,"",Rect2(19,37,319,96),18,INK,false)
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	skip = _button(self,"Saltar  ›",Rect2(0,0,97,46),_end_story)
-	night_top = _panel(self,Rect2(0,0,358,80),Color("#1b2727e0"),Color("#7d8b746e"),5)
+	combat_canvas = Control.new()
+	combat_canvas.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(combat_canvas)
+	combat_canvas.draw.connect(_draw_combat)
+	night_top = _panel(self,Rect2(0,0,358,76),Color("#263c49"),Color("#182a35"),12)
 	_icon(night_top,GLYPHS.night,Rect2(16,14,25,25)).modulate = YELLOW
-	night_title = _label(night_top,"",Rect2(51,10,200,31),21)
+	night_title = _cartoon_label(night_top,"",Rect2(51,7,256,33),20,INK,HORIZONTAL_ALIGNMENT_CENTER)
 	for i in 3:
-		wave_bars.append(_panel(night_top,Rect2(17+110*i,55,104,7),LINE,LINE,3))
-	night_bottom = _panel(self,Rect2(0,0,358,84),Color("#1b2727e0"),Color("#7d8b746e"),5)
-	night_icon = _icon(night_bottom,GLYPHS.shield,Rect2(15,15,23,23))
-	night_icon.modulate = Color("#74e2ce")
-	night_dog = _label(night_bottom,"",Rect2(47,10,232,32),16)
-	night_stats = _label(night_bottom,"",Rect2(16,43,265,28),13,MUTED)
-	speed_button = _button(night_bottom,"1×",Rect2(282,15,60,54),_night_speed,true,18)
+		wave_bars.append(_panel(night_top,Rect2(53+83*i,45,75,10),Color("#14232d"),Color("#15232d"),3))
+	_icon(night_top,GLYPHS.day,Rect2(318,38,21,21)).modulate = YELLOW
+	night_bottom = _panel(self,Rect2(0,0,358,110),Color("#263c49"),Color("#182a35"),12)
+	night_icon = _icon(night_bottom,GLYPHS.energy,Rect2(12,9,24,24))
+	night_icon.modulate = Color("#98e2a1")
+	var rail := _panel(night_bottom,Rect2(40,12,235,14),Color("#13232d"),Color("#14232d"),5)
+	energy_fill = ColorRect.new()
+	energy_fill.color = Color("#8bd58b")
+	energy_fill.size = Vector2(235,14)
+	energy_fill.mouse_filter = MOUSE_FILTER_IGNORE
+	rail.add_child(energy_fill)
+	energy_text = _label(night_bottom,"",Rect2(40,9,235,20),10,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+	speed_button = _pause_button(night_bottom,"1×",Rect2(284,7,62,30),_night_speed)
+	for i in 3:
+		var b := _pause_button(night_bottom,"",Rect2(13+111*i,42,103,54),_pick_arm.bind(i))
+		arm_buttons.append(b)
+		_icon(b,GLYPHS[["hit","deter","boost"][i]],Rect2(6,9,26,26)).modulate = YELLOW
+		_label(b,Raids.ARM_NAMES[i],Rect2(34,7,65,21),12)
+		_label(b,"",Rect2(34,27,65,17),10,MUTED).name = "ArmStatus"
+	night_dog = _label(night_top,"",Rect2(47,58,264,16),10,MUTED,true,HORIZONTAL_ALIGNMENT_CENTER)
+	night_stats = _label(night_bottom,"",Rect2(13,96,330,12),9,MUTED,true,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _night_speed() -> void:
 	fast_night = not fast_night
@@ -403,22 +510,21 @@ func _night_speed() -> void:
 func _show_watch() -> void:
 	var w := state.watch
 	night_top.position = Vector2((size.x-358)*.5,maxf(14,top.position.y+52*top.scale.y))
-	night_bottom.position = Vector2(night_top.position.x,bottom.position.y+730)
-	night_title.text = "Noche %d   ·   %d/3" % [state.day,maxi(1,w.wave)]
+	night_bottom.position = Vector2(night_top.position.x,bottom.position.y+718)
+	night_title.text = "NOCHE %d" % state.day
+	energy_fill.size.x = 235.*clampf(w.combat_energy/maxf(1.,w.energy_max),0.,1.)
+	energy_fill.color = Color("#8bd58b") if w.combat_energy>w.energy_max*.3 else Color("#ed9b52")
+	energy_text.text = "%d / %d" % [int(w.combat_energy),int(w.energy_max)]
+	for i in 3:
+		var button := arm_buttons[i]
+		button.disabled = w.arsenal[i]==0
+		button.modulate = Color("#ffffff") if i==selected_arm else Color("#a5bac4")
+		button.get_node("ArmStatus").text = "Bloqueada" if button.disabled else ("Calor %d%%" % int(w.heat) if i==1 else ("%.1f s" % w.arm_wait[i] if w.arm_wait[i]>.1 else "Lista"))
 	for i in 3:
 		var style := wave_bars[i].get_theme_stylebox("panel") as StyleBoxFlat
-		style.bg_color = Color("#63e1c0") if i<w.wave-1 else (YELLOW if i==w.wave-1 else LINE)
+		style.bg_color = Color("#8ec99b") if i<w.wave-1 else (YELLOW if i==w.wave-1 else Color("#14232d"))
 		style.border_color = style.bg_color
-	night_icon.texture = GLYPHS.paw if state.dog else GLYPHS.shield
-	night_dog.text = "Tuerca está de ronda" if state.dog else "Toca a los intrusos · −1 PV"
-	for e in w.enemies:
-		if state.dog and e.state=="inside":
-			night_dog.text = "Tuerca va a por ellos"
-			break
-		if e.state=="breach":
-			night_dog.text = "¡Están forzando la malla!"
-	if state.day==1:
-		night_dog.text = "Toca a los intrusos · −1 PV"
+	night_dog.text = Raids.BOSS_NAMES[(int(state.day/5)-1)%3]+" · última oleada" if state.day%5==0 else ("Desliza para cortar" if selected_arm==0 else ("Mantén para disparar" if selected_arm==1 else "Toca el suelo para lanzar"))
 	night_stats.text = "%d frenados   ·   %d brechas   ·   −$%d" % [w.stopped,w.gaps(),w.lost]
 	if w.barks!=last_bark:
 		last_bark = w.barks
@@ -612,6 +718,8 @@ func _available_objects() -> Array[String]:
 		return result
 	if state.near_car():
 		result.append("car")
+	if state.near_arms_port():
+		result.append("arms_port")
 	if state.nearby_panel()>=0:
 		result.append("mend")
 	if state.near_vending():
@@ -662,10 +770,7 @@ func _input(e: InputEvent) -> void:
 				_end_story()
 				get_viewport().set_input_as_handled()
 			return
-		if pause_reasons==0 and e.is_pressed() and (e is InputEventScreenTouch or (e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION)):
-			if not speed_button.get_global_rect().has_point(e.position):
-				_tap_intruder(e.position)
-				get_viewport().set_input_as_handled()
+		_combat_input(e)
 		return
 	if pause_reasons!=0:
 		get_viewport().set_input_as_handled()
@@ -812,9 +917,40 @@ func _start_action(target := "") -> void:
 					_flush_event()
 			else:
 				car_menu()
+		"arms_port": arms_port_menu()
 		"shop": shop()
 		"dispatch": jobs()
 		"mend": _mend(state.nearby_panel())
+
+func arms_port_menu() -> void:
+	var sheet := _sheet("arms_port","Contrabandista","Puerto del desguace")
+	if state.arms_port_day==0:
+		_help_text(sheet,"Repara el embarcadero para que el comerciante pueda atracar. Regresará cada tres noches.",Rect2(31,230,328,90),19)
+		_button(sheet,"Reparar · $%d" % Yard.ARMS_PORT_PRICE,Rect2(31,345,328,54),_repair_arms_port,state.cash>=Yard.ARMS_PORT_PRICE).disabled = state.cash<Yard.ARMS_PORT_PRICE
+	elif not state.merchant_present():
+		var remaining := 3-(state.day-state.arms_port_day)%3
+		_label(sheet,"Próxima visita en %d noches" % remaining,Rect2(31,250,328,55),20)
+	else:
+		for i in 3:
+			var yy := 218+130*i
+			var row := _panel(sheet,Rect2(29,yy,332,120),Color("#304e60"),Color("#172737"),12)
+			_icon(row,GLYPHS[["hit","deter","boost"][i]],Rect2(15,15,42,42)).modulate = YELLOW
+			_label(row,Raids.ARM_NAMES[i],Rect2(67,9,250,33),21)
+			var level: int = state.watch.arsenal[i]
+			_label(row,"Nivel %d / 3" % level,Rect2(67,45,250,23),14,MUTED)
+			var price := state.watch.arm_price(i)
+			var b := _button(row,"Máximo" if price<0 else ("Comprar" if level==0 else "Mejorar")+" · $%d" % price,Rect2(14,77,304,35),_buy_arm.bind(i),price>=0 and state.cash>=price,15)
+			b.disabled = price<0 or state.cash<price
+
+func _repair_arms_port() -> void:
+	if state.repair_arms_port():
+		_flush_event()
+		arms_port_menu()
+
+func _buy_arm(kind: int) -> void:
+	if state.buy_weapon(kind):
+		_flush_event()
+		arms_port_menu()
 
 func _event() -> void:
 	world.event(state)
@@ -866,6 +1002,8 @@ func _event() -> void:
 			receipt_time = 1.7
 			_play("upgrade")
 		"closed":
+			selected_arm = 0
+			combat_finger = -2
 			last_bark = 0
 			if _story_open():
 				_story_frame(0.)
@@ -1607,7 +1745,7 @@ const HELP_SECTIONS := [
 		["night","Dormir","Ve al cobertizo y descansa en la cama cuando puedas cerrar el turno. Comenzará la defensa nocturna."],
 		["energy","Al amanecer","Recuperas toda la batería, reaparece parte de la chatarra y puedes consultar lo ocurrido en la caja."]]],
 	["shield","Defensa nocturna","Protege el dinero",[
-		["hit","Ataca con el dedo","Toca varias veces a cada intruso antes de que llegue a la caja. La primera noche puedes defenderte sin ayudas."],
+		["hit","Ataca con el dedo","Desliza el dedo para cortar con la cuchilla. La batería nocturna se regenera. El puerto vende nuevas armas cada tres noches."],
 		["deter","Tipos de enemigos","Hay ladrones normales, brutos, velocistas con impulsos, saboteadores que dañan más la valla y enemigos con escudo."],
 		["repair","Vallas","Repara pagando dinero en la tienda o tocando un tramo dañado. Mejora a acero y blindada: aguantan más, pero reparar cuesta más."],
 		["paw","Defensas automáticas","Tras la primera noche, repara la bobina con dinero. Compra a Tuerca y otros dispositivos en Guardia."]]],

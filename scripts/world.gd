@@ -54,6 +54,10 @@ var drive_van: Node3D
 var van_body: MeshInstance3D
 var van_broken: Node3D
 var van_lights: Node3D
+var arms_dock: Node3D
+var arms_broken: Node3D
+var arms_merchant: Node3D
+var loot_nodes: Array[Node3D] = []
 var van_chassis: Node3D
 var van_wheels: Array[Node3D] = []
 var van_steering: Array[Node3D] = []
@@ -449,6 +453,7 @@ func _landmarks() -> void:
 	_shed(Vector3(5.15,0,9.23),Vector3(1.9,1.44,2.25),SAGE)
 	_register_stage("shop",start)
 	_van(Vector3(Yard.CAR_HOME.x,0,Yard.CAR_HOME.y),true)
+	_build_arms_port()
 	for x: float in [-12.1,10.25]:
 		for i in range(3):
 			_barrel(Vector3(x+i*.46,0,11.38),i%2==0)
@@ -496,6 +501,61 @@ func _barrel(at: Vector3,orange: bool) -> void:
 	_cyl(stage,at+Vector3(0,.31,0),.23,.61,ORANGE if orange else SAGE,12)
 	for y: float in [.12,.42,.60]:
 		_cyl(stage,at+Vector3(0,y,0),.238,.044,IRON,12)
+
+func _build_arms_port() -> void:
+	arms_dock = Node3D.new()
+	stage.add_child(arms_dock)
+	arms_dock.position = Vector3(Yard.ARMS_PORT.x,0,Yard.ARMS_PORT.y)
+	for i in 7:
+		_box(arms_dock,Vector3(0,.01,1.0+i*.25),Vector3(2.2,.18,.23),"#77604b" if i%2==0 else "#a17f57")
+	for side in [-1,1]:
+		_cyl(arms_dock,Vector3(side*.92,.28,1.4),.13,.65,"#35404a")
+		_box(arms_dock,Vector3(side*.94,.48,.84),Vector3(.22,.96,.26),"#ca9965")
+	_box(arms_dock,Vector3(0,.87,.84),Vector3(2.1,.19,.25),"#c58c4d")
+	arms_broken = Node3D.new()
+	arms_dock.add_child(arms_broken)
+	for i in 4:
+		_box(arms_broken,Vector3((i-1.5)*.49,.20,.64),Vector3(.21,.15,1.1),"#95623f").rotation.y = .4*(i-1.5)
+	arms_merchant = Node3D.new()
+	arms_dock.add_child(arms_merchant)
+	_box(arms_merchant,Vector3(0,-.17,3.8),Vector3(2.7,.64,3.8),"#38596b")
+	_box(arms_merchant,Vector3(0,.19,3.8),Vector3(2.48,.15,3.54),"#8c7454")
+	_box(arms_merchant,Vector3(0,.66,4.65),Vector3(1.65,.83,1.04),"#293a49")
+	_box(arms_merchant,Vector3(0,1.13,4.65),Vector3(1.8,.15,1.18),"#d0a264")
+	for side in [-1,1]:
+		_box(arms_merchant,Vector3(side*.84,.51,3.36),Vector3(.53,.48,.61),"#aa7951")
+	var robot := Node3D.new()
+	arms_merchant.add_child(robot)
+	robot.position = Vector3(0,.12,2.1)
+	_box(robot,Vector3(0,.85,0),Vector3(.68,1.04,.43),"#605047")
+	_box(robot,Vector3(0,1.53,0),Vector3(.51,.43,.42),"#9a805d")
+	_box(robot,Vector3(0,1.53,-.23),Vector3(.39,.21,.08),"#223344")
+	for side in [-1,1]:
+		_box(robot,Vector3(side*.10,1.54,-.281),Vector3(.07,.08,.04),"#ff9b55").material_override = _mat("#ff9b55",true)
+		_box(robot,Vector3(side*.40,.78,0),Vector3(.17,.61,.20),"#73695c")
+		_box(robot,Vector3(side*.17,.25,0),Vector3(.23,.48,.26),"#303b47")
+	_box(robot,Vector3(0,1.77,0),Vector3(.68,.09,.58),"#b48c5e")
+	_box(robot,Vector3(0,1.87,0),Vector3(.39,.18,.40),"#806a54")
+	arms_merchant.hide()
+	_register_meshes("arms_port",arms_dock)
+
+func _update_arms_port(yard: Yard) -> void:
+	arms_broken.visible = yard.arms_port_day==0
+	arms_merchant.visible = yard.merchant_present()
+	while loot_nodes.size()>yard.night_loot.size():
+		var old: Node3D = loot_nodes.pop_back()
+		old.queue_free()
+	while loot_nodes.size()<yard.night_loot.size():
+		var node := Node3D.new()
+		stage.add_child(node)
+		_box(node,Vector3(0,.24,0),Vector3(.65,.48,.52),"#36576b")
+		_box(node,Vector3(0,.49,0),Vector3(.70,.10,.55),"#d9b76e")
+		_box(node,Vector3(0,.31,.28),Vector3(.23,.13,.05),"#85e2d1").material_override = _mat("#85e2d1",true)
+		loot_nodes.append(node)
+	for i in loot_nodes.size():
+		var item: Dictionary = yard.night_loot[i]
+		loot_nodes[i].visible = yard.phase=="day"
+		loot_nodes[i].position = Vector3(item.x,0,item.z)
 
 func _van(at: Vector3,_usable := true) -> void:
 	# Hand-built compact salvage truck with chunky cast panels and a separate suspension rig.
@@ -1272,6 +1332,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	worker.rotation.x = 0.
 	boot_shadow.visible = not sleeping and not yard.driving
 	_update_van(yard,dt)
+	_update_arms_port(yard)
 	if not sleeping and night_view.previous_night:
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 		snap_camera_next = true

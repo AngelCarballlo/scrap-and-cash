@@ -196,7 +196,9 @@ func _agent(big: bool,kind := "runner") -> Array:
 	var model := Node3D.new()
 	night_only.add_child(model)
 	model.name = "Raider_"+kind
-	var color: String = {"runner":"#bd634c","brute":"#905773","dasher":"#d4a449","sapper":"#729363","shield":"#577f9f"}.get(kind,"#bd634c")
+	var boss := kind.begins_with("boss_")
+	var archetype: String = {"boss_hammer":"brute","boss_spider":"dasher","boss_king":"shield"}.get(kind,kind)
+	var color: String = {"runner":"#bd634c","brute":"#905773","dasher":"#d4a449","sapper":"#729363","shield":"#577f9f"}.get(archetype,"#bd634c")
 	var dark := "#253044"
 	var steel := "#667c83"
 	var edge := "#d4b28b"
@@ -235,7 +237,7 @@ func _agent(big: bool,kind := "runner") -> Array:
 		w._box(leg,Vector3(0,-.59,.08),Vector3(.32,.23,.43),dark)
 	var equipment := _joint(body,Vector3(0,.20,-.26))
 	var shield: Node3D = null
-	match kind:
+	match archetype:
 		"runner":
 			w._box(equipment,Vector3(0,0,0),Vector3(.34,.36,.22),"#82533e")
 			w._box(arms[1],Vector3(0,-.50,.24),Vector3(.075,.52,.08),"#8b9b9b").rotation.x = .55
@@ -265,6 +267,20 @@ func _agent(big: bool,kind := "runner") -> Array:
 			w._box(shield,Vector3(-.08,0,.12),Vector3(.46,.61,.07),color)
 			w._box(shield,Vector3(-.08,.06,.17),Vector3(.09,.47,.045),edge)
 			w._box(shield,Vector3(-.08,.06,.18),Vector3(.34,.09,.045),edge)
+	if boss:
+		model.scale = Vector3.ONE*1.65
+		w._box(head,Vector3(0,.52,0),Vector3(.76,.13,.56),"#e4ad55")
+		if kind=="boss_hammer":
+			w._box(arms[1],Vector3(0,-.45,.42),Vector3(.15,.83,.15),"#ad8e64")
+			w._box(arms[1],Vector3(0,-.80,.42),Vector3(.70,.34,.38),"#586671")
+		elif kind=="boss_spider":
+			for side in [-1,1]:
+				for z in [-.25,.25]:
+					var limb: MeshInstance3D = w._box(body,Vector3(side*.61,.02,z),Vector3(.80,.12,.15),"#8a9e80")
+					limb.rotation.z = side*.60
+		else:
+			for i in 3:
+				w._box(head,Vector3((i-1)*.23,.66,0),Vector3(.12,.25,.13),"#e9b86c")
 	var halo := Node3D.new()
 	night_only.add_child(halo)
 	w._torus(halo,Vector3.ZERO,.45,.51,color)
@@ -385,10 +401,11 @@ func update(y,dt: float) -> void:
 			agents.append(_agent(e.big,e.get("kind","runner")))
 		var a: Array = agents[i]
 		var model: Node3D = a[0]
-		var visible_now: bool = e.state not in ["done","waiting"] and story<0
+		var dying: bool = e.has("death_time") and watch.time-float(e.death_time)<.85
+		var visible_now: bool = (e.state not in ["done","waiting"] or dying) and story<0
 		model.visible = visible_now
-		a[2].visible = visible_now
-		a[3].visible = visible_now
+		a[2].visible = visible_now and not dying
+		a[3].visible = visible_now and not dying
 		if not visible_now:
 			continue
 		var point := _at(e.at,.04)
@@ -396,6 +413,12 @@ func update(y,dt: float) -> void:
 		if drift.length()>.001:
 			model.rotation.y = atan2(drift.x,drift.z)
 		model.position = point
+		if dying:
+			var fall := clampf((watch.time-float(e.death_time))/.45,0.,1.)
+			model.rotation.x = -fall*PI*.5
+			model.position.y = .04+.3*sin(fall*PI) if e.get("death","")=="missile" else .04
+			continue
+		model.rotation.x = 0.
 		var action := "strike" if e.state=="breach" else ("dash" if e.get("dash",0.)>0 else "walk")
 		_pose_agent(a,clock+i*.39,action,y.reduced,e.flash)
 		if a[1].shield!=null:
