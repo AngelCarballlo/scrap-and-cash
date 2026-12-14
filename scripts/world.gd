@@ -60,6 +60,10 @@ var site_visuals: Array[Node3D] = []
 var sprite_counts := PackedInt32Array()
 var menu_open := false
 var stations: Dictionary = {}
+var interact_meshes: Dictionary = {}
+var highlighted_meshes: Array[MeshInstance3D] = []
+var interaction_material: ShaderMaterial
+
 var vault_body: Node3D
 var vault_leds: Array[MeshInstance3D] = []
 var vault_dial: Node3D
@@ -169,6 +173,7 @@ func setup(yard: Yard) -> void:
 		var wreck := Yard.Wrecks.build(self,i)
 		wreck.visible = yard.blocked(i)
 		wrecks.append(wreck)
+		_register_meshes("wreck_%d" % i,wreck)
 	for port in [Yard.Port.MAIN,Yard.Port.RELAY,Yard.Port.CRANE]:
 		var indicator := _cyl(stage,_intake(port)+Vector3(0,.075,.08),.076,.065,"#6c8271",12)
 		indicator.name = "IntakeStatus%d" % port
@@ -241,15 +246,21 @@ func _solid(at: Vector3,dims: Vector3,unlock: StringName = &"") -> void:
 
 func _build(yard: Yard) -> void:
 	collision_yard = yard
+	current_interaction_yard = yard
 	_terrain()
 	_landmarks()
+	var crane_begin := stage.get_child_count()
 	_build_crane()
+	_register_stage("crane",crane_begin)
 	_build_barge()
 	_build_relay()
 	_build_dispatch()
+	_register_meshes("dispatch",dispatch_siding)
 	_build_shelter()
 	_build_vendor()
+	_register_meshes("drink",vendor_body)
 	_build_vault()
+	_register_meshes("safe",vault_body)
 	for i in range(3):
 		var z := 3.04-9.5*i
 		_box(stage,Vector3(0,-.018,z),Vector3(28.6,.035,.29),"#a69b76")
@@ -264,6 +275,8 @@ func _build(yard: Yard) -> void:
 			_box(barrier,Vector3(0,y,0),Vector3(28.4,.11,.14),IRON)
 		for i_ in range(18):
 			_box(barrier,Vector3(-13.7+1.6*i_,.77,.079),Vector3(.24,.12,.021),ORANGE)
+		var latch := _box(barrier,Vector3(0,.66,.15),Vector3(2.6,.38,.14),"#a66d3f")
+		register_interaction_mesh("gate_%d" % i,latch)
 		# Painted frames remain after opening; a gate reads as a place, not a lane.
 		for x: float in [-Yard.GATE_POST_X,Yard.GATE_POST_X]:
 			_solid(Vector3(x,0,z),Vector3(.28,0,.35))
@@ -299,6 +312,8 @@ func _build(yard: Yard) -> void:
 	if piston:
 		piston_origin = piston.position
 	# Gold intake and teal service mat are distinct, with a walkable seam between them.
+	_register_meshes("press",machine)
+	_register_meshes("repair",machine)
 	_pad(Yard.SCALE, "#87694b", "press",Yard.INTAKE_HALF*2.0)
 	_pad(Yard.SERVICE,"#52776f","repair",Vector2(.94,1.29),"#a7d6ba")
 	var plate := Label3D.new()
@@ -455,8 +470,12 @@ func _tuft(at: Vector3,j: int) -> void:
 
 func _landmarks() -> void:
 	# Service hut and hand-letter-free marks, dense near the player and low in front.
+	var start := stage.get_child_count()
 	_shed(Vector3(5.15,0,9.23),Vector3(1.9,1.44,2.25),SAGE)
+	_register_stage("shop",start)
+	start = stage.get_child_count()
 	_shed(Vector3(-5.4,0,4.8),Vector3(1.45,1.16,1.67),RUST)
+	_register_stage("jobs",start)
 	_van(Vector3(-8.9,0,7.15))
 	_van(Vector3(9.28,0,3.98))
 	for x: float in [-12.1,10.25]:
@@ -575,6 +594,7 @@ func _build_barge() -> void:
 	_cyl(mooring,Vector3(-.72,.23,-.27),.16,.47,IRON)
 	_cyl(mooring,Vector3(-.72,.48,-.27),.22,.11,ORANGE)
 	_box(mooring,Vector3(0,.026,-.09),Vector3(.80,.033,.24),"#c1ab72")
+	_register_meshes("moor",mooring)
 	moored_barge = Node3D.new()
 	moored_barge.name = "MooredBarge"
 	stage.add_child(moored_barge)
@@ -616,8 +636,7 @@ func _repaint_press(root: Node) -> void:
 
 func _build_relay() -> void:
 	var p := Vector3(Shore.RELAY.x,0,Shore.RELAY.y)
-	var badge := _pad(Shore.RELAY,"#5d7164","feed")
-	stations.erase("feed")
+	var badge := _pad(Shore.RELAY,"#5d7164","feed",Vector2(1.92,1.29),"#ffda82","relay")
 	stations["relay"] = badge
 	_pad(Shore.DISMANTLE,"#566759","repair",Vector2(1.24,1.22),"#c4ab70","dismantle")
 	# Keep the central rails traversable; the relay loads explicitly from its green pad.
@@ -786,7 +805,8 @@ func _paint_bar(bar: Sprite3D,life: float,hit := false) -> void:
 		bar.texture = ImageTexture.create_from_image(picture)
 
 func _pad(pos: Vector2,col: String,kind: String,footprint := Vector2(1.92,1.29),edge := "#ffda82",station := "") -> Sprite3D:
-	_box(stage,Vector3(pos.x,.014,pos.y),Vector3(footprint.x,.025,footprint.y),col)
+	var pad_mesh := _box(stage,Vector3(pos.x,.014,pos.y),Vector3(footprint.x,.025,footprint.y),col)
+	register_interaction_mesh(kind if station.is_empty() else station,pad_mesh)
 	for side: float in [-1,1]:
 		var x := side*(footprint.x*.5-.07)
 		_box(stage,Vector3(pos.x+x,.03,pos.y),Vector3(.05,.024,footprint.y),edge)
@@ -809,6 +829,74 @@ func _pad(pos: Vector2,col: String,kind: String,footprint := Vector2(1.92,1.29),
 	stage.add_child(badge)
 	stations[kind if station.is_empty() else station] = badge
 	return badge
+
+func register_interaction_mesh(key: String,mesh: MeshInstance3D) -> void:
+	if not interact_meshes.has(key):
+		interact_meshes[key] = []
+	interact_meshes[key].append(mesh)
+
+func _register_meshes(key: String,root: Node) -> void:
+	if root is MeshInstance3D:
+		register_interaction_mesh(key,root)
+	for child in root.get_children():
+		_register_meshes(key,child)
+
+func _register_stage(key: String,first: int) -> void:
+	for i in range(first,stage.get_child_count()):
+		_register_meshes(key,stage.get_child(i))
+
+func _interaction_key(key: String) -> String:
+	if key=="wreck":
+		return "wreck_%d" % current_interaction_yard.nearby_wreck()
+	if key=="gate":
+		return "gate_%d" % current_interaction_yard.zone
+	if key=="mend":
+		return "mend_%d" % current_interaction_yard.nearby_panel()
+	return key
+
+var current_interaction_yard: Yard
+
+func set_interaction_highlights(keys: Array[String]) -> void:
+	if not is_setup:
+		return
+	if interaction_material==null:
+		var shader := Shader.new()
+		shader.code = "shader_type spatial; render_mode unshaded, blend_mix, depth_draw_never; void fragment(){ float rim = pow(1.0-abs(dot(normalize(NORMAL),normalize(VIEW))),2.0); ALBEDO=vec3(1.0,0.77,0.32); ALPHA=0.16+rim*0.52; }"
+		interaction_material = ShaderMaterial.new()
+		interaction_material.shader = shader
+	var active: Array[MeshInstance3D] = []
+	for key in keys:
+		for mesh: MeshInstance3D in interact_meshes.get(_interaction_key(key),[]):
+			if mesh.is_visible_in_tree() and mesh not in active:
+				active.append(mesh)
+	for mesh in highlighted_meshes:
+		if mesh not in active:
+			mesh.material_overlay = null
+	for mesh in active:
+		if mesh not in highlighted_meshes:
+			mesh.material_overlay = interaction_material
+	highlighted_meshes = active
+
+func interaction_at(pixel: Vector2,keys: Array[String]) -> String:
+	var ray := cam.project_ray_origin(pixel)
+	var direction := cam.project_ray_normal(pixel)
+	var nearest := INF
+	var result := ""
+	for key in keys:
+		for mesh: MeshInstance3D in interact_meshes.get(_interaction_key(key),[]):
+			if not mesh.is_visible_in_tree() or mesh.mesh==null:
+				continue
+			var inv := mesh.global_transform.affine_inverse()
+			var origin := inv*ray
+			var local_dir := inv.basis*direction
+			var hit: Variant = mesh.get_aabb().grow(.035).intersects_ray(origin,local_dir)
+			if hit is Vector3:
+				var point: Vector3 = mesh.global_transform*hit
+				var distance := ray.distance_squared_to(point)
+				if distance<nearest:
+					nearest = distance
+					result = key
+	return result
 
 func _asset(id: String) -> Node3D:
 	if not loaded.has(id):
@@ -1006,6 +1094,12 @@ func _boulder(at: Vector3,factor: float,hex: String) -> void:
 	b.scale = Vector3(factor*1.8,factor*.8,factor)
 
 var equipped_magnet: Node3D
+var helmet_charge: MeshInstance3D
+var load_lights: Array[MeshInstance3D] = []
+var load_side_lights: Array[MeshInstance3D] = []
+var last_charge := -1
+var last_load := -1
+var load_capacity := -1
 var jets: Array[MeshInstance3D] = []
 var destination := Node3D.new()
 var wrecks: Array[Node3D] = []
@@ -1037,6 +1131,13 @@ func _salvager() -> void:
 	_box(head,Vector3(0,.15,.247),Vector3(.54,.34,.21),"#092539")
 	_box(head,Vector3(0,.37,.22),Vector3(.69,.083,.32),"#ffb431")
 	_box(head,Vector3(0,.44,0),Vector3(.12,.022,.46),"#ffdd8e")
+	# Recessed battery gauge on the helmet shell, not a billboard.
+	_box(head,Vector3(0,.456,.024),Vector3(.60,.065,.22),"#263538")
+	_box(head,Vector3(0,.494,.024),Vector3(.51,.012,.16),"#101f20")
+	helmet_charge = _box(head,Vector3(0,.508,.024),Vector3(.49,.022,.135),"#8cf58a")
+	helmet_charge.name = "HelmetCharge"
+	helmet_charge.material_override = _mat("#8cf58a",true)
+
 	for side: float in [-1,1]:
 		var eye := _box(head,Vector3(side*.115,.157,.359),Vector3(.062,.144,.024),dark)
 		eye.material_override = _mat("#82ffef",true)
@@ -1047,8 +1148,17 @@ func _salvager() -> void:
 	_cyl(head,Vector3(-.31,.61,-.14),.043,.065,dark).material_override = _mat("#7bffed",true)
 	_box(torso,Vector3(0,.13,-.225),Vector3(.46,.43,.22),dark)
 	_box(torso,Vector3(0,.14,-.33),Vector3(.39,.34,.115),shell)
-	for i in range(3):
-		_box(torso,Vector3(0,.05+i*.076,-.396),Vector3(.25,.033,.02),dark).material_override = _mat("#8cfff6",true)
+	# Cargo level is a bank of amber physical lamps on the backpack.
+	_box(torso,Vector3(0,.22,-.408),Vector3(.36,.23,.04),"#29383a")
+	for i in range(5):
+		var lamp := _box(torso,Vector3((i-2)*.064,.22,-.439),Vector3(.049,.15,.035),"#46514d")
+		lamp.name = "CargoLamp%d" % i
+		load_lights.append(lamp)
+	# Top-facing duplicate strip stays legible from the overhead camera.
+	_box(torso,Vector3(0,.34,-.325),Vector3(.40,.035,.18),"#29383a")
+	for i in range(5):
+		load_side_lights.append(_box(torso,Vector3((i-2)*.072,.365,-.325),Vector3(.054,.025,.125),"#46514d"))
+
 	for side in [-1,1]:
 		var jet := _cyl(torso,Vector3(.14*side,.15,-.72),.076,.64,dark,8)
 		jet.rotation.x = PI*.5
@@ -1134,6 +1244,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var camera_jump := last_position.distance_squared_to(yard.position)>36.0
 	last_position = yard.position
 	equipped_magnet.visible = yard.magnet_level>0
+	_update_robot_instruments(yard)
 	for jet in jets:
 		jet.visible = yard.boost_left>0 and not yard.reduced
 	for eye in eyes:
@@ -1222,6 +1333,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		if key == "press":
 			badge.texture = preload("res://assets/ui/feed.svg")
 		badge.modulate.a = 1.0 if yard.position.distance_to(at) < 2.4 else .94
+		if key!="bed":
+			badge.hide()
 		if key=="bed":
 			var ready := yard.can_close() and yard.intro_step==Yard.Intro.DONE
 			var tint := Color("#f8dda0") if ready else Color.WHITE
@@ -1266,6 +1379,29 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	_night(yard,dt)
 	night_view.update(yard,dt)
 	_yard_people(yard,dt,shifted)
+
+func _update_robot_instruments(yard: Yard) -> void:
+	if last_charge!=yard.energy:
+		last_charge = yard.energy
+		var amount := clampf(yard.energy/100.0,0,1)
+		helmet_charge.visible = amount>0
+		helmet_charge.scale.x = maxf(.001,amount)
+		helmet_charge.position.x = -.245*(1.0-amount)
+		var green := Color("#73f28d")
+		var yellow := Color("#ffd55a")
+		var red := Color("#ff6048")
+		var tint := red.lerp(yellow,amount/.5) if amount<.5 else yellow.lerp(green,(amount-.5)/.5)
+		helmet_charge.material_override = _mat(tint.to_html(false),true)
+	if last_load!=yard.kg() or load_capacity!=yard.capacity():
+		last_load = yard.kg()
+		load_capacity = yard.capacity()
+		var ratio := clampf(float(last_load)/maxi(1,load_capacity),0,1)
+		var count := ceili(ratio*5.0)
+		var color := "#ff8056" if ratio>=1.0 else "#ffd17b"
+		for i in range(5):
+			var material := _mat(color,true) if i<count else _mat("#46514d")
+			load_lights[i].material_override = material
+			load_side_lights[i].material_override = material
 
 func _sync_cargo(yard: Yard) -> void:
 	for child in cargo.get_children():

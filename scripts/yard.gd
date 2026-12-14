@@ -878,6 +878,17 @@ func feed(radius := REACH) -> int:
 	var mass := kg()
 	return 0 if mass==0 else _begin_feed(port,mass,_sale_amount(port))
 
+# A direct touch on the machine can sell from the indicated interaction range.
+# Walking onto the intake retains the original narrower automatic trigger.
+func feed_touched(port: int) -> int:
+	if phase!="day" or indoors or mass_pending>0 or kg()==0:
+		return 0
+	if port==Port.MAIN and near(SCALE) and not at_service():
+		return _begin_feed(port,kg(),_sale_amount(port))
+	if port==Port.RELAY and relay_open() and near(COAST.RELAY):
+		return _begin_feed(port,kg(),_sale_amount(port))
+	return 0
+
 func service_surplus_quote() -> Dictionary:
 	if intro_step!=Intro.DONE or zone<1 or phase!="day" or energy<=0 or not at_service() or mass_pending>0 or bag[1]<1 or bag[2]<1:
 		return {}

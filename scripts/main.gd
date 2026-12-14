@@ -10,17 +10,16 @@ const World := preload("res://scripts/world.gd")
 const Save := preload("res://scripts/local_save.gd")
 const FACE := preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
 const BOLD := preload("res://assets/fonts/SpaceGrotesk_700Bold.ttf")
-const COLOR := Color("#101d2a")
-const SHEET := Color("#203547")
+const COLOR := Color("#192525")
+const SHEET := Color("#2a3938")
 const INK := Color("#fff5dd")
 const MUTED := Color("#b5cbd6")
-const LINE := Color("#385263")
+const LINE := Color("#52635d")
 const YELLOW := Color("#ffc253")
 const DARK := Color("#172335")
 const ALARM := Color("#ff9a76")
-const STICK := Vector2(88,761)
-const RIGHT := Rect2(284,724,76,76)
 const GLYPHS := {
+	"sound":preload("res://assets/ui/pause-sound.svg"),"music":preload("res://assets/ui/pause-music.svg"),
 	"maul":preload("res://assets/ui/maul.svg"),
 	"boost":preload("res://assets/ui/boost.svg"),
 	"lock":preload("res://assets/ui/lock.svg"),
@@ -47,28 +46,16 @@ var state := Yard.new()
 var world: SubViewportContainer
 var save_path := "user://scrap-yard-v1.json"
 var cash_label: Label
-var cash_bar: ColorRect
 var gate_card: Panel
 var gate_name: Label
 var gate_cost: Label
 var gate_hint: Label
-var gate_pay: Button
 
-var bag_label: Label
-var day_label: Label
-var route_label: Label
 var recipe_part := -1
 var recipe_need := 0
-var health_label: Label
-var energy_label: Label
-var shift_icon: TextureRect
-var action_icon: TextureRect
-var action_panel: Panel
 var status_panel: Panel
 var status_label: Label
 var boost_button: Button
-var stick_track: Panel
-var stick_thumb: Panel
 var control_spread := 0.0
 var top: Control
 var bottom: Control
@@ -78,8 +65,7 @@ var joystick_from := Vector2.ZERO
 var route := preload("res://scripts/route.gd").new()
 var dragged := false
 var move_finger := -2
-var action_finger := -2
-var modal_press := ""
+var pressed_object := ""
 var seen := 0
 var saving_timer := 0.0
 var good_save := true
@@ -95,7 +81,6 @@ var intro_title: Label
 var intro_line: Label
 var intro_meter: ColorRect
 var intro_pointer: TextureRect
-var deter_copy: Label
 var receipt: Label
 var gain_pill: Panel
 var cash_visible := 0.0
@@ -156,18 +141,18 @@ func _fit() -> void:
 	top.scale = Vector2.ONE*hud_scale
 	bottom.position = Vector2(center-195,size.y-844-maxf(0.0,safe_bottom-16.0))
 	control_spread = maxf(0.0,(size.x-520)*.5)
-	var control_scale := 1.27 if wide else 1.0
-	stick_track.position = Vector2(41-control_spread,716)
-	stick_track.scale = Vector2.ONE*control_scale
-	boost_button.position.x = 202+control_spread
-	action_panel.position = RIGHT.position+Vector2(control_spread,0)
-	action_panel.scale = Vector2.ONE*control_scale
+	boost_button.position.x = 302+control_spread
 	if is_instance_valid(overlay):
 		overlay.size = size
 		overlay.get_node("Shade").size = size
 		var card := overlay.get_node("Card") as Control
-		card.position = Vector2(center-195,(size.y-844)*.5)
-		_fit_modal_header(card)
+		if overlay_name=="guide":
+			var pause_scale := minf(1.0,minf(size.x/390.0,(size.y-safe_top-safe_bottom)/660.0))
+			card.scale = Vector2.ONE*pause_scale
+			card.position = Vector2(center-195*pause_scale,safe_top+(size.y-safe_top-safe_bottom-660*pause_scale)*.5)
+		else:
+			card.position = Vector2(center-195,(size.y-844)*.5)
+			_fit_modal_header(card)
 
 func _build_hud() -> void:
 	top = Control.new()
@@ -175,46 +160,35 @@ func _build_hud() -> void:
 	for layer: Control in [top,bottom]:
 		layer.mouse_filter = MOUSE_FILTER_IGNORE
 		add_child(layer)
-	cash_label = _meter(Rect2(12,0,85,40),"safe",85)
-	cash_bar = ColorRect.new()
-	cash_bar.color = Color("#60e3bd")
-	cash_bar.position = Vector2(9,36)
-	cash_bar.size = Vector2(0,2)
-	cash_bar.mouse_filter = MOUSE_FILTER_IGNORE
-	cash_label.get_parent().add_child(cash_bar)
-	bag_label = _meter(Rect2(102,0,80,40),"bag",80)
-	energy_label = _meter(Rect2(187,0,62,40),"energy",62)
-	health_label = _meter(Rect2(254,0,62,40),"press",62)
-	var settings := _button(top,"",Rect2(327,0,50,40),guide)
+
+	# Only cash remains in the normal screen-space HUD.
+	cash_label = _label(top,"",Rect2(16,1,192,42),25,Color("#fff0cf"))
+	cash_label.name = "CashCounter"
+	cash_label.add_theme_color_override("font_outline_color",Color("#14201b"))
+	cash_label.add_theme_constant_override("outline_size",3)
+	cash_label.add_theme_color_override("font_shadow_color",Color("#111b18ad"))
+	cash_label.add_theme_constant_override("shadow_offset_y",2)
+	var settings := _button(top,"",Rect2(333,3,45,44),guide)
 	settings.name = "YardSettings"
-	_icon(settings,GLYPHS["options"],Rect2(14,9,22,22))
-	_panel(top,Rect2(12,46,54,30),Color("#102337d6"),Color("#e7e4bf33"),11)
-	shift_icon = _icon(top,GLYPHS["day"],Rect2(19,53,16,16))
-	day_label = _label(top,"",Rect2(40,47,24,28),12,YELLOW)
-	var chart_button := _button(top,"",Rect2(73,46,74,30),chart)
-	chart_button.name = "CoastChartButton"
-	_icon(chart_button,GLYPHS["chart"],Rect2(8,6,18,18))
-	route_label = _label(top,"",Rect2(103,46,36,30),12,YELLOW)
-	status_panel = _panel(top,Rect2(155,46,222,30),Color("#102337ea"),Color("#e7e4bf55"),11)
-	status_label = _label(status_panel,"",Rect2(31,0,184,30),14,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
-	stick_track = _panel(bottom,Rect2(41,716,94,94),Color("#10233799"),Color("#fff4d882"),47)
-	stick_track.pivot_offset = Vector2(47,47)
-	stick_thumb = _panel(bottom,Rect2(STICK-Vector2(20,20),Vector2(40,40)),Color("#ffc253dd"),Color("#fff4d8cb"),20)
-	boost_button = _button(bottom,"",Rect2(202,731,62,62),_boost,true,13)
+	_icon(settings,preload("res://assets/ui/pause-mark.svg"),Rect2(12,11,21,22))
+	settings.tooltip_text = "Pausa"
+	settings.accessibility_name = "Pausa"
+	settings.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	settings.add_theme_stylebox_override("hover",_look(Color("#14201b85"),Color("#ffffff24"),5))
+	settings.add_theme_stylebox_override("pressed",_look(Color("#14201bb0"),Color("#ffffff24"),5))
+	status_panel = _panel(top,Rect2(17,58,356,29),Color("#192525c9"),Color("#697a6d78"),5)
+	status_label = _label(status_panel,"",Rect2(8,0,340,29),13,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+	boost_button = _button(bottom,"",Rect2(302,731,62,62),_boost,true,13)
 	boost_button.name = "Propulsor"
 	boost_button.tooltip_text = "Propulsor · Mayús"
 	_icon(boost_button,GLYPHS["boost"],Rect2(14,14,34,34)).modulate = DARK
-	action_panel = _panel(bottom,RIGHT,YELLOW,Color("#fff4d8ca"),24)
-	action_panel.pivot_offset = RIGHT.size*.5
-	action_icon = _icon(action_panel,null,Rect2(19,19,38,38))
-	deter_copy = _label(action_panel,"Golpear",Rect2(3,53,70,19),11,DARK,true,HORIZONTAL_ALIGNMENT_CENTER)
 
-	intro_card = _panel(top,Rect2(12,82,366,61),Color("#102337f7"),Color("#e6bc898e"),12)
+	intro_card = _panel(top,Rect2(17,58,356,57),Color("#192525e8"),Color("#a688567a"),5)
 	intro_icon = _icon(intro_card,INTRO_PART,Rect2(14,11,38,38))
-	intro_title = _label(intro_card,"",Rect2(62,8,296,24),17,YELLOW)
-	intro_line = _label(intro_card,"",Rect2(62,34,296,18),12,INK,false)
+	intro_title = _label(intro_card,"",Rect2(62,5,288,24),16,YELLOW)
+	intro_line = _label(intro_card,"",Rect2(62,29,288,23),12,INK,false)
 	intro_meter = ColorRect.new()
-	intro_meter.position = Vector2(12,58)
+	intro_meter.position = Vector2(12,54)
 	intro_meter.size = Vector2(0,2)
 	intro_meter.mouse_filter = MOUSE_FILTER_IGNORE
 	intro_meter.color = YELLOW
@@ -223,23 +197,18 @@ func _build_hud() -> void:
 	intro_pointer.modulate = YELLOW
 	intro_pointer.pivot_offset = Vector2(13,13)
 	move_child(intro_pointer,1)
-	gain_pill = _panel(top,Rect2(12,151,202,36),Color("#1c382cf0"),Color("#a9dfad"),10)
+	gain_pill = _panel(top,Rect2(17,123,202,33),Color("#1c382cdb"),Color("#a9dfad66"),5)
 	receipt = _label(gain_pill,"",Rect2(12,0,184,36),17,Color("#d0f0b5"))
-	bag_gain = _label(top,"",Rect2(153,46,74,30),15,Color("#ffe6b4"),true,HORIZONTAL_ALIGNMENT_CENTER)
+	bag_gain = _label(self,"",Rect2(0,0,92,28),16,Color("#ffe6b4"),true,HORIZONTAL_ALIGNMENT_CENTER)
+	bag_gain.add_theme_constant_override("outline_size",5)
+	bag_gain.add_theme_color_override("font_outline_color",COLOR)
 	_night_hud()
 
-	gate_card = _panel(self,Rect2(18,560,354,143),Color("#102337f6"),Color("#e9bd7a"),14)
+	gate_card = _panel(self,Rect2(18,560,354,78),Color("#192525e8"),Color("#a688567a"),5)
 	gate_card.visible = false
 	gate_name = _label(gate_card,"",Rect2(16,8,207,33),22)
 	gate_cost = _label(gate_card,"",Rect2(223,10,113,29),18,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	gate_hint = _label(gate_card,"",Rect2(17,44,318,27),14,MUTED,false)
-	gate_pay = _button(gate_card,"Abrir zona",Rect2(16,84,322,46),_unlock_gate,true,17)
-
-func _meter(rect: Rect2, kind: String, width: float) -> Label:
-	var pill := _panel(top,rect,Color("#101d2af8"),LINE,9)
-	var icon := _icon(pill,GLYPHS[kind],Rect2(5,10,19,19))
-	icon.modulate = Color({"safe":"#69f7bf","bag":"#ffcb71","energy":"#ffdf55","press":"#8cdeff"}[kind])
-	return _label(pill,"",Rect2(26,0,width-27,40),12 if width<70 else 14,INK)
 
 func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
 	var img := TextureRect.new()
@@ -401,7 +370,6 @@ var night_top: Panel
 var night_bottom: Panel
 var night_title: Label
 var night_stats: Label
-var night_cash: Label
 var night_icon: TextureRect
 var night_dog: Label
 var wave_bars: Array[Panel] = []
@@ -410,18 +378,17 @@ var speed_button: Button
 var last_bark := 0
 
 func _night_hud() -> void:
-	narrator = _panel(self,Rect2(0,0,358,146),Color("#0b182af5"),Color("#826541"),15)
+	narrator = _panel(self,Rect2(0,0,358,146),Color("#192525f5"),Color("#a4804e"),5)
 	chapter = _label(narrator,"",Rect2(19,12,315,24),13,YELLOW)
 	line = _label(narrator,"",Rect2(19,37,319,96),18,INK,false)
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	skip = _button(self,"Saltar  ›",Rect2(0,0,97,46),_end_story)
-	night_top = _panel(self,Rect2(0,0,358,80),Color("#101b32f5"),Color("#48617f"),16)
+	night_top = _panel(self,Rect2(0,0,358,80),Color("#1b2727e0"),Color("#7d8b746e"),5)
 	_icon(night_top,GLYPHS.night,Rect2(16,14,25,25)).modulate = YELLOW
 	night_title = _label(night_top,"",Rect2(51,10,200,31),21)
-	night_cash = _label(night_top,"",Rect2(228,10,112,30),18,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in 3:
 		wave_bars.append(_panel(night_top,Rect2(17+110*i,55,104,7),LINE,LINE,3))
-	night_bottom = _panel(self,Rect2(0,0,358,84),Color("#101b32f5"),LINE,15)
+	night_bottom = _panel(self,Rect2(0,0,358,84),Color("#1b2727e0"),Color("#7d8b746e"),5)
 	night_icon = _icon(night_bottom,GLYPHS.shield,Rect2(15,15,23,23))
 	night_icon.modulate = Color("#74e2ce")
 	night_dog = _label(night_bottom,"",Rect2(47,10,232,32),16)
@@ -434,11 +401,9 @@ func _night_speed() -> void:
 
 func _show_watch() -> void:
 	var w := state.watch
-	night_top.position = Vector2((size.x-358)*.5,maxf(14,top.position.y))
+	night_top.position = Vector2((size.x-358)*.5,maxf(14,top.position.y+52*top.scale.y))
 	night_bottom.position = Vector2(night_top.position.x,bottom.position.y+730)
 	night_title.text = "Noche %d   ·   %d/3" % [state.day,maxi(1,w.wave)]
-	night_cash.text = "$"+_num(state.cash-w.lost)
-	night_cash.add_theme_color_override("font_color",ALARM if w.lost>0 else YELLOW)
 	for i in 3:
 		var style := wave_bars[i].get_theme_stylebox("panel") as StyleBoxFlat
 		style.bg_color = Color("#63e1c0") if i<w.wave-1 else (YELLOW if i==w.wave-1 else LINE)
@@ -460,7 +425,8 @@ func _show_watch() -> void:
 
 func _hud() -> void:
 	var night := state.phase=="night"
-	top.visible = not night
+	top.visible = true
+	top.get_node("YardSettings").visible = not night
 	bottom.visible = not night
 	narrator.visible = _story_open()
 	skip.visible = narrator.visible
@@ -469,31 +435,29 @@ func _hud() -> void:
 	night_top.visible = night and not _story_open()
 	night_bottom.visible = night_top.visible
 	if night:
+		cash_label.text = _num(maxi(0,state.cash-state.watch.lost))+" $"
+		cash_label.add_theme_color_override("font_color",ALARM if state.watch.lost>0 else Color("#fff0cf"))
+		bag_gain.hide()
+		intro_card.hide()
+		status_panel.hide()
+		gain_pill.hide()
+		world.set_interaction_highlights([])
 		gate_card.hide()
 		_show_watch()
 		return
-	cash_label.text = _num(roundi(cash_visible))
-	cash_bar.size.x = clampf(cash_visible/float(state.vault_capacity()),0,1)*67.0
-	cash_bar.color = ALARM if state.cash>=state.vault_capacity() else YELLOW
-	bag_label.text = "%d/%d" % [state.kg(),state.capacity()]
-	bag_label.add_theme_color_override("font_color",YELLOW if state.kg()==state.capacity() else INK)
-	energy_label.text = "%d%%" % state.energy
-	energy_label.add_theme_color_override("font_color",ALARM if state.energy < 25 else INK)
-	health_label.text = "%d%%" % state.integrity
-	health_label.add_theme_color_override("font_color",ALARM if state.integrity<65 else INK)
-	shift_icon.texture = GLYPHS["night"] if state.phase=="night" else GLYPHS["day"]
-	day_label.text = str(state.day)
-	route_label.text = "✓" if state.crane else "%d/4" % state.crew_parts()
+	cash_label.text = _num(roundi(cash_visible))+" $"
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
 	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
-	status_panel.visible = crane_hold or state.mass_pending>0 or shift_notice_time>0 or state.cash_claim>0 or barge_full or not quote.is_empty()
+	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.at_service() and state.integrity<65) or (state.near(Yard.VAULT) and state.cash_claim>0))
 	if shift_notice_time>0:
 		status_label.text = shift_notice
 	elif state.mass_pending>0:
 		status_label.text = "%d kg  →  $%s  ·  %d s" % [state.mass_pending,_num(state.money_pending),maxi(1,ceili(state.process_left))]
 	elif crane_hold:
 		status_label.text = "Venta: sal y vuelve"
+	elif state.at_service() and state.integrity<65:
+		status_label.text = "La prensa necesita mantenimiento"
 	elif barge_full:
 		status_label.text = "Haz hueco · 15 kg"
 	elif not quote.is_empty() and state.cash_claim==0:
@@ -501,54 +465,23 @@ func _hud() -> void:
 	else:
 		status_label.text = "Caja llena · $%s pendiente" % _num(state.cash_claim)
 	_hud_guide(night)
+	intro_card.position.y = 93 if status_panel.visible else 58
 	_hud_gate()
 	gain_pill.visible = receipt_time>0 and overlay_name==""
-	gain_pill.position.y = 151 if intro_card.visible else 83
+	gain_pill.position.y = intro_card.position.y+65 if intro_card.visible else (93 if status_panel.visible else 58)
 	gain_pill.modulate.a = 1.0 if state.reduced else minf(1,receipt_time/.28)
 	receipt.text = receipt_text
-	bag_gain.position.x = 153 if not status_panel.visible else 334
-	bag_gain.size.x = 63 if not status_panel.visible else 52
 	bag_gain.visible = bag_gain_time>0 and overlay_name==""
 	bag_gain.text = "+%d kg" % bag_gain_kg
+	var pickup_at: Vector2 = world.cam.unproject_position(world.worker.global_position+Vector3.UP*2.15)
+	bag_gain.position = world.position+pickup_at*world.size/Vector2(world.viewport.size)+Vector2(-46,-32-18*(1.0-bag_gain_time/.82))
 	bag_gain.modulate.a = 1.0 if state.reduced else minf(1,bag_gain_time/.22)
-	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else YELLOW)
+	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else Color("#fff0cf"))
 	boost_button.visible = state.boost>0 and state.phase=="day" and not state.indoors and state.energy>0
 	boost_button.disabled = state.boost_wait>0
 	boost_button.get_child(0).visible = not boost_button.disabled
 	boost_button.text = "%.1f s" % state.boost_wait if boost_button.disabled else ""
-	var context := _context()
-	var custom := context in ["dismantle","moor","mend","repair"]
-	action_panel.visible = GLYPHS.has(context) or custom
-	action_icon.texture = GLYPHS.crane if context=="moor" else (GLYPHS.repair if custom else GLYPHS.get(context))
-	action_icon.modulate = DARK
-	action_icon.position = Vector2(19,11 if custom else 19)
-	action_icon.size = Vector2.ONE*38
-	deter_copy.visible = custom
-	deter_copy.text = {"moor":"Amarrar","repair":"Reparar","dismantle":"Despiece","mend":"Reparar"}.get(context,"")
-	action_panel.tooltip_text = ""
-	var style := action_panel.get_theme_stylebox("panel") as StyleBoxFlat
-	style.bg_color = YELLOW
-	if context=="mend":
-		status_panel.show()
-		status_label.text = "Tramo %d · 1 cable + 1 tubo" % (state.nearby_panel()+1)
-		style.bg_color = YELLOW if state.can_mend() else MUTED
-	if context=="wreck":
-		var index := state.nearby_wreck()
-		var level: int = Yard.Wrecks.LEVEL[index]
-		var ready := state.maul>=level
-		action_panel.visible = true
-		action_icon.texture = GLYPHS["maul" if ready else "lock"]
-		action_icon.position = Vector2(21,10)
-		action_icon.size = Vector2(34,34)
-		deter_copy.visible = true
-		deter_copy.text = "Despejar" if ready else "Nivel %d" % level
-		style.bg_color = Color(Yard.Wrecks.COLORS[level]) if ready else ALARM
-		status_panel.show()
-		status_label.text = Yard.Wrecks.NAMES[level] if ready else "Necesitas maza N%d" % level
-		action_panel.tooltip_text = "Despejar · Espacio" if ready else "Compra la herramienta en Equipo"
-	var center := joystick_from-bottom.position if move_finger!=-2 else STICK-Vector2(control_spread,0)
-	stick_track.position = center-Vector2(47,47)
-	stick_thumb.position = center-Vector2(20,20)+movement*27
+	world.set_interaction_highlights(_available_objects())
 
 func _hud_gate() -> void:
 	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and state.at_gate()
@@ -556,14 +489,12 @@ func _hud_gate() -> void:
 		return
 	var edge: Vector2 = world.cam.unproject_position(Vector3(0,.5,state.gate_z()))
 	var left := clampf(edge.x-177,18,maxf(18,size.x-372))
-	var top_y := clampf(edge.y-156,top.position.y+158*top.scale.y,maxf(top.position.y+158*top.scale.y,size.y-254))
+	var top_y := clampf(edge.y-98,top.position.y+215*top.scale.y,maxf(top.position.y+215*top.scale.y,size.y-110))
 	gate_card.position = Vector2(left,top_y)
 	gate_name.text = Yard.AREAS[state.zone+1]
 	gate_cost.text = "$"+_num(state.price("zone"))
 	var requirement := state.requirement("zone")
-	gate_hint.text = "Listo para abrir" if requirement.is_empty() else requirement
-	# Re-enabling a disabled button under a held finger can treat release as a tap.
-	gate_pay.disabled = not requirement.is_empty() or (gate_pay.disabled and not purchase_pointers.is_empty())
+	gate_hint.text = "Toca la verja para abrir" if requirement.is_empty() else requirement
 
 func _unlock_gate() -> void:
 	if state.buy("zone"):
@@ -611,12 +542,12 @@ func _hud_guide(night: bool) -> void:
 				intro_line.text = "Recoge piezas antes de volver a la prensa."
 			else:
 				intro_title.text = "2/3  Vende tu primera carga"
-				intro_line.text = "Pisa la placa de la prensa."
+				intro_line.text = "Acércate a la prensa o tócala."
 		Yard.Intro.BOOTS:
 			intro_icon.texture = BOOT_ART
 			intro_title.text = "3/3  Compra las botas" if state.cash>=Yard.INTRO_GOAL else "3/3  Consigue $500"
 			if state.cash>=Yard.INTRO_GOAL:
-				intro_line.text = "Puesto de mejoras  ·  +29% de velocidad"
+				intro_line.text = "Acércate y toca el puesto de mejoras."
 			elif state.boots_funded_by_sale():
 				intro_line.text = "Este cobro paga las botas." if state.mass_pending>0 else "Vende tu carga · Ya alcanza para las botas."
 			else:
@@ -667,34 +598,51 @@ func _update_intro_target() -> void:
 	intro_pointer.rotation = (screen_at-bounded).angle()+PI*.5 if bounded.distance_squared_to(screen_at)>9 else PI
 	intro_pointer.visible = true
 
-func _context() -> String:
-	if state.indoors:
-		return ""
-	if state.phase=="night":
-		return ""
+func _available_objects() -> Array[String]:
+	var result: Array[String] = []
+	if state.indoors or state.phase!="day" or overlay_name!="" or pause_reasons!=0:
+		return result
 	if state.nearby_panel()>=0:
-		return "mend"
+		result.append("mend")
 	if state.near_vending():
-		return "drink"
+		result.append("drink")
+	var quote: Dictionary = state.nearby_sale_quote()
+	if not quote.is_empty():
+		if quote.port==Yard.Port.MAIN and state.near(Yard.SCALE) and not state.at_service():
+			result.append("press")
+		elif quote.port==Yard.Port.RELAY and state.near(Shore.RELAY):
+			result.append("relay")
 	if state.energy<=0:
-		return ""
+		return result
 	if state.position.distance_squared_to(Yard.VAULT)<.82*.82:
-		return "safe"
+		result.append("safe")
 	if state.at_barge_moor():
-		return "moor"
+		result.append("moor")
 	if state.near(Shore.CRANE) and state.zone==3:
-		return "crane"
+		result.append("crane")
 	if state.at_service():
-		return "repair"
+		result.append("repair")
 	if state.at_dismantle():
-		return "dismantle"
+		result.append("dismantle")
 	if state.near(Yard.SHOP):
-		return "shop"
-	if state.near(Yard.STASH) or state.at_dispatch():
-		return "jobs"
+		result.append("shop")
+	if state.at_dispatch():
+		result.append("dispatch")
+	if state.near(Yard.STASH):
+		result.append("jobs")
 	if state.nearby_wreck()>=0:
-		return "wreck"
-	return ""
+		result.append("wreck")
+	if state.at_gate():
+		result.append("gate")
+	return result
+
+func _context() -> String:
+	var nearby := _available_objects()
+	return "" if nearby.is_empty() else nearby[0]
+
+func _object_at(at: Vector2) -> String:
+	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
+	return world.interaction_at(pixel,_available_objects())
 
 func _boost() -> void:
 	if overlay_name=="" and pause_reasons==0 and state.propel():
@@ -726,6 +674,13 @@ func _input(e: InputEvent) -> void:
 			purchase_pointers[pointer] = true
 		else:
 			purchase_pointers.erase(pointer)
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE:
+		if overlay_name!="":
+			_close()
+		else:
+			guide()
+		get_viewport().set_input_as_handled()
+		return
 	if overlay_name != "":
 		return
 	if e is InputEventScreenTouch:
@@ -739,10 +694,13 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		# Web and mobile can emit an emulated mouse event before the physical touch.
-		if e.device == InputEvent.DEVICE_ID_EMULATION and action_panel.visible and action_panel.get_global_rect().has_point(e.position):
+		if e.device == InputEvent.DEVICE_ID_EMULATION:
+			var pause_button := top.get_node("YardSettings") as Button
+			if move_finger==-2 and pause_button.is_visible_in_tree() and pause_button.get_global_rect().has_point(e.position):
+				return # Let native mobile GUI buttons receive the synthetic mouse click.
 			get_viewport().set_input_as_handled()
 			return
-		if move_finger >= 0 or action_finger >= 0:
+		if move_finger >= 0:
 			return
 		if e.pressed:
 			_begin_touch(e.position,-1)
@@ -760,21 +718,19 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 		_boost()
 		get_viewport().set_input_as_handled()
 		return
-	if action_panel.visible and action_panel.get_global_rect().has_point(at) and action_finger==-2:
-		action_finger = finger
-		var context := _context()
-		modal_press = context
-		get_viewport().set_input_as_handled()
-	elif move_finger==-2:
-		for control in [top,bottom,gate_card]:
-			for child in control.get_children():
-				if child is Button and child.is_visible_in_tree() and child.get_global_rect().has_point(at):
-					return
-		route.cancel()
-		move_finger = finger
-		joystick_from = at
-		dragged = false
-		get_viewport().set_input_as_handled()
+	if move_finger!=-2:
+		return
+	for control in [top,bottom]:
+		for child in control.get_children():
+			if child is Button and child.is_visible_in_tree() and child.get_global_rect().has_point(at):
+				return
+	route.cancel()
+	move_finger = finger
+	joystick_from = at
+	dragged = false
+	pressed_object = _object_at(at)
+	get_viewport().set_input_as_handled()
+
 
 func _walk_to(at: Vector2) -> void:
 	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
@@ -788,19 +744,19 @@ func _walk_to(at: Vector2) -> void:
 		route.plan(state,Vector2(point.x,point.z))
 
 func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
-	if finger == move_finger:
-		if not canceled and not dragged and joystick_from.distance_to(at)<9.:
+	if finger!=move_finger:
+		return
+	var tapped := not canceled and not dragged and joystick_from.distance_to(at)<9.
+	var target := pressed_object
+	pressed_object = ""
+	move_finger = -2
+	movement = Vector2.ZERO
+	get_viewport().set_input_as_handled()
+	if tapped:
+		if target!="" and _object_at(at)==target:
+			_start_action(target)
+		elif target=="":
 			_walk_to(at)
-		move_finger = -2
-		movement = Vector2.ZERO
-		get_viewport().set_input_as_handled()
-	if finger == action_finger:
-		action_finger = -2
-		var open_modal := modal_press!="" and not canceled and action_panel.get_global_rect().has_point(at) and _context()==modal_press
-		modal_press = ""
-		get_viewport().set_input_as_handled()
-		if open_modal:
-			_start_action()
 
 func _steer(at: Vector2) -> void:
 	if not dragged and at.distance_to(joystick_from)<8.:
@@ -809,8 +765,16 @@ func _steer(at: Vector2) -> void:
 	var direction := (at-joystick_from)/39.0
 	movement = Vector2.ZERO if direction.length()<.10 else direction.limit_length(1.0)
 
-func _start_action() -> void:
-	match _context():
+func _start_action(target := "") -> void:
+	if target.is_empty():
+		target = _context()
+	if target not in _available_objects():
+		return
+	match target:
+		"press","relay":
+			state.feed_touched(Yard.Port.MAIN if target=="press" else Yard.Port.RELAY)
+			_flush_event()
+		"gate": _unlock_gate()
 		"wreck":
 			route.cancel()
 			if state.dismantle_wreck():
@@ -829,7 +793,7 @@ func _start_action() -> void:
 		"drink": vending_menu()
 		"safe": vault_menu()
 		"shop": shop()
-		"jobs":
+		"jobs","dispatch":
 			warehouse_deposit = state.kg()>0 or state.at_dispatch()
 			warehouse_page = 0
 			jobs()
@@ -931,8 +895,7 @@ func _notification(what: int) -> void:
 func _clear_touch() -> void:
 	route.cancel()
 	move_finger = -2
-	action_finger = -2
-	modal_press = ""
+	pressed_object = ""
 	movement = Vector2.ZERO
 
 func _sheet(name_: String,title: String,kicker: String) -> Control:
@@ -1642,15 +1605,92 @@ func _materials(parent: Control, needs: Dictionary, at: Vector2, height: int, al
 		_label(tile,"%d/%d" % [owned,required],Rect2(height-2,0,width-height-(13 if not project.is_empty() else 0),height),16 if wide else 12,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 		at.x += width+8
 
+func _cartoon_label(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var label := _label(parent,copy,rect,n,tint,true,align)
+	label.add_theme_color_override("font_outline_color",Color("#172737"))
+	label.add_theme_constant_override("outline_size",5)
+	return label
+
+func _pause_button(parent: Control,copy: String,rect: Rect2,fn: Callable,primary := false) -> Button:
+	var b := _button(parent,copy,rect,fn,primary,22 if primary else 16)
+	for mode in ["normal","hover","pressed","focus"]:
+		var bg := Color("#ffc15b") if primary else Color("#38566b")
+		if mode=="hover":
+			bg = Color("#ffda87") if primary else Color("#50758b")
+		elif mode=="pressed":
+			bg = Color("#eaa046") if primary else Color("#2d4356")
+		var style := _look(bg,Color("#162735"),12)
+		style.set_border_width_all(3)
+		style.border_width_bottom = 6 if mode!="pressed" else 3
+		style.shadow_color = Color("#0c172d99")
+		style.shadow_offset = Vector2(0,3)
+		style.shadow_size = 1
+		b.add_theme_stylebox_override(mode,style)
+	b.add_theme_color_override("font_outline_color",Color("#192b3b"))
+	b.add_theme_constant_override("outline_size",0 if primary else 3)
+	return b
+
+func _pause_setting(parent: Control,rect: Rect2,copy: String,value: String,fn: Callable,active: bool,icon_name: String) -> void:
+	var b := _pause_button(parent,"",rect,fn)
+	b.accessibility_name = copy+": "+value
+	_icon(b,GLYPHS.get(icon_name,GLYPHS["options"]),Rect2(11,14,25,25)).modulate = Color("#ffd477") if active else Color("#b1c6c5")
+	_label(b,copy,Rect2(43,5,rect.size.x-49,23),13,INK)
+	_label(b,value,Rect2(43,27,rect.size.x-49,21),12,Color("#a8ecc2") if active else Color("#e4c4a4"))
+
+func _pause_meter(parent: Control,at: Vector2,icon_name: String,copy: String,ratio: float,tint: Color) -> void:
+	_icon(parent,GLYPHS[icon_name],Rect2(at.x,at.y+1,19,19)).modulate = tint
+	_label(parent,copy,Rect2(at.x+24,at.y,142,24),14,INK)
+	var track := _panel(parent,Rect2(at.x,at.y+26,158,13),Color("#142b39"),Color("#0c2330"),5)
+	var style := track.get_theme_stylebox("panel") as StyleBoxFlat
+	style.shadow_size = 0
+	if ratio>0:
+		var fill := _panel(track,Rect2(2,2,154*clampf(ratio,0,1),9),tint,tint,3)
+		(fill.get_theme_stylebox("panel") as StyleBoxFlat).shadow_size = 0
+
 func guide() -> void:
-	var sheet := _sheet("guide","Ajustes","")
-	_button(sheet,"Efectos: "+("No" if state.muted else "Sí"),Rect2(30,240,330,51),_mute)
-	_button(sheet,"Música: "+("No" if state.music_muted else "Sí"),Rect2(30,312,330,51),_toggle_music)
-	_button(sheet,"Movimiento reducido: "+("Sí" if state.reduced else "No"),Rect2(30,384,330,51),_motion)
-	_button(sheet,"Gráficos: "+("Fluidez" if state.fast_render else "Alta"),Rect2(30,456,330,51),_graphics)
-	_button(sheet,"Ver guía",Rect2(30,528,330,51),starter_help)
+	_close()
+	overlay_name = "guide"
+	world.set_menu_open(true)
+	overlay = Control.new()
+	add_child(overlay)
+	var shade := ColorRect.new()
+	shade.name = "Shade"
+	shade.color = Color("#142432b9")
+	overlay.add_child(shade)
+	var card := Control.new()
+	card.name = "Card"
+	overlay.add_child(card)
+	# Chunky painted lettering and mechanical shapes echo the robot, not a settings app.
+	_cartoon_label(card,"PAUSA",Rect2(20,7,350,73),55,Color("#ffbc57"),HORIZONTAL_ALIGNMENT_CENTER)
+	var day_badge := _panel(card,Rect2(126,76,138,29),Color("#e9a549"),Color("#172737"),9)
+	var day_style := day_badge.get_theme_stylebox("panel") as StyleBoxFlat
+	day_style.set_border_width_all(2)
+	day_style.border_width_bottom = 4
+	_label(day_badge,"DÍA %d" % state.day,Rect2(0,0,138,26),17,Color("#203445"),true,HORIZONTAL_ALIGNMENT_CENTER)
+	var resume := _pause_button(card,"CONTINUAR",Rect2(32,112,326,58),_close,true)
+	resume.name = "CloseModal"
+	_icon(resume,preload("res://assets/ui/pause-play.svg"),Rect2(282,16,24,24))
+	# A single illustrated diagnostic readout: battery and scrap.
+	var bay := _icon(card,preload("res://assets/ui/pause-bay.svg"),Rect2(20,189,350,181))
+	bay.stretch_mode = TextureRect.STRETCH_SCALE
+	_icon(card,preload("res://assets/ui/pause-robot.svg"),Rect2(35,210,120,143))
+	_cartoon_label(card,"TU ROBOT",Rect2(161,210,187,26),18,Color("#ffe6b3"))
+	var charge := clampf(state.energy/100.0,0,1)
+	var battery_color := Color("#ff7655").lerp(Color("#ffd45d"),charge*2) if charge<.5 else Color("#ffd45d").lerp(Color("#7fe58e"),(charge-.5)*2)
+	_pause_meter(card,Vector2(165,244),"energy","%d%%" % state.energy,charge,battery_color)
+	_pause_meter(card,Vector2(165,301),"bag","%d / %d kg" % [state.kg(),state.capacity()],float(state.kg())/maxi(1,state.capacity()),Color("#f5b667"))
+	_cartoon_label(card,"AJUSTES",Rect2(31,382,320,26),19,Color("#fff0cf"))
+	_pause_setting(card,Rect2(29,416,162,55),"Sonido","Activo" if not state.muted else "Silencio",_mute,not state.muted,"sound")
+	_pause_setting(card,Rect2(199,416,162,55),"Música","Activa" if not state.music_muted else "Silencio",_toggle_music,not state.music_muted,"music")
+	_pause_setting(card,Rect2(29,480,162,55),"Movimiento","Reducido" if state.reduced else "Normal",_motion,state.reduced,"boots")
+	_pause_setting(card,Rect2(199,480,162,55),"Gráficos","Fluidez" if state.fast_render else "Alta",_graphics,true,"chart")
+	var map := _pause_button(card,"MAPA",Rect2(29,552,162,56),chart)
+	_icon(map,GLYPHS["chart"],Rect2(13,17,22,22)).modulate = Color("#ffd477")
+	var help := _pause_button(card,"GUÍA",Rect2(199,552,162,56),starter_help)
+	_icon(help,GLYPHS["repair"],Rect2(13,17,22,22)).modulate = Color("#ffd477")
 	if not good_save:
-		_label(sheet,"No se pudo escribir el guardado.",Rect2(31,600,325,31),14,ALARM)
+		_label(card,"No se pudo escribir el guardado.",Rect2(30,628,330,24),13,ALARM)
+	_fit()
 
 func starter_help() -> void:
 	var sheet := _sheet("how","Tu turno","")
