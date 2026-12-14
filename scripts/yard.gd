@@ -38,7 +38,8 @@ const WORKSHOP_REWARD := 75
 const JIG_PRICE := 75
 const JIG_PARTS := {0:3,1:2}
 const AREAS := ["Entrada","Taller","Muelle","Dársena"]
-const TOOLS := ["Sin imán","Imán N1","Imán N2","Imán N3"]
+const TOOLS := ["Sin palanca","Palanca N1","Palanca N2","Palanca N3"]
+const MAGNETS := ["Sin imán","Imán N1","Imán N2","Imán N3"]
 const PACKS := [8,13,21,30]
 const TOOL_REACH := [.62,.94,1.26,1.58]
 const TOOL_LOAD := [0,2,4,8]
@@ -100,7 +101,7 @@ func dismantle_wreck() -> bool:
 
 var field := preload("res://scripts/scatter.gd").new()
 func pickup_radius() -> float:
-	return TOOL_REACH[tool]
+	return TOOL_REACH[magnet_level]
 
 var pickup_points: Array[Vector2] = []
 
@@ -122,6 +123,7 @@ var cash_claim := 0
 var intro_step: int = Intro.DONE
 var zone := 0
 var tool := 0
+var magnet_level := 0
 var pack := 0
 var boots := 0
 var maul := 0
@@ -986,6 +988,7 @@ func repair(mode := "quick") -> bool:
 func price(command: String) -> int:
 	match command:
 		"tool": return COST_TOOL[tool+1] if tool < 3 else -1
+		"magnet": return COST_TOOL[magnet_level+1] if magnet_level < 3 else -1
 		"pack": return COST_PACK[pack+1] if pack < 3 else -1
 		"boots": return COST_BOOTS[boots+1] if boots < 3 else -1
 		"maul": return [125,440,1200][maul] if maul<3 else -1
@@ -1008,6 +1011,8 @@ func requirement(command: String) -> String:
 		return "Completado"
 	if command == "vending" and (zone < 1 or day < 3):
 		return "Taller abierto · Turno 3"
+	if command == "magnet" and magnet_level > zone:
+		return "Abre primero " + AREAS[magnet_level]
 	if command == "tool" and tool > zone:
 		return "Abre primero " + AREAS[tool]
 	if command == "zone":
@@ -1040,6 +1045,7 @@ func buy(command: String) -> bool:
 		"maul": maul += 1
 		"boost": boost += 1
 		"tool": tool += 1
+		"magnet": magnet_level += 1
 		"pack": pack += 1
 		"boots":
 			boots += 1
@@ -1291,7 +1297,7 @@ func snapshot() -> Dictionary:
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
 		"version":VERSION,"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
-		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"pack":pack,"boots":boots,"belt":belt,
+		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"magnet_level":magnet_level,"pack":pack,"boots":boots,"belt":belt,
 		"dog":dog,"watch":watch.pack(),"day":day,"phase":phase,"night":night_clock,"last_shift":last_shift.duplicate(),"integrity":integrity,"wear_kg":wear_kg,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
@@ -1354,6 +1360,8 @@ func restore(data: Dictionary) -> bool:
 		if not _finite(data.get(key)):
 			return false
 	if data["integrity"] < 35 or data["integrity"] > 100 or data["day"] < 1:
+		return false
+	if not _int(data.get("magnet_level",data["tool"]),0,3):
 		return false
 	if data["zone"] > 3 or data["tool"] > 3 or data["pack"] > 3 or data["boots"] > 3 or data["belt"] > 2:
 		return false
@@ -1465,6 +1473,7 @@ func restore(data: Dictionary) -> bool:
 	intro_step = int(saved_intro)
 	zone = int(data["zone"])
 	tool = int(data["tool"])
+	magnet_level = int(data.get("magnet_level",tool))
 	pack = int(data["pack"])
 	boots = int(data["boots"])
 	maul = int(data.maul) if _int(data.get("maul"),0,3) else 0

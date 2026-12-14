@@ -206,7 +206,7 @@ func setup(yard: Yard) -> void:
 	aim.hide()
 	prybar_hint = Sprite3D.new()
 	prybar_hint.name = "PrybarPileHint"
-	prybar_hint.texture = preload("res://assets/ui/magnet.svg")
+	prybar_hint.texture = preload("res://assets/ui/prybar.svg")
 	prybar_hint.pixel_size = .024
 	prybar_hint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	stage.add_child(prybar_hint)
@@ -1133,7 +1133,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		last_room_at = yard.room_position
 	var camera_jump := last_position.distance_squared_to(yard.position)>36.0
 	last_position = yard.position
-	equipped_magnet.visible = yard.tool>0
+	equipped_magnet.visible = yard.magnet_level>0
 	for jet in jets:
 		jet.visible = yard.boost_left>0 and not yard.reduced
 	for eye in eyes:

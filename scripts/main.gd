@@ -31,6 +31,7 @@ const GLYPHS := {
 	"boots":preload("res://assets/ui/boots.svg"),
 
 	"magnet":preload("res://assets/ui/magnet.svg"),
+	"prybar":preload("res://assets/ui/prybar.svg"),
 	"cash":preload("res://assets/ui/cash.svg"), "bag":preload("res://assets/ui/bag.svg"),
 	"energy":preload("res://assets/ui/energy.svg"), "press":preload("res://assets/ui/press.svg"),
 	"feed":preload("res://assets/ui/feed.svg"), "repair":preload("res://assets/ui/repair.svg"), "shop":preload("res://assets/ui/shop.svg"),
@@ -1056,11 +1057,12 @@ func shop(starter_boots_paid := false) -> void:
 			var h := mini(3,state.maul+1)
 			var b := mini(3,state.boots+1)
 			var d := mini(3,state.boost+1)
-			_shop_row(sheet,0,"tool",Yard.TOOLS[m],"Radio pasivo de recogida: %.2f m" % Yard.TOOL_REACH[m])
+			_shop_row(sheet,0,"tool",Yard.TOOLS[m],"Desmonta piezas y mejora el trabajo.")
 			_shop_row(sheet,1,"maul","Maza N%d" % h,["","Rompe palés y despeja vías.","Rompe palés y rejas oxidadas.","Rompe palés, rejas y bloques de motor."][h])
 			_shop_row(sheet,2,"boots","Botas N%d" % b,"Velocidad sin carga  ·  %.2f m/s" % (5.47+.68*(b-1)))
 			_shop_row(sheet,3,"boost","Propulsor N%d" % d,"Impulso de %.1f m  ·  %d s de recarga" % [(.2+.05*d)*(10+2*d),6-d])
-			_tool_progress(sheet)
+			var magnet_rank := mini(3,state.magnet_level+1)
+			_shop_row(sheet,4,"magnet",Yard.MAGNETS[magnet_rank],"Recoge chatarra desde más lejos.")
 
 var chosen_post := 0
 var chosen_panel := 1
@@ -1213,9 +1215,9 @@ func _tool_progress(sheet: Control) -> void:
 func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> void:
 	var y := 251+i*107
 	_panel(sheet,Rect2(28,y,334,100),SHEET,LINE,9)
-	var ranks := {"tool":state.tool,"maul":state.maul,"boost":state.boost,"boots":state.boots}
+	var ranks := {"tool":state.tool,"magnet":state.magnet_level,"maul":state.maul,"boost":state.boost,"boots":state.boots}
 	var level := mini(3,int(ranks.get(id,0))+1)
-	var symbol: String = {"tool":"magnet","maul":"maul","boost":"boost","pack":"bag","boots":"boots","efficiency":"energy","worker":"helmet","dog":"paw","belt":"press","vending":"drink"}.get(id,"deter")
+	var symbol: String = {"tool":"prybar","magnet":"magnet","maul":"maul","boost":"boost","pack":"bag","boots":"boots","efficiency":"energy","worker":"helmet","dog":"paw","belt":"press","vending":"drink"}.get(id,"deter")
 	var tint := Color(Yard.Wrecks.COLORS[level]) if id in ranks else Color("#81e2d4")
 	var mark := _icon(sheet,GLYPHS[symbol],Rect2(39,y+7,22,22))
 	mark.modulate = Color.WHITE if id=="boots" else tint
