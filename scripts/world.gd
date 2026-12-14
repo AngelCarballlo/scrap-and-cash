@@ -54,6 +54,13 @@ var drive_van: Node3D
 var van_body: MeshInstance3D
 var van_broken: Node3D
 var van_lights: Node3D
+var van_chassis: Node3D
+var van_wheels: Array[Node3D] = []
+var van_steering: Array[Node3D] = []
+var van_driver: Node3D
+var van_travel := 0.0
+var van_velocity := 0.0
+var van_last := Vector2.INF
 var dispatch_siding: Node3D
 var mooring: Node3D
 var moored_barge: Node3D
@@ -442,7 +449,6 @@ func _landmarks() -> void:
 	_shed(Vector3(5.15,0,9.23),Vector3(1.9,1.44,2.25),SAGE)
 	_register_stage("shop",start)
 	_van(Vector3(Yard.CAR_HOME.x,0,Yard.CAR_HOME.y),true)
-	_van(Vector3(9.28,0,3.98))
 	for x: float in [-12.1,10.25]:
 		for i in range(3):
 			_barrel(Vector3(x+i*.46,0,11.38),i%2==0)
@@ -491,39 +497,102 @@ func _barrel(at: Vector3,orange: bool) -> void:
 	for y: float in [.12,.42,.60]:
 		_cyl(stage,at+Vector3(0,y,0),.238,.044,IRON,12)
 
-func _van(at: Vector3,usable := false) -> void:
-	var van := Node3D.new()
-	stage.add_child(van)
-	van.position = at
-	van.rotation.y = -.28 if at.x<0 else .44
-	# Two small body sections follow the van angle without an oversized invisible corner.
-	if not usable:
-		for z: float in [-.63,.63]:
-			var middle := Basis(Vector3.UP,van.rotation.y)*Vector3(0,0,z)
-			_solid(at+middle,Vector3(1.32,0,1.31))
-	var body := _box(van,Vector3(0,.48,0),Vector3(1.37,.64,2.7),OYSTER)
-	_box(van,Vector3(0,.96,-.42),Vector3(1.37,.64,1.8),"#747e68")
-	_box(van,Vector3(0,1.28,-.38),Vector3(1.44,.09,1.94),OYSTER)
-	_box(van,Vector3(0,1.01,.50),Vector3(1.14,.36,.045),"#303e3a")
-	_box(van,Vector3(0,.43,1.35),Vector3(1.24,.15,.06),IRON)
+func _van(at: Vector3,_usable := true) -> void:
+	# Hand-built compact salvage truck with chunky cast panels and a separate suspension rig.
+	drive_van = Node3D.new()
+	drive_van.name = "SalvageTruck"
+	stage.add_child(drive_van)
+	drive_van.position = at
+	drive_van.rotation.y = -.28
+	van_chassis = Node3D.new()
+	drive_van.add_child(van_chassis)
+	var c := van_chassis
+	var metal := "#293946"
+	var rubber := "#222936"
+	var paint := "#649b90"
+	_box(c,Vector3(0,.35,0),Vector3(1.40,.22,2.50),metal)
+	van_body = _box(c,Vector3(0,.65,.06),Vector3(1.47,.60,2.61),paint)
+	_box(c,Vector3(0,.99,.81),Vector3(1.39,.16,1.02),paint).rotation.x = -.08
+	_box(c,Vector3(0,1.12,-.05),Vector3(1.33,.62,1.04),paint)
+	_box(c,Vector3(0,1.46,-.08),Vector3(1.47,.14,1.26),"#d9b573")
+	_box(c,Vector3(0,1.24,.49),Vector3(1.13,.37,.075),"#19394a").rotation.x = -.16
+	_box(c,Vector3(0,1.30,.53),Vector3(.06,.32,.045),"#b9b79a")
+	_box(c,Vector3(0,1.18,-.60),Vector3(1.12,.32,.05),"#223c48")
+	# Flatbed, tools, trim, front grille and bash bars.
+	_box(c,Vector3(0,.96,-.95),Vector3(1.20,.10,.65),"#514f41")
+	for side: int in [-1,1]:
+		_box(c,Vector3(side*.68,.95,-.96),Vector3(.13,.35,.68),"#d1a96c")
+		_box(c,Vector3(side*.71,1.19,-.07),Vector3(.06,.35,.69),"#20394a")
+		_box(c,Vector3(side*.75,.90,-.07),Vector3(.05,.06,.24),"#e2ca94")
+		_box(c,Vector3(side*.84,1.19,.43),Vector3(.19,.12,.17),metal)
+		for z: float in [-.87,.88]:
+			_box(c,Vector3(side*.70,.70,z),Vector3(.29,.18,.79),metal)
+			var steer := Node3D.new()
+			drive_van.add_child(steer)
+			steer.position = Vector3(side*.75,.34,z)
+			if z>0:
+				van_steering.append(steer)
+			var wheel := Node3D.new()
+			steer.add_child(wheel)
+			van_wheels.append(wheel)
+			_cyl(wheel,Vector3.ZERO,.32,.25,rubber,12).rotation.z = PI*.5
+			_cyl(wheel,Vector3(side*.145,0,0),.19,.045,"#9faca5",10).rotation.z = PI*.5
+			_cyl(wheel,Vector3(side*.177,0,0),.08,.04,metal,8).rotation.z = PI*.5
+			for i in 12:
+				var angle := i*TAU/12.
+				_box(wheel,Vector3(0,cos(angle)*.308,sin(angle)*.308),Vector3(.26,.049,.075),"#414956").rotation.x = angle
+	_box(c,Vector3(0,.46,1.36),Vector3(1.52,.23,.17),metal)
+	_box(c,Vector3(0,.72,1.36),Vector3(.64,.26,.09),"#192b36")
+	for i in 5:
+		_box(c,Vector3((i-2)*.116,.72,1.42),Vector3(.039,.20,.035),"#96a29b")
+	_box(c,Vector3(0,.47,-1.34),Vector3(1.48,.19,.16),metal)
+	_box(c,Vector3(0,.87,-1.29),Vector3(1.23,.27,.12),paint)
+	for side: int in [-1,1]:
+		_box(c,Vector3(side*.53,.66,-1.38),Vector3(.19,.15,.045),"#a94e37")
+	van_lights = Node3D.new()
+	c.add_child(van_lights)
+	for side: int in [-1,1]:
+		_box(c,Vector3(side*.52,.79,1.36),Vector3(.30,.25,.13),metal)
+		_box(van_lights,Vector3(side*.52,.79,1.44),Vector3(.22,.16,.045),"#fff0b0")
+	van_broken = Node3D.new()
+	c.add_child(van_broken)
+	for i in 5:
+		_box(van_broken,Vector3((i-2)*.23,.57,1.40),Vector3(.15,.16,.05),"#8c5038")
+	_box(van_broken,Vector3(.15,1.25,.56),Vector3(.06,.33,.025),"#b9ad91").rotation.z = .53
+	_box(van_broken,Vector3(-.25,1.25,.56),Vector3(.04,.23,.025),"#b9ad91").rotation.z = -.7
+	# A glimpse of the robot behind the windscreen, without duplicating its whole body.
+	van_driver = Node3D.new()
+	c.add_child(van_driver)
+	_box(van_driver,Vector3(-.25,1.24,.56),Vector3(.38,.29,.035),"#ec782e")
+	_box(van_driver,Vector3(-.25,1.23,.587),Vector3(.28,.18,.025),"#17334a")
 	for side in [-1,1]:
-		for z: float in [-.91,.89]:
-			_cyl(van,Vector3(side*.72,.28,z),.28,.19,"#242b2b").rotation_degrees.z = 90
-		_box(van,Vector3(side*.69,.92,-.10),Vector3(.04,.31,.52),"#303e3a")
+		_box(van_driver,Vector3(-.25+side*.07,1.24,.605),Vector3(.042,.083,.012),"#89ece0")
+	van_driver.hide()
+	_register_meshes("car",drive_van)
 
-	if usable:
-		drive_van = van
-		van_body = body
-		van_broken = Node3D.new()
-		van.add_child(van_broken)
-		for i in 5:
-			_box(van_broken,Vector3((i-2)*.23,.56,1.35),Vector3(.17,.18,.045),"#8c5038")
-		_box(van_broken,Vector3(.12,1.03,.53),Vector3(.07,.34,.025),"#b9ad91").rotation.z = .53
-		van_lights = Node3D.new()
-		van.add_child(van_lights)
-		for side in [-1,1]:
-			_box(van_lights,Vector3(side*.48,.59,1.38),Vector3(.25,.16,.055),"#fff0b0").material_override = _mat("#fff0b0",true)
-		_register_meshes("car",van)
+func _update_van(yard: Yard,dt: float) -> void:
+	if not is_instance_valid(drive_van):
+		return
+	var travelled := 0.0 if van_last==Vector2.INF else van_last.distance_to(yard.car_position)
+	van_last = yard.car_position
+	var speed := minf(12.,travelled/maxf(dt,.001))
+	van_velocity = lerpf(van_velocity,speed,minf(1.,dt*9.))
+	var turn := angle_difference(drive_van.rotation.y,yard.car_heading)
+	drive_van.position = Vector3(yard.car_position.x,0,yard.car_position.y)
+	drive_van.rotation.y = yard.car_heading if yard.reduced or travelled>4. else lerp_angle(drive_van.rotation.y,yard.car_heading,minf(1.,dt*11.))
+	van_travel = fposmod(van_travel+travelled/.32,TAU)
+	for wheel in van_wheels:
+		wheel.rotation.x = van_travel
+	for steer in van_steering:
+		steer.rotation.y = clampf(turn*1.1,-.48,.48) if yard.driving and not yard.reduced else 0.
+	var moving := yard.driving and not yard.reduced
+	van_chassis.position.y = .022*sin(van_travel*2.0)*clampf(van_velocity/5.,0.,1.) if moving else 0.
+	van_chassis.rotation.z = lerpf(van_chassis.rotation.z,clampf(-turn*.14,-.095,.095) if moving else 0.,minf(1.,dt*9.))
+	van_chassis.rotation.x = lerpf(van_chassis.rotation.x,-.035*clampf((speed-van_velocity)/3.,-1.,1.) if moving else 0.,minf(1.,dt*9.))
+	van_broken.visible = not yard.car_repaired
+	van_lights.visible = yard.car_repaired
+	van_driver.visible = yard.driving
+	van_body.material_override = _mat("#649b90" if yard.car_repaired else "#8a7563")
 
 func _container(at: Vector3,length: float,col: String) -> void:
 	_solid(at,Vector3(1.38,0,length))
@@ -846,6 +915,8 @@ func set_interaction_highlights(keys: Array) -> void:
 		interaction_material.shader = shader
 	var active: Array[MeshInstance3D] = []
 	for key in keys:
+		if key=="car" and current_interaction_yard.driving:
+			continue # Still tappable to exit, but never highlighted while occupied.
 		for mesh: MeshInstance3D in interact_meshes.get(_interaction_key(key),[]):
 			if mesh.is_visible_in_tree() and mesh not in active:
 				active.append(mesh)
@@ -1182,8 +1253,8 @@ func _overhead(yard: Yard) -> void:
 	if night_view.story>=0:
 		var t: float = night_view.story
 		var shot := mini(3,int(t/4.))
-		target = [Vector3(2.75,.8,11.),Vector3(-14.95,.9,9.),Vector3(-5.65,1.,9.54),Vector3(-12.4,.7,9.)][shot]
-		offset = [Vector3(3,6,9),Vector3(-6,4,8),Vector3(-4,4,7),Vector3(3,5,5)][shot]
+		target = [Vector3(2.75,.8,11.),Vector3(-15.9+smoothstep(4.,7.5,t)*1.5,.9,9.),Vector3(-5.65,1.,9.54),Vector3(-12.4,.7,9.)][shot]
+		offset = [Vector3(3,6,9),Vector3(-5,3.4,6.6),Vector3(-4,4,7),Vector3(3,5,5)][shot]
 		cam.size = maxf(3.3,(4.5)/aspect)*(1. if yard.reduced else 1.06-fmod(t,4.)*.041)
 		target.y -= .18
 	cam.position = target+offset
@@ -1200,12 +1271,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	worker.visible = (not sleeping or dreaming) and not yard.driving
 	worker.rotation.x = 0.
 	boot_shadow.visible = not sleeping and not yard.driving
-	if is_instance_valid(drive_van):
-		drive_van.position = Vector3(yard.car_position.x,0,yard.car_position.y)
-		drive_van.rotation.y = yard.car_heading
-		van_broken.visible = not yard.car_repaired
-		van_lights.visible = yard.car_repaired
-		van_body.material_override = _mat("#7eaaa0" if yard.car_repaired else "#8a7563")
+	_update_van(yard,dt)
 	if not sleeping and night_view.previous_night:
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 		snap_camera_next = true

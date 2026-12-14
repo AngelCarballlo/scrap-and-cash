@@ -13,6 +13,7 @@ var rear_gate: Node3D
 var night_only := Node3D.new()
 var clock := 0.
 var actor
+var story_crew: Array = []
 var story := -1.
 var previous_night := false
 
@@ -137,7 +138,9 @@ func build(world) -> void:
 		towers.append(pad)
 	_glow(night_only,Vector3(-4.2,2.4,8.35),"#ffbf57",4.6,3.)
 	_glow(night_only,Vector3(3.2,2.1,8.0),"#ff9b48",3.9,1.7)
-	actor = _agent(false)
+	actor = _agent(false,"runner")
+	story_crew.append(_agent(true,"brute"))
+	story_crew.append(_agent(false,"dasher"))
 	night_only.add_child(story_debris)
 	for i in 12:
 		var scrap: MeshInstance3D = w._box(story_debris,Vector3.ZERO,Vector3(.07,.08,.28+.075*(i%4)),"#b0a387" if i%3==0 else "#5c797d")
@@ -183,39 +186,127 @@ func _post(pad: Node3D,kind: int) -> void:
 	aura.position = pad.position
 	_glow(aura,Vector3.UP*1.76,tint,3.25,1.65)
 
+func _joint(parent: Node3D,at: Vector3) -> Node3D:
+	var joint := Node3D.new()
+	parent.add_child(joint)
+	joint.position = at
+	return joint
+
 func _agent(big: bool,kind := "runner") -> Array:
-	var model = w.WORKER.instantiate()
+	var model := Node3D.new()
 	night_only.add_child(model)
-	model.scale = Vector3.ONE*(1.38 if big else (1.0 if kind=="dasher" else 1.12))
-	for node in model.find_children("*","MeshInstance3D",true,false):
-		for i in node.mesh.get_surface_count():
-			var base = node.mesh.surface_get_material(i)
-			if not base:
-				continue
-			var color := "#22223a"
-			match base.resource_name:
-				"uniform","bib": color = {"runner":"#c0394e","brute":"#9b428c","dasher":"#d89637","sapper":"#5e9870","shield":"#468bc0"}.get(kind,"#c0394e")
-				"hat","hat_brim","hat_stitch","hat_dark": color = "#ff5043" if not big else "#ed72dc"
-				"skin","cheek","warm_skin": color = "#c7815d"
-				"white": color = "#fff8c4"
-			node.set_surface_override_material(i,w._mat(color))
-	if kind=="shield":
-		w._box(model,Vector3(.35,.77,.31),Vector3(.36,.58,.12),"#749cb1")
-	elif kind=="sapper":
-		w._box(model,Vector3(0,.82,-.24),Vector3(.39,.42,.22),"#c89e4e")
-	elif kind=="dasher":
-		for side in [-1,1]:
-			w._box(model,Vector3(side*.20,.15,.07),Vector3(.22,.15,.28),"#e7b453")
-	var motor = model.find_child("AnimationPlayer",true,false)
-	w._setup_anim(motor)
+	model.name = "Raider_"+kind
+	var color: String = {"runner":"#bd634c","brute":"#905773","dasher":"#d4a449","sapper":"#729363","shield":"#577f9f"}.get(kind,"#bd634c")
+	var dark := "#253044"
+	var steel := "#667c83"
+	var edge := "#d4b28b"
+	var shape := 1.24 if big else (.88 if kind=="dasher" else 1.0)
+	var body := _joint(model,Vector3(0,.72,0))
+	body.scale.x = shape
+	w._box(body,Vector3(0,.25,0),Vector3(.62,.54,.42),color)
+	w._box(body,Vector3(0,.22,.23),Vector3(.48,.33,.10),dark)
+	w._box(body,Vector3(0,.07,.29),Vector3(.49,.08,.05),edge)
+	for side in [-1,1]:
+		w._box(body,Vector3(side*.24,.44,.12),Vector3(.13,.19,.31),steel)
+	var head := _joint(body,Vector3(0,.64,0))
+	# Masked salvage bandits, no recycled daytime worker faces.
+	w._box(head,Vector3(0,.18,0),Vector3(.64,.52,.57),color)
+	w._box(head,Vector3(0,.18,.30),Vector3(.55,.36,.15),dark)
+	w._box(head,Vector3(0,.39,.19),Vector3(.69,.10,.43),color)
+	w._box(head,Vector3(0,.10,.39),Vector3(.36,.09,.04),steel)
+	for side in [-1,1]:
+		w._cyl(head,Vector3(side*.137,.25,.39),.112,.055,edge,10).rotation.x = PI*.5
+		var lens: MeshInstance3D = w._cyl(head,Vector3(side*.137,.25,.425),.074,.022,"#fbd08a",10)
+		lens.rotation.x = PI*.5
+		lens.material_override = w._mat("#fbd08a",true)
+		w._cyl(head,Vector3(side*.34,.18,0),.10,.08,dark,8).rotation.z = PI*.5
+	var arms: Array[Node3D] = []
+	var legs: Array[Node3D] = []
+	for side in [-1,1]:
+		var arm := _joint(body,Vector3(side*.36,.40,0))
+		arms.append(arm)
+		w._box(arm,Vector3(0,-.17,0),Vector3(.22,.35,.24),color)
+		w._box(arm,Vector3(0,-.34,.04),Vector3(.23,.18,.25),steel)
+		w._box(arm,Vector3(0,-.47,.06),Vector3(.23,.17,.24),dark)
+		var leg := _joint(model,Vector3(side*.17,.70,0))
+		legs.append(leg)
+		w._box(leg,Vector3(0,-.24,0),Vector3(.24,.45,.26),dark)
+		w._box(leg,Vector3(0,-.42,.09),Vector3(.26,.18,.25),steel)
+		w._box(leg,Vector3(0,-.59,.08),Vector3(.32,.23,.43),dark)
+	var equipment := _joint(body,Vector3(0,.20,-.26))
+	var shield: Node3D = null
+	match kind:
+		"runner":
+			w._box(equipment,Vector3(0,0,0),Vector3(.34,.36,.22),"#82533e")
+			w._box(arms[1],Vector3(0,-.50,.24),Vector3(.075,.52,.08),"#8b9b9b").rotation.x = .55
+			w._box(arms[1],Vector3(0,-.30,.42),Vector3(.18,.09,.08),"#8b9b9b").rotation.x = .55
+		"brute":
+			w._box(head,Vector3(0,.45,0),Vector3(.70,.17,.58),"#b28a79")
+			for side in [-1,1]:
+				w._box(body,Vector3(side*.39,.42,0),Vector3(.34,.29,.42),steel)
+				w._box(arms[0 if side<0 else 1],Vector3(0,-.42,.03),Vector3(.31,.28,.33),"#a7856e")
+			model.scale = Vector3.ONE*1.19
+		"dasher":
+			for side in [-1,1]:
+				w._cyl(equipment,Vector3(side*.19,.12,-.05),.13,.46,steel,8)
+				w._cyl(equipment,Vector3(side*.19,-.13,-.05),.10,.08,"#ffb74f",8).material_override = w._mat("#ffb74f",true)
+			for leg in legs:
+				w._box(leg,Vector3(0,-.54,-.17),Vector3(.26,.23,.20),color)
+			head.scale = Vector3(.91,.91,.91)
+		"sapper":
+			w._box(equipment,Vector3(0,.12,-.07),Vector3(.52,.57,.34),color)
+			for side in [-1,1]:
+				w._cyl(equipment,Vector3(side*.14,.12,-.26),.09,.39,"#c0aa74",8)
+			w._box(arms[1],Vector3(0,-.48,.23),Vector3(.15,.54,.13),edge).rotation.x = .65
+			w._box(arms[1],Vector3(0,-.30,.46),Vector3(.37,.19,.19),steel)
+		"shield":
+			shield = _joint(arms[0],Vector3(0,-.33,.22))
+			w._box(shield,Vector3(-.08,0,.03),Vector3(.60,.78,.14),steel)
+			w._box(shield,Vector3(-.08,0,.12),Vector3(.46,.61,.07),color)
+			w._box(shield,Vector3(-.08,.06,.17),Vector3(.09,.47,.045),edge)
+			w._box(shield,Vector3(-.08,.06,.18),Vector3(.34,.09,.045),edge)
 	var halo := Node3D.new()
 	night_only.add_child(halo)
-	w._torus(halo,Vector3.ZERO,.45,.51,"#ff6557")
-	halo.get_child(0).material_override = w._mat("#ff6557",true)
-	var bar = w._combat_bar("#ff7464",false)
+	w._torus(halo,Vector3.ZERO,.45,.51,color)
+	halo.get_child(0).material_override = w._mat(color,true)
+	var bar: Sprite3D = w._combat_bar("#ff7464",false)
 	model.hide()
 	halo.hide()
-	return [model,motor,halo,bar]
+	bar.hide()
+	return [model,{"body":body,"head":head,"arms":arms,"legs":legs,"shield":shield,"kind":kind},halo,bar]
+
+func _pose_agent(a: Array,t: float,action: String,reduced: bool,flash := 0.0) -> void:
+	var model: Node3D = a[0]
+	var rig: Dictionary = a[1]
+	var body: Node3D = rig.body
+	var head: Node3D = rig.head
+	var arms: Array = rig.arms
+	var legs: Array = rig.legs
+	var cycle := t*(15.0 if action=="dash" else 9.0)
+	var swing := sin(cycle)
+	var stride := .72 if action=="dash" else .42
+	var walking := action in ["walk","dash","sneak"]
+	if reduced:
+		swing = 0.
+	body.position.y = .72+(.04*absf(swing) if walking else 0.)
+	body.rotation.x = (-.23 if action=="dash" else (-.15 if action=="sneak" else 0.))
+	head.rotation.y = .09*sin(t*3.) if not reduced else 0.
+	for i in 2:
+		var arm: Node3D = arms[i]
+		var leg: Node3D = legs[i]
+		var side := 1.0 if i==0 else -1.0
+		leg.rotation.x = side*swing*stride if walking else 0.
+		arm.rotation.x = -side*swing*stride if walking else -.12
+		if action=="strike":
+			arm.rotation.x = -1.15-.95*sin(t*12.) if not reduced else -.8
+		elif action=="pry":
+			arm.rotation.x = -.95-.28*sin(t*11.) if not reduced else -.95
+		arm.rotation.z = side*.06
+	if rig.kind=="shield":
+		arms[0].rotation.x = -.78
+	if flash>0 and not reduced:
+		body.position.y += .035
+		body.rotation.x += .17
 
 func target(i: int) -> Vector2:
 	var model: Node3D = agents[i][0]
@@ -305,13 +396,10 @@ func update(y,dt: float) -> void:
 		if drift.length()>.001:
 			model.rotation.y = atan2(drift.x,drift.z)
 		model.position = point
-		var clip := "idle" if e.state=="breach" else "walk"
-		if a[1].current_animation!=clip:
-			a[1].play(clip,.1)
-		if not y.reduced and e.state=="breach":
-			model.rotation.x = .27*sin(clock*9.)
-		else:
-			model.rotation.x = 0.
+		var action := "strike" if e.state=="breach" else ("dash" if e.get("dash",0.)>0 else "walk")
+		_pose_agent(a,clock+i*.39,action,y.reduced,e.flash)
+		if a[1].shield!=null:
+			a[1].shield.visible = e.get("shield",0)>0
 		a[2].position = point+Vector3.UP*.1
 		a[2].scale = Vector3.ONE*(1.65 if e.get("dash",0.)>0 else (1.4 if e.flash>0 else 1.))
 		a[3].position = point+Vector3.UP*2.+w.cam.basis.y*.39
@@ -332,19 +420,40 @@ func update(y,dt: float) -> void:
 			shard.position = origin+direction*elapsed*(.8+.12*i)
 			shard.position.y = maxf(.08,.72+elapsed*(2.+.12*i)-2.9*elapsed*elapsed)
 			shard.rotation.x = elapsed*(4.+i*.2)
+	_update_story(y)
+
+func _update_story(y) -> void:
 	actor[0].visible = (story>=4 and story<8) or story>=12
-	actor[2].visible = story>=12
-	if story>=12:
-		actor[0].position = _at(Raid.PORTS[1]+Vector2(.6+(story-12.)*.66,0),.06)
-		actor[0].rotation.y = PI*.5
-		actor[0].rotation.x = 0.
-		actor[2].position = actor[0].position+Vector3.UP*.1
-		actor[2].scale = Vector3.ONE*(1.2 if y.reduced else 1.21+.19*sin(clock*6))
-		if actor[1].current_animation!="walk":
-			actor[1].play("walk")
-	elif actor[0].visible:
-		actor[0].position = _at(Raid.PORTS[1]+Vector2(-2.4+minf(2.0,(story-4.)*1.12),0),.06)
-		actor[0].rotation.x = .27*sin((story-5.8)*18.) if story>=5.8 and story<6.4 and not y.reduced else 0.
-		actor[0].rotation.y = PI*.5
-		if actor[1].current_animation!="walk":
-			actor[1].play("walk")
+	actor[2].hide()
+	actor[3].hide()
+	for a in story_crew:
+		a[0].visible = story>=4.8 and story<8.0 or story>=12.
+		a[2].hide()
+		a[3].hide()
+	if story<4 or (story>=8 and story<12):
+		return
+	var gate: Vector2 = Raid.PORTS[1]
+	var model: Node3D = actor[0]
+	model.rotation.y = PI*.5
+	var action := "sneak"
+	if story<8:
+		var advance := smoothstep(4.,5.65,story)
+		var crossed := smoothstep(6.2,7.8,story)
+		model.position = _at(gate+Vector2(-3.1+advance*2.70+crossed*1.35,0),.04)
+		action = "pry" if story>=5.65 and story<6.2 else ("dash" if story>=6.2 else "sneak")
+	else:
+		model.position = _at(gate+Vector2(.6+(story-12.)*.95,0),.04)
+		action = "walk"
+	_pose_agent(actor,story,action,y.reduced)
+	for i in story_crew.size():
+		var a: Array = story_crew[i]
+		var follower: Node3D = a[0]
+		follower.rotation.y = PI*.5
+		var lag := .60+i*.53
+		if story<8:
+			var progress := smoothstep(4.5+lag,6.1+lag,story)
+			follower.position = _at(gate+Vector2(-3.8+progress*3.1+smoothstep(6.4+lag,8.0,story)*1.2,(i-.5)*.8),.04)
+			_pose_agent(a,story+lag,"sneak" if story<6.2 else "walk",y.reduced)
+		else:
+			follower.position = _at(gate+Vector2(-.5+(story-12.)*.95-lag,(i-.5)*.8),.04)
+			_pose_agent(a,story+lag,"walk",y.reduced)
