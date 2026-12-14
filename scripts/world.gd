@@ -852,7 +852,7 @@ func _interaction_key(key: String) -> String:
 
 var current_interaction_yard: Yard
 
-func set_interaction_highlights(keys: Array[String]) -> void:
+func set_interaction_highlights(keys: Array) -> void:
 	if not is_setup:
 		return
 	if interaction_material==null:
