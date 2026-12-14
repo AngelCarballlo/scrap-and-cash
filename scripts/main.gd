@@ -144,10 +144,11 @@ func _fit() -> void:
 		overlay.size = size
 		overlay.get_node("Shade").size = size
 		var card := overlay.get_node("Card") as Control
-		if overlay_name=="guide":
-			var pause_scale := minf(1.0,minf(size.x/390.0,(size.y-safe_top-safe_bottom)/660.0))
+		if overlay_name in ["guide","how"]:
+			var panel_height := 704.0 if overlay_name=="how" else 660.0
+			var pause_scale := minf(1.0,minf(size.x/390.0,(size.y-safe_top-safe_bottom)/panel_height))
 			card.scale = Vector2.ONE*pause_scale
-			card.position = Vector2(center-195*pause_scale,safe_top+(size.y-safe_top-safe_bottom-660*pause_scale)*.5)
+			card.position = Vector2(center-195*pause_scale,safe_top+(size.y-safe_top-safe_bottom-panel_height*pause_scale)*.5)
 		else:
 			card.position = Vector2(center-195,(size.y-844)*.5)
 			_fit_modal_header(card)
@@ -673,7 +674,9 @@ func _input(e: InputEvent) -> void:
 		else:
 			purchase_pointers.erase(pointer)
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE:
-		if overlay_name!="":
+		if overlay_name=="how":
+			guide()
+		elif overlay_name!="":
 			_close()
 		else:
 			guide()
@@ -1584,24 +1587,99 @@ func guide() -> void:
 		_label(card,"No se pudo escribir el guardado.",Rect2(30,628,330,24),13,ALARM)
 	_fit()
 
-func starter_help() -> void:
-	var sheet := _sheet("how","Tu turno","")
-	_label(sheet,"01   Pasa sobre la chatarra",Rect2(31,225,323,31),18)
-	_label(sheet,"02   Pisa la placa y espera al cobro",Rect2(31,281,323,31),18)
-	_label(sheet,"03   Las primeras botas cuestan $500",Rect2(31,337,323,31),16)
-	_label(sheet,"Sin energía, descansa en la cama del cobertizo.",Rect2(31,390,323,31),13,MUTED)
-	_label(sheet,"Guardia: repara la malla antes de dormir.",Rect2(31,416,330,24),13,YELLOW)
-	var controls := [
-		["chart","Desplazamiento","Toca el suelo o arrastra desde donde quieras."],
-		["magnet","Imán · mejora pasiva","Aumenta el alcance de recogida al comprarlo."],
-		["maul","Maza · Espacio junto a un bloqueo","Abre atajos permanentes en las zonas nuevas."],
-		["boost","Propulsor · Mayús","Avanza de golpe para llegar a la chatarra."]
-	]
-	for i in controls.size():
-		var y := 444+81*i
-		_icon(sheet,GLYPHS[controls[i][0]],Rect2(33,y,21,21)).modulate = YELLOW
-		_label(sheet,controls[i][1],Rect2(62,y,285,22),15)
-		_label(sheet,controls[i][2],Rect2(33,y+25,321,25),13,MUTED,false)
+# Compact, mobile-first handbook. Each chapter fits on a phone without scrolling.
+const HELP_SECTIONS := [
+	["chart","Controles","Muévete e interactúa",[
+		["chart","Moverte","Toca el suelo para ir allí o arrastra el dedo en cualquier dirección para dirigir al robot."],
+		["hit","Interactuar","Acércate a una máquina, tienda, puerta o valla. Cuando se ilumine, tócala para usarla."],
+		["boost","Propulsor","Cuando lo compres, pulsa su botón en pantalla para dar un impulso. Espera a que se recargue."],
+		["options","Pausa y mapa","Desde pausa puedes consultar tu batería, carga, ajustes, mapa y esta guía."]]],
+	["cash","Chatarra y dinero","El ciclo de trabajo",[
+		["bag","Recoge","Pasa junto a las piezas. La mochila se llena y el casco pierde energía. Algunas piezas requieren una palanca."],
+		["press","Vende","Acércate a la placa de la trituradora con chatarra. Espera a que termine de procesarla y recibirás dinero."],
+		["energy","Sin batería","No puedes recoger más, pero sí vender lo que llevas. Las luces del casco indican la carga restante."],
+		["safe","Tu caja","La caja tiene un límite. Si se llena, el excedente queda pendiente y se abona al liberar espacio."]]],
+	["shop","Mejoras","Invierte en tu robot",[
+		["boots","Equipo","Compra primero las botas ($500). Mejora palanca, maza, botas y propulsor para recoger y explorar mejor."],
+		["magnet","Imán pasivo","Aumenta la distancia de recogida automáticamente. No necesitas activarlo."],
+		["energy","Planta","Amplía la mochila y la batería (100, 140, 200 o 280 unidades). Las correas reducen el consumo."],
+		["press","Trituradora","Mejora la cinta para procesar antes. Si la máquina se desgasta, acércate a su zona de servicio para repararla."]]],
+	["day","Turno y descanso","Del día a la noche",[
+		["day","Aprovecha el día","Recoge, vende y compra mejoras. Puedes terminar el turno al agotar batería o alcanzar la cuota de chatarra."],
+		["drink","Recarga extra","Desde el día 3, con el Taller abierto, puedes comprar una expendedora para recuperar energía sin dormir."],
+		["night","Dormir","Ve al cobertizo y descansa en la cama cuando puedas cerrar el turno. Comenzará la defensa nocturna."],
+		["energy","Al amanecer","Recuperas toda la batería, reaparece parte de la chatarra y puedes consultar lo ocurrido en la caja."]]],
+	["shield","Defensa nocturna","Protege el dinero",[
+		["hit","Ataca con el dedo","Toca varias veces a cada intruso antes de que llegue a la caja. La primera noche puedes defenderte sin ayudas."],
+		["deter","Tipos de enemigos","Hay ladrones normales, brutos, velocistas con impulsos, saboteadores que dañan más la valla y enemigos con escudo."],
+		["repair","Vallas","Repara pagando dinero en la tienda o tocando un tramo dañado. Mejora a acero y blindada: aguantan más, pero reparar cuesta más."],
+		["paw","Defensas automáticas","Tras la primera noche, repara la bobina con 2 cables y 1 tubo. Compra a Tuerca y otros dispositivos en Guardia."]]],
+	["helmet","Expansión y ayudas","Haz crecer el desguace",[
+		["lock","Nuevas zonas","Toca la puerta iluminada. Necesitas dinero, palanca y una cantidad de chatarra procesada. Consulta allí los requisitos."],
+		["helmet","Recolectores","Contrata robots en Patio cuando abras el Taller. Recogen y venden por su cuenta. El segundo ayuda al primero."],
+		["jobs","Encargos y obras","Consulta los encargos en Planta. En Dársena aparecen obras para ampliar las instalaciones."],
+		["chart","Costa y atajos","Usa el mapa para localizar piezas y obstáculos. Mejora la maza para abrir pasos; explora el Muelle, la grúa y la Dársena."]]]
+]
+
+func _help_text(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,bold := false) -> Label:
+	var label := _label(parent,copy,rect,n,tint,bold)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	return label
+
+func starter_help(page := -1) -> void:
+	_close()
+	overlay_name = "how"
+	world.set_menu_open(true)
+	overlay = Control.new()
+	add_child(overlay)
+	var shade := ColorRect.new()
+	shade.name = "Shade"
+	shade.color = Color("#142432d4")
+	overlay.add_child(shade)
+	var card := Control.new()
+	card.name = "Card"
+	overlay.add_child(card)
+	_cartoon_label(card,"GUÍA",Rect2(20,3,350,68),47,Color("#ffbc57"),HORIZONTAL_ALIGNMENT_CENTER)
+	if page<0 or page>=HELP_SECTIONS.size():
+		_cartoon_label(card,"El manual del desguace",Rect2(22,70,346,32),19,INK,HORIZONTAL_ALIGNMENT_CENTER)
+		for i in HELP_SECTIONS.size():
+			var section: Array = HELP_SECTIONS[i]
+			var x := 24+(i%2)*174
+			var y := 122+floori(i/2.0)*156
+			var tile := _pause_button(card,"",Rect2(x,y,168,143),starter_help.bind(i))
+			tile.name = "HelpTopic%d" % i
+			tile.accessibility_name = section[1]
+			var emblem := _panel(tile,Rect2(57,13,54,54),Color("#203c4d"),Color("#76939b"),13)
+			_icon(emblem,GLYPHS[section[0]],Rect2(10,10,34,34)).modulate = Color("#ffd477")
+			_label(tile,section[1],Rect2(4,73,160,29),15,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+			var subtitle := _help_text(tile,section[2],Rect2(9,103,150,33),12,MUTED)
+			subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var back := _pause_button(card,"VOLVER A PAUSA",Rect2(24,610,342,58),guide,true)
+		back.name = "CloseModal"
+	else:
+		var section: Array = HELP_SECTIONS[page]
+		_cartoon_label(card,section[1],Rect2(22,70,346,35),24,INK,HORIZONTAL_ALIGNMENT_CENTER)
+		_label(card,"%d / %d" % [page+1,HELP_SECTIONS.size()],Rect2(24,104,342,25),14,Color("#ffca75"),true,HORIZONTAL_ALIGNMENT_CENTER)
+		for i in section[3].size():
+			var entry: Array = section[3][i]
+			var row := _panel(card,Rect2(24,139+110*i,342,104),Color("#304e60"),Color("#172737"),12)
+			var style := row.get_theme_stylebox("panel") as StyleBoxFlat
+			style.set_border_width_all(2)
+			style.border_width_bottom = 4
+			_icon(row,GLYPHS[entry[0]],Rect2(13,14,30,30)).modulate = Color("#ffd477")
+			_label(row,entry[1],Rect2(53,8,277,25),17,Color("#ffe6b3"))
+			var copy := _help_text(row,entry[2],Rect2(53,36,275,63),14,INK)
+			copy.name = "HelpCopy%d" % i
+		var previous := _pause_button(card,"‹",Rect2(24,596,65,58),starter_help.bind(page-1))
+		previous.disabled = page==0
+		previous.accessibility_name = "Tema anterior"
+		var index_button := _pause_button(card,"ÍNDICE",Rect2(99,596,192,58),starter_help.bind(-1),true)
+		index_button.name = "CloseModal"
+		var next := _pause_button(card,"›",Rect2(301,596,65,58),starter_help.bind(page+1))
+		next.disabled = page==HELP_SECTIONS.size()-1
+		next.accessibility_name = "Tema siguiente"
+	_fit()
 
 func _graphics() -> void:
 	state.fast_render = not state.fast_render

@@ -31,6 +31,8 @@ jobs:
           test -s "$RUNNER_TEMP/hud-preview/01-inicio.png"
           test -s "$RUNNER_TEMP/hud-preview/04-noche.png"
           test -s "$RUNNER_TEMP/hud-preview/13-cinematica-rotura.png"
+          test -s "$RUNNER_TEMP/hud-preview/15-guia-indice.png"
+          test -s "$RUNNER_TEMP/hud-preview/16-guia-6.png"
       - uses: actions/upload-artifact@v4
         with:
           name: hud-preview-390x844

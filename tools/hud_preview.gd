@@ -41,6 +41,11 @@ func exercise() -> void:
 	await capture("05-energia-baja")
 	game.guide()
 	await capture("06-ajustes")
+	game.starter_help()
+	await capture("15-guia-indice")
+	for page in game.HELP_SECTIONS.size():
+		game.starter_help(page)
+		await capture("16-guia-%d" % (page+1))
 	game._close()
 	game.state.phase = "night"
 	game.state.watch.begin(game.state)
