@@ -30,10 +30,17 @@ func exercise() -> void:
 	game.state.intro_step = game.state.Intro.DONE
 	game.state.cash = 320
 	game.state.energy = 73
+	game.state.bag[0] = 2
 	game.state.position = game.state.SHOP
 	await capture("02-dia")
 	game.shop()
 	await capture("03-tienda")
+	game._close()
+	game.state.position = Vector2(0,8.7)
+	game.state.energy = 22
+	await capture("05-energia-baja")
+	game.guide()
+	await capture("06-ajustes")
 	game._close()
 	game.state.phase = "night"
 	game.state.watch.begin(game.state)

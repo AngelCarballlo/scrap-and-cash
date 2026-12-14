@@ -45,20 +45,13 @@ var state := Yard.new()
 var world: SubViewportContainer
 var save_path := "user://scrap-yard-v1.json"
 var cash_label: Label
-var cash_bar: ColorRect
 var gate_card: Panel
 var gate_name: Label
 var gate_cost: Label
 var gate_hint: Label
 
-var bag_label: Label
-var day_label: Label
-var route_label: Label
 var recipe_part := -1
 var recipe_need := 0
-var health_label: Label
-var energy_label: Label
-var shift_icon: TextureRect
 var status_panel: Panel
 var status_label: Label
 var boost_button: Button
@@ -72,8 +65,6 @@ var route := preload("res://scripts/route.gd").new()
 var dragged := false
 var move_finger := -2
 var pressed_object := ""
-var energy_pips: Array[Panel] = []
-var cargo_fill: ColorRect
 var seen := 0
 var saving_timer := 0.0
 var good_save := true
@@ -164,47 +155,23 @@ func _build_hud() -> void:
 		layer.mouse_filter = MOUSE_FILTER_IGNORE
 		add_child(layer)
 
-	# Money, stamina and carried weight have different visual roles, not equal data cells.
-	var shade := _icon(top,preload("res://assets/ui/hud-shade.svg"),Rect2(-4,-24,398,162))
-	shade.stretch_mode = TextureRect.STRETCH_SCALE
-	cash_label = _label(top,"",Rect2(20,5,157,48),32,YELLOW)
+	# Only cash remains in the normal screen-space HUD.
+	cash_label = _label(top,"",Rect2(16,0,180,48),30,YELLOW)
 	cash_label.name = "CashCounter"
-	shift_icon = _icon(top,GLYPHS["day"],Rect2(178,10,20,20))
-	shift_icon.modulate = Color("#e6c690")
-	day_label = _label(top,"",Rect2(204,4,91,32),15,INK)
-	var settings := _button(top,"",Rect2(336,1,42,42),guide)
+	cash_label.add_theme_color_override("font_outline_color",Color("#14201b"))
+	cash_label.add_theme_constant_override("outline_size",7)
+	var settings := _button(top,"",Rect2(333,3,45,44),guide)
 	settings.name = "YardSettings"
-	_icon(settings,GLYPHS["options"],Rect2(10,10,22,22))
-	var chart_button := _button(top,"",Rect2(285,1,44,42),chart)
-	chart_button.name = "CoastChartButton"
-	_icon(chart_button,GLYPHS["chart"],Rect2(12,10,20,20))
-	route_label = _label(top,"",Rect2(275,45,103,19),11,MUTED,true,HORIZONTAL_ALIGNMENT_RIGHT)
-	_icon(top,GLYPHS["energy"],Rect2(19,62,20,20)).modulate = Color("#f0bf60")
-	for i in 10:
-		var pip := _panel(top,Rect2(45+i*11,66,9,13),Color("#edb759"),Color("#e9cb94"),1)
-		energy_pips.append(pip)
-	energy_label = _label(top,"",Rect2(159,57,51,29),14,INK)
-	_icon(top,GLYPHS["bag"],Rect2(224,60,21,24)).modulate = Color("#a7c7af")
-	var track := _panel(top,Rect2(251,77,122,5),Color("#56615a"),Color("#56615a"),2)
-	cargo_fill = ColorRect.new()
-	cargo_fill.color = Color("#a7c7af")
-	cargo_fill.size = Vector2(0,5)
-	cargo_fill.mouse_filter = MOUSE_FILTER_IGNORE
-	track.add_child(cargo_fill)
-	bag_label = _label(top,"",Rect2(251,52,124,25),16,INK,true,HORIZONTAL_ALIGNMENT_RIGHT)
-	cash_bar = ColorRect.new()
-	cash_bar.hide()
-	top.add_child(cash_bar)
-	health_label = _label(top,"",Rect2(20,88,355,26),13,ALARM)
-	health_label.hide()
-	status_panel = _panel(top,Rect2(17,117,356,29),Color("#192525c9"),Color("#697a6d78"),5)
+	_icon(settings,GLYPHS["options"],Rect2(11,11,22,22))
+	settings.add_theme_stylebox_override("normal",_look(Color("#14201b96"),Color("#cba76b66"),5))
+	status_panel = _panel(top,Rect2(17,58,356,29),Color("#192525c9"),Color("#697a6d78"),5)
 	status_label = _label(status_panel,"",Rect2(8,0,340,29),13,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	boost_button = _button(bottom,"",Rect2(302,731,62,62),_boost,true,13)
 	boost_button.name = "Propulsor"
 	boost_button.tooltip_text = "Propulsor · Mayús"
 	_icon(boost_button,GLYPHS["boost"],Rect2(14,14,34,34)).modulate = DARK
 
-	intro_card = _panel(top,Rect2(17,153,356,57),Color("#192525e8"),Color("#a688567a"),5)
+	intro_card = _panel(top,Rect2(17,58,356,57),Color("#192525e8"),Color("#a688567a"),5)
 	intro_icon = _icon(intro_card,INTRO_PART,Rect2(14,11,38,38))
 	intro_title = _label(intro_card,"",Rect2(62,5,288,24),16,YELLOW)
 	intro_line = _label(intro_card,"",Rect2(62,29,288,23),12,INK,false)
@@ -218,9 +185,11 @@ func _build_hud() -> void:
 	intro_pointer.modulate = YELLOW
 	intro_pointer.pivot_offset = Vector2(13,13)
 	move_child(intro_pointer,1)
-	gain_pill = _panel(top,Rect2(17,218,202,33),Color("#1c382cdb"),Color("#a9dfad66"),5)
+	gain_pill = _panel(top,Rect2(17,123,202,33),Color("#1c382cdb"),Color("#a9dfad66"),5)
 	receipt = _label(gain_pill,"",Rect2(12,0,184,36),17,Color("#d0f0b5"))
-	bag_gain = _label(top,"",Rect2(274,88,97,26),15,Color("#ffe6b4"),true,HORIZONTAL_ALIGNMENT_CENTER)
+	bag_gain = _label(self,"",Rect2(0,0,92,28),16,Color("#ffe6b4"),true,HORIZONTAL_ALIGNMENT_CENTER)
+	bag_gain.add_theme_constant_override("outline_size",5)
+	bag_gain.add_theme_color_override("font_outline_color",COLOR)
 	_night_hud()
 
 	gate_card = _panel(self,Rect2(18,560,354,78),Color("#192525e8"),Color("#a688567a"),5)
@@ -389,7 +358,6 @@ var night_top: Panel
 var night_bottom: Panel
 var night_title: Label
 var night_stats: Label
-var night_cash: Label
 var night_icon: TextureRect
 var night_dog: Label
 var wave_bars: Array[Panel] = []
@@ -406,7 +374,6 @@ func _night_hud() -> void:
 	night_top = _panel(self,Rect2(0,0,358,80),Color("#1b2727e0"),Color("#7d8b746e"),5)
 	_icon(night_top,GLYPHS.night,Rect2(16,14,25,25)).modulate = YELLOW
 	night_title = _label(night_top,"",Rect2(51,10,200,31),21)
-	night_cash = _label(night_top,"",Rect2(228,10,112,30),18,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in 3:
 		wave_bars.append(_panel(night_top,Rect2(17+110*i,55,104,7),LINE,LINE,3))
 	night_bottom = _panel(self,Rect2(0,0,358,84),Color("#1b2727e0"),Color("#7d8b746e"),5)
@@ -422,11 +389,9 @@ func _night_speed() -> void:
 
 func _show_watch() -> void:
 	var w := state.watch
-	night_top.position = Vector2((size.x-358)*.5,maxf(14,top.position.y))
+	night_top.position = Vector2((size.x-358)*.5,maxf(14,top.position.y+52*top.scale.y))
 	night_bottom.position = Vector2(night_top.position.x,bottom.position.y+730)
 	night_title.text = "Noche %d   ·   %d/3" % [state.day,maxi(1,w.wave)]
-	night_cash.text = "$"+_num(state.cash-w.lost)
-	night_cash.add_theme_color_override("font_color",ALARM if w.lost>0 else YELLOW)
 	for i in 3:
 		var style := wave_bars[i].get_theme_stylebox("panel") as StyleBoxFlat
 		style.bg_color = Color("#63e1c0") if i<w.wave-1 else (YELLOW if i==w.wave-1 else LINE)
@@ -448,7 +413,8 @@ func _show_watch() -> void:
 
 func _hud() -> void:
 	var night := state.phase=="night"
-	top.visible = not night
+	top.visible = true
+	top.get_node("YardSettings").visible = not night
 	bottom.visible = not night
 	narrator.visible = _story_open()
 	skip.visible = narrator.visible
@@ -457,39 +423,29 @@ func _hud() -> void:
 	night_top.visible = night and not _story_open()
 	night_bottom.visible = night_top.visible
 	if night:
+		cash_label.text = "$"+_num(maxi(0,state.cash-state.watch.lost))
+		cash_label.add_theme_color_override("font_color",ALARM if state.watch.lost>0 else YELLOW)
+		bag_gain.hide()
+		intro_card.hide()
+		status_panel.hide()
+		gain_pill.hide()
 		world.set_interaction_highlights([])
 		gate_card.hide()
 		_show_watch()
 		return
 	cash_label.text = "$"+_num(roundi(cash_visible))
-	bag_label.text = "%d / %d kg" % [state.kg(),state.capacity()]
-	cargo_fill.size.x = 122.0*clampf(float(state.kg())/state.capacity(),0,1)
-	cargo_fill.color = YELLOW if state.kg()>=state.capacity() else Color("#a7c7af")
-	bag_label.add_theme_color_override("font_color",YELLOW if state.kg()==state.capacity() else INK)
-	energy_label.text = "%d%%" % state.energy
-	energy_label.add_theme_color_override("font_color",ALARM if state.energy < 25 else INK)
-	health_label.text = "PRENSA DAÑADA · %d%%" % state.integrity
-	health_label.visible = state.integrity<65 and overlay_name==""
-	for i in energy_pips.size():
-		var skin := energy_pips[i].get_theme_stylebox("panel") as StyleBoxFlat
-		var filled := state.energy>i*10
-		skin.bg_color = (ALARM if state.energy<25 else YELLOW) if filled else Color("#3d4b44")
-		skin.border_color = skin.bg_color
-	health_label.add_theme_color_override("font_color",ALARM if state.integrity<65 else INK)
-	shift_icon.texture = GLYPHS["night"] if state.phase=="night" else GLYPHS["day"]
-	day_label.text = "DÍA %d" % state.day
-	route_label.text = "Grúa lista" if state.crane else "Grúa %d/4" % state.crew_parts()
-	route_label.visible = state.zone>=2
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
 	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
-	status_panel.visible = crane_hold or state.mass_pending>0 or shift_notice_time>0 or state.cash_claim>0 or barge_full or not quote.is_empty()
+	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.at_service() and state.integrity<65) or (state.near(Yard.VAULT) and state.cash_claim>0))
 	if shift_notice_time>0:
 		status_label.text = shift_notice
 	elif state.mass_pending>0:
 		status_label.text = "%d kg  →  $%s  ·  %d s" % [state.mass_pending,_num(state.money_pending),maxi(1,ceili(state.process_left))]
 	elif crane_hold:
 		status_label.text = "Venta: sal y vuelve"
+	elif state.at_service() and state.integrity<65:
+		status_label.text = "La prensa necesita mantenimiento"
 	elif barge_full:
 		status_label.text = "Haz hueco · 15 kg"
 	elif not quote.is_empty() and state.cash_claim==0:
@@ -497,13 +453,16 @@ func _hud() -> void:
 	else:
 		status_label.text = "Caja llena · $%s pendiente" % _num(state.cash_claim)
 	_hud_guide(night)
+	intro_card.position.y = 93 if status_panel.visible else 58
 	_hud_gate()
 	gain_pill.visible = receipt_time>0 and overlay_name==""
-	gain_pill.position.y = 218 if intro_card.visible else (151 if status_panel.visible else 117)
+	gain_pill.position.y = intro_card.position.y+65 if intro_card.visible else (93 if status_panel.visible else 58)
 	gain_pill.modulate.a = 1.0 if state.reduced else minf(1,receipt_time/.28)
 	receipt.text = receipt_text
 	bag_gain.visible = bag_gain_time>0 and overlay_name==""
 	bag_gain.text = "+%d kg" % bag_gain_kg
+	var pickup_at: Vector2 = world.cam.unproject_position(world.worker.global_position+Vector3.UP*2.15)
+	bag_gain.position = world.position+pickup_at*world.size/Vector2(world.viewport.size)+Vector2(-46,-32-18*(1.0-bag_gain_time/.82))
 	bag_gain.modulate.a = 1.0 if state.reduced else minf(1,bag_gain_time/.22)
 	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else YELLOW)
 	boost_button.visible = state.boost>0 and state.phase=="day" and not state.indoors and state.energy>0
@@ -635,8 +594,12 @@ func _available_objects() -> Array[String]:
 		result.append("mend")
 	if state.near_vending():
 		result.append("drink")
-	if not state.nearby_sale_quote().is_empty() and state.near(Yard.SCALE):
-		result.append("press")
+	var quote: Dictionary = state.nearby_sale_quote()
+	if not quote.is_empty():
+		if quote.port==Yard.Port.MAIN and state.near(Yard.SCALE) and not state.at_service():
+			result.append("press")
+		elif quote.port==Yard.Port.RELAY and state.near(Shore.RELAY):
+			result.append("relay")
 	if state.energy<=0:
 		return result
 	if state.position.distance_squared_to(Yard.VAULT)<.82*.82:
@@ -786,8 +749,8 @@ func _start_action(target := "") -> void:
 	if target not in _available_objects():
 		return
 	match target:
-		"press":
-			state.feed()
+		"press","relay":
+			state.feed_touched(Yard.Port.MAIN if target=="press" else Yard.Port.RELAY)
 			_flush_event()
 		"gate": _unlock_gate()
 		"wreck":
@@ -1621,14 +1584,17 @@ func _materials(parent: Control, needs: Dictionary, at: Vector2, height: int, al
 		at.x += width+8
 
 func guide() -> void:
-	var sheet := _sheet("guide","Ajustes","")
-	_button(sheet,"Efectos: "+("No" if state.muted else "Sí"),Rect2(30,240,330,51),_mute)
-	_button(sheet,"Música: "+("No" if state.music_muted else "Sí"),Rect2(30,312,330,51),_toggle_music)
-	_button(sheet,"Movimiento reducido: "+("Sí" if state.reduced else "No"),Rect2(30,384,330,51),_motion)
-	_button(sheet,"Gráficos: "+("Fluidez" if state.fast_render else "Alta"),Rect2(30,456,330,51),_graphics)
-	_button(sheet,"Ver guía",Rect2(30,528,330,51),starter_help)
+	var sheet := _sheet("guide","Ajustes","Día %d · %s" % [state.day,Yard.AREAS[state.zone]])
+	_label(sheet,"Energía %d%%  ·  Carga %d/%d kg" % [state.energy,state.kg(),state.capacity()],Rect2(31,204,323,25),15,INK)
+	_label(sheet,"Prensa %d%%  ·  Piezas grúa %d/4" % [state.integrity,state.crew_parts()],Rect2(31,230,323,24),13,MUTED)
+	_button(sheet,"Efectos: "+("No" if state.muted else "Sí"),Rect2(30,270,330,45),_mute)
+	_button(sheet,"Música: "+("No" if state.music_muted else "Sí"),Rect2(30,326,330,45),_toggle_music)
+	_button(sheet,"Movimiento reducido: "+("Sí" if state.reduced else "No"),Rect2(30,382,330,45),_motion)
+	_button(sheet,"Gráficos: "+("Fluidez" if state.fast_render else "Alta"),Rect2(30,438,330,45),_graphics)
+	_button(sheet,"Ver guía",Rect2(30,494,330,45),starter_help)
+	_button(sheet,"Carta del desguace",Rect2(30,550,330,45),chart))
 	if not good_save:
-		_label(sheet,"No se pudo escribir el guardado.",Rect2(31,600,325,31),14,ALARM)
+		_label(sheet,"No se pudo escribir el guardado.",Rect2(31,612,325,31),14,ALARM)
 
 func starter_help() -> void:
 	var sheet := _sheet("how","Tu turno","")

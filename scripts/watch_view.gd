@@ -68,6 +68,7 @@ func _span(a: Vector2,b: Vector2,index := -1) -> void:
 	var bar = w._combat_bar("#ff9767",true)
 	bar.position = root.position+Vector3.UP*2.15
 	panels.append([section,tear,marker,bar])
+	w._register_meshes("mend_%d" % index,root)
 	var plank := Node3D.new()
 	night_only.add_child(plank)
 	plank.position = root.position+_at(Raid.normal(index)*1.57,-.16)
