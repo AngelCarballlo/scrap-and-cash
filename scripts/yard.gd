@@ -340,6 +340,16 @@ var day := 1
 var phase := "day"
 var night_clock := 0.0
 var car_repaired := false
+const Recovery = preload("res://scripts/recovery_machine.gd")
+var boat := Recovery.new(true)
+var digger := Recovery.new(false)
+
+func active_machine() -> Recovery:
+	return boat if boat.occupied else (digger if digger.occupied else null)
+
+func on_island() -> bool:
+	return not driving and position.distance_to(Recovery.ISLAND)<1.6
+
 const Loader = preload("res://scripts/loader.gd")
 var shovel := Loader.new(PARTS.size())
 var driving := false
@@ -592,7 +602,7 @@ func board_car() -> bool:
 	return true
 
 func exit_car() -> bool:
-	if not driving or shovel.dump_left>0.:
+	if not driving or shovel.dump_left>0. or active_machine()!=null:
 		return false
 	for offset: Vector2 in [Vector2(1.65,0),Vector2(-1.65,0),Vector2(0,1.95),Vector2(0,-1.95),Vector2(1.65,1.65),Vector2(-1.65,-1.65)]:
 		var at := position+offset
@@ -672,6 +682,12 @@ func walk(direction: Vector2,dt: float) -> void:
 	if phase=="night":
 		return
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0 or (not driving and direction.is_zero_approx()):
+		return
+	if active_machine()!=null:
+		active_machine().tick(self,direction,minf(dt,.25))
+		return
+	if on_island():
+		position = Recovery.ISLAND+(position-Recovery.ISLAND+direction.limit_length()*speed()*minf(dt,.25)).limit_length(.8)
 		return
 	var old_position := position
 	var travel := _ride(direction,minf(dt,.25)) if driving else direction.limit_length() * movement_speed() * minf(dt,.25)
@@ -1608,8 +1624,9 @@ func snapshot() -> Dictionary:
 		"ridge":ridge_open,"hazard_cycle":hazard_cycle,"exposure":last_exposure,
 		"construction":construction,"visit_time":visit_time,
 		"arms_port_day":arms_port_day,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
+		"V03":boat.pack(),"V04":digger.pack(),
 		"loader":shovel.pack(),
-		"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
+		"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied and active_machine()==null,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
@@ -1696,8 +1713,16 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if data["night"] < 0 or data["night"] > Raids.LIMIT or data["process_left"] < 0 or data["elapsed"] < 0:
 		return false
+	var saved_boat := Recovery.new(true)
+	var saved_digger := Recovery.new(false)
+	for machine in [saved_boat,saved_digger]:
+		if data.has(machine.id()) and not machine.unpack(self,data[machine.id()],data):
+			return false
+	var outdoor_at := Vector2(data.x,data.z)
 	var legal_deck: bool = data["zone"]==3 and int(saved_barge)>0 and COAST.barge_lane(float(data["x"]))
 	var lower: float = COAST.BARGE_END if legal_deck else (-42.0 if data["zone"]==3 else 3.0-9.5*int(data["zone"]))
+	if saved_boat.occupied or (saved_boat.repaired and saved_boat.at.distance_to(Recovery.ISLAND)<2. and outdoor_at.distance_to(Recovery.ISLAND)<=.81):
+		lower = Recovery.WATER.position.y
 	if ridge and COAST.RIDGE.grow(.001).has_point(Vector2(data.x,data.z)):
 		lower = COAST.RIDGE.position.y
 	if absf(data["x"])>COAST.WIDTH or data["z"]<lower or data["z"]>COAST.SOUTH:
@@ -1762,6 +1787,8 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var loaded := Loader.new(PARTS.size())
 	if data.has("loader") and not loaded.unpack(data.loader,self,data):
+		return false
+	if int(saved_boat.occupied)+int(saved_digger.occupied)+int(loaded.occupied)+int(saved_driving)>1:
 		return false
 	var build: Variant = data.get("construction",0.)
 	var visit: Variant = data.get("visit_time",0.)
@@ -1870,7 +1897,9 @@ func restore(data: Dictionary) -> bool:
 	car_position = position if driving else Vector2(saved_car_x,saved_car_z)
 	car_heading = float(saved_car_heading)
 	shovel = loaded
-	driving = driving or shovel.occupied
+	boat = saved_boat
+	digger = saved_digger
+	driving = driving or shovel.occupied or active_machine()!=null
 	crane_repair_hold = saved_crane_hold and crane and kg()>0 and _crane_intake()
 	mass_total = int(data["mass_total"])
 	day_mass = int(data["day_mass"])

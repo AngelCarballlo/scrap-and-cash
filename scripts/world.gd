@@ -51,6 +51,7 @@ var ready_light: Node3D
 var alarm_light: Node3D
 var hazard_marks: Array[MeshInstance3D] = []
 var gate_zones: Array[Node3D] = []
+var recovery_models := {}
 var loader_root := Node3D.new()
 var loader_front := Node3D.new()
 var bucket := Node3D.new()
@@ -482,6 +483,7 @@ func _landmarks() -> void:
 	var start := stage.get_child_count()
 	_shed(Vector3(5.15,0,9.23),Vector3(1.9,1.44,2.25),SAGE)
 	_register_stage("shop",start)
+	_build_recovery(collision_yard)
 	_build_loader()
 	_van(Vector3(Yard.CAR_HOME.x,0,Yard.CAR_HOME.y),true)
 	_build_arms_port()
@@ -597,6 +599,45 @@ func _update_arms_port(yard: Yard) -> void:
 		loot_nodes[i].visible = yard.phase=="day"
 		loot_nodes[i].position = Vector3(item.x,0,item.z)
 
+func _build_recovery(yard: Yard) -> void:
+	_box(stage,Vector3(-11,-.18,-54),Vector3(2.2,.36,2.2),"#d3ae7f")
+	_box(stage,Vector3(-10,-.51,-49.5),Vector3(8,.04,3),"#4c9ca3")
+	for machine in [yard.boat,yard.digger]:
+		var model := Node3D.new()
+		model.name = machine.id()
+		stage.add_child(model)
+		_box(model,Vector3(0,.29,0),Vector3(1.3,.55,2.),"#457487" if machine.marine else "#cf8832")
+		var pivot := Node3D.new()
+		pivot.name = "Turret"
+		model.add_child(pivot)
+		_box(pivot,Vector3(0,.88,0),Vector3(.68,.66,.72),"#2b4248")
+		_box(pivot,Vector3(0,1.3,.77),Vector3(.18,.22,1.65),"#eeae54")
+		var hook := _box(pivot,Vector3(0,.92,1.52),Vector3(.3,.52,.33),"#515458")
+		hook.name = "Grab"
+		_register_meshes(machine.id(),model)
+		var nodes: Array[Node3D] = []
+		for i in machine.sources().size():
+			var source: Vector2 = machine.sources()[i]
+			var node := _box(stage,Vector3(source.x,-.4 if machine.marine else .36,source.y),Vector3(1.,.75,1.),"#619598" if machine.marine else "#91593f")
+			nodes.append(node)
+			_register_meshes(machine.id()+str(i),node)
+		recovery_models[machine.id()] = [model,pivot,hook,nodes]
+
+func _sync_recovery(yard: Yard) -> void:
+	for machine in [yard.boat,yard.digger]:
+		var parts: Array = recovery_models[machine.id()]
+		var model: Node3D = parts[0]
+		model.visible = yard.zone==3 and (machine.marine or yard.ridge_open)
+		model.position = Vector3(machine.at.x,0.,machine.at.y)
+		if machine.marine:
+			model.position.y = -.48 if yard.reduced else -.48+.055*sin(ticker*2.)
+		model.rotation.y = machine.heading
+		parts[1].rotation.y = machine.turret
+		parts[2].position.y = .92 if yard.reduced else .92-.68*sin(machine.remaining*PI*.5)
+		model.set_meta("state",machine.state())
+		for i in parts[3].size():
+			parts[3][i].visible = model.visible and not machine.extracted & (1<<i)
+
 func _build_loader() -> void:
 	stage.add_child(loader_root)
 	loader_root.name = "V02"
@@ -685,13 +726,13 @@ func _update_van(yard: Yard,dt: float) -> void:
 		wheel.rotation.x = van_travel
 	for steer in van_steering:
 		steer.rotation.y = clampf(turn*1.1,-.48,.48) if yard.driving and not yard.reduced else 0.
-	var moving := yard.driving and not yard.shovel.occupied and not yard.reduced
+	var moving := yard.driving and yard.active_machine()==null and not yard.shovel.occupied and not yard.reduced
 	van_chassis.position.y = .022*sin(van_travel*2.0)*clampf(van_velocity/5.,0.,1.) if moving else 0.
 	van_chassis.rotation.z = lerpf(van_chassis.rotation.z,clampf(-turn*speed*.08,-.39,.39) if moving else 0.,minf(1.,dt*9.))
 	van_chassis.rotation.x = lerpf(van_chassis.rotation.x,-.035*clampf((speed-van_velocity)/3.,-1.,1.) if moving else 0.,minf(1.,dt*9.))
 	van_broken.visible = not yard.car_repaired
 	van_lights.visible = yard.car_repaired
-	van_driver.visible = yard.driving and not yard.shovel.occupied
+	van_driver.visible = yard.driving and yard.active_machine()==null and not yard.shovel.occupied
 	van_body.material_override = _mat("#649b90" if yard.car_repaired else "#8a7563")
 
 func _container(at: Vector3,length: float,col: String) -> void:
@@ -1375,6 +1416,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	boot_shadow.visible = not sleeping and not yard.driving
 	_update_van(yard,dt)
 	_sync_loader(yard)
+	_sync_recovery(yard)
 	_update_arms_port(yard)
 	if not sleeping and night_view.previous_night:
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE

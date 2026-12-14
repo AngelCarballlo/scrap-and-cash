@@ -667,13 +667,24 @@ func _hud() -> void:
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
 	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
-	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0 or state.near_car() or state.near_loader() or state.driving)
+	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0 or state.near_car() or state.near_loader() or state.driving or state.boat.can_board(state) or state.digger.can_board(state))
 	if shift_notice_time>0:
 		status_label.text = shift_notice
 	elif state.mass_pending>0:
 		status_label.text = "%d kg  →  $%s  ·  %d s" % [state.mass_pending,_num(state.money_pending),maxi(1,ceili(state.process_left))]
 	elif crane_hold:
 		status_label.text = "Venta: sal y vuelve"
+	elif state.active_machine()!=null:
+		var machine := state.active_machine()
+		var hint := "Toca el depósito"
+		if machine.at_base():
+			hint = "Toca para descargar" if machine.cargo>0 else "Toca para bajar"
+		elif machine.marine and machine.at.distance_to(machine.ISLAND)<2.:
+			hint = "Toca para desembarcar"
+		status_label.text = "%s · %d/2 · %s" % [machine.id(),machine.cargo,hint]
+	elif state.boat.can_board(state) or state.digger.can_board(state):
+		var machine := state.boat if state.boat.can_board(state) else state.digger
+		status_label.text = "Toca para subir" if machine.repaired else "Reparar %s · $%d" % [machine.id(),Yard.CAR_REPAIR_COST]
 	elif state.shovel.occupied:
 		status_label.text = "Pala · %d/%d kg · %s" % [state._mass(state.shovel.cargo),state.shovel.capacity(),"Toca la prensa" if state.shovel.can_dump(state) else "Toca para bajar"]
 	elif state.near_loader():
@@ -832,6 +843,15 @@ func _available_objects() -> Array[String]:
 	var result: Array[String] = []
 	if state.indoors or state.phase!="day" or overlay_name!="" or pause_reasons!=0:
 		return result
+	for machine in [state.boat,state.digger]:
+		if machine.occupied:
+			result.append(machine.id())
+			for i in machine.sources().size():
+				if not machine.extracted & (1<<i) and machine.at.distance_to(machine.sources()[i])<=2.35:
+					result.append(machine.id()+str(i))
+			return result
+		if machine.can_board(state):
+			result.append(machine.id())
 	if state.shovel.occupied:
 		if state.shovel.dump_left<=0.:
 			if state.shovel.can_dump(state):
@@ -1011,6 +1031,15 @@ func _start_action(target := "") -> void:
 	if target.is_empty():
 		target = _context()
 	if target not in _available_objects():
+		return
+	if target.begins_with("V03") or target.begins_with("V04"):
+		route.cancel()
+		var machine := state.boat if target.begins_with("V03") else state.digger
+		if target.length()==3:
+			machine.use(state)
+		else:
+			machine.begin(state,int(target.right(1)))
+		_flush_event()
 		return
 	match target:
 		"press","relay":

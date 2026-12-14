@@ -1,0 +1,162 @@
+extends RefCounted
+
+const WATER := Rect2(-14.,-56.,8.,13.)
+const ISLAND := Vector2(-11.,-54.)
+const PIER := Vector2(-9.,-41.)
+const CHANNEL := Rect2(-14.,-51.,8.,3.)
+const QUARRY := Rect2(4.5,-56.5,9.,13.5)
+const SUBMERGED := [Vector2(-12.,-46.),Vector2(-8.,-50.),Vector2(-9.,-53.)]
+const DEPOSITS := [Vector2(6.,-47.),Vector2(11.,-49.),Vector2(7.,-54.)]
+const LIFT := ["lower","magnet","raise","release"]
+const DIG := ["reach","grip","dismantle","release"]
+var marine: bool
+var at: Vector2
+var heading := PI
+var turret := 0.
+var velocity := Vector2.ZERO
+var repaired := false
+var occupied := false
+var extracted := 0
+var cargo := 0
+var target := -1
+var remaining := 0.
+
+func _init(boat: bool) -> void:
+	marine = boat
+	at = Vector2(-9.,-43.) if boat else Vector2(9.,-44.)
+
+func id() -> String:
+	return "V03" if marine else "V04"
+
+func sources() -> Array:
+	return SUBMERGED if marine else DEPOSITS
+
+func part() -> int:
+	return 21 if marine else 20
+
+func state() -> String:
+	if not repaired:
+		return "broken"
+	if target<0:
+		return "moving" if velocity.length()>.05 else "idle"
+	return (LIFT if marine else DIG)[clampi(int(4.-remaining*2.),0,3)]
+
+func at_base() -> bool:
+	return at.distance_to(Vector2(-9.,-43.) if marine else Vector2(9.,-44.))<=1.65
+
+func can_board(y) -> bool:
+	if y.phase!="day" or y.driving or y.indoors or y.zone!=3:
+		return false
+	if marine:
+		return (at_base() and y.position.distance_to(PIER)<1.9) or (at.distance_to(ISLAND)<2. and y.position.distance_to(ISLAND)<1.6)
+	return y.ridge_open and y.position.distance_to(at)<2.4
+
+func use(y) -> bool:
+	if occupied:
+		if target>=0 or y.phase!="day":
+			return false
+		if cargo>0 and at_base():
+			if y.mass_pending>0:
+				return false
+			var item: Array = y.PARTS[part()]
+			var mass: int = cargo*item[1]
+			var value: int = y._sale_amount(y.Port.MAIN,cargo*item[2])
+			cargo = 0
+			y._begin_feed(y.Port.MAIN,mass,value,false,false)
+			return true
+		if marine and not at_base() and at.distance_to(ISLAND)>=2.:
+			return false
+		y.position = (PIER if at_base() else ISLAND) if marine else (at+Vector2.RIGHT*1.25 if at.x<11. else at+Vector2.LEFT*1.25)
+		occupied = false
+		velocity = Vector2.ZERO
+		y.driving = false
+	elif can_board(y):
+		if not repaired:
+			if y.cash<y.CAR_REPAIR_COST:
+				return false
+			y.cash -= y.CAR_REPAIR_COST
+			repaired = true
+		else:
+			occupied = true
+			y.driving = true
+			y.position = at
+			y.boost_left = 0.
+			y.reset_work()
+	else:
+		return false
+	y._emit("machine")
+	return true
+
+func begin(y,i: int) -> bool:
+	if not occupied or y.phase!="day" or target>=0 or cargo>=2 or i<0 or i>=sources().size() or extracted & (1<<i):
+		return false
+	var delta: Vector2 = sources()[i]-at
+	if delta.length()>2.35:
+		return false
+	target = i
+	turret = atan2(delta.x,delta.y)-heading
+	velocity = Vector2.ZERO
+	remaining = 2.
+	y._emit("extracting")
+	return true
+
+func tick(y,input: Vector2,dt: float) -> void:
+	if not occupied or y.phase!="day":
+		return
+	if target>=0:
+		remaining = maxf(0.,remaining-dt)
+		if remaining==0.:
+			extracted |= 1<<target
+			cargo += 1
+			target = -1
+			y._emit("extracted",cargo,part())
+		return
+	var desired := input.limit_length()
+	if desired.length()>.01:
+		heading = rotate_toward(heading,atan2(input.x,input.y),dt*(1.55 if marine else 2.4))
+	var forward := Vector2(sin(heading),cos(heading))
+	var speed := (4.1 if marine else 2.25)/(1.+.18*cargo)
+	velocity = velocity.move_toward(forward*speed*maxf(0.,desired.dot(forward)),dt*(2. if marine else 6.))
+	var flow := Vector2.RIGHT*.72 if marine and CHANNEL.has_point(at) else Vector2.ZERO
+	var area := WATER if marine else QUARRY
+	var next := (at+(velocity+flow)*dt).clamp(area.position,area.end)
+	if marine and next.distance_to(ISLAND)<1.25:
+		next = ISLAND+(at-ISLAND).normalized()*1.25
+	at = next
+	y.position = at
+
+func pack() -> Dictionary:
+	return {"x":at.x,"z":at.y,"heading":heading,"turret":turret,"repaired":repaired,"occupied":occupied,"extracted":extracted,"cargo":cargo,"target":target,"remaining":remaining}
+
+func unpack(y,d: Variant,save: Dictionary) -> bool:
+	if not d is Dictionary or not d.get("occupied") is bool or not d.get("repaired") is bool:
+		return false
+	for key in ["x","z","heading","turret","remaining"]:
+		if not y._finite(d.get(key)):
+			return false
+	if not y._int(d.get("extracted"),0,7) or not y._int(d.get("cargo"),0,2) or not y._int(d.get("target"),-1,2):
+		return false
+	if d.repaired and (save.zone!=3 or (not marine and not save.get("ridge",false))):
+		return false
+	if not d.repaired and (d.occupied or d.extracted!=0):
+		return false
+	at = Vector2(d.x,d.z)
+	if not (WATER if marine else QUARRY).grow(.001).has_point(at) or (marine and at.distance_to(ISLAND)<1.24):
+		return false
+	if d.occupied and (save.phase!="day" or not at.is_equal_approx(Vector2(save.x,save.z))):
+		return false
+	extracted = int(d.extracted)
+	if d.cargo>int(bool(extracted&1))+int(bool(extracted&2))+int(bool(extracted&4)):
+		return false
+	target = int(d.target)
+	if d.remaining<0. or d.remaining>2. or (target>=0)!=(d.remaining>0.):
+		return false
+	if target>=0 and (not d.occupied or d.cargo==2 or extracted & (1<<target) or at.distance_to(sources()[target])>2.351):
+		return false
+	remaining = d.remaining
+	repaired = d.repaired
+	occupied = d.occupied
+	cargo = int(d.cargo)
+	heading = d.heading
+	turret = d.turret
+	return true
