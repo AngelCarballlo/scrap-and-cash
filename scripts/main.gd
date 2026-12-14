@@ -102,6 +102,7 @@ var shop_cash_refresh: Array[Callable] = []
 var shop_cash_refresh_pending := false
 var purchase_pointers := {}
 var sounds: Dictionary = {}
+var fitted_text: Array[Control] = []
 
 func _ready() -> void:
 	if not Save.read(save_path,state):
@@ -294,6 +295,7 @@ func _process(dt: float) -> void:
 	shift_notice_time = maxf(0,shift_notice_time-dt)
 	bag_gain_time = maxf(0,bag_gain_time-dt)
 	_hud()
+	_fit_all_text()
 	_update_intro_target()
 	if DisplayServer.get_name()!="headless":
 		score.advance(_music_cue(),minf(dt,.1),pause_reasons==0 and not state.music_muted)
@@ -962,12 +964,15 @@ func _fit_modal_header(card: Control) -> void:
 	var panel := card.get_node("ModalPanel") as Panel
 	panel.position.y = minf(101.0,header_y-6.0)
 	panel.size.y = 807.0-panel.position.y
+	close.set_meta("fit_box",Vector2.ONE*hit)
+	close.set_meta("fit_font",roundi(hit*.59))
 	close.add_theme_font_size_override("font_size",roundi(hit*.59))
 	var available := close.position.x-41.0
 	for key: String in ["ModalTitle","ModalKicker"]:
 		var title := card.get_node(key) as Label
 		available = close.position.x-title.position.x-9
 		title.size.x = available
+		title.set_meta("fit_box",title.size)
 		var point := 26 if key=="ModalTitle" else 14
 		var font := title.get_theme_font("font")
 		while point>12 and font.get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,point).x>available:
@@ -1617,6 +1622,7 @@ func _help_text(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,
 	var label := _label(parent,copy,rect,n,tint,bold)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_fit_text(label)
 	return label
 
 func starter_help(page := -1) -> void:
@@ -1661,13 +1667,8 @@ func starter_help(page := -1) -> void:
 			style.border_width_bottom = 4
 			_icon(row,GLYPHS[entry[0]],Rect2(13,14,30,30)).modulate = Color("#ffd477")
 			_label(row,entry[1],Rect2(53,8,277,25),17,Color("#ffe6b3"))
-			var copy := _help_text(row,entry[2],Rect2(53,36,275,66),14,INK)
-			# Narrow phone-safe copy: never let long translations overflow the card.
-			var font := copy.get_theme_font("font")
-			var font_size := 14
-			while font_size>12 and font.get_multiline_string_size(copy.text,HORIZONTAL_ALIGNMENT_LEFT,275,font_size).y>66:
-				font_size -= 1
-			copy.add_theme_font_size_override("font_size",font_size)
+			var copy := _help_text(row,entry[2],Rect2(53,35,275,63),14,INK)
+			_fit_text(copy)
 			copy.name = "HelpCopy%d" % i
 		var previous := _pause_button(card,"‹",Rect2(24,596,65,58),starter_help.bind(page-1))
 		previous.disabled = page==0
@@ -1702,6 +1703,8 @@ func _motion() -> void:
 func _label(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,bold := true,alignment := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var l := Label.new()
 	l.text = copy
+	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	l.position = rect.position
 	l.size = rect.size
 	l.horizontal_alignment = alignment
@@ -1711,7 +1714,46 @@ func _label(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,bold
 	l.add_theme_font_size_override("font_size",n)
 	l.add_theme_color_override("font_color",tint)
 	parent.add_child(l)
+	_track_text(l,rect.size,n)
 	return l
+
+func _track_text(control: Control,box: Vector2,n: int) -> void:
+	control.set_meta("fit_box",box)
+	control.set_meta("fit_font",n)
+	fitted_text.append(control)
+	_fit_text(control)
+
+func _fit_text(control: Control) -> void:
+	if not is_instance_valid(control):
+		return
+	var box: Vector2 = control.get_meta("fit_box",control.size)
+	var font_size: int = control.get_meta("fit_font",16)
+	var outline := control.get_theme_constant("outline_size")
+	var copy: String = control.text
+	var wrap: bool = control is Label and control.autowrap_mode!=TextServer.AUTOWRAP_OFF
+	var key := [copy,box,font_size,outline,wrap]
+	if control.get_meta("fit_key",[])==key:
+		return
+	control.set_meta("fit_key",key)
+	var font := control.get_theme_font("font")
+	var width := maxf(1.,box.x-(14. if control is Button else 4.)-outline*2.)
+	var height := maxf(1.,box.y-(8. if control is Button else 2.)-outline)
+	var n := font_size
+	while n>9:
+		var measured := font.get_multiline_string_size(copy,HORIZONTAL_ALIGNMENT_LEFT,width,n) if wrap else font.get_string_size(copy,HORIZONTAL_ALIGNMENT_LEFT,-1,n)
+		if measured.x<=width+.5 and measured.y<=height+.5:
+			break
+		n -= 1
+	control.add_theme_font_size_override("font_size",n)
+	control.size = box
+
+func _fit_all_text() -> void:
+	for i in range(fitted_text.size()-1,-1,-1):
+		var control := fitted_text[i]
+		if not is_instance_valid(control) or not control.is_inside_tree():
+			fitted_text.remove_at(i)
+		elif control.is_visible_in_tree():
+			_fit_text(control)
 
 func _look(bg: Color,stroke: Color,r: int) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -1739,6 +1781,8 @@ func _panel(parent: Control,rect: Rect2,bg: Color,stroke: Color,r: int) -> Panel
 func _button(parent: Control,copy: String,rect: Rect2,fn: Callable,strong := false,n := 16) -> Button:
 	var b := Button.new()
 	b.text = copy
+	b.clip_text = true
+	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.position = rect.position
 	b.size = rect.size
 	b.custom_minimum_size = rect.size
@@ -1748,6 +1792,7 @@ func _button(parent: Control,copy: String,rect: Rect2,fn: Callable,strong := fal
 	_skin_button(b,strong)
 	b.pressed.connect(fn)
 	parent.add_child(b)
+	_track_text(b,rect.size,n)
 	return b
 
 func _skin_button(b: Button,strong: bool) -> void:

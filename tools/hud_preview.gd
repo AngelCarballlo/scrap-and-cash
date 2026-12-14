@@ -83,8 +83,12 @@ func exercise() -> void:
 	game.state.watch.told = false
 	game.state.phase = "night"
 	game.state.watch.begin(game.state)
+	game.tale_time=5.0
+	await capture("21-ladrones-entrada")
 	game.tale_time=6.25
 	await capture("13-cinematica-rotura")
+	game.tale_time=12.4
+	await capture("22-ladrones-dentro")
 	game._end_story()
 	game.state.day=4
 	game.state.watch.begin(game.state)
@@ -101,7 +105,10 @@ func exercise() -> void:
 	await capture("18-reparar-furgoneta")
 	game._repair_car()
 	game.state.board_car()
+	game.state.walk(Vector2.RIGHT,.12)
 	await capture("19-conduccion")
+	for mesh in game.world.interact_meshes["car"]:
+		assert(mesh.material_overlay==null,"Occupied truck must not be highlighted")
 	game.state.exit_car()
 	game.state.position=Vector2(0,3.04)
 	await capture("20-transicion-zona")
