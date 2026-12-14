@@ -9,7 +9,7 @@ const REINFORCE_REPAIR_BONUS := 5
 # Material IDs are stable and match the yard catalog. Order: label, effect, cash, parts.
 const PROJECTS := {
 	"sorter": ["Separador magnético", "La prensa va 0,6 kg/s más rápido y sus ventas dan un 10 % más.", 2450, {8:4,9:2,2:2}],
-	"reinforce": ["Blindaje de la prensa", "Reduce el robo de caja en cada ataque. Cada reparación recupera 5 puntos más.", 2250, {10:3,4:2,5:2}],
+	"reinforce": ["Refuerzo de seguridad", "Mejora la protección del dinero de la caja.", 2250, {10:3,4:2,5:2}],
 	"dispatch": ["Muelle de expedición", "Vende chatarra directamente desde Dársena.", 2650, {7:3,9:2,10:1}],
 }
 

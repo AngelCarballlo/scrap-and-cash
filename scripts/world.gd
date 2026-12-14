@@ -295,13 +295,6 @@ func _build(yard: Yard) -> void:
 	for i in range(10):
 		_box(machine,Vector3((i-4.5)*.206,1.58,.19),Vector3(.097,.024,.22),"#ffb536").rotation.y = -.45
 	_contact(stage,machine.position+Vector3(0,.011,0),Vector2(4.3,3.6))
-	service_jig = Node3D.new()
-	machine.add_child(service_jig)
-	service_jig.position = Vector3(1.05,.82,.22)
-	_box(service_jig,Vector3.ZERO,Vector3(.32,.08,.54),"#8c693f")
-	for z: float in [-.20,.20]:
-		_box(service_jig,Vector3(.07,.12,z),Vector3(.18,.22,.11),"#c9a259")
-	service_jig.hide()
 	# The rear body is solid; leave the front conveyor approach and plate walkable.
 	_solid(machine.position+Vector3(0,0,-.37),Vector3(2.40,0,1.04))
 	piston = machine.find_child("compression_piston",true,false) as Node3D
@@ -312,18 +305,7 @@ func _build(yard: Yard) -> void:
 		piston_origin = piston.position
 	# Gold intake and teal service mat are distinct, with a walkable seam between them.
 	_register_meshes("press",machine)
-	_register_meshes("repair",machine)
 	_pad(Yard.SCALE, "#87694b", "press",Yard.INTAKE_HALF*2.0)
-	_pad(Yard.SERVICE,"#52776f","repair",Vector2(.94,1.29),"#a7d6ba")
-	var plate := Label3D.new()
-	plate.text = "SERVICIO"
-	plate.position = Vector3(Yard.SERVICE.x,.026,Yard.SERVICE.y+.41)
-	plate.rotation.x = -PI*.5
-	plate.font_size = 34
-	plate.pixel_size = .0032
-	plate.modulate = Color("#d6edca")
-	plate.outline_size = 0
-	stage.add_child(plate)
 	_pad(Yard.SHOP, "#556e63", "shop")
 	# The roster keeps its original indexes; a site's meshes are made when it can enter frame.
 	site_visuals.resize(yard.sites.size())
@@ -1304,7 +1286,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 			"drink": badge.visible = yard.phase=="day" and not yard.near_vending()
 			"bed": badge.visible = yard.phase=="day" and yard.energy>0 and not yard.at_bed()
 			"press": badge.visible = yard.phase=="day" and yard.kg()>0 and yard.position.distance_to(Yard.SCALE)>.63 and yard.mass_pending==0
-			"repair": badge.visible = yard.phase=="day" and yard.integrity<100 and not yard.at_service()
 			_: badge.visible = yard.phase=="day" and not adjacent
 		if key == "relay":
 			badge.modulate = Color("#d0b686") if yard.mass_pending > 0 else Color("#bcf1d0")
@@ -1347,12 +1328,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		aim.position = Vector3(at.x,.09,at.y)
 		var progress := yard.work_elapsed/yard.work_duration(selection) if selection==yard.focus_site and not yard.reduced else 1.0
 		aim.scale = Vector3.ONE*lerpf(.88,1.12,clampf(progress,0.0,1.0))
-	service_jig.visible = yard.service_jig
 	_update_machinery(yard,dt)
 	if ready_light:
-		ready_light.visible = yard.integrity >= 65 and flash <= 0
+		ready_light.visible = true
 	if alarm_light:
-		alarm_light.visible = yard.integrity < 65 or flash > 0
+		alarm_light.visible = false
 	_update_safe(yard,dt)
 	_night(yard,dt)
 	night_view.update(yard,dt)

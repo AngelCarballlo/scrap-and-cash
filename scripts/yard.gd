@@ -31,7 +31,10 @@ const DRINK_ENERGY := 35
 const DISMANTLE_ENERGY := 6
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
-const VERSION := 3
+const VERSION := 4
+const COIL_REPAIR_COST := 90
+const CRANE_REPAIR_COST := 2200
+const BARGE_REPAIR_COST := 350
 const MISSIONS_ENABLED := false
 const WORKSHOP_ORDER := {1:2,2:1}
 const WORKSHOP_REWARD := 75
@@ -260,9 +263,8 @@ func storage_capacity() -> int:
 	return 34 + 14*pack
 func speed() -> float:
 	return 4.25 + (1.22 if boots>0 else 0.0) + .68*maxi(0,boots-1) - .35*float(kg())/capacity()
-func throughput(at_integrity := -1) -> float:
-	var condition := integrity if at_integrity<0 else at_integrity
-	return (3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)) * (.44 + .56*condition/100.0)
+func throughput(_at_integrity := -1) -> float:
+	return 3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)
 func _batch_duration(mass: int,condition := -1) -> float:
 	return maxf(.72,float(mass)/throughput(condition))
 
@@ -333,13 +335,12 @@ func mend(i: int) -> bool:
 	return true
 
 func can_rewire() -> bool:
-	return day>=2 and phase=="day" and not indoors and near(SHOP) and watch.towers[0]==0 and bag[1]+warehouse[1]>=2 and bag[2]+warehouse[2]>=1
+	return day>=2 and phase=="day" and not indoors and near(SHOP) and watch.towers[0]==0 and cash>=COIL_REPAIR_COST
 
 func rewire() -> bool:
 	if not can_rewire():
 		return false
-	for i in [1,1,2]:
-		_take_repair_piece(i)
+	cash -= COIL_REPAIR_COST
 	watch.towers[0] = 1
 	_emit("upgrade")
 	return true
@@ -387,14 +388,10 @@ func dismantle_motor() -> bool:
 	return true
 
 func at_service() -> bool:
-	return position.distance_squared_to(SERVICE)<=.71*.71
+	return false
 
-func can_repair(mode := "quick") -> bool:
-	if phase!="day" or energy<=0 or not at_service() or integrity>=100:
-		return false
-	if mode=="quick":
-		return repair_piece()>=0
-	return mode=="service" and bag[1]+warehouse[1]>0 and bag[2]+warehouse[2]>0
+func can_repair(_mode := "quick") -> bool:
+	return false
 
 func add_solid(footprint: Rect2, unlock: StringName = &"") -> void:
 	solids.append(footprint.grow(.18))
@@ -498,12 +495,12 @@ func at_barge_moor() -> bool:
 	return crane and barge_state==0 and intro_step==Intro.DONE and zone==3 and tool==3 and phase=="day" and energy>0 and position.distance_squared_to(COAST.BARGE_MOOR)<=.78*.78
 
 func can_moor_barge() -> bool:
-	return at_barge_moor() and bag[COAST.BARGE_ANCHOR]>0
+	return at_barge_moor() and cash>=BARGE_REPAIR_COST
 
 func moor_barge() -> bool:
 	if not can_moor_barge():
 		return false
-	bag[COAST.BARGE_ANCHOR] -= 1
+	cash -= BARGE_REPAIR_COST
 	barge_state = 1
 	reset_work()
 	_emit("barge_moored")
@@ -544,8 +541,9 @@ func _port_at(radius: float) -> int:
 	return Port.NONE
 
 func start_crane() -> bool:
-	if crane or zone != 3 or energy <= 0 or phase != "day" or tool < 3 or not near(COAST.CRANE) or crew_parts() != 4:
+	if crane or zone != 3 or energy <= 0 or phase != "day" or tool < 3 or not near(COAST.CRANE) or cash<CRANE_REPAIR_COST:
 		return false
+	cash -= CRANE_REPAIR_COST
 	crane = true
 	# Repairing the crane underfoot is not an instruction to sell this sack.
 	crane_repair_hold = kg()>0 and _crane_intake()
@@ -596,11 +594,6 @@ func _tick_press(dt: float) -> void:
 			var earned := money_pending
 			mass_total += mass_pending
 			day_mass += mass_pending
-			wear_kg += mass_pending
-			@warning_ignore("integer_division")
-			var worn: int = wear_kg/18
-			integrity = maxi(35,integrity-worn)
-			wear_kg %= 18
 			var credited := _credit(earned)
 			var origin := batch_port
 			mass_pending = 0
@@ -1003,19 +996,8 @@ func _take_repair_piece(i: int) -> void:
 	else:
 		bag[i] -= 1
 
-func repair(mode := "quick") -> bool:
-	if not can_repair(mode):
-		return false
-	var gain := repair_gain(mode)
-	if mode=="service":
-		_take_repair_piece(1)
-		_take_repair_piece(2)
-	else:
-		_take_repair_piece(repair_piece())
-	process_left = repair_batch_time(gain)
-	integrity += gain
-	_emit("repaired",gain)
-	return true
+func repair(_mode := "quick") -> bool:
+	return false
 
 func price(command: String) -> int:
 	match command:
@@ -1245,6 +1227,9 @@ func deliver_workshop_order() -> bool:
 	return true
 
 func can_fit_service_jig() -> bool:
+	return false
+
+func _obsolete_service_jig() -> bool:
 	if not workshop_order_done or service_jig or not _can_use_warehouse() or cash<JIG_PRICE:
 		return false
 	for part: int in JIG_PARTS:
@@ -1364,8 +1349,6 @@ func restore(data: Dictionary) -> bool:
 	if not _int(saved_barge,0,2) or (int(saved_barge)>0 and not saved_crane):
 		return false
 	if not _int(saved_salvage,0,(1 << COAST.CACHES.size())-1) or not saved_crane is bool:
-		return false
-	if saved_crane and (int(saved_salvage) & 15) != 15:
 		return false
 	for key in ["stock","bag","warehouse","orders"]:
 		if not data.get(key) is Array:
@@ -1496,7 +1479,7 @@ func restore(data: Dictionary) -> bool:
 	second_clock = float(saved_second_clock) if saved_freight_second else 0.0
 	visitor_done = data.get("visitor_done",false)
 	workshop_order_done = data.get("workshop_order_done",false)
-	service_jig = data.get("service_jig",false)
+	service_jig = false
 	projects = saved_projects.duplicate()
 	stock.assign(data["stock"])
 	bag.assign(data["bag"])
@@ -1521,8 +1504,8 @@ func restore(data: Dictionary) -> bool:
 	day = int(data["day"])
 	phase = data["phase"]
 	night_clock = float(data["night"]) if data.has("watch") else 0.
-	integrity = int(data["integrity"])
-	wear_kg = int(data.get("wear_kg",0))
+	integrity = 100
+	wear_kg = 0
 	elapsed = float(data["elapsed"])
 	position = Vector2(data["x"],data["z"])
 	crane_repair_hold = saved_crane_hold and crane and kg()>0 and _crane_intake()

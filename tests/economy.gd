@@ -53,11 +53,9 @@ func exercise() -> void:
 	var old_tool: int = before.tool
 	before.tick(43.)
 	check(before.day == 2 and before.integrity == saved["integrity"] and before.cash == bank-before.last_shift.stolen and before.tool == old_tool, "A breach steals from the safe without damaging the press or tools")
-	before.integrity = 71 # Existing damaged saves still support repair.
-	var compromised: float = before.throughput()
-	var small := find_resource(before,0)
-	go(before,before.sites[small]["at"]);work_once(before,small)
-	go(before,before.SERVICE);check(before.repair() and before.throughput() > compromised, "common local scrap repairs and improves day throughput")
+	before.integrity = 71
+	check(is_equal_approx(before.throughput(),model.new().throughput()) and not before.repair(),"Press has no maintenance mechanic")
+	before.integrity = 100
 	var direct = model.new()
 	direct.restore(saved)
 	direct.close_shift();direct.tick(1.05)
