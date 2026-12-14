@@ -1,16 +1,18 @@
-<p><img src="docs/preview/cover.png" width="145" alt="La prensa 3D del desguace costero, con el operario y las vías"></p>
+<img src="docs/preview/harbor.jpg" width="900" alt="Entrada del desguace de día y de noche">
 
 # Scrap & Cash
 
-Empiezas con un saco y una prensa junto al agua. Sigue las vías, recoge chatarra al pasar y reinvierte cada tanda en herramientas que alcanzan más, sacan más piezas y permiten llevar más carga.
+Controlas un robot de rescate con un imán y una prensa junto al agua. Cada partida reparte las piezas de forma distinta. Pulsa el imán o Espacio para atraer material durante 1,15 segundos. Se recarga en 6 segundos. Sigue las vías, recoge chatarra al pasar y reinvierte cada tanda en herramientas que alcanzan más, sacan más piezas y permiten llevar más carga.
 
-**La dársena** abre el mapa hacia los lados y hasta el fondo del astillero. Hay 23 tipos de material, 76 depósitos y ocho alijos en cuatro zonas. El mapa marca el objetivo: devolverle la corriente a la grúa. Cuatro alijos guardan sus componentes; los demás recompensan el desvío sin ser obligatorios. El del Muelle enciende su plataforma ferroviaria: [vende allí](docs/preview/06-relevo.jpg) con el mismo precio y la misma prensa, sin caminar hasta la Entrada. Al volver a ponerla en marcha, la grúa sirve de otro punto de venta y paga un 25 % más, además de las mejoras de planta.
+**La dársena** abre el mapa hacia los lados y hasta el fondo del astillero. Hay 23 tipos de material, 76 focos de chatarra y ocho alijos en cuatro zonas. El mapa marca el objetivo: devolverle la corriente a la grúa. Cuatro alijos guardan sus componentes; los demás recompensan el desvío sin ser obligatorios. El del Muelle enciende su plataforma ferroviaria: [vende allí](docs/preview/06-relevo.jpg) con el mismo precio y la misma prensa, sin caminar hasta la Entrada. Al volver a ponerla en marcha, la grúa sirve de otro punto de venta y paga un 25 % más, además de las mejoras de planta.
 
 Entra en la placa de la prensa con el saco cargado y se descarga automáticamente. De día puedes ampliar el equipo, contratar ayudantes, adoptar un perro y guardar material en el almacén. La caja fuerte está al lado de la prensa. Empieza con un tope de $1.200 y crece al abrir zonas; los cobros que no caben quedan pendientes. Por la noche los ladrones van a la caja y se llevan parte del efectivo si llegan. Empiezas defendiendo a puñetazos y más adelante puedes colocar trampas, una bomba de espuma y una torreta. Las misiones y encargos están en pausa; las zonas se abren procesando chatarra.
 
 ### Primer turno
 
-La guía breve te lleva de la primera recogida a un cobro real y a las botas de $500. La tienda solo ofrece las botas hasta que te las equipas (+29 % de velocidad); las primeras ventas incluyen una prima que termina al llegar a la meta. Las pilas no reaparecen al vender: se reponen parcialmente al amanecer. Si te quedas sin energía, la guía del primer turno señala el cobertizo. Entra hasta la cama para cerrar el turno, sin botón. A cero de energía puedes caminar, pero no recoger ni trabajar. Al abrir el Taller y llegar al tercer turno puedes comprar una expendedora por $650; cada bebida cuesta $45 y recupera hasta 35 de energía. La primera noche anuncia al intruso y el amanecer muestra si se llevaron dinero.
+<img src="docs/preview/cabin.png" width="290" alt="Interior de la cabaña con cocina, cama y banco de trabajo">
+
+La guía breve te lleva de la primera recogida a un cobro real y a las botas de $500. La tienda solo ofrece las botas hasta que te las equipas (+29 % de velocidad); las primeras ventas incluyen una prima que termina al llegar a la meta. Las piezas no reaparecen al vender: se reponen parcialmente al amanecer. Si te quedas sin energía, la guía del primer turno señala el cobertizo. Cruza la puerta para entrar en la cabaña. Acércate a la cama de la izquierda para cerrar el turno o sal por abajo para volver al patio. A cero de energía puedes caminar, pero no recoger ni trabajar. Al abrir el Taller y llegar al tercer turno puedes comprar una expendedora por $650; cada bebida cuesta $45 y recupera hasta 35 de energía. La primera noche anuncia al intruso y el amanecer muestra si se llevaron dinero.
 
 <img src="docs/preview/07-primer-turno.jpg" width="760" alt="Primer turno real: guía de recogida, recibo de cobro, tienda de botas y alerta del intruso.">
 

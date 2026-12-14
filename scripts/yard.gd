@@ -83,6 +83,32 @@ const SECOND_FOCUS := [WORKER_SUPPORT,WORKER_KIT,WORKER_ORDER]
 # One freight trip serves the track-accessible pile for each heavy project part.
 const FREIGHT_SITE := {7:13,8:14,9:18,10:19}
 const FREIGHT_ALT_SITE := {9:21}
+var field := preload("res://scripts/scatter.gd").new()
+var magnet_time := 0.0
+var magnet_cooldown := 0.0
+var magnet_interval := 0.0
+
+func pickup_radius() -> float:
+	return TOOL_REACH[tool]+(2.15 if magnet_time>0 else 0.0)
+
+func pulse_magnet() -> bool:
+	if indoors or phase!="day" or energy<=0 or kg()>=capacity() or magnet_cooldown>0:
+		return false
+	magnet_time = 1.15
+	magnet_cooldown = 6.0
+	magnet_interval = 0.0
+	return true
+
+var pickup_points: Array[Vector2] = []
+
+func piece_at(i: int) -> Vector2:
+	if not field.points.is_empty() and stock[i]>0:
+		field.sync(i,stock[i])
+		var slot := field.closest(i,position)
+		if slot>=0:
+			return field.points[i][slot]
+	return sites[i].at
+
 var sites: Array[Dictionary] = []
 var stock: Array[int] = []
 var bag: Array[int] = []
@@ -118,6 +144,33 @@ var second_clock := 0.0
 var visitor_done := false
 var workshop_order_done := false
 var service_jig := false
+const Cabin := preload("res://scripts/cabin.gd")
+var indoors := false
+var doorway_held := false
+var room_position := Cabin.ENTRY
+
+func enter_cabin() -> void:
+	indoors = true
+	doorway_held = true
+	position = REST
+	room_position = Cabin.ENTRY
+	magnet_time = 0
+	reset_work()
+
+func leave_cabin() -> void:
+	indoors = false
+	position = REST+Vector2(0,-1.37)
+	rest_seconds = 0.0
+
+func walk_inside(direction: Vector2,dt: float) -> void:
+	# Holding down while crossing the threshold must not immediately walk back out.
+	if doorway_held and direction.y>.1:
+		return
+	doorway_held = false
+	room_position = Cabin.walk(room_position,direction.limit_length()*dt*3.15)
+	if room_position.y>=2.69 and absf(room_position.x)<.72 and direction.y>.1:
+		leave_cabin()
+
 var rest_seconds := 0.0
 var energy := Energy.MAX_ENERGY
 var efficiency := 0
@@ -510,6 +563,8 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 	walk(direction,dt)
 	if recover_raid_stock() or recover_barge_spares() or recover() >= 0:
 		return
+	if magnet_time>0.0 and magnet_interval>0:
+		return
 	var index := nearest_site()
 	if index < 0:
 		reset_work()
@@ -517,6 +572,9 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 	if focus_site != index:
 		focus_site = index
 		work_elapsed = work_duration(index)
+	if magnet_time>0:
+		work_elapsed = work_duration(index)
+		magnet_interval = .135
 	work(index,dt,tool+1)
 
 func dawn_parcel_at() -> Vector2:
@@ -623,6 +681,10 @@ func start_crane() -> bool:
 	return true
 
 func tick(dt: float) -> void:
+	if dt>0 and is_finite(dt):
+		magnet_time = maxf(0,magnet_time-dt) if phase=="day" else 0.0
+		magnet_interval = maxf(0,magnet_interval-dt)
+		magnet_cooldown = maxf(0,magnet_cooldown-dt)
 	if not is_finite(dt) or dt <= 0:
 		return
 	elapsed += dt
@@ -888,7 +950,7 @@ func can_work(index: int, reach_check := true) -> bool:
 		return false
 	var d: Dictionary = sites[index]
 	var item: Array = PARTS[d["part"]]
-	return d["zone"] <= zone and item[3] <= tool and item[1]+kg() <= capacity() and (not reach_check or near(d["at"]))
+	return d["zone"] <= zone and item[3] <= tool and item[1]+kg() <= capacity() and (not reach_check or position.distance_to(piece_at(index))<=maxf(REACH,pickup_radius()))
 
 func prybar_blocked_site() -> int:
 	# A nearby pile needs the first tool, not more energy or carrying room.
@@ -902,7 +964,7 @@ func prybar_blocked_site() -> int:
 		var item: Array = PARTS[spot.part]
 		if spot.zone!=0 or stock[i]<=0 or int(item[3])!=1 or int(item[1])>room:
 			continue
-		var distance := position.distance_squared_to(spot.at)
+		var distance := position.distance_squared_to(piece_at(i))
 		if distance<closest:
 			closest=distance
 			found=i
@@ -910,11 +972,11 @@ func prybar_blocked_site() -> int:
 
 func nearest_site() -> int:
 	var found := -1
-	var distance: float = TOOL_REACH[tool]
+	var distance: float = pickup_radius()
 	for i in range(sites.size()):
 		if not can_work(i,false):
 			continue
-		var candidate: float = position.distance_to(sites[i]["at"])
+		var candidate: float = position.distance_to(piece_at(i))
 		if candidate <= distance:
 			distance = candidate
 			found = i
@@ -953,11 +1015,24 @@ func work(index: int, dt: float, batch := 1) -> bool:
 	var count := mini(batch,mini(stock[index],(capacity()-kg())/unit))
 	var cost := Energy.cost(kind,efficiency)
 	count = mini(count,ceili(float(energy)/maxi(1,cost)))
+	pickup_points.clear()
+	if not field.points.is_empty():
+		field.sync(index,stock[index])
+		for n in count:
+			var slot := field.closest(index,position)
+			if slot<0:
+				break
+			var point := field.points[index][slot]
+			if n>0 and position.distance_to(point)>pickup_radius():
+				break
+			pickup_points.append(point)
+			field.masks[index] &= ~(1<<slot)
+		count = pickup_points.size()
 	bag[kind] += count
 	energy = maxi(0,energy-count*cost)
 	stock[index] -= count
 	work_elapsed = 0
-	pickup_origin = sites[index]["at"]
+	pickup_origin = sites[index]["at"] if pickup_points.is_empty() else pickup_points[0]
 	if intro_step == Intro.PICK:
 		intro_step = Intro.SELL
 	_emit("picked",unit*count,kind)
@@ -1045,7 +1120,7 @@ func _sale_amount(port: int,base := -1) -> int:
 	return amount
 
 func at_bed() -> bool:
-	return position.distance_squared_to(REST) <= .74*.74
+	return Cabin.beside_cot(room_position) if indoors else position.distance_squared_to(REST) <= .74*.74
 
 func rest_if_ready(dt: float) -> bool:
 	if not can_close() or not at_bed():
@@ -1060,6 +1135,8 @@ func close_shift() -> bool:
 	if not can_close() or not at_bed():
 		return false
 	rest_seconds = 0
+	if indoors:
+		leave_cabin()
 	phase = "night"
 	night_clock = 0
 	raid_schedule = Raids.plan(day,zone)
@@ -1421,7 +1498,11 @@ func complete_visitor() -> bool:
 	return true
 
 func snapshot() -> Dictionary:
+	for i in field.points.size():
+		field.sync(i,stock[i])
 	return {
+		"cabin":[room_position.x,room_position.y] if indoors else [],
+		"magnet_cooldown":magnet_cooldown,"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
 		"version":VERSION,"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
 		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"pack":pack,"boots":boots,"belt":belt,"lights":lights,"fence":fence,"alarm":alarm,
 		"day":day,"phase":phase,"night":night_clock,"raid_hp":raid_hp,"player_hp":player_hp,"defense_spent":defense_spent,"night_theft":night_theft,"repelled_waves":repelled_waves,"last_shift":last_shift.duplicate(true),"night_waves":night_waves.duplicate(),"raid_salvage":raid_salvage,"raid_salvage_till":raid_salvage_till,"hit_cooldown":hit_cooldown,"integrity":integrity,"wear_kg":wear_kg,"attacked":attacked,"deterred":deterred,"elapsed":elapsed,
@@ -1681,6 +1762,19 @@ func restore(data: Dictionary) -> bool:
 	fast_render = data.get("fast_render",false)
 	muted = data["muted"]
 	music_muted = data.get("music_muted",false)
+	var room: Variant = data.get("cabin",[])
+	indoors = false
+	if phase=="day" and room is Array and room.size()==2 and _finite(room[0]) and _finite(room[1]):
+		var saved_at := Vector2(room[0],room[1])
+		enter_cabin()
+		if Cabin.valid_position(saved_at):
+			room_position = saved_at
+	if _finite(data.get("magnet_cooldown")):
+		magnet_cooldown = clampf(data.magnet_cooldown,0,6)
+	if _int(data.get("field_seed"),1,2147483646):
+		field.seed_value = int(data.field_seed)
+		if data.get("field_masks") is Array and data.field_masks.size()==sites.size():
+			field.saved_masks = data.field_masks.duplicate()
 	reset_work()
 	return true
 

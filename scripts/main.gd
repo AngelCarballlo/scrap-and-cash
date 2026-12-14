@@ -10,17 +10,18 @@ const World := preload("res://scripts/world.gd")
 const Save := preload("res://scripts/local_save.gd")
 const FACE := preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
 const BOLD := preload("res://assets/fonts/SpaceGrotesk_700Bold.ttf")
-const COLOR := Color("#253330")
-const SHEET := Color("#394943")
-const INK := Color("#f0ebd2")
-const MUTED := Color("#b2bc9e")
-const LINE := Color("#5d7358")
-const YELLOW := Color("#e8b37c")
-const DARK := Color("#2f382f")
+const COLOR := Color("#112338")
+const SHEET := Color("#233c54")
+const INK := Color("#fff5dd")
+const MUTED := Color("#a7c5d2")
+const LINE := Color("#496680")
+const YELLOW := Color("#ffc253")
+const DARK := Color("#172335")
 const ALARM := Color("#ff9a76")
 const STICK := Vector2(88,761)
 const RIGHT := Rect2(284,724,76,76)
 const GLYPHS := {
+	"magnet":preload("res://assets/ui/magnet.svg"),
 	"cash":preload("res://assets/ui/cash.svg"), "bag":preload("res://assets/ui/bag.svg"),
 	"energy":preload("res://assets/ui/energy.svg"), "press":preload("res://assets/ui/press.svg"),
 	"feed":preload("res://assets/ui/feed.svg"), "repair":preload("res://assets/ui/repair.svg"), "shop":preload("res://assets/ui/shop.svg"),
@@ -167,7 +168,7 @@ func _build_hud() -> void:
 		add_child(layer)
 	cash_label = _meter(Rect2(12,0,85,40),"safe",85)
 	cash_bar = ColorRect.new()
-	cash_bar.color = Color("#ceb98c")
+	cash_bar.color = Color("#60e3bd")
 	cash_bar.position = Vector2(9,36)
 	cash_bar.size = Vector2(0,2)
 	cash_bar.mouse_filter = MOUSE_FILTER_IGNORE
@@ -178,14 +179,14 @@ func _build_hud() -> void:
 	var settings := _button(top,"",Rect2(327,0,50,40),guide)
 	settings.name = "YardSettings"
 	_icon(settings,GLYPHS["options"],Rect2(14,9,22,22))
-	_panel(top,Rect2(12,46,54,30),Color("#21382ed6"),Color("#e7e4bf33"),11)
+	_panel(top,Rect2(12,46,54,30),Color("#102337d6"),Color("#e7e4bf33"),11)
 	shift_icon = _icon(top,GLYPHS["day"],Rect2(19,53,16,16))
 	day_label = _label(top,"",Rect2(40,47,24,28),12,YELLOW)
 	var chart_button := _button(top,"",Rect2(73,46,74,30),chart)
 	chart_button.name = "CoastChartButton"
 	_icon(chart_button,GLYPHS["chart"],Rect2(8,6,18,18))
 	route_label = _label(top,"",Rect2(103,46,36,30),12,YELLOW)
-	status_panel = _panel(top,Rect2(155,46,222,30),Color("#21382eea"),Color("#e7e4bf55"),11)
+	status_panel = _panel(top,Rect2(155,46,222,30),Color("#102337ea"),Color("#e7e4bf55"),11)
 	status_label = _label(status_panel,"",Rect2(31,0,184,30),14,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	raid_arrow = _icon(status_panel,GLYPHS["arrow"],Rect2(12,6,18,18))
 	raid_arrow.pivot_offset = Vector2(9,9)
@@ -195,15 +196,15 @@ func _build_hud() -> void:
 		pip.mouse_filter = MOUSE_FILTER_IGNORE
 		status_panel.add_child(pip)
 		raid_pips.append(pip)
-	stick_track = _panel(bottom,Rect2(41,716,94,94),Color("#283c326e"),Color("#fff4d882"),47)
+	stick_track = _panel(bottom,Rect2(41,716,94,94),Color("#10233799"),Color("#fff4d882"),47)
 	stick_track.pivot_offset = Vector2(47,47)
-	stick_thumb = _panel(bottom,Rect2(STICK-Vector2(20,20),Vector2(40,40)),Color("#e1e6be91"),Color("#fff4d8cb"),20)
+	stick_thumb = _panel(bottom,Rect2(STICK-Vector2(20,20),Vector2(40,40)),Color("#ffc253dd"),Color("#fff4d8cb"),20)
 	action_panel = _panel(bottom,RIGHT,YELLOW,Color("#fff4d8ca"),24)
 	action_panel.pivot_offset = RIGHT.size*.5
 	action_icon = _icon(action_panel,null,Rect2(19,19,38,38))
 	deter_copy = _label(action_panel,"Golpear",Rect2(3,53,70,19),11,DARK,true,HORIZONTAL_ALIGNMENT_CENTER)
 
-	intro_card = _panel(top,Rect2(12,82,366,61),Color("#20332de9"),Color("#e6bc898e"),12)
+	intro_card = _panel(top,Rect2(12,82,366,61),Color("#102337f7"),Color("#e6bc898e"),12)
 	intro_icon = _icon(intro_card,INTRO_PART,Rect2(14,11,38,38))
 	intro_title = _label(intro_card,"",Rect2(62,8,296,24),17,YELLOW)
 	intro_line = _label(intro_card,"",Rect2(62,34,296,18),12,INK,false)
@@ -222,7 +223,7 @@ func _build_hud() -> void:
 	bag_gain = _label(top,"",Rect2(153,46,74,30),15,Color("#ffe6b4"),true,HORIZONTAL_ALIGNMENT_CENTER)
 	fight_health = _label(top,"",Rect2(17,81,116,29),18,ALARM)
 
-	gate_card = _panel(self,Rect2(18,560,354,143),Color("#203630f6"),Color("#e9bd7a"),14)
+	gate_card = _panel(self,Rect2(18,560,354,143),Color("#102337f6"),Color("#e9bd7a"),14)
 	gate_card.visible = false
 	gate_name = _label(gate_card,"",Rect2(16,8,207,33),22)
 	gate_cost = _label(gate_card,"",Rect2(223,10,113,29),18,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -230,9 +231,10 @@ func _build_hud() -> void:
 	gate_pay = _button(gate_card,"Abrir zona",Rect2(16,84,322,46),_unlock_gate,true,17)
 
 func _meter(rect: Rect2, kind: String, width: float) -> Label:
-	var pill := _panel(top,rect,Color("#21382ee8"),Color("#f0ebd24c"),12)
-	_icon(pill,GLYPHS[kind],Rect2(8,10,19,19))
-	return _label(pill,"",Rect2(30,0,width-32,40),13,YELLOW if kind=="cash" else INK)
+	var pill := _panel(top,rect,Color("#102337e8"),Color("#fff5dd4c"),12)
+	var icon := _icon(pill,GLYPHS[kind],Rect2(6,11,17,17))
+	icon.modulate = Color({"safe":"#69f7bf","bag":"#ffcb71","energy":"#ffdf55","press":"#8cdeff"}[kind])
+	return _label(pill,"",Rect2(26,0,width-27,40),12 if width<70 else 14,INK)
 
 func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
 	var img := TextureRect.new()
@@ -256,15 +258,26 @@ func _process(dt: float) -> void:
 		var step := minf(dt,.05)
 		state.tick(step)
 		_flush_event()
-		state.walk_and_collect(current_dir,step)
-		_flush_event()
-		_finish_buffered_strike()
-		state.unload_if_ready()
-		_flush_event()
-		if state.rest_if_ready(step):
-			movement = Vector2.ZERO
-			move_finger = -2
+		var was_inside := state.indoors
+		if was_inside:
+			state.walk_inside(current_dir,step)
+			if state.indoors and state.rest_if_ready(step):
+				_flush_event()
+		else:
+			state.walk_and_collect(current_dir,step)
 			_flush_event()
+			_finish_buffered_strike()
+			state.unload_if_ready()
+			_flush_event()
+			if state.phase=="day" and state.at_bed():
+				state.enter_cabin()
+		if was_inside!=state.indoors:
+			_clear_touch()
+			if not state.reduced:
+				world.modulate.a = .15
+				create_tween().tween_property(world,"modulate:a",1.0,.24)
+			current_dir = Vector2.ZERO
+			_save()
 		saving_timer += step
 		if saving_timer >= 1.2:
 			saving_timer = 0
@@ -283,7 +296,7 @@ func _process(dt: float) -> void:
 					refresh.call()
 	mute_debounce = maxf(0,mute_debounce-dt)
 	if overlay_name=="":
-		world.update_yard(state,dt,state.nearest_site(),current_dir)
+		world.update_yard(state,dt,-1 if state.indoors else state.nearest_site(),current_dir)
 	cash_visible = move_toward(cash_visible,float(state.cash),maxf(60.0,absf(state.cash-cash_visible)*5.5)*dt)
 	if state.reduced:
 		cash_visible = float(state.cash)
@@ -340,7 +353,7 @@ func _hud() -> void:
 	raid_arrow.rotation = PI*.5*state.raid_side()
 	var night_style := status_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	var exposure := state.vault_exposure() if warning else 0
-	night_style.bg_color = Color("#71392f") if exposure>0 else Color("#21382eea")
+	night_style.bg_color = Color("#71392f") if exposure>0 else Color("#102337ea")
 	if warning:
 		var countdown := maxf(0,state.threat_at()-state.night_clock)
 		status_label.text = "$%s en juego  ·  %.1f s" % [_num(exposure),countdown] if exposure>0 else "Caja protegida  ·  %.1f s" % countdown
@@ -395,6 +408,13 @@ func _hud() -> void:
 	action_panel.tooltip_text = "Pulso de prensa · 1 tubo del saco" if pulse else ""
 	var style := action_panel.get_theme_stylebox("panel") as StyleBoxFlat
 	style.bg_color = (ALARM if state.can_strike() else Color("#bc8d76")) if context=="hit" else YELLOW
+	if context=="magnet":
+		action_icon.position = Vector2(20,10)
+		action_icon.size = Vector2(36,36)
+		deter_copy.visible = true
+		deter_copy.text = "Imán" if state.magnet_cooldown<=0 else ("Atrayendo" if state.magnet_time>0 else "%.1f s" % state.magnet_cooldown)
+		style.bg_color = Color("#67f1db") if state.magnet_time>0 else (Color("#859fb5") if state.magnet_cooldown>0 else YELLOW)
+		action_panel.tooltip_text = "Atraer piezas cercanas · Espacio"
 	stick_thumb.position = STICK-Vector2(20+control_spread,20)+movement*27
 
 func _hud_gate() -> void:
@@ -418,6 +438,16 @@ func _unlock_gate() -> void:
 		_hud_gate()
 
 func _hud_guide(night: bool) -> void:
+	if state.indoors:
+		status_panel.hide()
+		intro_card.visible = overlay_name==""
+		intro_meter.hide()
+		intro_icon.texture = BED_ART
+		intro_title.text = "Cabaña del desguace"
+		intro_line.text = "Cama a la izquierda  ·  Salida por abajo"
+		if state.at_bed():
+			intro_line.text = "Descansando…" if state.can_close() else ("Esperando a la prensa…" if state.mass_pending>0 else "Aún quedan %d kg para cerrar el turno." % maxi(0,state.close_quota()-state.day_mass))
+		return
 	var tired := state.energy<=0 and not night
 	intro_card.visible = not night and (tired or state.intro_step<Yard.Intro.DONE) and overlay_name==""
 	intro_meter.visible = not tired and state.intro_step==Yard.Intro.BOOTS
@@ -433,7 +463,7 @@ func _hud_guide(night: bool) -> void:
 		Yard.Intro.PICK:
 			intro_icon.texture = INTRO_PART
 			intro_title.text = "1/3  Recoge chatarra"
-			intro_line.text = "Pasa por encima de una pila."
+			intro_line.text = "Acércate o pulsa el imán para atraer piezas."
 		Yard.Intro.SELL:
 			intro_icon.texture = GLYPHS["press"]
 			if state.mass_pending > 0:
@@ -442,7 +472,7 @@ func _hud_guide(night: bool) -> void:
 			elif state.kg()==0:
 				intro_icon.texture = INTRO_PART
 				intro_title.text = "2/3  Recoge otra carga"
-				intro_line.text = "Pasa por una pila antes de volver a la prensa."
+				intro_line.text = "Recoge piezas antes de volver a la prensa."
 			else:
 				intro_title.text = "2/3  Vende tu primera carga"
 				intro_line.text = "Pisa la placa de la prensa."
@@ -461,6 +491,8 @@ func _hud_guide(night: bool) -> void:
 
 func _update_intro_target() -> void:
 	intro_pointer.visible = false
+	if state.indoors:
+		return
 	var arrival := state.raid_in_view() and overlay_name==""
 	var next_goal := overlay_name=="" and state.previews_next_raid_target()
 	var dawn_goal := overlay_name=="" and state.phase=="day" and state.intro_step==Yard.Intro.DONE and state.raid_salvage and dawn_hint_time>0
@@ -489,13 +521,13 @@ func _update_intro_target() -> void:
 		for i in range(state.sites.size()):
 			if not state.can_work(i,false):
 				continue
-			var distance_: float = state.position.distance_squared_to(state.sites[i]["at"])
+			var distance_: float = state.position.distance_squared_to(state.piece_at(i))
 			if distance_ < distance:
 				distance = distance_
 				site = i
 		if site<0 and (state.mass_pending>0 or state.kg()==0):
 			return # No useful collecting or unloading target this frame.
-		target = Yard.SCALE if site<0 else state.sites[site]["at"]
+		target = Yard.SCALE if site<0 else state.piece_at(site)
 	var screen_at: Vector2 = world.cam.unproject_position(Vector3(target.x,.3,target.y))
 	var bounded := Vector2(clampf(screen_at.x,22.0,size.x-24.0),clampf(screen_at.y,top.position.y+157.0*top.scale.y,size.y-135.0))
 	intro_pointer.position = bounded-Vector2(13,25)
@@ -503,6 +535,8 @@ func _update_intro_target() -> void:
 	intro_pointer.visible = true
 
 func _context() -> String:
+	if state.indoors:
+		return ""
 	if state.phase == "night":
 		return "hit" if state.can_reach_raid() else ("press_pulse" if state.can_press_pulse() else "")
 	if state.near_vending():
@@ -523,7 +557,7 @@ func _context() -> String:
 		return "shop"
 	if state.near(Yard.STASH) or state.at_dispatch():
 		return "jobs"
-	return ""
+	return "magnet" if state.kg()<state.capacity() else ""
 
 func _input(e: InputEvent) -> void:
 	if pause_reasons!=0:
@@ -602,6 +636,7 @@ func _steer(at: Vector2) -> void:
 
 func _start_action() -> void:
 	match _context():
+		"magnet": state.pulse_magnet()
 		"crane":
 			if state.crane:
 				crane_return()
@@ -1451,6 +1486,10 @@ func _label(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,bold
 
 func _look(bg: Color,stroke: Color,r: int) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
+	if bg.a>.7 and r<20:
+		s.shadow_color = Color("#07132960")
+		s.shadow_offset = Vector2(0,3)
+		s.shadow_size = 3
 	s.bg_color = bg
 	s.border_color = stroke
 	s.set_corner_radius_all(r)
@@ -1485,7 +1524,7 @@ func _skin_button(b: Button,strong: bool) -> void:
 		b.add_theme_color_override(name_,DARK if strong else INK)
 	b.add_theme_color_override("font_disabled_color",MUTED)
 	b.add_theme_stylebox_override("normal",_look(YELLOW if strong else SHEET,LINE,8))
-	b.add_theme_stylebox_override("hover",_look(Color("#ffed9a") if strong else Color("#3d5745"),YELLOW if strong else LINE,8))
+	b.add_theme_stylebox_override("hover",_look(Color("#ffed9a") if strong else Color("#315673"),YELLOW if strong else LINE,8))
 	b.add_theme_stylebox_override("pressed",_look(Color("#eeb853") if strong else COLOR,LINE,8))
 	b.add_theme_stylebox_override("disabled",_look(COLOR,LINE,8))
 

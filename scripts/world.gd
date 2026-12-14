@@ -1,5 +1,24 @@
 extends SubViewportContainer
 
+const Harbor := preload("res://scripts/harbor.gd")
+var contact_ink := Harbor.contact_material()
+var porch := OmniLight3D.new()
+var pin := Harbor.pin_texture()
+var water := ShaderMaterial.new()
+var boot_shadow: MeshInstance3D
+
+func _contact(parent: Node3D, at: Vector3, span: Vector2) -> MeshInstance3D:
+	var patch := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = span
+	patch.mesh = plane
+	patch.material_override = contact_ink
+	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(patch,false,Node.INTERNAL_MODE_BACK)
+	patch.position = at
+	return patch
+
+
 const Yard := preload("res://scripts/yard.gd")
 const ASSETS := "res://assets/parts/"
 const WORKER := preload("res://assets/worker/worker.glb")
@@ -9,11 +28,11 @@ const STONE := preload("res://assets/parts/stone.gdshader")
 const TIDE := preload("res://assets/parts/tide.gdshader")
 const PART_COLORS := ["#b9d4c8","#c47755","#d99b58","#749eaa","#dd784f","#414747","#b18b5d","#907ab4","#74ad91","#508e8c","#aab4ae"]
 const PART_MODELS := ["","coil","","fan","battery","","motor","shell","relay","",""]
-const RUST := "#986149"
-const IRON := "#343d3c"
-const OYSTER := "#b6ae93"
-const SAGE := "#6b8276"
-const ORANGE := "#be723e"
+const RUST := "#ce573b"
+const IRON := "#22354a"
+const OYSTER := "#ffe0a4"
+const SAGE := "#338e91"
+const ORANGE := "#ff851f"
 var viewport: SubViewport
 var stage: Node3D
 var cam: Camera3D
@@ -134,15 +153,18 @@ func setup(yard: Yard) -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#526967")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#b7c8cf")
+	env.ambient_light_color = Color("#a4caff")
 	env.ambient_light_energy = .6
 	env.ambient_light_sky_contribution = 0.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.11
+	env.adjustment_contrast = 1.04
 	background.environment = env
 	stage.add_child(background)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48,-35,-8)
 	sun.light_energy = .96
-	sun.light_color = Color("#ffe6c3")
+	sun.light_color = Color("#ffe2b4")
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 26
@@ -155,11 +177,12 @@ func setup(yard: Yard) -> void:
 	lamp.hide()
 	stage.add_child(lamp)
 	cam = Camera3D.new()
-	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 	cam.size = 17.4
 	stage.add_child(cam)
 	cam.current = true
 	_build(yard)
+	yard.field.build(yard)
 	for port in [Yard.Port.MAIN,Yard.Port.RELAY,Yard.Port.CRANE]:
 		var indicator := _cyl(stage,_intake(port)+Vector3(0,.075,.08),.076,.065,"#6c8271",12)
 		indicator.name = "IntakeStatus%d" % port
@@ -168,7 +191,16 @@ func setup(yard: Yard) -> void:
 		indicators[port] = indicator
 	worker = WORKER.instantiate() as Node3D
 	stage.add_child(worker)
-	worker.scale = Vector3.ONE*1.14
+	boot_shadow = _contact(stage,Vector3.ZERO,Vector2(1.04,.74))
+	worker.scale = Vector3.ONE*1.08
+	_salvager()
+	flux = Node3D.new()
+	stage.add_child(flux)
+	for i in 2:
+		_torus(flux,Vector3.ZERO,.975,1.0,"#60ffe8")
+		var ring_mesh := flux.get_child(i) as MeshInstance3D
+		ring_mesh.material_override = _mat("#82ffeb",true)
+		ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mover = worker.find_child("AnimationPlayer",true,false) as AnimationPlayer
 	_add_swing()
 	strike_ring = Node3D.new()
@@ -286,6 +318,14 @@ func _build(yard: Yard) -> void:
 	machine.scale = Vector3.ONE*1.10
 	machine.rotation.y = 0.12
 	_repaint_press(machine)
+	# Recessed cooling grille and enamel hazard band on the pressure head.
+	_box(machine,Vector3(.32,1.56,-.39),Vector3(1.13,.035,.61),IRON)
+	for i in range(7):
+		_box(machine,Vector3(.32+(i-3)*.14,1.6,-.39),Vector3(.064,.058,.49),"#6996a3")
+	_box(machine,Vector3(0,1.56,.19),Vector3(2.15,.028,.22),IRON)
+	for i in range(10):
+		_box(machine,Vector3((i-4.5)*.206,1.58,.19),Vector3(.097,.024,.22),"#ffb536").rotation.y = -.45
+	_contact(stage,machine.position+Vector3(0,.011,0),Vector2(4.3,3.6))
 	service_jig = Node3D.new()
 	machine.add_child(service_jig)
 	service_jig.position = Vector3(1.05,.82,.22)
@@ -387,20 +427,25 @@ func _make_site(i: int,yard: Yard) -> Node3D:
 	var holder := Node3D.new()
 	base.add_child(holder)
 	site_visuals[i] = holder
-	if i % 4 == 0:
-		_box(base,Vector3(0,.039,0),Vector3(1.05,.076,.75),"#494942").rotation_degrees.y = (i%7)*7.0-20.0
-	for j in range(4):
+	var rng := RandomNumberGenerator.new()
+	rng.seed = yard.field.seed_value+i
+	for point: Vector2 in yard.field.points[i]:
+		var pivot := Node3D.new()
+		holder.add_child(pivot)
+		pivot.position = Vector3(point.x-at.x,.013,point.y-at.y)
+		_contact(pivot,Vector3.ZERO,Vector2(.94,.74))
 		var part := _part(kind)
-		holder.add_child(part)
-		part.position = Vector3([-.32,.23,.09,-.25][j],.05+(0.10 if j>=2 else 0.0),[-.19,-.18,.27,.25][j])
-		part.rotation.y = float(i*2+j)*1.71
-		var factor: float = .69+(0.16 if kind>=5 else .0)
-		part.scale = Vector3.ONE*factor
+		pivot.add_child(part)
+		part.position.y = .036
+		if kind==0 and rng.randf()<.58:
+			part.rotation.z = PI*.5
+			part.position.y = .158
+		part.rotation = Vector3(rng.randf_range(-.12,.12),rng.randf()*TAU,part.rotation.z+rng.randf_range(-.14,.14))
+		part.scale = Vector3.ONE*rng.randf_range(.61,.86)
 	return holder
 
 func _terrain() -> void:
 	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(86,.14,90),IRON)
-	var water := ShaderMaterial.new()
 	water.shader = TIDE
 	sea.material_override = water
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -413,24 +458,36 @@ func _terrain() -> void:
 		var pave := _box(stage,Vector3(0,-.12,z),Vector3(29.1,.24,deep),IRON)
 		var concrete := ShaderMaterial.new()
 		concrete.shader = STONE
-		concrete.set_shader_parameter("base",[Color("#77756b"),Color("#625f55"),Color("#687878"),Color("#626965"),Color("#6b736e")][i])
+		concrete.set_shader_parameter("base",[Color("#838b90"),Color("#967f71"),Color("#70939d"),Color("#777f95"),Color("#628388")][i])
 		concrete.set_shader_parameter("wetness",[.42,.34,.62,.56,.64][i])
 		pave.material_override = concrete
 		pave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Quay coping, rubber fenders and paired mooring bitts.
+	for i in range(-7,8):
+		var x := i*1.92
+		_box(stage,Vector3(x,.043,13.04),Vector3(1.88,.12,.32),"#c1c8bb")
+		_box(stage,Vector3(x,.11,13.04),Vector3(.86,.018,.22),ORANGE if i%2==0 else IRON)
+		if i%2!=0:
+			_box(stage,Vector3(x,-.24,13.24),Vector3(.66,.62,.27),IRON)
+			for offset: float in [-.16,.16]:
+				_cyl(stage,Vector3(x+offset,.19,13.01),.092,.23,IRON,10)
+				_cyl(stage,Vector3(x+offset,.32,13.01),.124,.07,"#ffb341",10)
 	for z in range(-41,13):
 		# Ballast and worn sleepers, with steel rails continuous across the map.
-		_box(stage,Vector3(.07,.013,z+.2),Vector3(1.76,.045,.18),"#514a3f" if z%3==0 else "#696356")
+		_box(stage,Vector3(.07,.013,z+.2),Vector3(1.76,.045,.18),"#603d34" if z%3==0 else "#935739")
+		for x: float in [-.55,.65]:
+			_box(stage,Vector3(x,.055,z+.2),Vector3(.23,.042,.15),IRON)
 		if z%4==0:
 			for side in [-1,1]:
 				_box(stage,Vector3(side*14.48,.10,z),Vector3(.24,.37,4.0),"#4c5853")
 	for x: float in [-.55,.65]:
-		_box(stage,Vector3(x,.051,-14.5),Vector3(.076,.097,54.0),"#3b3d39")
-		_box(stage,Vector3(x,.104,-14.5),Vector3(.066,.015,54.0),"#a29882")
+		_box(stage,Vector3(x,.051,-14.5),Vector3(.076,.097,54.0),"#293343")
+		_box(stage,Vector3(x,.104,-14.5),Vector3(.066,.015,54.0),"#e8e4d6")
 	for z: float in [7.6,-1.2,-11.2,-22.0,-32.0]:
 		for i in range(7):
 			var x := 2.4+1.72*i
-			_box(stage,Vector3(x,.014,z),Vector3(.90,.024,.044),"#b9aa7d")
-			_box(stage,Vector3(-x,.014,z),Vector3(.90,.024,.044),"#b9aa7d")
+			_box(stage,Vector3(x,.014,z),Vector3(.90,.024,.044),"#ffc04b")
+			_box(stage,Vector3(-x,.014,z),Vector3(.90,.024,.044),"#ffc04b")
 	for i in range(28):
 		var z := -43.0+i*2.04
 		var side := -1 if i%3!=1 else 1
@@ -495,6 +552,15 @@ func _landmarks() -> void:
 
 func _shed(at: Vector3,dims: Vector3,col: String) -> void:
 	_solid(at,dims)
+	_contact(stage,at+Vector3(0,.008,0),Vector2(dims.x,dims.z)*1.65)
+	var roof := at+Vector3(0,dims.y+.19,0)
+	for i in range(7):
+		_box(stage,roof+Vector3((i-3)*dims.x*.15,0,0),Vector3(.045,.044,dims.z+.29),"#496278")
+	_box(stage,roof+Vector3(0,-.08,dims.z*.5+.19),Vector3(dims.x+.36,.10,.08),ORANGE)
+	var vent := roof+Vector3(.22*dims.x,.08,-.18*dims.z)
+	_box(stage,vent,Vector3(.62,.19,.66),"#91a7af")
+	for i in range(4):
+		_box(stage,vent+Vector3(0,.1,(i-1.5)*.11),Vector3(.47,.032,.064),IRON)
 	_box(stage,at+Vector3(0,dims.y*.5,0),dims,col)
 	for i in range(9):
 		_box(stage,at+Vector3(-dims.x*.45+i*dims.x*.11,dims.y*.49,dims.z*.51),Vector3(.034,dims.y*.91,.06),"#3e4a42")
@@ -607,7 +673,7 @@ func _repaint_press(root: Node) -> void:
 			var c := mat.albedo_color
 			var replacement := mat.duplicate() as StandardMaterial3D
 			if c.g > c.r*1.13 and c.g > c.b*1.04:
-				replacement.albedo_color = Color("#6a7767") if c.g>.35 else Color("#404b46")
+				replacement.albedo_color = Color("#217c87") if c.g>.35 else Color("#173345")
 			elif c.r > c.b*1.7 and c.g > c.b*1.3:
 				replacement.albedo_color = Color(ORANGE)
 			replacement.roughness = .84
@@ -656,27 +722,52 @@ func _build_dispatch() -> void:
 func _build_shelter() -> void:
 	var p := Vector3(Yard.REST.x,0,Yard.REST.y)
 	var badge := _pad(Yard.REST,"#585645","bed")
-	# The cot stays below the roof; its folded landmark must stay above the roofline.
-	badge.position.y = 1.74
-	# Open, cutaway front keeps both the cot and the player visible.
+	porch.position = p+Vector3(0,1.67,1.25)
+	porch.light_color = Color("#ffad56")
+	porch.light_energy = 2.5
+	porch.omni_range = 3.1
+	stage.add_child(porch)
+	_box(stage,p+Vector3(0,1.22,1.17),Vector3(.52,.105,.09),ORANGE).material_override = _mat("#ffe498",true)
 	_box(stage,p+Vector3(0,.034,.05),Vector3(1.95,.07,1.90),"#454b42")
 	_solid(p+Vector3(0,0,.90),Vector3(1.96,0,.14))
-	_box(stage,p+Vector3(0,.58,.90),Vector3(1.96,1.12,.14),"#596b5f")
+	_box(stage,p+Vector3(0,.58,.90),Vector3(1.96,1.12,.14),"#386479")
 	for side: float in [-1,1]:
 		_solid(p+Vector3(side*.91,0,.35),Vector3(.13,0,1.05))
-		_box(stage,p+Vector3(side*.91,.38,.35),Vector3(.13,.74,1.05),"#5d6e5f")
-		_box(stage,p+Vector3(side*.92,.66,.85),Vector3(.18,1.33,.16),"#384841")
+		_box(stage,p+Vector3(side*.91,.38,.35),Vector3(.13,.74,1.05),"#325168")
+		_box(stage,p+Vector3(side*.92,.66,.85),Vector3(.18,1.33,.16),"#182c40")
 	for i in range(8):
-		_box(stage,p+Vector3(-.84+i*.24,1.11,.98),Vector3(.16,.33,.32),"#68786a")
-	_box(stage,p+Vector3(0,1.29,.87),Vector3(2.08,.14,.56),"#333f38")
-	_box(stage,p+Vector3(0,.19,.04),Vector3(.82,.27,1.48),"#393e36")
-	_box(stage,p+Vector3(0,.35,.04),Vector3(.80,.12,1.42),"#d0c3a9")
-	_box(stage,p+Vector3(0,.432,-.14),Vector3(.79,.085,1.02),"#71816a")
-	_box(stage,p+Vector3(0,.44,.55),Vector3(.60,.105,.28),"#e4d7b6")
-	for x: float in [-.29,.29]:
-		_box(stage,p+Vector3(x,.08,-.57),Vector3(.09,.18,.10),"#2d3932")
-	_box(stage,p+Vector3(.72,.45,.62),Vector3(.32,.33,.29),"#63604d")
-	rest_light = _box(stage,p+Vector3(.72,.67,.62),Vector3(.17,.18,.17),"#b48e5a")
+		_box(stage,p+Vector3(-.84+i*.24,1.11,.98),Vector3(.16,.33,.32),"#e9713f")
+	_box(stage,p+Vector3(0,1.29,.87),Vector3(2.08,.14,.56),"#1d394c")
+	# Corrugated roof and open doorway facing the tracks.
+	_box(stage,p+Vector3(0,1.58,.26),Vector3(2.22,.16,1.91),IRON)
+	for i in 9:
+		_box(stage,p+Vector3(-.96+.24*i,1.68,.26),Vector3(.07,.061,1.91),SAGE)
+	for side: float in [-1,1]:
+		_box(stage,p+Vector3(.78*side,.77,-.38),Vector3(.47,1.54,.15),RUST)
+	_box(stage,p+Vector3(0,.08,-.85),Vector3(1.38,.13,.5),OYSTER)
+	rest_light = _box(stage,p+Vector3(0,1.53,-.73),Vector3(.76,.11,.08),"#ffda79")
+	badge.position.y = 2.58
+
+const Cabin := preload("res://scripts/cabin.gd")
+var cabin: Cabin
+var last_room_at := Vector2.ZERO
+
+func _room_view(yard: Yard) -> void:
+	if not cabin:
+		cabin = Cabin.new()
+		stage.add_child(cabin)
+		cabin.build(self)
+	cabin.show()
+	sun.hide()
+	env.background_color = Color("#171a23")
+	env.ambient_light_color = Color("#b4b2be")
+	env.ambient_light_energy = .41
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = maxf(8.65,7.14*size.y/maxf(1,size.x))
+	var target := Cabin.ORIGIN+Vector3(0,.98,0)
+	cam.position = target+Vector3(.72,10,9.3)
+	cam.look_at(target,Vector3.UP)
+	snap_camera_next = true
 
 func _build_vendor() -> void:
 	vendor_body = Node3D.new()
@@ -831,7 +922,18 @@ func _pad(pos: Vector2,col: String,kind: String,footprint := Vector2(1.92,1.29),
 	for side: float in [-1,1]:
 		var x := side*(footprint.x*.5-.07)
 		_box(stage,Vector3(pos.x+x,.03,pos.y),Vector3(.05,.024,footprint.y),edge)
+	for i in range(5):
+		_box(stage,Vector3(pos.x+(i-2)*footprint.x*.16,.033,pos.y+footprint.y*.5-.09),Vector3(footprint.x*.085,.018,.14),edge).rotation.y = -.38
 	var badge := Sprite3D.new()
+	badge.no_depth_test = true
+	badge.render_priority = 2
+	var disc := Sprite3D.new()
+	disc.texture = pin
+	disc.pixel_size = .012
+	disc.no_depth_test = true
+	disc.render_priority = 1
+	disc.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	badge.add_child(disc)
 	badge.texture = load("res://assets/ui/"+kind+".svg")
 	badge.pixel_size = .012
 	badge.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -851,7 +953,13 @@ func _asset(id: String) -> Node3D:
 func _part(i: int) -> Node3D:
 	var root := Node3D.new()
 	var name_: String = PART_MODELS[i] if i < PART_MODELS.size() else ""
-	if name_ != "":
+	if i==1:
+		for j in 3:
+			_torus(root,Vector3(.028*j,.055+j*.084,0),.145,.256,"#d76230" if j!=1 else "#ffa356")
+		for side: float in [-1,1]:
+			_box(root,Vector3(side*.214,.14,0),Vector3(.134,.297,.102),IRON)
+		_cyl(root,Vector3(.11,.065,.285),.043,.39,"#e17d3d",8).rotation.z = 1.45
+	elif name_ != "":
 		var model := _asset(name_)
 		root.add_child(model)
 		model.position.y = -.63
@@ -859,9 +967,10 @@ func _part(i: int) -> Node3D:
 	else:
 		match i:
 			0:
-				_cyl(root,Vector3(0,.17,0),.21,.33,"#9d705c")
-				_cyl(root,Vector3(0,.30,0),.214,.073,"#9da99c")
-				_cyl(root,Vector3(0,.055,0),.208,.10,"#6b867a")
+				_cyl(root,Vector3(0,.17,0),.21,.33,"#c8472e")
+				_cyl(root,Vector3(0,.30,0),.214,.073,"#c2ced2")
+				_cyl(root,Vector3(0,.055,0),.208,.10,"#e3994c")
+				_cyl(root,Vector3(.065,.343,0),.067,.017,IRON,8)
 			2:
 				var pipe := _cyl(root,Vector3(0,.18,0),.12,.74,"#ba8250")
 				pipe.rotation_degrees.z = 82
@@ -987,9 +1096,7 @@ func _mat(hex: String,emissive := false) -> StandardMaterial3D:
 func _box(parent: Node3D,at: Vector3,dims: Vector3,hex: String) -> MeshInstance3D:
 	var b := MeshInstance3D.new()
 	if not box_shapes.has(dims):
-		var mesh := BoxMesh.new()
-		mesh.size = dims
-		box_shapes[dims] = mesh
+		box_shapes[dims] = Harbor.casting(dims)
 	b.mesh = box_shapes[dims]
 	if dims.y<=.08:
 		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1029,6 +1136,62 @@ func _boulder(at: Vector3,factor: float,hex: String) -> void:
 	stage.add_child(b)
 	b.position = at
 	b.scale = Vector3(factor*1.8,factor*.8,factor)
+
+var flux: Node3D
+var eyes: Array[MeshInstance3D] = []
+var look_ahead := Vector2.ZERO
+var gesture := 0.0
+var gesture_name := ""
+var visor_light: OmniLight3D
+
+func _salvager() -> void:
+	var head := worker.find_child("Head",true,false) as Node3D
+	var torso := worker.find_child("Body",true,false) as Node3D
+	for child in head.get_children():
+		if child is MeshInstance3D:
+			child.hide()
+	for node in worker.find_children("*","MeshInstance3D",true,false):
+		for i in node.mesh.get_surface_count():
+			var base := node.mesh.surface_get_material(i) as BaseMaterial3D
+			if not base:
+				continue
+			match base.resource_name:
+				"uniform","bib": node.set_surface_override_material(i,_mat("#235679"))
+				"gloves","boots","leather": node.set_surface_override_material(i,_mat("#ef6332"))
+				"seams","boot_sole": node.set_surface_override_material(i,_mat("#14253b"))
+	# Salvage helmet, inset glass, twin lamps and an asymmetric radio mast.
+	var shell := "#ff7823"
+	var dark := "#132039"
+	_box(head,Vector3(0,.17,0),Vector3(.66,.53,.55),shell)
+	_box(head,Vector3(0,.146,.204),Vector3(.62,.425,.26),dark)
+	_box(head,Vector3(0,.15,.247),Vector3(.54,.34,.21),"#092539")
+	_box(head,Vector3(0,.37,.22),Vector3(.69,.083,.32),"#ffb431")
+	_box(head,Vector3(0,.44,0),Vector3(.12,.022,.46),"#ffdd8e")
+	for side: float in [-1,1]:
+		var eye := _box(head,Vector3(side*.115,.157,.359),Vector3(.062,.144,.024),dark)
+		eye.material_override = _mat("#82ffef",true)
+		eyes.append(eye)
+		_cyl(head,Vector3(side*.34,.13,-.028),.145,.096,dark).rotation.z = PI*.5
+		_cyl(head,Vector3(side*.39,.13,-.028),.096,.036,"#ffc24b").rotation.z = PI*.5
+	_box(head,Vector3(-.292,.477,-.14),Vector3(.024,.26,.024),dark).rotation.z = .14
+	_cyl(head,Vector3(-.31,.61,-.14),.043,.065,dark).material_override = _mat("#7bffed",true)
+	_box(torso,Vector3(0,.13,-.225),Vector3(.46,.43,.22),dark)
+	_box(torso,Vector3(0,.14,-.33),Vector3(.39,.34,.115),shell)
+	for i in range(3):
+		_box(torso,Vector3(0,.05+i*.076,-.396),Vector3(.25,.033,.02),dark).material_override = _mat("#8cfff6",true)
+	visor_light = OmniLight3D.new()
+	visor_light.light_color = Color("#84e5ff")
+	visor_light.omni_range = 2.45
+	visor_light.light_energy = 1.6
+	worker.add_child(visor_light)
+	visor_light.position = Vector3(0,1.52,.68)
+
+func _gesture(clip: String, yard: Yard) -> void:
+	if not yard.reduced and swing_left<=0.0 and mover.has_animation(clip):
+		gesture = .32
+		gesture_name = clip
+		anim = clip
+		mover.play(clip,.065,1.65)
 
 func _add_swing() -> void:
 	if not mover or not mover.has_animation("idle"):
@@ -1082,6 +1245,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if not is_setup:
 		return
 	ticker += dt
+	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
 	dawn_salvage.visible = yard.phase=="day" and yard.raid_salvage
 	if dawn_salvage.visible:
 		var parcel := yard.dawn_parcel_at()
@@ -1090,35 +1254,67 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	withdraw_fx = maxf(0,withdraw_fx-dt)
 	flash = maxf(0,flash-dt)
 	worker.position = Vector3(yard.position.x,.03,yard.position.y)
+	if yard.indoors:
+		worker.position = Cabin.ORIGIN+Vector3(yard.room_position.x,.062,yard.room_position.y)
+	elif cabin and cabin.visible:
+		cabin.hide()
+		sun.show()
+		env.background_color = Color("#526967")
+		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+	boot_shadow.position = worker.position + Vector3(0,.086,0)
 	swing_left = maxf(0,swing_left-dt)
 	if movement.length_squared() > .001 and swing_left<=0.0:
 		worker.rotation.y = lerp_angle(worker.rotation.y,atan2(movement.x,movement.y),minf(1,dt*19))
 	var shifted := last_position.distance_squared_to(yard.position) > .000009
+	if yard.indoors:
+		shifted = last_room_at.distance_squared_to(yard.room_position)>.00001
+		last_room_at = yard.room_position
+	var camera_jump := last_position.distance_squared_to(yard.position)>36.0
 	last_position = yard.position
+	flux.visible = yard.magnet_time>0 and not yard.reduced
+	if flux.visible:
+		flux.position = worker.position+Vector3.UP*.11
+		for i in 2:
+			var radius := .38+(yard.pickup_radius()-.38)*fmod(yard.magnet_time*1.72+i*.5,1.0)
+			flux.get_child(i).scale = Vector3(radius,1.,radius)
+	visor_light.visible = yard.phase=="night" or yard.magnet_time>0
+	for eye in eyes:
+		eye.scale.y = .12 if not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105 else 1.0
+	gesture = maxf(0,gesture-dt)
 	if mover:
 		var travel_pose := ("carry" if shifted else "carry_idle") if yard.kg()!=0 else ("walk" if shifted else "idle")
 		var action := "ward_off" if swing_left>0.0 and not yard.reduced else travel_pose
+		if swing_left<=0.0 and gesture>0.0 and not shifted and not yard.reduced:
+			action = gesture_name
+		elif shifted:
+			gesture = 0.0
+		mover.speed_scale = clampf(yard.speed()*.39,1.,1.65) if shifted else 1.
 		if action != anim and mover.has_animation(action):
 			anim = action
-			mover.play(action,.09)
+			mover.play(action,.14)
 	var cargo_hash := hash(yard.bag)
 	if last_cargo != cargo_hash:
 		last_cargo = cargo_hash
 		_sync_cargo(yard)
+	if yard.indoors:
+		_room_view(yard)
+		return
 	var wide := size.x>size.y
-	cam.size = 13.4 if wide else 17.4
-	var forward := 2.8 if wide else 3.68
-	var focus := Vector3(yard.position.x*.88-.66,0,yard.position.y-forward)
-	# Look over the crane beam on the barge without changing joystick yaw.
+	# Stable yaw keeps touch steering aligned. Follow actual travel, not stick pressure.
+	var lead := Vector2.ZERO if yard.reduced or not shifted else movement.limit_length()*1.08
+	var jump := snap_camera_next or cam.position.length_squared()<.1 or camera_jump
+	look_ahead = Vector2.ZERO if jump or yard.reduced else look_ahead.lerp(lead,1.-exp(-dt*4.6))
 	var deck_pitch := smoothstep(41.65,42.85,-yard.position.y) if yard.barge_state>0 and Shore.barge_lane(yard.position.x) else 0.0
-	var offset := Vector3(3.7,lerpf(11.25,19.5,deck_pitch),12.7)
-	cam.position = cam.position.lerp(focus+offset,1.0-exp(-dt*12.0)) if not snap_camera_next and cam.position.length()>.1 else focus+offset
+	var focus := Vector3(yard.position.x+look_ahead.x-.45,0,yard.position.y+look_ahead.y-lerpf(2.45,.36,deck_pitch))
+	var offset := Vector3(2.1,lerpf(12.4,16.0,deck_pitch),11.85)
+	cam.fov = (39.0 if wide else 46.0)+look_ahead.length()*2.2
+	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
 	for i in range(gate_zones.size()):
 		gate_zones[i].visible = yard.zone <= i
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
-	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(96)
+	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(310)
 	for i in range(site_visuals.size()):
 		var at: Vector2 = yard.sites[i]["at"]
 		var in_range := yard.position.distance_squared_to(at) < 320
@@ -1132,12 +1328,13 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 			if not region.has_point(cam.unproject_position(Vector3(at.x,.25,at.y))):
 				continue
 			holder = _make_site(i,yard)
-		var shown := mini(4,yard.stock[i])
+		yard.field.sync(i,yard.stock[i])
+		var shown := yard.field.masks[i]
 		holder.visible = shown>0
 		if sprite_counts[i] != shown:
 			sprite_counts[i] = shown
-			for k in range(4):
-				holder.get_child(k).visible = shown>k
+			for k in holder.get_child_count():
+				holder.get_child(k).visible = bool(shown & (1<<k))
 	for key: String in stations:
 		var badge: Sprite3D = stations[key]
 		var at := Shore.DISPATCH if key=="dispatch" else Vector2(badge.position.x,badge.position.z-.42)
@@ -1155,11 +1352,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 			badge.modulate = Color("#d0b686") if yard.mass_pending > 0 else Color("#bcf1d0")
 		if key == "press":
 			badge.texture = preload("res://assets/ui/feed.svg")
-		badge.modulate.a = 1.0 if yard.position.distance_to(at) < 2.4 else .68
+		badge.modulate.a = 1.0 if yard.position.distance_to(at) < 2.4 else .94
 		if key=="bed":
 			var ready := yard.can_close() and yard.intro_step==Yard.Intro.DONE
 			var tint := Color("#f8dda0") if ready else Color.WHITE
-			tint.a = badge.modulate.a if ready else .36
+			tint.a = badge.modulate.a if ready else .82
 			badge.modulate = tint
 	rest_light.material_override = _mat("#efc079",true) if yard.can_close() else _mat("#77684e")
 	for i in range(crates.size()):
@@ -1187,10 +1384,10 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var blocked := yard.prybar_blocked_site() if selection<0 else -1
 	prybar_hint.visible = blocked>=0
 	if blocked>=0:
-		var pile: Vector2 = yard.sites[blocked].at
+		var pile: Vector2 = yard.piece_at(blocked)
 		prybar_hint.position = Vector3(pile.x,1.10,pile.y)
 	if selection >= 0:
-		var at: Vector2 = yard.sites[selection]["at"]
+		var at: Vector2 = yard.piece_at(selection)
 		aim.position = Vector3(at.x,.09,at.y)
 		var progress := yard.work_elapsed/yard.work_duration(selection) if selection==yard.focus_site and not yard.reduced else 1.0
 		aim.scale = Vector3.ONE*lerpf(.88,1.12,clampf(progress,0.0,1.0))
@@ -1252,10 +1449,12 @@ func _update_safe(yard: Yard,dt: float) -> void:
 
 func _night(yard: Yard,dt: float) -> void:
 	var active: bool = yard.phase == "night"
-	sun.light_energy = lerpf(sun.light_energy,.29 if active else .84,minf(1,dt*5.0))
-	sun.light_color = sun.light_color.lerp(Color("#759bd0") if active else Color("#ffe6c3"),minf(1,dt*5.0))
-	env.ambient_light_energy = lerpf(env.ambient_light_energy,.37 if active else .40,minf(1,dt*5.0))
+	sun.light_energy = lerpf(sun.light_energy,.33 if active else .94,minf(1,dt*5.0))
+	sun.light_color = sun.light_color.lerp(Color("#85afff") if active else Color("#ffe2b4"),minf(1,dt*5.0))
+	env.ambient_light_color = env.ambient_light_color.lerp(Color("#728dda") if active else Color("#a4caff"),minf(1,dt*5.0))
+	env.ambient_light_energy = lerpf(env.ambient_light_energy,.38 if active else .49,minf(1,dt*5.0))
 	lamp.visible = active and yard.lights
+	porch.visible = active
 	thief.visible = yard.raid_in_view()
 	strike_ring.visible = thief.visible and yard.can_strike()
 	enemy_health.visible = thief.visible
@@ -1397,7 +1596,8 @@ func _take_scrap(yard: Yard) -> void:
 		var pickup := _part(last_known_piece)
 		pickup.name = "PickupFlight"
 		economy_fx.add_child(pickup)
-		var launch := source+Vector3(.11*(i-1),.05*i,-.05*i)
+		var point: Vector2 = yard.pickup_points[i] if i<yard.pickup_points.size() else yard.pickup_origin
+		var launch := Vector3(point.x,.18,point.y)
 		pickup.global_position = launch
 		pickup.scale = Vector3.ONE*.49
 		var tween := create_tween().bind_node(pickup)
@@ -1407,7 +1607,7 @@ func _take_scrap(yard: Yard) -> void:
 			pickup.global_position = launch.lerp(dock, smoothstep(0.0,1.0,t))+Vector3.UP*(sin(t*PI)*(.30+.09*i))
 			pickup.rotation = Vector3(t*.76,t*(2.5+.32*i),-t*(.55+.24*i))
 			pickup.scale = Vector3.ONE*lerpf(.49,.29,t)
-		,0.0,1.0,.17+.021*i)
+		,0.0,1.0,.29+.021*i)
 		tween.tween_callback(func():
 			withdraw_fx = .15
 			pickup.queue_free())
@@ -1470,11 +1670,15 @@ func _sell_batch(port: int,yard: Yard) -> void:
 
 func event(yard: Yard) -> void:
 	match yard.state_event:
-		"picked": _take_scrap(yard)
+		"picked":
+			_take_scrap(yard)
+			_gesture("pickup",yard)
 		"raid_recovered":
 			if not yard.reduced:
 				_chips(dawn_salvage.position,4)
-		"fed": _send_batch(yard.event_part,yard)
+		"fed":
+			_send_batch(yard.event_part,yard)
+			_gesture("drop",yard)
 		"sold": _sell_batch(yard.event_part,yard)
 		"raid_hit":
 			raid_hit_left = .20

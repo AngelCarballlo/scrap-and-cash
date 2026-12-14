@@ -24,7 +24,7 @@ func _initialize() -> void:
 	var world = game.world
 	var near: Node3D = world.site_visuals[1]
 	var far_index: int = y.sites.size()-1
-	check(near!=null and shown(near)==4,"Existing nearby stock has four visible instances")
+	check(near!=null and shown(near)==y.stock[1],"Each remaining item has one visible mesh")
 	check(world.site_visuals[far_index]==null,"A distant site does not load its render mesh at startup")
 	y.stock[1] = 2
 	await process_frame
@@ -37,7 +37,7 @@ func _initialize() -> void:
 	y.stock[1] = 5
 	await process_frame
 	await process_frame
-	check(near.visible and shown(near)==4,"Dawn restocking reveals up to four pieces")
+	check(near.visible and shown(near)==5,"Dawn restocking reveals every new piece")
 	y.zone = 3
 	y.position = y.sites[far_index]["at"]
 	for i in range(50):

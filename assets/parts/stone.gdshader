@@ -12,11 +12,22 @@ float noise(vec2 p) {
 void vertex() { world_p=(MODEL_MATRIX*vec4(VERTEX,1)).xyz; }
 void fragment() {
 	vec2 p=world_p.xz;
-	float grain=noise(p*24.0);
-	float veins=noise(p*vec2(2.4,.74)+noise(p*6.0)*.62);
-	float damp=smoothstep(.57,.84,noise(p*.91))*wetness;
-	float aggregate=.82+.17*veins+.13*grain+.11*noise(p*1.1);
-	ALBEDO=base.rgb*aggregate*(1.0-damp*.33);
-	ROUGHNESS=mix(.96,.43,damp);
-	SPECULAR=.30;
+	// Cast slabs with a narrow lit lip, chipped joints and a darker rail bed.
+	vec2 grid = vec2(p.x-1.6,p.y-.32)/3.2;
+	vec2 edge = fract(grid);
+	vec2 gap = min(edge,1.-edge)*3.2;
+	float dist = min(gap.x,gap.y);
+	float chip = noise(p*9.);
+	float joint = 1.-smoothstep(.006,.032,dist-.018*chip);
+	float lip = 1.-smoothstep(.003,.014,abs(min(edge.x,edge.y)-.016));
+	float paint = floor(noise(p*vec2(1.5,3.8)+chip*.35)*4.)*.013;
+	float slab = .91+.09*hash(floor(grid))+paint;
+	vec3 stone = base.rgb*(slab-.21*joint+.075*lip);
+	float track = 1.-smoothstep(.87,1.06,abs(p.x-.05)+chip*.09);
+	track *= smoothstep(-42.,-41.,p.y)*(1.-smoothstep(12.,12.45,p.y));
+	stone *= 1.-track*(.38-.12*chip);
+	float rain = wetness*smoothstep(.69,.89,noise(p*vec2(.65,1.5))+.06*chip);
+	ALBEDO = mix(stone,stone*vec3(.67,.89,1.06),rain);
+	ROUGHNESS = .92-.6*rain;
+	SPECULAR = .22;
 }

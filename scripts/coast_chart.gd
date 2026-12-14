@@ -19,7 +19,7 @@ func pile_points() -> Array[Vector2]:
 	for i in range(yard.sites.size()):
 		var site: Dictionary = yard.sites[i]
 		if site.part==focus_part and yard.stock[i]>0 and site.zone<=yard.zone and yard.PARTS[focus_part][3]<=yard.tool:
-			found.append(site.at)
+			found.append(yard.piece_at(i))
 	return found
 
 func closest_pile() -> Vector2:
