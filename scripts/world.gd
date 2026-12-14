@@ -51,6 +51,8 @@ var ready_light: Node3D
 var alarm_light: Node3D
 var hazard_marks: Array[MeshInstance3D] = []
 var gate_zones: Array[Node3D] = []
+var power_panel: MeshInstance3D
+var belt_piece: MeshInstance3D
 var recovery_models := {}
 var loader_root := Node3D.new()
 var loader_front := Node3D.new()
@@ -600,6 +602,11 @@ func _update_arms_port(yard: Yard) -> void:
 		loot_nodes[i].position = Vector3(item.x,0,item.z)
 
 func _build_recovery(yard: Yard) -> void:
+	var panel := Yard.Conveyor.PANEL
+	power_panel = _box(stage,Vector3(panel.x,.45,panel.y),Vector3(.66,.9,.64),"#614e3a")
+	_register_meshes("conveyor",power_panel)
+	_box(stage,Vector3(panel.x+1.6,.12,panel.y),Vector3(3.2,.23,.5),"#454a51")
+	belt_piece = _box(stage,Vector3(panel.x,.36,panel.y),Vector3(.25,.25,.25),"#c59549")
 	_box(stage,Vector3(-11,-.18,-54),Vector3(2.2,.36,2.2),"#d3ae7f")
 	_box(stage,Vector3(-10,-.51,-49.5),Vector3(8,.04,3),"#4c9ca3")
 	for machine in [yard.boat,yard.digger]:
@@ -624,6 +631,10 @@ func _build_recovery(yard: Yard) -> void:
 		recovery_models[machine.id()] = [model,pivot,hook,nodes]
 
 func _sync_recovery(yard: Yard) -> void:
+	power_panel.material_override = _mat("#72eaba" if yard.conveyor.enabled else "#614e3a")
+	power_panel.set_meta("state",yard.conveyor.state())
+	belt_piece.visible = yard.conveyor.source>=0
+	belt_piece.position.x = power_panel.position.x+3.*yard.conveyor.remaining*yard.belt/Yard.Conveyor.TRAVEL
 	for machine in [yard.boat,yard.digger]:
 		var parts: Array = recovery_models[machine.id()]
 		var model: Node3D = parts[0]

@@ -340,6 +340,8 @@ var day := 1
 var phase := "day"
 var night_clock := 0.0
 var car_repaired := false
+const Conveyor = preload("res://scripts/conveyor.gd")
+var conveyor := Conveyor.new()
 const Recovery = preload("res://scripts/recovery_machine.gd")
 var boat := Recovery.new(true)
 var digger := Recovery.new(false)
@@ -856,7 +858,7 @@ func tick(dt: float) -> void:
 		collect_night_loot()
 	if phase == "day" and cash_claim > 0:
 		settle_cash_claim()
-	if phase == "day" and energy > 0 and kg() == 0 and mass_pending == 0 and best_site() < 0:
+	if phase == "day" and not driving and not indoors and energy > 0 and kg() == 0 and mass_pending == 0 and best_site() < 0:
 		stock[0] = 3
 	if phase == "day" and workers > 0:
 		_worker_tick(minf(dt,.25))
@@ -865,6 +867,7 @@ func tick(dt: float) -> void:
 	_tick_press(dt)
 	if phase=="day":
 		shovel.tick(self,dt)
+	conveyor.tick(self,dt)
 	if phase == "night":
 		night_clock = minf(Raids.LIMIT,night_clock+dt)
 		if watch.advance(self,night_clock):
@@ -1624,6 +1627,7 @@ func snapshot() -> Dictionary:
 		"ridge":ridge_open,"hazard_cycle":hazard_cycle,"exposure":last_exposure,
 		"construction":construction,"visit_time":visit_time,
 		"arms_port_day":arms_port_day,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
+		"conveyor":conveyor.pack(),
 		"V03":boat.pack(),"V04":digger.pack(),
 		"loader":shovel.pack(),
 		"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied and active_machine()==null,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
@@ -1785,6 +1789,9 @@ func restore(data: Dictionary) -> bool:
 			return false
 	if data.get("service_jig",false) and not data.get("workshop_order_done",false):
 		return false
+	var line := Conveyor.new()
+	if data.has("conveyor") and not line.unpack(self,data.conveyor,data):
+		return false
 	var loaded := Loader.new(PARTS.size())
 	if data.has("loader") and not loaded.unpack(data.loader,self,data):
 		return false
@@ -1897,6 +1904,7 @@ func restore(data: Dictionary) -> bool:
 	car_position = position if driving else Vector2(saved_car_x,saved_car_z)
 	car_heading = float(saved_car_heading)
 	shovel = loaded
+	conveyor = line
 	boat = saved_boat
 	digger = saved_digger
 	driving = driving or shovel.occupied or active_machine()!=null

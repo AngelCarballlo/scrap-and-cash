@@ -667,7 +667,7 @@ func _hud() -> void:
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
 	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
-	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0 or state.near_car() or state.near_loader() or state.driving or state.boat.can_board(state) or state.digger.can_board(state))
+	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0 or state.near_car() or state.near_loader() or (state.zone>=2 and state.near(Yard.Conveyor.PANEL)) or state.driving or state.boat.can_board(state) or state.digger.can_board(state))
 	if shift_notice_time>0:
 		status_label.text = shift_notice
 	elif state.mass_pending>0:
@@ -687,6 +687,8 @@ func _hud() -> void:
 		status_label.text = "Toca para subir" if machine.repaired else "Reparar %s · $%d" % [machine.id(),Yard.CAR_REPAIR_COST]
 	elif state.shovel.occupied:
 		status_label.text = "Pala · %d/%d kg · %s" % [state._mass(state.shovel.cargo),state.shovel.capacity(),"Toca la prensa" if state.shovel.can_dump(state) else "Toca para bajar"]
+	elif state.zone>=2 and state.near(Yard.Conveyor.PANEL):
+		status_label.text = "Compra una cinta en Planta" if state.belt==0 else ("Detener cinta" if state.conveyor.enabled else "Activar cinta")
 	elif state.near_loader():
 		status_label.text = "Subir a la pala" if state.shovel.repaired else "Reparar pala · $%d" % Yard.CAR_REPAIR_COST
 	elif state.driving:
@@ -728,14 +730,14 @@ func _hud_gate() -> void:
 	var left := clampf(edge.x-177,18,maxf(18,size.x-372))
 	var top_y := clampf(edge.y-98,top.position.y+215*top.scale.y,maxf(top.position.y+215*top.scale.y,size.y-110))
 	gate_card.position = Vector2(left,top_y)
-	gate_name.text = Yard.WORKS[state.zone]
+	gate_name.text = "Subestación" if state.zone==1 and state.construction>0. else Yard.WORKS[state.zone]
 	if state.construction>0.:
 		gate_cost.text = "%d%%" % int(100.*(1.-state.construction/Yard.BUILD_SECONDS))
 		gate_hint.text = "Toca para terminar la obra"
 		return
 	gate_cost.text = "$"+_num(state.price("zone"))
 	var requirement := state.requirement("zone")
-	gate_hint.text = "Toca para construir" if requirement.is_empty() else requirement
+	gate_hint.text = ("Reparar compuerta y subestación" if state.zone==1 else "Toca para construir") if requirement.is_empty() else requirement
 
 func _unlock_gate() -> void:
 	if state.advance_work(Yard.BUILD_SECONDS) or state.begin_work():
@@ -858,6 +860,8 @@ func _available_objects() -> Array[String]:
 				result.append("press")
 			result.append("loader")
 		return result
+	if state.zone>=2 and state.near(Yard.Conveyor.PANEL):
+		result.append("conveyor")
 	if state.near_loader():
 		result.append("loader")
 	if state.driving:
@@ -1042,6 +1046,9 @@ func _start_action(target := "") -> void:
 		_flush_event()
 		return
 	match target:
+		"conveyor":
+			state.conveyor.toggle(state)
+			_flush_event()
 		"press","relay":
 			if state.shovel.occupied:
 				state.shovel.start_dump(state)
