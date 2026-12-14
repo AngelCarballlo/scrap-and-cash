@@ -105,6 +105,7 @@ var crate_glow: Array[MeshInstance3D] = []
 var crate_open: Array[float] = []
 var crate_contents: Array[Node3D] = []
 var west_cache_approach: Node3D
+var art := preload("res://scripts/scrappyard.gd").new()
 var mats: Dictionary = {}
 var box_shapes: Dictionary = {}
 var cylinder_shapes: Dictionary = {}
@@ -221,6 +222,7 @@ func setup(yard: Yard) -> void:
 	if socket==worker:
 		cargo.position = Vector3(0,1.08,.46)
 	night_view.build(self)
+	art.arsenal(self,night_view.night_only)
 	aim = Node3D.new()
 	stage.add_child(aim)
 	var ring := MeshInstance3D.new()
@@ -279,6 +281,7 @@ func _build(yard: Yard) -> void:
 		mark.name = h[0]
 		hazard_marks.append(mark)
 	_box(stage,Vector3(8,.022,-2.5),Vector3(6,.03,5),"#70543b")
+	art.districts(self)
 	_landmarks()
 	var crane_begin := stage.get_child_count()
 	_build_crane()
@@ -354,7 +357,8 @@ func _build(yard: Yard) -> void:
 		crate.set_meta("family",Shore.CACHE_FAMILY[i])
 		crates.append(crate)
 		crate_open.append(1. if yard.has_cache(i) else 0.)
-		var tint: String = Shore.CACHE_COLORS[i]
+		var family: String = Shore.CACHE_FAMILY[i]
+		var tint: String = {"basic":"#967966","industrial":"#277bbc","tech":"#9237d2","rare":"#ff9b23"}[family]
 		_box(crate,Vector3(0,.22,0),Vector3(1.08,.44,.77),"#263844")
 		_box(crate,Vector3(0,.07,0),Vector3(1.13,.14,.82),"#52636a")
 		for side in [-1,1]:
@@ -364,7 +368,18 @@ func _build(yard: Yard) -> void:
 			_box(crate,Vector3(side*.44,.19,.41),Vector3(.075,.075,.05),"#c4b8a0")
 		_box(crate,Vector3(0,.27,.40),Vector3(.25,.22,.07),"#172b37")
 		lids.append(_box(crate,Vector3(0,.47,0),Vector3(1.13,.15,.82),tint))
-		var pulse := _box(crate,Vector3(0,.27,.45),Vector3(.13,.075,.055),tint)
+		var lid := lids.back() as MeshInstance3D
+		for side in [-1,1]:
+			_box(lid,Vector3(side*.421,.062,0),Vector3(.105,.113,.84),art.IRON)
+		match family:
+			"industrial":
+				_box(lid,Vector3(0,.093,0),Vector3(.52,.095,.13),art.STEEL)
+			"tech":
+				_box(crate,Vector3(0,.29,.45),Vector3(.26,.26,.06),tint).rotation.z = PI/4
+			"rare":
+				_cyl(crate,Vector3(0,.28,.45),.175,.07,tint,8).rotation.x=PI/2
+				_box(lid,Vector3(0,.08,0),Vector3(.65,.135,.68),tint)
+		var pulse := _box(crate,Vector3(0,.27,.505),Vector3(.13,.075,.055),tint)
 		pulse.material_override = _mat(tint,true)
 		crate_glow.append(pulse)
 		var contents := Node3D.new()
@@ -419,7 +434,7 @@ func _terrain() -> void:
 		var pave := _box(stage,Vector3(0,-.12,(south+north)*.5),Vector3(29.1,.24,south-north),IRON)
 		var concrete := ShaderMaterial.new()
 		concrete.shader = STONE
-		concrete.set_shader_parameter("base",[Color("#838b90"),Color("#967f71"),Color("#70939d"),Color("#777f95"),Color("#628388")][i])
+		concrete.set_shader_parameter("base",[Color("#ac9071"),Color("#736543"),Color("#546e83"),Color("#777f95"),Color("#628388")][i])
 		concrete.set_shader_parameter("wetness",[.42,.34,.62,.56,.64][i])
 		pave.material_override = concrete
 		pave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -560,30 +575,16 @@ func _build_arms_port() -> void:
 	_box(arms_merchant,Vector3(0,1.13,4.65),Vector3(1.8,.15,1.18),"#d0a264")
 	for side in [-1,1]:
 		_box(arms_merchant,Vector3(side*.84,.51,3.36),Vector3(.53,.48,.61),"#aa7951")
-	var robot := Node3D.new()
-	arms_merchant.add_child(robot)
-	robot.position = Vector3(.65,.03,-.83)
-	robot.rotation.y = PI
-	robot.scale = Vector3.ONE*1.14
-	_box(robot,Vector3(0,.85,0),Vector3(.68,1.04,.43),"#605047")
-	_box(robot,Vector3(0,1.53,0),Vector3(.51,.43,.42),"#9a805d")
-	_box(robot,Vector3(0,1.53,-.23),Vector3(.39,.21,.08),"#223344")
-	for side in [-1,1]:
-		_box(robot,Vector3(side*.10,1.54,-.281),Vector3(.07,.08,.04),"#ff9b55").material_override = _mat("#ff9b55",true)
-		_box(robot,Vector3(side*.40,.78,0),Vector3(.17,.61,.20),"#73695c")
-		_box(robot,Vector3(side*.17,.25,0),Vector3(.23,.48,.26),"#303b47")
-	_box(robot,Vector3(0,.74,.24),Vector3(.75,.55,.09),"#79644d")
-	for side in [-1,1]:
-		_box(robot,Vector3(side*.27,.72,-.245),Vector3(.10,.70,.06),"#c1a477").rotation.z = side*.12
-		_box(robot,Vector3(side*.18,.55,-.28),Vector3(.19,.20,.09),"#473e38")
-	_box(robot,Vector3(0,1.77,0),Vector3(.68,.09,.58),"#b48c5e")
-	_box(robot,Vector3(0,1.87,0),Vector3(.39,.18,.40),"#806a54")
+	art.merchant(self,arms_merchant)
 	arms_merchant.hide()
 	_register_meshes("arms_port",arms_dock)
 
 func _update_arms_port(yard: Yard) -> void:
 	arms_broken.visible = yard.arms_port_day==0
 	arms_merchant.visible = yard.merchant_state()!="absent"
+	art.animate(yard,ticker)
+	if arms_merchant.visible:
+		art.react(yard,ticker)
 	arms_merchant.set_meta("visor",yard.visor)
 	var distance := yard.night_clock if yard.phase=="night" else maxf(0.,2.-yard.visit_time)
 	arms_merchant.position.z = 0. if yard.reduced else distance*2.5
@@ -596,6 +597,9 @@ func _update_arms_port(yard: Yard) -> void:
 		_box(node,Vector3(0,.24,0),Vector3(.65,.48,.52),"#36576b")
 		_box(node,Vector3(0,.49,0),Vector3(.70,.10,.55),"#d9b76e")
 		_box(node,Vector3(0,.31,.28),Vector3(.23,.13,.05),"#85e2d1").material_override = _mat("#85e2d1",true)
+		var token := art.pivot(node,"M01",Vector3(0,.62,0))
+		art.coin(self,token)
+		token.rotation.x = .55
 		loot_nodes.append(node)
 	for i in loot_nodes.size():
 		var item: Dictionary = yard.night_loot[i]
@@ -622,6 +626,7 @@ func _build_recovery(yard: Yard) -> void:
 		_box(pivot,Vector3(0,1.3,.77),Vector3(.18,.22,1.65),"#eeae54")
 		var hook := _box(pivot,Vector3(0,.92,1.52),Vector3(.3,.52,.33),"#515458")
 		hook.name = "Grab"
+		art.fleet(self,model,pivot,hook,machine.marine)
 		_register_meshes(machine.id(),model)
 		var nodes: Array[Node3D] = []
 		for i in machine.sources().size():
@@ -665,6 +670,15 @@ func _build_loader() -> void:
 		_box(loader_front,Vector3(side*.42,.61,.72),Vector3(.15,.23,1.42),"#d39338")
 	_box(bucket,Vector3.ZERO,Vector3(1.72,.12,.76),"#6a747b")
 	_box(bucket,Vector3(0,.24,-.36),Vector3(1.72,.5,.1),"#6a747b")
+	_box(loader_root,Vector3(0,1.79,-.38),Vector3(1.08,.12,1.03),art.GOLD)
+	for side in [-1,1]:
+		art.light(self,loader_root,Vector3(side*.37,1.91,.02),Vector3(.15,.14,.12),art.AMBER)
+		_box(bucket,Vector3(side*.83,.24,0),Vector3(.08,.47,.77),art.GOLD)
+		_box(loader_front,Vector3(side*.43,.77,.64),Vector3(.094,.094,.91),art.TRIM)
+		for z in [-.67,.66]:
+			_cyl(loader_front if z>0 else loader_root,Vector3(side*.824,.39,z),.217,.04,art.GOLD,10).rotation.z=PI/2
+	for i in 7:
+		_box(bucket,Vector3((i-3)*.255,0,.42),Vector3(.135,.095,.19),art.TRIM)
 	bucket_fill = _box(bucket,Vector3(0,.27,0),Vector3(1.52,.46,.58),"#aa6944")
 	_register_meshes("loader",loader_root)
 
@@ -686,15 +700,15 @@ func _sync_loader(yard: Yard) -> void:
 	bucket.set_meta("state",machine.bucket(yard))
 
 func _van(at: Vector3,_usable := true) -> void:
-	# V01 blockout. Keep the historical interaction ID for saved routes.
+	# V01. Keep the historical interaction ID for saved routes.
 	drive_van = Node3D.new()
 	drive_van.name = "V01"
 	stage.add_child(drive_van)
 	drive_van.position = at
 	van_chassis = Node3D.new()
 	drive_van.add_child(van_chassis)
-	van_body = _box(van_chassis,Vector3(0,.61,0),Vector3(.41,.44,1.12),"#649b90")
-	_box(van_chassis,Vector3(0,.87,-.2),Vector3(.38,.13,.69),"#293946")
+	van_body = _box(van_chassis,Vector3(0,.71,.18),Vector3(.45,.41,.62),"#e96629")
+	_box(van_chassis,Vector3(0,.87,-.2),Vector3(.38,.13,.59),art.LEATHER)
 	for z in [-.63,.63]:
 		var fork := Node3D.new()
 		drive_van.add_child(fork)
@@ -710,15 +724,26 @@ func _van(at: Vector3,_usable := true) -> void:
 			_box(fork,Vector3(0,.8,0),Vector3(.82,.07,.07),"#293946")
 			for side in [-1,1]:
 				_box(fork,Vector3(side*.14,.4,0),Vector3(.05,.81,.05),"#adb3b6")
-	van_lights = _box(van_steering[0],Vector3(0,.63,.1),Vector3(.28,.18,.13),"#fff0b0")
+		for side in [-1,1]:
+			_cyl(wheel,Vector3(side*.122,0,0),.085,.045,art.GOLD,8).rotation.z=PI/2
+			_box(wheel,Vector3(side*.116,0,0),Vector3(.012,.29,.035),art.IRON)
+	for side in [-1,1]:
+		_cyl(van_chassis,Vector3(side*.21,.48,0),.15,.095,art.STEEL,10).rotation.z=PI/2
+		_cyl(van_chassis,Vector3(side*.22,.46,-.36),.065,.73,art.TRIM).rotation.x=1.73
+		_box(van_chassis,Vector3(side*.16,.52,-.30),Vector3(.073,.095,.77),art.IRON).rotation.x=-.52
+	_cyl(van_steering[0],Vector3(0,.63,.1),.18,.19,art.IRON).rotation.x=PI/2
+	van_lights = _cyl(van_steering[0],Vector3(0,.63,.2),.146,.035,"#ffdf84")
+	van_lights.rotation.x=PI/2
+	van_lights.material_override=_mat("#ffdf84",true)
 	van_broken = _box(van_chassis,Vector3(0,.88,.25),Vector3(.25,.12,.17),"#b35432")
 	van_driver = Node3D.new()
 	van_driver.name = "Rider"
 	van_chassis.add_child(van_driver)
-	_box(van_driver,Vector3(0,1.18,-.07),Vector3(.42,.52,.33),"#ec782e")
-	_box(van_driver,Vector3(0,1.6,.01),Vector3(.49,.37,.44),"#ec782e")
+	_box(van_driver,Vector3(0,1.18,-.07),Vector3(.42,.52,.33),art.STEEL)
+	_box(van_driver,Vector3(0,1.6,.01),Vector3(.49,.37,.44),art.GOLD)
 	_box(van_driver,Vector3(0,1.6,.24),Vector3(.38,.17,.04),"#17334a")
 	for side in [-1,1]:
+		art.light(self,van_driver,Vector3(side*.083,1.6,.27),Vector3(.076,.076,.02))
 		_box(van_driver,Vector3(side*.25,.74,0),Vector3(.15,.55,.21),"#293946")
 		_box(van_driver,Vector3(side*.25,1.21,.31),Vector3(.13,.13,.65),"#293946")
 	_register_meshes("car",drive_van)
@@ -745,7 +770,7 @@ func _update_van(yard: Yard,dt: float) -> void:
 	van_broken.visible = not yard.car_repaired
 	van_lights.visible = yard.car_repaired
 	van_driver.visible = yard.driving and yard.active_machine()==null and not yard.shovel.occupied
-	van_body.material_override = _mat("#649b90" if yard.car_repaired else "#8a7563")
+	van_body.material_override = _mat("#ed612b" if yard.car_repaired else "#8a7563")
 
 func _container(at: Vector3,length: float,col: String) -> void:
 	_solid(at,Vector3(1.38,0,length))
@@ -1327,10 +1352,10 @@ func _salvager() -> void:
 				continue
 			match base.resource_name:
 				"uniform","bib": node.set_surface_override_material(i,_mat("#235679"))
-				"gloves","boots","leather": node.set_surface_override_material(i,_mat("#ef6332"))
+				"gloves","boots","leather": node.set_surface_override_material(i,_mat("#ffb737"))
 				"seams","boot_sole": node.set_surface_override_material(i,_mat("#14253b"))
 	# Salvage helmet, inset glass, twin lamps and an asymmetric radio mast.
-	var shell := "#ff7823"
+	var shell := art.GOLD
 	var dark := "#132039"
 	_box(head,Vector3(0,.17,0),Vector3(.66,.53,.55),shell)
 	_box(head,Vector3(0,.146,.204),Vector3(.62,.425,.26),dark)
@@ -1345,7 +1370,7 @@ func _salvager() -> void:
 	helmet_charge.material_override = _mat("#8cf58a",true)
 
 	for side: float in [-1,1]:
-		var eye := _box(head,Vector3(side*.115,.157,.359),Vector3(.062,.144,.024),dark)
+		var eye := _box(head,Vector3(side*.115,.157,.359),Vector3(.115,.115,.024),dark)
 		eye.material_override = _mat("#82ffef",true)
 		eyes.append(eye)
 		_cyl(head,Vector3(side*.34,.13,-.028),.145,.096,dark).rotation.z = PI*.5
@@ -1789,9 +1814,7 @@ func _sell_batch(port: int,yard: Yard) -> void:
 		coin.name = "PayoutToken"
 		economy_fx.add_child(coin)
 		coin.global_position = origin
-		_cyl(coin,Vector3.ZERO,.121,.046,"#cfa64f",12).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_cyl(coin,Vector3(0,.023,0),.089,.012,"#fbd687",12).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_cyl(coin,Vector3(0,.032,0),.042,.009,"#e2af55",8).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		art.coin(self,coin)
 		var outward := Vector3(.19*(i-2),0,.14+.085*(i%3))
 		var goal := vault_body.global_position+Vector3(.13,.62,.48) if port == Yard.Port.MAIN else origin+outward+Vector3(0,.42,0)
 		var tween := create_tween().bind_node(coin)
@@ -1854,14 +1877,7 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 		if model:
 			dog = model.instantiate() as Node3D
 			stage.add_child(dog)
-			var head := dog.find_child("DogHead",true,false) as Node3D
-			if head:
-				for part in head.get_children():
-					if part is MeshInstance3D:
-						part.scale *= 1.29
-				var scarf := _box(head,Vector3(.0,-.071,.0),Vector3(.25,.07,.17),"#ec4d32")
-				scarf.rotation.x = -.21
-				_cyl(head,Vector3(0,-.085,.102),.039,.028,"#ffcf55").rotation.x = PI*.5
+			art.tuerca(self,dog)
 			dog.position = worker.position + Vector3(.8,0,.65)
 			dog_motion = dog.find_child("AnimationPlayer",true,false) as AnimationPlayer
 			if dog_motion:
@@ -1917,26 +1933,19 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 func _scrap_helper(second: bool) -> Node3D:
 	var bot := Node3D.new()
 	bot.name = "ScrapCollector"
-	var paint := "#718b78" if second else "#9b8258"
-	_box(bot,Vector3(0,.27,0),Vector3(.66,.38,.76),"#303e43")
-	for side: int in [-1,1]:
-		var wheel := _cyl(bot,Vector3(side*.35,.21,0),.24,.15,"#26303b",10)
-		wheel.rotation.z = PI/2
-		_cyl(bot,Vector3(side*.43,.21,0),.12,.025,"#a69371",8).rotation.z = PI/2
-	_box(bot,Vector3(0,.62,0),Vector3(.58,.42,.55),paint)
-	_box(bot,Vector3(0,.84,-.04),Vector3(.43,.11,.44),"#4c5654")
-	_box(bot,Vector3(0,.76,.275),Vector3(.35,.15,.035),"#172e38")
-	_box(bot,Vector3(-.06,.76,.298),Vector3(.09,.065,.028),"#b9ec91").material_override = _mat("#b9ec91",true)
-	_box(bot,Vector3(.20,.99,-.10),Vector3(.04,.31,.04),"#485451")
-	_cyl(bot,Vector3(.20,1.15,-.10),.07,.08,"#e8b360",6)
-	for side: int in [-1,1]:
-		_box(bot,Vector3(side*.34,.55,.18),Vector3(.09,.16,.34),"#475452")
-		_box(bot,Vector3(side*.34,.47,.39),Vector3(.14,.07,.17),"#aa8455")
-	_box(bot,Vector3(0,.59,-.34),Vector3(.52,.12,.43),"#624d3b")
-	var socket := Node3D.new()
-	socket.name = "carry_socket"
-	socket.position = Vector3(0,.71,-.34)
-	bot.add_child(socket)
+	_box(bot,Vector3(0,.28,0),Vector3(.61,.35,.60),art.STEEL)
+	_box(bot,Vector3(0,.32,.30),Vector3(.53,.21,.062),art.GLASS)
+	var socket := art.pivot(bot,"carry_socket",Vector3(0,.48,0))
+	_box(socket,Vector3.ZERO,Vector3(.72,.07,.67),art.IRON)
+	for side in [-1,1]:
+		art.light(self,bot,Vector3(side*.11,.32,.34),Vector3(.095,.094,.023))
+		_box(socket,Vector3(side*.33,.076,0),Vector3(.07,.17,.69),art.GOLD)
+		_box(socket,Vector3(0,.076,side*.31),Vector3(.65,.17,.07),art.GOLD)
+		var wheel := _cyl(bot,Vector3(side*.33,.19,0),.19,.16,art.IRON,10)
+		wheel.rotation.z=PI/2
+		_cyl(wheel,Vector3(0,-side*.09,0),.10,.04,art.TRIM if second else art.GOLD,8)
+		_box(wheel,Vector3(0,-side*.12,0),Vector3(.14,.02,.025),art.IRON)
+		wheel.add_to_group("collector_wheels")
 	return bot
 
 func _update_staff(yard: Yard,dt: float) -> void:
@@ -1988,6 +1997,11 @@ func _update_staff(yard: Yard,dt: float) -> void:
 			var heading: Vector2 = -pose[1] if carrying else pose[1]
 			loader.rotation.y = lerp_angle(loader.rotation.y,atan2(heading.x,heading.y),minf(1,dt*14))
 			clip = "idle" if waiting else ("carry" if carrying else "walk")
+		if not yard.reduced:
+			for part in loader.get_children():
+				if part.is_in_group("collector_wheels"):
+					part.rotate_object_local(Vector3.UP,loader.position.distance_to(pos)/.19)
+		load_rack.get_parent().rotation.x = 0. if yard.reduced or not carrying else smoothstep(.91,1.,progress)
 		loader.position = pos
 		loader.visible = i<yard.workers and yard.phase=="day"
 		var motor := loader.find_child("AnimationPlayer",true,false) as AnimationPlayer

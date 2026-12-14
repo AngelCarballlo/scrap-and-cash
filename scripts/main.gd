@@ -166,6 +166,7 @@ func _build_hud() -> void:
 	# Only cash remains in the normal screen-space HUD.
 	cash_label = _label(top,"",Rect2(16,1,192,42),25,Color("#fff0cf"))
 	cash_label.name = "CashCounter"
+	_icon(cash_label,preload("res://assets/ui/cash.svg"),Rect2(-4,7,27,27))
 	cash_label.add_theme_color_override("font_outline_color",Color("#14201b"))
 	cash_label.add_theme_constant_override("outline_size",3)
 	cash_label.add_theme_color_override("font_shadow_color",Color("#111b18ad"))
@@ -293,6 +294,7 @@ func _process(dt: float) -> void:
 					refresh.call()
 	mute_debounce = maxf(0,mute_debounce-dt)
 	if overlay_name=="":
+		world.art.equip(state,selected_arm,dt)
 		world.update_yard(state,dt,-1 if state.indoors else state.nearest_site(),current_dir)
 		world.destination.visible = not route.path.is_empty()
 		if world.destination.visible:
@@ -428,6 +430,7 @@ func _fire_at(a: Vector2,b: Vector2) -> bool:
 	var start := _combat_world(a)
 	var end := _combat_world(b)
 	if state.watch.fire(selected_arm,start,end,true):
+		world.art.recoil = .18
 		_weapon_feedback(selected_arm)
 		_save()
 		return true

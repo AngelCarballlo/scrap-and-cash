@@ -119,6 +119,11 @@ func exercise() -> void:
 	game.state.position = game.state.ARMS_PORT
 	game.state.cash = 3000
 	await capture("23-contrabandista")
+	for expression in ["neutral","unsure","angry","happy"]:
+		game.state.react(expression)
+		game.state.expression_left = 10.
+		await capture("C01-"+expression)
+	game.state.react("neutral")
 	game.arms_port_menu()
 	await capture("24-arsenal-tienda")
 	game._close()
@@ -217,6 +222,27 @@ func exercise() -> void:
 	game.state.position = game.state.digger.at+Vector2.RIGHT
 	assert(game.state.digger.use(game.state) and game.state.digger.use(game.state))
 	await capture("38-excavadora")
+	game.state.digger.use(game.state)
+	game.state.position = Vector2(-7,-11)
+	await capture("Z03-central")
+	game.state.position = Vector2(-11,-28)
+	await capture("Z04-pecio")
+	game.state.position = Vector2(0,4)
+	game.state.zone = 0
+	game.state.ridge_open = false
+	game.state.reduced = false
+	game.set_process(false)
+	for step in 4:
+		game.state.construction = 3.-step
+		game.state.zone = 1 if step==3 else 0
+		game.world.snap_camera_next = true
+		game.world.update_yard(game.state,.016,-1,Vector2.ZERO)
+		await capture("puente-%d"%step)
+	root.size = Vector2i(600,960)
+	game.set_process(true)
+	game.state.position = game.state.HOME
+	game.state.dog = true
+	await capture("Z01-600x960")
 	game.queue_free()
 	await settle(2)
 	quit()
