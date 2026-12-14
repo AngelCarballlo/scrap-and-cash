@@ -817,6 +817,8 @@ func _close() -> void:
 func _shop_balance_copy() -> String:
 	if state.batch_port==Yard.Port.RELAY and state.mass_pending>0:
 		return "Caja $%s · Cobro pendiente $%s" % [_num(state.cash),_num(state.money_pending)]
+	if state.cash_claim>0:
+		return "Caja $%s · Por ingresar $%s" % [_num(state.cash),_num(state.cash_claim)]
 	return "Caja disponible: $"+_num(state.cash)
 
 func shop(starter_boots_paid := false) -> void:
@@ -1000,12 +1002,15 @@ func _project_row(sheet: Control,i: int,id: String) -> void:
 
 func _install(id: String) -> void:
 	if state.install_project(id):
+		state.settle_cash_claim(false)
 		_save()
 	shop()
 
 func _buy(id: String) -> void:
 	var starter := id=="boots" and state.intro_step<Yard.Intro.DONE
 	if state.buy(id):
+		# The purchase frees room for money already earned, not for unprocessed loads.
+		state.settle_cash_claim(false)
 		_save()
 		if starter:
 			receipt_text = "Pedido en almacén"

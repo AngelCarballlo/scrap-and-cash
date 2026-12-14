@@ -234,12 +234,13 @@ func _credit(value: int) -> int:
 	cash_claim += value-credited
 	return credited
 
-func _settle_claim() -> void:
+func settle_cash_claim(announce := true) -> void:
 	var moved := mini(cash_claim,maxi(0,vault_capacity()-cash))
 	if moved > 0:
 		cash += moved
 		cash_claim -= moved
-		_emit("cash_arrived",moved)
+		if announce:
+			_emit("cash_arrived",moved)
 
 
 func raid_current() -> Dictionary:
@@ -627,7 +628,7 @@ func tick(dt: float) -> void:
 	elapsed += dt
 	hit_cooldown = maxf(0,hit_cooldown-dt)
 	if phase == "day" and cash_claim > 0:
-		_settle_claim()
+		settle_cash_claim()
 	if phase == "day" and energy > 0 and kg() == 0 and mass_pending == 0 and best_site() < 0:
 		stock[0] = 3
 	if phase == "day" and workers > 0:
