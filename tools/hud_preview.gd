@@ -46,6 +46,46 @@ func exercise() -> void:
 	game.state.watch.begin(game.state)
 	game._end_story()
 	await capture("04-noche")
+	game.state.phase = "day"
+	game.state.day = 3
+	game.state.zone = 1
+	game.state.cash = 3000
+	game.state.energy = 100
+	game.state.position = game.state.SHOP
+	game.shop_tab = "plant"
+	game.shop()
+	await capture("07-baterias")
+	game._close()
+	game.state.watch.panels[1] = 0
+	game.shop_tab = "security"
+	game.shop()
+	await capture("08-vallas-tienda")
+	game._close()
+	game.state.workers = 1
+	game.state.worker_clock = 2.
+	game.state.position = Vector2(-4.2,5.0)
+	await capture("09-robot-recolector")
+	game.state.position = game.state.Raids.PORTS[1]+Vector2(1.2,0)
+	game.state.watch.panels[1]=3
+	await capture("10-valla-malla")
+	game.state.watch.upgrade_fence()
+	await capture("11-valla-acero")
+	game.state.watch.upgrade_fence()
+	await capture("12-valla-blindada")
+	game.state.day = 1
+	game.state.watch.fence_tier = 0
+	game.state.watch.panels.assign([3,3,3,3,3,3,3])
+	game.state.watch.told = false
+	game.state.phase = "night"
+	game.state.watch.begin(game.state)
+	game.tale_time=6.25
+	await capture("13-cinematica-rotura")
+	game._end_story()
+	game.state.day=4
+	game.state.watch.begin(game.state)
+	game.state.watch.advance(game.state,10.0)
+	game.state.night_clock=10.0
+	await capture("14-enemigos")
 	game.queue_free()
 	await settle(2)
 	quit()

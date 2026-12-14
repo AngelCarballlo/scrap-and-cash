@@ -14,7 +14,7 @@ const LIMIT := 42.
 const FENCE_HP := [3,6,10]
 const FENCE_NAMES := ["Malla","Acero","Blindada"]
 var fence_tier := 0
-var panels: Array[int] = [3,0,3,3,0,3,3]
+var panels: Array[int] = [3,3,3,3,3,3,3]
 
 func fence_hp() -> int:
 	return FENCE_HP[fence_tier]
@@ -99,6 +99,10 @@ func _path(a: Vector2,b: Vector2) -> PackedVector2Array:
 	return grid.get_point_path(start,end,true)
 
 func begin(y) -> void:
+	# The opening story creates these breaches; they are also applied when skipped.
+	if y.day==1 and not told:
+		panels[1] = 0
+		panels[4] = 0
 	initial = panels.duplicate()
 	planned = true
 	replay_cursor = 0

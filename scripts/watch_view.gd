@@ -4,6 +4,8 @@ const WIRE = preload("res://assets/parts/wire.gdshader")
 var w
 var panels := []
 var fence_variants := []
+var displayed_fence_tier := -1
+var story_debris := Node3D.new()
 var towers := []
 var agents := []
 var effects := {}
@@ -48,8 +50,10 @@ func _reinforced(parent: Node3D,length: float,tier: int) -> Node3D:
 	for j in count:
 		var x := (j+.5)*width-length*.5
 		if tier==1:
-			w._box(section,Vector3(x,.79,0),Vector3(width-.06,1.48,.10),"#607b84")
-			w._box(section,Vector3(x,.82,.063),Vector3(width-.13,.12,.06),"#b4a07a")
+			for bar in 5:
+				w._box(section,Vector3(x+(bar-2)*width*.18,.81,0),Vector3(.09,1.52,.13),"#607b84")
+			for rail: float in [.15,.78,1.50]:
+				w._box(section,Vector3(x,rail,.063),Vector3(width-.025,.12,.10),"#b4a07a")
 		else:
 			w._box(section,Vector3(x,.86,0),Vector3(width-.035,1.65,.18),"#354f61")
 			w._box(section,Vector3(x,1.53,.115),Vector3(width-.07,.14,.08),"#d5a257")
@@ -134,6 +138,11 @@ func build(world) -> void:
 	_glow(night_only,Vector3(-4.2,2.4,8.35),"#ffbf57",4.6,3.)
 	_glow(night_only,Vector3(3.2,2.1,8.0),"#ff9b48",3.9,1.7)
 	actor = _agent(false)
+	night_only.add_child(story_debris)
+	for i in 12:
+		var scrap := w._box(story_debris,Vector3.ZERO,Vector3(.07,.08,.28+.075*(i%4)),"#b0a387" if i%3==0 else "#5c797d")
+		scrap.rotation.z = .8*i
+	story_debris.hide()
 	night_only.hide()
 
 func _post(pad: Node3D,kind: int) -> void:
@@ -236,14 +245,16 @@ func _cast(shot: Dictionary) -> Node3D:
 func update(y,dt: float) -> void:
 	var active: bool = y.phase=="night"
 	var watch = y.watch
-	for variants: Array in fence_variants:
-		# The destructible mesh is the parent of its reinforced overlay.
-		if variants[1].get_parent()==variants[0]:
-			for child in variants[0].get_children():
-				child.visible = watch.fence_tier==0 if child not in [variants[1],variants[2]] else child==variants[watch.fence_tier]
-		else:
-			for tier in 3:
-				variants[tier].visible = tier==watch.fence_tier
+	if displayed_fence_tier!=watch.fence_tier:
+		displayed_fence_tier = watch.fence_tier
+		for variants: Array in fence_variants:
+			# The destructible mesh is the parent of its reinforced overlay.
+			if variants[1].get_parent()==variants[0]:
+				for child in variants[0].get_children():
+					child.visible = watch.fence_tier==0 if child not in [variants[1],variants[2]] else child==variants[watch.fence_tier]
+			else:
+				for tier in 3:
+					variants[tier].visible = tier==watch.fence_tier
 	night_only.visible = active
 	rear_gate.visible = y.barge_state==0
 	for key in effects.keys():
@@ -254,7 +265,7 @@ func update(y,dt: float) -> void:
 		var hp: int = watch.panels[i]
 		# The intro stages the same two scripted starting breaches before play begins.
 		if active and y.day==1 and story>=0 and i in [1,4]:
-			hp = watch.fence_hp() if story<(6.2 if i==1 else 10.1) else 0
+			hp = watch.fence_hp() if story<6.2 else 0
 		var max_hp: int = watch.fence_hp()
 		var section: Array = panels[i]
 		section[0].visible = hp>0
@@ -311,17 +322,29 @@ func update(y,dt: float) -> void:
 			var key: float = shot.end+shot.post*.0001
 			if not effects.has(key):
 				effects[key] = _cast(shot)
+	story_debris.visible = story>=6.2 and story<7.8
+	if story_debris.visible:
+		var elapsed := story-6.2
+		var origin := _at(Raid.PORTS[1],.72)
+		for i in story_debris.get_child_count():
+			var shard := story_debris.get_child(i) as Node3D
+			var direction := Vector3(cos(i*2.39),0,sin(i*2.39))
+			shard.position = origin+direction*elapsed*(.8+.12*i)
+			shard.position.y = maxf(.08,.72+elapsed*(2.+.12*i)-2.9*elapsed*elapsed)
+			shard.rotation.x = elapsed*(4.+i*.2)
 	actor[0].visible = (story>=4 and story<8) or story>=12
 	actor[2].visible = story>=12
 	if story>=12:
 		actor[0].position = _at(Raid.PORTS[1]+Vector2(.6+(story-12.)*.66,0),.06)
 		actor[0].rotation.y = PI*.5
+		actor[0].rotation.x = 0.
 		actor[2].position = actor[0].position+Vector3.UP*.1
 		actor[2].scale = Vector3.ONE*(1.2 if y.reduced else 1.21+.19*sin(clock*6))
 		if actor[1].current_animation!="walk":
 			actor[1].play("walk")
 	elif actor[0].visible:
-		actor[0].position = _at(Raid.PORTS[1]+Vector2(-2.4+minf(2.,(story-4.)*.57),0),.06)
+		actor[0].position = _at(Raid.PORTS[1]+Vector2(-2.4+minf(2.0,(story-4.)*1.12),0),.06)
+		actor[0].rotation.x = .27*sin((story-5.8)*18.) if story>=5.8 and story<6.4 and not y.reduced else 0.
 		actor[0].rotation.y = PI*.5
 		if actor[1].current_animation!="walk":
 			actor[1].play("walk")

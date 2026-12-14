@@ -1131,24 +1131,8 @@ func at_dispatch() -> bool:
 func can_move_warehouse_piece(_part: int, _into_storage: bool) -> bool:
 	return false
 
-func _legacy_can_move_warehouse_piece(part: int, into_storage: bool) -> bool:
-	if part<0 or part>=bag.size() or not (_can_use_warehouse() or (into_storage and at_dispatch())):
-		return false
-	var source: Array[int] = bag if into_storage else warehouse
-	var space := storage_capacity()-stored() if into_storage else capacity()-kg()
-	return source[part]>0 and space>=int(PARTS[part][1])
-
-func move_warehouse_piece(part: int, into_storage: bool) -> bool:
-	if not can_move_warehouse_piece(part,into_storage):
-		return false
-	if into_storage:
-		bag[part] -= 1
-		warehouse[part] += 1
-	else:
-		warehouse[part] -= 1
-		bag[part] += 1
-	_emit("stored" if into_storage else "withdrawn",1,part)
-	return true
+func move_warehouse_piece(_part: int, _into_storage: bool) -> bool:
+	return false
 
 func _stash_plan() -> Dictionary:
 	var plan := {}

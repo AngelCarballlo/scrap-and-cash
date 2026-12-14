@@ -1687,20 +1687,6 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 		vera.visible = offer
 		vera_bubble.visible = yard.energy>0 and not yard.near(Yard.VISITOR)
 
-func _give_crew_uniform(node: Node, second := false) -> void:
-	if node is MeshInstance3D:
-		for i in range(node.mesh.get_surface_count()):
-			var mat := node.mesh.surface_get_material(i) as BaseMaterial3D
-			if not mat:
-				continue
-			match mat.resource_name:
-				"hat": node.set_surface_override_material(i,_mat("#5db8a4" if second else "#cf9745"))
-				"hat_brim","hat_dark": node.set_surface_override_material(i,_mat("#377568" if second else "#8b663c"))
-				"uniform": node.set_surface_override_material(i,_mat("#546987"))
-				"light_teal": node.set_surface_override_material(i,_mat("#7e8f9a"))
-	for child in node.get_children():
-		_give_crew_uniform(child,second)
-
 func _scrap_helper(second: bool) -> Node3D:
 	var bot := Node3D.new()
 	bot.name = "ScrapCollector"

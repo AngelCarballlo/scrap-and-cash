@@ -72,8 +72,6 @@ var good_save := true
 var overlay: Control
 var overlay_name := ""
 var shop_tab := "tool"
-var warehouse_deposit := true
-var warehouse_page := 0
 var audio := AudioStreamPlayer.new()
 var intro_card: Panel
 var intro_icon: TextureRect
@@ -449,7 +447,7 @@ func _hud() -> void:
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
 	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
-	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.at_service() and state.integrity<65) or (state.near(Yard.VAULT) and state.cash_claim>0))
+	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.at_service() and state.integrity<65) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0)
 	if shift_notice_time>0:
 		status_label.text = shift_notice
 	elif state.mass_pending>0:
@@ -458,6 +456,8 @@ func _hud() -> void:
 		status_label.text = "Venta: sal y vuelve"
 	elif state.at_service() and state.integrity<65:
 		status_label.text = "La prensa necesita mantenimiento"
+	elif state.nearby_panel()>=0:
+		status_label.text = "Reparar valla · $%d" % state.fence_repair_cost(state.nearby_panel())
 	elif barge_full:
 		status_label.text = "Haz hueco · 15 kg"
 	elif not quote.is_empty() and state.cash_claim==0:
@@ -791,10 +791,7 @@ func _start_action(target := "") -> void:
 		"drink": vending_menu()
 		"safe": vault_menu()
 		"shop": shop()
-		"jobs","dispatch":
-			warehouse_deposit = state.kg()>0 or state.at_dispatch()
-			warehouse_page = 0
-			jobs()
+		"dispatch": jobs()
 		"mend": _mend(state.nearby_panel())
 
 func _event() -> void:
@@ -825,8 +822,11 @@ func _event() -> void:
 			receipt_text = "+%d energía" % state.event_value
 			receipt_time = 1.5
 			_play("upgrade")
+		"worker_sale":
+			receipt_text = "Recolector · +$%s" % _num(state.event_value)
+			receipt_time = 1.5
 		"worker_freight":
-			shift_notice = "%s · Almacén" % Yard.PARTS[state.event_value][0]
+			shift_notice = "%s · Vendido" % Yard.PARTS[state.event_value][0]
 			shift_notice_time = 3.2
 			if recipe_part==state.event_value and state.bag[recipe_part]+state.warehouse[recipe_part]>=recipe_need:
 				recipe_part = -1
@@ -1096,7 +1096,7 @@ func _watch_shop(sheet: Control) -> void:
 		_watch_shop_cash(func():
 			order.disabled = state.day<2 or installed!=0 or state.cash<price
 			_skin_button(order,not order.disabled))
-	_label(sheet,"Malla del perímetro",Rect2(30,552,211,28),18)
+	_label(sheet,"Valla · "+Raids.FENCE_NAMES[w.fence_tier],Rect2(30,552,211,28),18)
 	_label(sheet,"%d brechas" % w.gaps(),Rect2(241,552,116,28),14,ALARM if w.gaps() else YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in Raids.PORTS.size():
 		var hp := w.panels[i]
@@ -1351,19 +1351,6 @@ func jobs() -> void:
 	else:
 		_label(sheet,"Encargos completados.",Rect2(30,250,330,35),18)
 
-func _warehouse_mode(deposit: bool) -> void:
-	warehouse_deposit = deposit
-	jobs()
-
-func _warehouse_turn(direction: int) -> void:
-	warehouse_page += direction
-	jobs()
-
-func _warehouse_move(part: int) -> void:
-	if state.move_warehouse_piece(part,warehouse_deposit):
-		_save()
-		jobs()
-
 func _deliver_workshop_order() -> void:
 	if state.deliver_workshop_order():
 		_close()
@@ -1378,16 +1365,6 @@ func _stash() -> void:
 	state.stash_all()
 	_save()
 	jobs()
-func _withdraw() -> void:
-	state.withdraw()
-	_save()
-	jobs()
-
-func _withdraw_surplus() -> void:
-	if state.withdraw_surplus()>0:
-		_save()
-	jobs()
-
 func moor_menu() -> void:
 	var sheet := _sheet("moor","Amarre","1 ancla del saco")
 	_icon(sheet,GLYPHS["crane"],Rect2(34,220,53,53))

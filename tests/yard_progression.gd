@@ -7,6 +7,7 @@ func check(ok: bool,why: String) -> void:
 		printerr(why)
 func _initialize() -> void:
 	var y := Yard.new()
+	check(y.watch.gaps()==0,"First day fence is intact")
 	y.zone=1
 	y.day=2
 	y.cash=3500
@@ -14,6 +15,8 @@ func _initialize() -> void:
 	check(y.buy("battery") and y.max_energy()==140 and y.energy==140,"Battery adds real capacity")
 	y.energy=25
 	check(y.buy("battery") and y.max_energy()==200 and y.energy==85,"Battery adds only new capacity")
+	y.watch.panels[1]=0
+	y.watch.panels[4]=0
 	var cost := y.fence_repair_cost(1)
 	var cash := y.cash
 	check(y.mend(1) and y.cash==cash-cost and y.watch.panels[1]==3,"Repair consumes only money")
@@ -34,4 +37,14 @@ func _initialize() -> void:
 	for enemy in y.watch.enemies:
 		kinds[enemy.kind]=true
 	check(kinds.has("dasher") and kinds.has("sapper") and kinds.has("shield") and kinds.has("brute"),"Four distinct enemy abilities")
+	var first := Yard.new()
+	first.watch.begin(first)
+	check(first.watch.gaps()==2,"Opening breaches happen when night begins")
+	var helper := Yard.new()
+	helper.zone=1
+	helper.workers=1
+	helper.day=2
+	helper.worker_clock=13.95
+	helper.tick(.1)
+	check(helper.cash>0 and helper.stored()==0,"Collector sells without any warehouse")
 	quit(int(failures>0))
