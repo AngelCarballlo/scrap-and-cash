@@ -675,7 +675,7 @@ func _hud() -> void:
 	elif crane_hold:
 		status_label.text = "Venta: sal y vuelve"
 	elif state.shovel.occupied:
-		status_label.text = "Pala · %d/%d kg · %s" % [state._mass(state.shovel.cargo),state.shovel.CAPACITY,"Toca la prensa" if state.shovel.can_dump(state) else "Toca para bajar"]
+		status_label.text = "Pala · %d/%d kg · %s" % [state._mass(state.shovel.cargo),state.shovel.capacity(),"Toca la prensa" if state.shovel.can_dump(state) else "Toca para bajar"]
 	elif state.near_loader():
 		status_label.text = "Subir a la pala" if state.shovel.repaired else "Reparar pala · $%d" % Yard.CAR_REPAIR_COST
 	elif state.driving:
@@ -713,7 +713,7 @@ func _hud_gate() -> void:
 	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
 	if not gate_card.visible:
 		return
-	var edge: Vector2 = world.cam.unproject_position(Vector3(0,.5,state.gate_z()))
+	var edge: Vector2 = world.cam.unproject_position(Vector3(Shore.PASS.x if state.zone==3 else 0.,.5,state.gate_z()))
 	var left := clampf(edge.x-177,18,maxf(18,size.x-372))
 	var top_y := clampf(edge.y-98,top.position.y+215*top.scale.y,maxf(top.position.y+215*top.scale.y,size.y-110))
 	gate_card.position = Vector2(left,top_y)
@@ -1175,7 +1175,7 @@ func _event() -> void:
 		"crane": _play("upgrade")
 		"upgrade": _play("upgrade")
 		"gate":
-			receipt_text = Yard.AREAS[state.zone]+" abierto"
+			receipt_text = "Paso de montaña abierto" if state.ridge_open else Yard.AREAS[state.zone]+" abierto"
 			receipt_time = 1.8
 			_play("gate")
 
@@ -1334,6 +1334,9 @@ func shop(starter_boots_paid := false) -> void:
 			if state.workers==2:
 				_crew_order_row(sheet,true)
 		"projects":
+			if state.has_cache(8) and not state.shovel.upgraded:
+				var available := state.requirement("bucket").is_empty()
+				_button(sheet,"Cucharón 60 kg · $%d" % state.price("bucket"),Rect2(29,690,332,42),_buy.bind("bucket"),available,15).disabled = not available
 			for i in range(Project.IDS.size()):
 				_project_row(sheet,i,Project.IDS[i])
 		_:

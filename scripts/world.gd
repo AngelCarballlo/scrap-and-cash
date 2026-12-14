@@ -49,6 +49,7 @@ var piston: Node3D
 var drum: Node3D
 var ready_light: Node3D
 var alarm_light: Node3D
+var hazard_marks: Array[MeshInstance3D] = []
 var gate_zones: Array[Node3D] = []
 var loader_root := Node3D.new()
 var loader_front := Node3D.new()
@@ -269,6 +270,12 @@ func _build(yard: Yard) -> void:
 	collision_yard = yard
 	current_interaction_yard = yard
 	_terrain()
+	_box(stage,Vector3(9,-.31,-49.95),Vector3(10,.62,14.1),"#92654a")
+	for h in Shore.HAZARDS:
+		var mark := _cyl(stage,Vector3(h[1].x,.06,h[1].y),h[2],.06,"#eab152",18)
+		mark.name = h[0]
+		hazard_marks.append(mark)
+	_box(stage,Vector3(8,.022,-2.5),Vector3(6,.03,5),"#70543b")
 	_landmarks()
 	var crane_begin := stage.get_child_count()
 	_build_crane()
@@ -332,6 +339,9 @@ func _build(yard: Yard) -> void:
 	site_visuals.resize(yard.sites.size())
 	sprite_counts.resize(yard.sites.size())
 	sprite_counts.fill(-1)
+	var rock := _box(stage,Vector3(9,.59,-41.85),Vector3(10,1.3,.5),"#97674a")
+	gate_zones.append(rock)
+	register_interaction_mesh("gate_3",rock)
 	for i in Shore.CACHES.size():
 		var entry: Array = Shore.CACHES[i]
 		var at: Vector2 = entry[0]
@@ -613,7 +623,7 @@ func _sync_loader(yard: Yard) -> void:
 	loader_root.position = Vector3(machine.at.x,0,machine.at.y)
 	loader_root.rotation.y = machine.heading
 	loader_front.rotation.y = machine.joint
-	var fill := yard._mass(machine.cargo)/float(machine.CAPACITY)
+	var fill := yard._mass(machine.cargo)/float(machine.capacity())
 	bucket_fill.visible = fill>0.
 	bucket_fill.scale.y = maxf(.01,fill)
 	bucket_fill.position.y = .06+.23*fill
@@ -1438,9 +1448,13 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	cam.look_at(cam.position-offset,Vector3.UP)
 	if sleeping:
 		_overhead(yard)
+	for i in hazard_marks.size():
+		var status := yard.hazard_state(i)
+		hazard_marks[i].visible = status!="off"
+		hazard_marks[i].material_override = _mat("#f55030" if status=="active" else ("#ffce42" if status=="warning" else "#686258"),status!="recovery")
 	for i in range(gate_zones.size()):
-		gate_zones[i].visible = yard.zone <= i
-		gate_zones[i].position.y = yard.construction/Yard.BUILD_SECONDS-1. if yard.zone==i and yard.construction>0. and not yard.reduced else 0.
+		gate_zones[i].visible = yard.zone <= i and not yard.ridge_open
+		gate_zones[i].position.y = (.59 if i==3 else 0.)+(yard.construction/Yard.BUILD_SECONDS-1. if yard.zone==i and yard.construction>0. and not yard.reduced else 0.)
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
 	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(310)
 	for i in range(site_visuals.size()):
@@ -1768,10 +1782,10 @@ func event(yard: Yard) -> void:
 			_send_batch(yard.event_part,yard)
 			_gesture("drop",yard)
 		"sold": _sell_batch(yard.event_part,yard)
-	if yard.state_event == "cache_opened" and not yard.reduced:
+	if yard.state_event == "cache_opened" and yard.event_value>0 and not yard.reduced:
 		var origin := crates[yard.event_part].position+Vector3.UP*.65
 		_chips(origin,8,true)
-	if yard.state_event in ["salvage","cache_opened"] and not yard.reduced:
+	if yard.state_event in ["salvage","cache_opened"] and yard.event_value>0 and not yard.reduced:
 		for i in range(3):
 			var chip := _box(fx,worker.position+Vector3(.13*(i-1),.43,0),Vector3(.16,.10,.10),"#e5af62")
 			var up := create_tween().set_parallel(true)

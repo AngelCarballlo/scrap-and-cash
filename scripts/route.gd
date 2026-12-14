@@ -52,6 +52,8 @@ func plan(y: Yard, destination: Vector2) -> void:
 	var start := y.room_position if y.indoors else y.position
 	var north := y.gate_z()+.35
 	var top := ceili((Yard.COAST.BARGE_END if y.barge_state>0 else north)/STEP)
+	if y.ridge_open:
+		top = ceili(Yard.COAST.RIDGE.position.y/STEP)
 	grid.region = Rect2i(-13,-11,27,25) if y.indoors else Rect2i(-71,top,143,62-top)
 	grid.update()
 	if y.indoors:
@@ -60,10 +62,11 @@ func plan(y: Yard, destination: Vector2) -> void:
 		if destination.y>2.65 and absf(destination.x)<.85:
 			destination = Vector2(0,2.8)
 	else:
-		if y.barge_state>0:
+		if y.barge_state>0 or y.ridge_open:
 			for row in range(top,ceili(north/STEP)):
 				for x in range(-71,72):
-					if not Yard.COAST.barge_lane(x*STEP):
+					var deck := y.barge_state>0 and row*STEP>=Yard.COAST.BARGE_END and Yard.COAST.barge_lane(x*STEP)
+					if not deck and not (y.ridge_open and Yard.COAST.RIDGE.has_point(Vector2(x,row)*STEP)):
 						grid.set_point_solid(Vector2i(x,row))
 		for i in y.solids.size():
 			var key := y.solid_unlocks[i]

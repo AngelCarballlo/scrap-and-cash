@@ -1,7 +1,10 @@
 extends RefCounted
 
 const HOME := Vector2(6.6,-1.7)
-const CAPACITY := 48
+var upgraded := false
+
+func capacity() -> int:
+	return 60 if upgraded else 48
 const MUD := Rect2(5.,-5.,6.,5.)
 const DUMP_SECONDS := 1.2
 var repaired := false
@@ -28,7 +31,7 @@ func bucket(y) -> String:
 func move(input: Vector2,dt: float,y) -> Vector2:
 	if dump_left>0.:
 		return Vector2.ZERO
-	var weight: float = y._mass(cargo)/float(CAPACITY)
+	var weight: float = y._mass(cargo)/float(capacity())
 	var traction := .62 if MUD.has_point(at) else 1.
 	var desired := input.limit_length()
 	var angle := angle_difference(heading,atan2(input.x,input.y)) if desired.length()>.01 else 0.
@@ -47,7 +50,7 @@ func scoop(y) -> bool:
 		var site: Dictionary = y.sites[i]
 		var part: int = site.part
 		var item: Array = y.PARTS[part]
-		if y.stock[i]<=0 or site.zone>y.zone or item[3]>y.tool or item[1]+y._mass(cargo)>CAPACITY:
+		if y.stock[i]<=0 or site.zone>y.zone or item[3]>y.tool or item[1]+y._mass(cargo)>capacity():
 			continue
 		var delta: Vector2 = y.piece_at(i)-at
 		if delta.dot(front)<.35 or delta.dot(front)>1.85 or absf(delta.cross(front))>.85:
@@ -87,10 +90,15 @@ func tick(y,dt: float) -> void:
 		y._begin_feed(y.Port.MAIN,mass,value,false,false)
 
 func pack() -> Dictionary:
-	return {"repaired":repaired,"occupied":occupied,"x":at.x,"z":at.y,"heading":heading,"cargo":cargo.duplicate(),"dump":dump_left,"wait":pickup_wait}
+	return {"upgraded":upgraded,"repaired":repaired,"occupied":occupied,"x":at.x,"z":at.y,"heading":heading,"cargo":cargo.duplicate(),"dump":dump_left,"wait":pickup_wait}
 
 func unpack(data: Variant,y,save: Dictionary) -> bool:
 	if not data is Dictionary or not data.get("repaired") is bool or not data.get("occupied") is bool:
+		return false
+	if not data.get("upgraded",false) is bool:
+		return false
+	upgraded = data.get("upgraded",false)
+	if upgraded and (not data.repaired or not (int(save.get("salvage",0)) & (1<<8))):
 		return false
 	for key in ["x","z","heading","dump","wait"]:
 		if not y._finite(data.get(key)):
@@ -98,11 +106,14 @@ func unpack(data: Variant,y,save: Dictionary) -> bool:
 	if not data.get("cargo") is Array or data.cargo.size()!=cargo.size():
 		return false
 	for n in data.cargo:
-		if not y._int(n,0,CAPACITY):
+		if not y._int(n,0,capacity()):
 			return false
-	if y._mass(data.cargo)>CAPACITY or data.dump<0 or data.dump>DUMP_SECONDS or data.wait<0 or data.wait>.45:
+	if y._mass(data.cargo)>capacity() or data.dump<0 or data.dump>DUMP_SECONDS or data.wait<0 or data.wait>.45:
 		return false
-	if absf(data.x)>y.COAST.WIDTH or data.z<(-42. if save.zone==3 else 3.-9.5*maxi(1,int(save.zone))) or data.z>y.COAST.SOUTH:
+	var north := -42. if save.zone==3 else 3.-9.5*maxi(1,int(save.zone))
+	if save.get("ridge",false) and y.COAST.RIDGE.grow(.001).has_point(Vector2(data.x,data.z)):
+		north = y.COAST.RIDGE.position.y
+	if absf(data.x)>y.COAST.WIDTH or data.z<north or data.z>y.COAST.SOUTH:
 		return false
 	if data.repaired and save.zone<1 or not data.repaired and (data.occupied or y._mass(data.cargo)>0):
 		return false
