@@ -68,10 +68,12 @@ func plan(y: Yard, destination: Vector2) -> void:
 		for i in y.solids.size():
 			var key := y.solid_unlocks[i]
 			if key.is_empty() or y.get(key):
-				_wall(grid,y.solids[i])
+				_wall(grid,y.solids[i].grow(.42) if y.driving else y.solids[i])
 		for i in Yard.Wrecks.CENTERS.size():
 			if y.blocked(i):
-				_wall(grid,Yard.Wrecks.bounds(i).grow(.18))
+				_wall(grid,Yard.Wrecks.bounds(i).grow(.58 if y.driving else .18))
+		if not y.driving:
+			_wall(grid,y.car_bounds().grow(.18))
 	var source := _nearest(grid,start)
 	var goal := _nearest(grid,destination)
 	path = grid.get_point_path(source,goal,true)

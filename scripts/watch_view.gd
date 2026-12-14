@@ -3,6 +3,9 @@ const Raid = preload("res://scripts/yard_raids.gd")
 const WIRE = preload("res://assets/parts/wire.gdshader")
 var w
 var panels := []
+var fence_variants := []
+var displayed_fence_tier := -1
+var story_debris := Node3D.new()
 var towers := []
 var agents := []
 var effects := {}
@@ -39,6 +42,25 @@ func _wire(parent: Node3D,span: float) -> void:
 	for y in [.10,1.51]:
 		w._box(parent,Vector3(0,y,0),Vector3(span,.057,.058),"#54676b")
 
+func _reinforced(parent: Node3D,length: float,tier: int) -> Node3D:
+	var section := Node3D.new()
+	parent.add_child(section)
+	var count := ceili(length/1.2)
+	var width := length/count
+	for j in count:
+		var x := (j+.5)*width-length*.5
+		if tier==1:
+			for bar in 5:
+				w._box(section,Vector3(x+(bar-2)*width*.18,.81,0),Vector3(.09,1.52,.13),"#607b84")
+			for rail: float in [.15,.78,1.50]:
+				w._box(section,Vector3(x,rail,.063),Vector3(width-.025,.12,.10),"#b4a07a")
+		else:
+			w._box(section,Vector3(x,.86,0),Vector3(width-.035,1.65,.18),"#354f61")
+			w._box(section,Vector3(x,1.53,.115),Vector3(width-.07,.14,.08),"#d5a257")
+			w._box(section,Vector3(x,.75,.115),Vector3(.12,1.34,.08),"#879b9b").rotation.z = .38
+	section.hide()
+	return section
+
 func _span(a: Vector2,b: Vector2,index := -1) -> void:
 	var root := Node3D.new()
 	add_child(root)
@@ -51,11 +73,15 @@ func _span(a: Vector2,b: Vector2,index := -1) -> void:
 		w._cyl(root,Vector3(x,.84,0),.059,1.68,"#354753",8)
 		w._cyl(root,Vector3(x,1.68,0),.077,.10,"#d69250",8)
 	if index<0:
-		_wire(root,length)
+		var basic := Node3D.new()
+		root.add_child(basic)
+		_wire(basic,length)
+		fence_variants.append([basic,_reinforced(root,length,1),_reinforced(root,length,2)])
 		return
 	var section := Node3D.new()
 	root.add_child(section)
 	_wire(section,length)
+	fence_variants.append([section,_reinforced(section,length,1),_reinforced(section,length,2)])
 	var tear := Node3D.new()
 	root.add_child(tear)
 	for side in [-1,1]:
@@ -112,6 +138,11 @@ func build(world) -> void:
 	_glow(night_only,Vector3(-4.2,2.4,8.35),"#ffbf57",4.6,3.)
 	_glow(night_only,Vector3(3.2,2.1,8.0),"#ff9b48",3.9,1.7)
 	actor = _agent(false)
+	night_only.add_child(story_debris)
+	for i in 12:
+		var scrap: MeshInstance3D = w._box(story_debris,Vector3.ZERO,Vector3(.07,.08,.28+.075*(i%4)),"#b0a387" if i%3==0 else "#5c797d")
+		scrap.rotation.z = .8*i
+	story_debris.hide()
 	night_only.hide()
 
 func _post(pad: Node3D,kind: int) -> void:
@@ -152,10 +183,10 @@ func _post(pad: Node3D,kind: int) -> void:
 	aura.position = pad.position
 	_glow(aura,Vector3.UP*1.76,tint,3.25,1.65)
 
-func _agent(big: bool) -> Array:
+func _agent(big: bool,kind := "runner") -> Array:
 	var model = w.WORKER.instantiate()
 	night_only.add_child(model)
-	model.scale = Vector3.ONE*(1.38 if big else 1.12)
+	model.scale = Vector3.ONE*(1.38 if big else (1.0 if kind=="dasher" else 1.12))
 	for node in model.find_children("*","MeshInstance3D",true,false):
 		for i in node.mesh.get_surface_count():
 			var base = node.mesh.surface_get_material(i)
@@ -163,11 +194,18 @@ func _agent(big: bool) -> Array:
 				continue
 			var color := "#22223a"
 			match base.resource_name:
-				"uniform","bib": color = "#c0394e" if not big else "#9b428c"
+				"uniform","bib": color = {"runner":"#c0394e","brute":"#9b428c","dasher":"#d89637","sapper":"#5e9870","shield":"#468bc0"}.get(kind,"#c0394e")
 				"hat","hat_brim","hat_stitch","hat_dark": color = "#ff5043" if not big else "#ed72dc"
 				"skin","cheek","warm_skin": color = "#c7815d"
 				"white": color = "#fff8c4"
 			node.set_surface_override_material(i,w._mat(color))
+	if kind=="shield":
+		w._box(model,Vector3(.35,.77,.31),Vector3(.36,.58,.12),"#749cb1")
+	elif kind=="sapper":
+		w._box(model,Vector3(0,.82,-.24),Vector3(.39,.42,.22),"#c89e4e")
+	elif kind=="dasher":
+		for side in [-1,1]:
+			w._box(model,Vector3(side*.20,.15,.07),Vector3(.22,.15,.28),"#e7b453")
 	var motor = model.find_child("AnimationPlayer",true,false)
 	w._setup_anim(motor)
 	var halo := Node3D.new()
@@ -207,6 +245,16 @@ func _cast(shot: Dictionary) -> Node3D:
 func update(y,dt: float) -> void:
 	var active: bool = y.phase=="night"
 	var watch = y.watch
+	if displayed_fence_tier!=watch.fence_tier:
+		displayed_fence_tier = watch.fence_tier
+		for variants: Array in fence_variants:
+			# The destructible mesh is the parent of its reinforced overlay.
+			if variants[1].get_parent()==variants[0]:
+				for child in variants[0].get_children():
+					child.visible = watch.fence_tier==0 if child not in [variants[1],variants[2]] else child==variants[watch.fence_tier]
+			else:
+				for tier in 3:
+					variants[tier].visible = tier==watch.fence_tier
 	night_only.visible = active
 	rear_gate.visible = y.barge_state==0
 	for key in effects.keys():
@@ -215,14 +263,18 @@ func update(y,dt: float) -> void:
 			effects.erase(key)
 	for i in panels.size():
 		var hp: int = watch.panels[i]
+		# The intro stages the same two scripted starting breaches before play begins.
+		if active and y.day==1 and story>=0 and i in [1,4]:
+			hp = watch.fence_hp() if story<6.2 else 0
+		var max_hp: int = watch.fence_hp()
 		var section: Array = panels[i]
 		section[0].visible = hp>0
-		section[0].scale.y = .58+.14*hp
+		section[0].scale.y = .58+.42*float(hp)/max_hp
 		section[1].visible = hp==0
-		section[2].material_override = w._mat("#ff593a" if hp==0 else ("#f7bd4c" if hp<3 else "#6cddbc"),true)
-		section[3].visible = hp>0 and hp<3 and (active or y.position.distance_to(Raid.PORTS[i])<6.)
+		section[2].material_override = w._mat("#ff593a" if hp==0 else ("#f7bd4c" if hp<max_hp else "#6cddbc"),true)
+		section[3].visible = hp>0 and hp<max_hp and (active or y.position.distance_to(Raid.PORTS[i])<6.)
 		if section[3].visible:
-			w._paint_bar(section[3],hp/3.)
+			w._paint_bar(section[3],float(hp)/max_hp)
 	for i in towers.size():
 		if towers[i].get_meta("type",-1)!=watch.towers[i]:
 			_post(towers[i],watch.towers[i])
@@ -239,7 +291,7 @@ func update(y,dt: float) -> void:
 	for i in watch.enemies.size():
 		var e: Dictionary = watch.enemies[i]
 		if i>=agents.size():
-			agents.append(_agent(e.big))
+			agents.append(_agent(e.big,e.get("kind","runner")))
 		var a: Array = agents[i]
 		var model: Node3D = a[0]
 		var visible_now: bool = e.state not in ["done","waiting"] and story<0
@@ -261,7 +313,7 @@ func update(y,dt: float) -> void:
 		else:
 			model.rotation.x = 0.
 		a[2].position = point+Vector3.UP*.1
-		a[2].scale = Vector3.ONE*(1.4 if e.flash>0 else 1.)
+		a[2].scale = Vector3.ONE*(1.65 if e.get("dash",0.)>0 else (1.4 if e.flash>0 else 1.))
 		a[3].position = point+Vector3.UP*2.+w.cam.basis.y*.39
 		a[3].pixel_size = maxf(.017,w.cam.size/w.size.y*.61)
 		w._paint_bar(a[3],float(e.hp)/e.max,e.flash>0)
@@ -270,17 +322,29 @@ func update(y,dt: float) -> void:
 			var key: float = shot.end+shot.post*.0001
 			if not effects.has(key):
 				effects[key] = _cast(shot)
+	story_debris.visible = story>=6.2 and story<7.8
+	if story_debris.visible:
+		var elapsed := story-6.2
+		var origin := _at(Raid.PORTS[1],.72)
+		for i in story_debris.get_child_count():
+			var shard := story_debris.get_child(i) as Node3D
+			var direction := Vector3(cos(i*2.39),0,sin(i*2.39))
+			shard.position = origin+direction*elapsed*(.8+.12*i)
+			shard.position.y = maxf(.08,.72+elapsed*(2.+.12*i)-2.9*elapsed*elapsed)
+			shard.rotation.x = elapsed*(4.+i*.2)
 	actor[0].visible = (story>=4 and story<8) or story>=12
 	actor[2].visible = story>=12
 	if story>=12:
 		actor[0].position = _at(Raid.PORTS[1]+Vector2(.6+(story-12.)*.66,0),.06)
 		actor[0].rotation.y = PI*.5
+		actor[0].rotation.x = 0.
 		actor[2].position = actor[0].position+Vector3.UP*.1
 		actor[2].scale = Vector3.ONE*(1.2 if y.reduced else 1.21+.19*sin(clock*6))
 		if actor[1].current_animation!="walk":
 			actor[1].play("walk")
 	elif actor[0].visible:
-		actor[0].position = _at(Raid.PORTS[1]+Vector2(-2.4+minf(2.,(story-4.)*.57),0),.06)
+		actor[0].position = _at(Raid.PORTS[1]+Vector2(-2.4+minf(2.0,(story-4.)*1.12),0),.06)
+		actor[0].rotation.x = .27*sin((story-5.8)*18.) if story>=5.8 and story<6.4 and not y.reduced else 0.
 		actor[0].rotation.y = PI*.5
 		if actor[1].current_animation!="walk":
 			actor[1].play("walk")

@@ -19,7 +19,15 @@ jobs:
           mv /tmp/Godot_v4.8-stable_linux.x86_64 /tmp/godot
       - name: Import and test
         run: |
-          /tmp/godot --headless --editor --import
-          /tmp/godot --headless --path . --script res://tests/magnet_touch.gd
-          /tmp/godot --headless --path . --script res://tests/first_shift.gd
-          /tmp/godot --headless --path . --script res://tests/economy.gd
+          set -o pipefail
+          /tmp/godot --headless --editor --import 2>&1 | tee /tmp/import.log
+          if grep -q 'SCRIPT ERROR:' /tmp/import.log; then exit 1; fi
+          /tmp/godot --headless --path . --script res://tests/magnet_touch.gd 2>&1 | tee /tmp/magnet_touch.log
+          if grep -q "SCRIPT ERROR:" /tmp/magnet_touch.log; then exit 1; fi
+          /tmp/godot --headless --path . --script res://tests/first_shift.gd 2>&1 | tee /tmp/first_shift.log
+          if grep -q "SCRIPT ERROR:" /tmp/first_shift.log; then exit 1; fi
+          /tmp/godot --headless --path . --script res://tests/economy.gd 2>&1 | tee /tmp/economy.log
+          if grep -q "SCRIPT ERROR:" /tmp/economy.log; then exit 1; fi
+
+          /tmp/godot --headless --path . --script res://tests/yard_progression.gd 2>&1 | tee /tmp/yard_progression.log
+          if grep -q "SCRIPT ERROR:" /tmp/yard_progression.log; then exit 1; fi

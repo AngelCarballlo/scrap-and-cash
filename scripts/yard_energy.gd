@@ -19,4 +19,4 @@ static func seconds(base: float, tool: int, energy: int, efficiency: int, part: 
 	return physical_time * (1.0 + .62 * (1.0 - clampf(float(energy)/spend_,0.0,1.0)))
 
 static func spend(energy: int, part: int, efficiency: int) -> int:
-	return maxi(0,clampi(energy,0,MAX_ENERGY)-cost(part,efficiency))
+	return maxi(0,energy-cost(part,efficiency))
