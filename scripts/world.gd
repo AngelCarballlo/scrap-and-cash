@@ -180,13 +180,6 @@ func setup(yard: Yard) -> void:
 	boot_shadow = _contact(stage,Vector3.ZERO,Vector2(1.04,.74))
 	worker.scale = Vector3.ONE*1.08
 	_salvager()
-	flux = Node3D.new()
-	stage.add_child(flux)
-	for i in 2:
-		_torus(flux,Vector3.ZERO,.975,1.0,"#60ffe8")
-		var ring_mesh := flux.get_child(i) as MeshInstance3D
-		ring_mesh.material_override = _mat("#82ffeb",true)
-		ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mover = worker.find_child("AnimationPlayer",true,false) as AnimationPlayer
 	_setup_anim(mover)
 	socket = worker.find_child("carry_socket",true,false) as Node3D
@@ -213,7 +206,7 @@ func setup(yard: Yard) -> void:
 	aim.hide()
 	prybar_hint = Sprite3D.new()
 	prybar_hint.name = "PrybarPileHint"
-	prybar_hint.texture = preload("res://assets/ui/magnet.svg")
+	prybar_hint.texture = preload("res://assets/ui/prybar.svg")
 	prybar_hint.pixel_size = .024
 	prybar_hint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	stage.add_child(prybar_hint)
@@ -1012,7 +1005,7 @@ func _boulder(at: Vector3,factor: float,hex: String) -> void:
 	b.position = at
 	b.scale = Vector3(factor*1.8,factor*.8,factor)
 
-var flux: Node3D
+var equipped_magnet: Node3D
 var jets: Array[MeshInstance3D] = []
 var destination := Node3D.new()
 var wrecks: Array[Node3D] = []
@@ -1020,7 +1013,6 @@ var eyes: Array[MeshInstance3D] = []
 var look_ahead := Vector2.ZERO
 var gesture := 0.0
 var gesture_name := ""
-var visor_light: OmniLight3D
 
 func _salvager() -> void:
 	var head := worker.find_child("Head",true,false) as Node3D
@@ -1062,12 +1054,17 @@ func _salvager() -> void:
 		jet.rotation.x = PI*.5
 		jet.material_override = _mat("#6dfffc",true)
 		jets.append(jet)
-	visor_light = OmniLight3D.new()
-	visor_light.light_color = Color("#84e5ff")
-	visor_light.omni_range = 2.45
-	visor_light.light_energy = 1.6
-	worker.add_child(visor_light)
-	visor_light.position = Vector3(0,1.52,.68)
+	# A physical horseshoe magnet bolted to the outside of the backpack.
+	equipped_magnet = Node3D.new()
+	equipped_magnet.name = "EquippedMagnet"
+	torso.add_child(equipped_magnet)
+	equipped_magnet.position = Vector3(.30,.19,-.46)
+	_box(equipped_magnet,Vector3(0,.15,0),Vector3(.34,.10,.13),"#b33c2c")
+	for side: float in [-1,1]:
+		_box(equipped_magnet,Vector3(side*.12,.02,0),Vector3(.10,.24,.13),"#b33c2c")
+		_box(equipped_magnet,Vector3(side*.12,-.115,0),Vector3(.10,.095,.135),"#c3cdd1")
+	_box(equipped_magnet,Vector3(0,.10,.08),Vector3(.12,.22,.07),"#25323a")
+	equipped_magnet.hide()
 
 func _gesture(clip: String, yard: Yard) -> void:
 	if not yard.reduced and mover.has_animation(clip):
@@ -1136,15 +1133,9 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		last_room_at = yard.room_position
 	var camera_jump := last_position.distance_squared_to(yard.position)>36.0
 	last_position = yard.position
-	flux.visible = yard.magnet_time>0 and not yard.reduced
-	if flux.visible:
-		flux.position = worker.position+Vector3.UP*.11
-		for i in 2:
-			var radius := .38+(yard.pickup_radius()-.38)*fmod(yard.magnet_time*1.72+i*.5,1.0)
-			flux.get_child(i).scale = Vector3(radius,1.,radius)
+	equipped_magnet.visible = yard.magnet_level>0
 	for jet in jets:
 		jet.visible = yard.boost_left>0 and not yard.reduced
-	visor_light.visible = yard.magnet_time>0
 	for eye in eyes:
 		eye.scale.y = .12 if dreaming or (not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105) else 1.0
 	gesture = maxf(0,gesture-dt)

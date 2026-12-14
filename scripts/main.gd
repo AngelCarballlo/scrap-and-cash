@@ -31,6 +31,7 @@ const GLYPHS := {
 	"boots":preload("res://assets/ui/boots.svg"),
 
 	"magnet":preload("res://assets/ui/magnet.svg"),
+	"prybar":preload("res://assets/ui/prybar.svg"),
 	"cash":preload("res://assets/ui/cash.svg"), "bag":preload("res://assets/ui/bag.svg"),
 	"energy":preload("res://assets/ui/energy.svg"), "press":preload("res://assets/ui/press.svg"),
 	"feed":preload("res://assets/ui/feed.svg"), "repair":preload("res://assets/ui/repair.svg"), "shop":preload("res://assets/ui/shop.svg"),
@@ -545,13 +546,6 @@ func _hud() -> void:
 		status_panel.show()
 		status_label.text = Yard.Wrecks.NAMES[level] if ready else "Necesitas maza N%d" % level
 		action_panel.tooltip_text = "Despejar · Espacio" if ready else "Compra la herramienta en Equipo"
-	if context=="magnet":
-		action_icon.position = Vector2(20,10)
-		action_icon.size = Vector2(36,36)
-		deter_copy.visible = true
-		deter_copy.text = "Imán" if state.magnet_cooldown<=0 else ("Atrayendo" if state.magnet_time>0 else "%.1f s" % state.magnet_cooldown)
-		style.bg_color = Color("#67f1db") if state.magnet_time>0 else (Color("#859fb5") if state.magnet_cooldown>0 else YELLOW)
-		action_panel.tooltip_text = "Atraer piezas cercanas · Espacio"
 	var center := joystick_from-bottom.position if move_finger!=-2 else STICK-Vector2(control_spread,0)
 	stick_track.position = center-Vector2(47,47)
 	stick_thumb.position = center-Vector2(20,20)+movement*27
@@ -605,7 +599,7 @@ func _hud_guide(night: bool) -> void:
 		Yard.Intro.PICK:
 			intro_icon.texture = INTRO_PART
 			intro_title.text = "1/3  Recoge chatarra"
-			intro_line.text = "Acércate o pulsa el imán para atraer piezas."
+			intro_line.text = "Acércate a las piezas para recogerlas."
 		Yard.Intro.SELL:
 			intro_icon.texture = GLYPHS["press"]
 			if state.mass_pending > 0:
@@ -700,7 +694,7 @@ func _context() -> String:
 		return "jobs"
 	if state.nearby_wreck()>=0:
 		return "wreck"
-	return "magnet" if state.kg()<state.capacity() else ""
+	return ""
 
 func _boost() -> void:
 	if overlay_name=="" and pause_reasons==0 and state.propel():
@@ -824,7 +818,6 @@ func _start_action() -> void:
 			else:
 				receipt_text = "Tienda · Equipo"
 				receipt_time = 1.6
-		"magnet": state.pulse_magnet()
 		"crane":
 			if state.crane:
 				crane_return()
@@ -1064,11 +1057,12 @@ func shop(starter_boots_paid := false) -> void:
 			var h := mini(3,state.maul+1)
 			var b := mini(3,state.boots+1)
 			var d := mini(3,state.boost+1)
-			_shop_row(sheet,0,"tool",Yard.TOOLS[m],"Radio %.1f m  ·  %d s de recarga  ·  +%d kg" % [Yard.TOOL_REACH[m]+2.15,6-m,Yard.TOOL_LOAD[m]])
+			_shop_row(sheet,0,"tool",Yard.TOOLS[m],"Desmonta piezas y mejora el trabajo.")
 			_shop_row(sheet,1,"maul","Maza N%d" % h,["","Rompe palés y despeja vías.","Rompe palés y rejas oxidadas.","Rompe palés, rejas y bloques de motor."][h])
 			_shop_row(sheet,2,"boots","Botas N%d" % b,"Velocidad sin carga  ·  %.2f m/s" % (5.47+.68*(b-1)))
 			_shop_row(sheet,3,"boost","Propulsor N%d" % d,"Impulso de %.1f m  ·  %d s de recarga" % [(.2+.05*d)*(10+2*d),6-d])
-			_tool_progress(sheet)
+			var magnet_rank := mini(3,state.magnet_level+1)
+			_shop_row(sheet,4,"magnet",Yard.MAGNETS[magnet_rank],"Recoge chatarra desde más lejos.")
 
 var chosen_post := 0
 var chosen_panel := 1
@@ -1221,9 +1215,9 @@ func _tool_progress(sheet: Control) -> void:
 func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> void:
 	var y := 251+i*107
 	_panel(sheet,Rect2(28,y,334,100),SHEET,LINE,9)
-	var ranks := {"tool":state.tool,"maul":state.maul,"boost":state.boost,"boots":state.boots}
+	var ranks := {"tool":state.tool,"magnet":state.magnet_level,"maul":state.maul,"boost":state.boost,"boots":state.boots}
 	var level := mini(3,int(ranks.get(id,0))+1)
-	var symbol: String = {"tool":"magnet","maul":"maul","boost":"boost","pack":"bag","boots":"boots","efficiency":"energy","worker":"helmet","dog":"paw","belt":"press","vending":"drink"}.get(id,"deter")
+	var symbol: String = {"tool":"prybar","magnet":"magnet","maul":"maul","boost":"boost","pack":"bag","boots":"boots","efficiency":"energy","worker":"helmet","dog":"paw","belt":"press","vending":"drink"}.get(id,"deter")
 	var tint := Color(Yard.Wrecks.COLORS[level]) if id in ranks else Color("#81e2d4")
 	var mark := _icon(sheet,GLYPHS[symbol],Rect2(39,y+7,22,22))
 	mark.modulate = Color.WHITE if id=="boots" else tint
@@ -1667,9 +1661,9 @@ func starter_help() -> void:
 	_label(sheet,"Guardia: repara la malla antes de dormir.",Rect2(31,416,330,24),13,YELLOW)
 	var controls := [
 		["chart","Desplazamiento","Toca el suelo o arrastra desde donde quieras."],
-		["magnet","Imán · Espacio","Atrae piezas cercanas que quepan en el saco."],
+		["magnet","Imán · mejora pasiva","Aumenta el alcance de recogida al comprarlo."],
 		["maul","Maza · Espacio junto a un bloqueo","Abre atajos permanentes en las zonas nuevas."],
-		["boost","Propulsor · Mayús","Avanza de golpe. Combínalo con el imán."]
+		["boost","Propulsor · Mayús","Avanza de golpe para llegar a la chatarra."]
 	]
 	for i in controls.size():
 		var y := 444+81*i
