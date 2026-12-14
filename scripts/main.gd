@@ -453,7 +453,7 @@ func _weapon_feedback(kind: int) -> void:
 			weapon_audio.volume_db = -12.
 		weapon_audio.stream = weapon_sounds[kind]
 		weapon_audio.play()
-	if not state.reduced and OS.get_name() in ["Android","iOS"]:
+	if state.vibration and not state.reduced and OS.get_name() in ["Android","iOS"]:
 		Input.vibrate_handheld([16,8,45][kind])
 
 func _pick_arm(kind: int) -> void:
@@ -1477,14 +1477,12 @@ func _watch_shop(sheet: Control) -> void:
 
 func _crew_order_row(sheet: Control, second := false) -> void:
 	var card := _panel(sheet,Rect2(28,684 if second else 572,334,100),SHEET,LINE,9)
-	_label(card,"Robot 2 · Apoyo" if second else "Robot 1 · Recogida",Rect2(11,7,310,31),18)
-	if second:
-		_label(card,"Acelera al primer robot.",Rect2(11,45,310,32),15,MUTED)
-		return
+	_label(card,"Robot 2 · Recogida" if second else "Robot 1 · Recogida",Rect2(11,7,310,31),18)
+	var focus := state.second_focus if second else state.worker_focus
 	for i in 3:
 		var part: int = [-1,1,2][i]
-		var b := _button(card,["Variada","Cables","Tubos"][i],Rect2(11+i*105,47,101,43),_assign_crew.bind(part,false),state.worker_focus==part,14)
-		b.disabled = not state.can_assign_worker(part,false)
+		var b := _button(card,["Apoyo" if second else "Variada","Cables","Tubos"][i],Rect2(11+i*105,47,101,43),_assign_crew.bind(part,second),focus==part,14)
+		b.disabled = not state.can_assign_worker(part,second)
 
 func _assign_crew(part: int, second := false) -> void:
 	if state.set_worker_focus(part,second):
@@ -1907,7 +1905,8 @@ func guide() -> void:
 	_pause_setting(card,Rect2(199,416,162,55),"Música","Activa" if not state.music_muted else "Silencio",_toggle_music,not state.music_muted,"music")
 	_pause_setting(card,Rect2(29,480,162,55),"Movimiento","Reducido" if state.reduced else "Normal",_motion,state.reduced,"boots")
 	_pause_setting(card,Rect2(199,480,162,55),"Gráficos","Fluidez" if state.fast_render else "Alta",_graphics,true,"chart")
-	_pause_setting(card,Rect2(29,548,332,49),"Sangre","Visible" if state.show_blood else "Oculta",_toggle_blood,state.show_blood,"hit")
+	_pause_setting(card,Rect2(29,548,162,49),"Sangre","Visible" if state.show_blood else "Oculta",_toggle_blood,state.show_blood,"hit")
+	_pause_setting(card,Rect2(199,548,162,49),"Vibración","Sí" if state.vibration else "No",_toggle_vibration,state.vibration,"hit")
 	var map := _pause_button(card,"MAPA",Rect2(29,610,162,45),chart)
 	_icon(map,GLYPHS["chart"],Rect2(13,17,22,22)).modulate = Color("#ffd477")
 	var help := _pause_button(card,"GUÍA",Rect2(199,610,162,45),starter_help)
@@ -2015,6 +2014,11 @@ func starter_help(page := -1) -> void:
 func _graphics() -> void:
 	state.fast_render = not state.fast_render
 	world.set_fluency(state.fast_render)
+	_save()
+	guide()
+
+func _toggle_vibration() -> void:
+	state.vibration = not state.vibration
 	_save()
 	guide()
 

@@ -44,19 +44,22 @@ func _nearest(grid: AStarGrid2D, at: Vector2) -> Vector2i:
 			break
 	return best
 
-func plan(y: Yard, destination: Vector2) -> void:
+func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 	cancel()
 	var grid := AStarGrid2D.new()
 	grid.cell_size = Vector2.ONE*STEP
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	var start := y.room_position if y.indoors else y.position
+	var helper := from!=Vector2.INF
+	var inside := y.indoors and not helper
+	var mounted := y.driving and not helper
+	var start := from if helper else (y.room_position if inside else y.position)
 	var north := y.gate_z()+.35
 	var top := ceili((Yard.COAST.BARGE_END if y.barge_state>0 else north)/STEP)
 	if y.ridge_open:
 		top = ceili(Yard.COAST.RIDGE.position.y/STEP)
-	grid.region = Rect2i(-13,-11,27,25) if y.indoors else Rect2i(-71,top,143,62-top)
+	grid.region = Rect2i(-13,-11,27,25) if inside else Rect2i(-71,top,143,62-top)
 	grid.update()
-	if y.indoors:
+	if inside:
 		for rect: Rect2 in [Yard.Cabin.BED,Yard.Cabin.DESK,Yard.Cabin.STOVE]:
 			_wall(grid,rect)
 		if destination.y>2.65 and absf(destination.x)<.85:
@@ -71,16 +74,16 @@ func plan(y: Yard, destination: Vector2) -> void:
 		for i in y.solids.size():
 			var key := y.solid_unlocks[i]
 			if key.is_empty() or y.get(key):
-				_wall(grid,y.solids[i].grow(.42) if y.driving else y.solids[i])
+				_wall(grid,y.solids[i].grow(.42) if mounted else y.solids[i])
 		for i in Yard.Wrecks.CENTERS.size():
 			if y.blocked(i):
-				_wall(grid,Yard.Wrecks.bounds(i).grow(.58 if y.driving else .18))
-		if not y.driving:
+				_wall(grid,Yard.Wrecks.bounds(i).grow(.58 if mounted else .18))
+		if not mounted or y.shovel.occupied:
 			_wall(grid,y.car_bounds().grow(.18))
 	var source := _nearest(grid,start)
 	var goal := _nearest(grid,destination)
 	path = grid.get_point_path(source,goal,true)
-	if y.indoors and destination.y>=2.8 and absf(destination.x)<.85:
+	if inside and destination.y>=2.8 and absf(destination.x)<.85:
 		path.append(Vector2(0,2.75))
 
 func steer(y: Yard, dt: float) -> Vector2:

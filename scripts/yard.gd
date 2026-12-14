@@ -83,7 +83,7 @@ const WORKER_KIT := 3
 const WORKER_ORDER := 4
 const WORKER_FOCUS := [-1,1,2,WORKER_KIT,WORKER_ORDER]
 const WORKER_SUPPORT := -1
-const SECOND_FOCUS := [WORKER_SUPPORT,WORKER_KIT,WORKER_ORDER]
+const SECOND_FOCUS := [WORKER_SUPPORT,1,2,WORKER_KIT,WORKER_ORDER]
 # One freight trip serves the track-accessible pile for each heavy project part.
 const FREIGHT_SITE := {7:13,8:14,9:18,10:19}
 const FREIGHT_ALT_SITE := {9:21}
@@ -158,6 +158,7 @@ var belt := 0
 var watch := Raids.new()
 var arms_port_day := 0
 var watch_modules: Array[int] = [0,0,0]
+var vibration := true
 var show_blood := true
 var night_loot: Array[Dictionary] = []
 
@@ -288,6 +289,9 @@ func collect_night_loot() -> void:
 
 var vending := false
 var dog := false
+var worker_cargo: Array[int] = [-1,-1]
+var worker_paths := [PackedVector2Array(),PackedVector2Array()]
+var route_keys := ["",""]
 var workers := 0
 var worker_clock := 0.0
 var worker_freight := -1
@@ -912,7 +916,7 @@ func _tick_press(dt: float) -> void:
 			_emit("sold",credited,origin)
 
 func can_assign_worker(part: int, second := false) -> bool:
-	if part not in [-1,1,2]:
+	if worker_cargo[int(second)]>=0 or part not in [-1,1,2]:
 		return false
 	if workers<(2 if second else 1) or phase!="day" or energy<=0 or not near(SHOP):
 		return false
@@ -944,7 +948,7 @@ func worker_has_freight(second := false) -> bool:
 	return worker_freight>=0 and worker_freight_second==second
 
 func request_worker_freight(part: int, second := false) -> bool:
-	if not can_dispatch_worker() or (second and workers!=2) or worker_freight>=0 or not freight_problem(part).is_empty():
+	if worker_cargo[int(second)]>=0 or not can_dispatch_worker() or (second and workers!=2) or worker_freight>=0 or not freight_problem(part).is_empty():
 		return false
 	var old_interval := worker_interval()
 	worker_freight_site = freight_source(part)
@@ -958,7 +962,7 @@ func request_worker_freight(part: int, second := false) -> bool:
 	return true
 
 func cancel_worker_freight() -> bool:
-	if not can_dispatch_worker() or worker_freight<0:
+	if not can_dispatch_worker() or worker_freight<0 or worker_cargo[int(worker_freight_second)]>=0:
 		return false
 	_clear_worker_freight()
 	return true
@@ -1031,6 +1035,8 @@ func worker_interval(second := false) -> float:
 func worker_site(second := false) -> int:
 	if phase!="day" or workers<(2 if second else 1):
 		return -1
+	if worker_cargo[int(second)]>=0:
+		return worker_cargo[int(second)]
 	if worker_has_freight(second):
 		return _freight_site(worker_freight)
 	if second and second_focus==WORKER_SUPPORT:
@@ -1054,33 +1060,38 @@ func worker_site(second := false) -> int:
 	return -1
 
 func _worker_tick(dt: float, second := false) -> void:
+	var slot := int(second)
 	var interval := worker_interval(second)
-	var freighting := worker_has_freight(second)
-	if freighting and _freight_site(worker_freight)<0:
-		# A stocked shipment can wait where it is; it reserves neither space nor stock.
-		if freight_waits_for_space(second):
+	var job := worker_site(second)
+	var clock := second_clock if second else worker_clock
+	if job<0:
+		clock = 0.
+		worker_paths[slot] = PackedVector2Array()
+		route_keys[slot] = ""
+	else:
+		var key := str([job,zone,cleared,car_position.snapped(Vector2.ONE),solids.size()])
+		if route_keys[slot]!=key:
+			var route = load("res://scripts/route.gd").new()
+			route.plan(self,sites[job].at,SCALE)
+			route_keys[slot] = key
+			worker_paths[slot] = route.path
+		var path: PackedVector2Array = worker_paths[slot]
+		if path.is_empty() or path[-1].distance_to(sites[job].at)>1.35:
 			return
-		if second:
-			second_clock = 0.0
-		else:
-			worker_clock = 0.0
-		return
-	var clock := minf(interval,(second_clock if second else worker_clock)+dt)
-	if clock>=interval:
-		# The second trip is resolved after the first against remaining stock and space.
-		var index := worker_site(second)
-		if index>=0:
-			stock[index] -= 1
-			var part: int = sites[index].part
+		clock = minf(interval,clock+dt)
+		if clock>=interval*.5 and worker_cargo[slot]<0:
+			stock[job] -= 1
+			worker_cargo[slot] = job
+		if clock>=interval and worker_cargo[slot]>=0:
+			var part: int = sites[worker_cargo[slot]].part
+			worker_cargo[slot] = -1
 			var revenue := _credit(int(PARTS[part][2]))
 			mass_total += int(PARTS[part][1])
 			day_mass += int(PARTS[part][1])
-			_emit("worker_sale",revenue,part)
 			clock = 0.0
-			if freighting:
-				var delivered := worker_freight
+			if worker_has_freight(second):
 				_clear_worker_freight()
-				_emit("worker_freight",delivered)
+			_emit("worker_sale",revenue,part)
 	if second:
 		second_clock = clock
 	else:
@@ -1626,7 +1637,7 @@ func snapshot() -> Dictionary:
 	return {
 		"ridge":ridge_open,"hazard_cycle":hazard_cycle,"exposure":last_exposure,
 		"construction":construction,"visit_time":visit_time,
-		"arms_port_day":arms_port_day,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
+		"arms_port_day":arms_port_day,"vibration":vibration,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
 		"conveyor":conveyor.pack(),
 		"V03":boat.pack(),"V04":digger.pack(),
 		"loader":shovel.pack(),
@@ -1640,7 +1651,7 @@ func snapshot() -> Dictionary:
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"battery_tier":battery_tier,"efficiency":efficiency,"vending":vending,"workers":workers,
-		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_freight_second":worker_freight_second,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"salvage":salvage,"crane":crane,"crane_repair_hold":crane_repair_hold,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
+		"worker_cargo":worker_cargo.duplicate(),"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_freight_second":worker_freight_second,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"salvage":salvage,"crane":crane,"crane_repair_hold":crane_repair_hold,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
 	}
 
 func restore(data: Dictionary) -> bool:
@@ -1784,11 +1795,21 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if (saved_second!=WORKER_SUPPORT and (saved_workers!=2 or saved_second==saved_focus)) or (saved_second==WORKER_SUPPORT and not saved_freight_second and saved_second_clock!=0):
 		return false
-	for key in ["dog","visitor_done","service_jig","workshop_order_done","music_muted","fast_render","vending"]:
+	for key in ["vibration","dog","visitor_done","service_jig","workshop_order_done","music_muted","fast_render","vending"]:
 		if not data.get(key,false) is bool:
 			return false
 	if data.get("service_jig",false) and not data.get("workshop_order_done",false):
 		return false
+	var carried: Variant = data.get("worker_cargo",[-1,-1])
+	if not carried is Array or carried.size()!=2:
+		return false
+	for i in 2:
+		if not _int(carried[i],-1,SITE_DATA.size()-1):
+			return false
+		if carried[i]>=0:
+			var hauling: bool = saved_freight>=0 and saved_freight_second==bool(i)
+			if i>=saved_workers or (carried[i]!=saved_source if hauling else carried[i]>=6) or (i==1 and not hauling and saved_second==WORKER_SUPPORT):
+				return false
 	var line := Conveyor.new()
 	if data.has("conveyor") and not line.unpack(self,data.conveyor,data):
 		return false
@@ -1847,21 +1868,22 @@ func restore(data: Dictionary) -> bool:
 	show_blood = data.get("show_blood",true) if data.get("show_blood",true) is bool else true
 	watch_modules.assign(saved_modules)
 	night_loot.assign(saved_loot)
+	vibration = data.get("vibration",true)
 	dog = data.get("dog",false)
 	battery_tier = int(saved_battery)
 	energy = int(saved_energy)
 	efficiency = int(saved_efficiency)
 	vending = data.get("vending",false)
+	worker_cargo.assign(carried)
+	route_keys.fill("")
 	workers = int(saved_workers)
 	worker_clock = float(saved_worker_clock)
 	worker_freight = int(saved_freight)
 	worker_freight_site = int(saved_source)
 	worker_freight_second = saved_freight_second
 	worker_focus = int(saved_focus) if int(saved_focus) in [-1,1,2] else -1
-	second_focus = WORKER_SUPPORT
-	if not saved_freight_second:
-		second_clock = 0.0
-	second_clock = float(saved_second_clock) if saved_freight_second else 0.0
+	second_focus = int(saved_second) if int(saved_second) in [-1,1,2] else WORKER_SUPPORT
+	second_clock = float(saved_second_clock) if saved_freight_second or second_focus!=WORKER_SUPPORT else 0.0
 	visitor_done = data.get("visitor_done",false)
 	workshop_order_done = data.get("workshop_order_done",false)
 	service_jig = false

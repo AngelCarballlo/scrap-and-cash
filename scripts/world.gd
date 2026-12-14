@@ -1869,6 +1869,7 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 	if is_instance_valid(dog):
 		var behind := worker.position-Vector3(sin(worker.rotation.y),0,cos(worker.rotation.y))*.75+Vector3(.32,0,.15)
 		var night := yard.phase=="night"
+		dog.visible = yard.dog and (night or not (yard.boat.occupied or yard.on_island()))
 		dog.scale = Vector3.ONE*(2.08 if night and night_view.story<0 else 1.48)
 		if night:
 			var spot := yard.watch.dog_at
@@ -1960,7 +1961,7 @@ func _update_staff(yard: Yard,dt: float) -> void:
 		var job := yard.freight_source(yard.worker_freight) if waiting else yard.worker_site(second)
 		var clock := yard.second_clock if second else yard.worker_clock
 		var progress := clampf(clock/yard.worker_interval(second),0.0,1.0)
-		var carrying := job>=0 and progress>.5
+		var carrying := yard.worker_cargo[i]>=0
 		var load_rack := staff_loads[i]
 		load_rack.visible = carrying
 		if carrying:
@@ -1976,32 +1977,14 @@ func _update_staff(yard: Yard,dt: float) -> void:
 				piece.visible = piece.get_meta("part_kind")==kind
 		var clip := "idle"
 		var depot := Vector3(Yard.SCALE.x+.58*i,.04,Yard.SCALE.y+.55*i)
-		var lane := Vector3(-2.95+.42*i,0,5.13+.16*i)
 		var pos := depot
-		if job>=0 and yard.worker_has_freight(second):
-			var route := Yard.freight_route(job)
+		var route: PackedVector2Array = yard.worker_paths[i]
+		if job>=0 and not route.is_empty():
 			var pose := _freight_pose(route,1.0-absf(2.0*progress-1.0))
 			pos = Vector3(pose[0].x,.04,pose[0].y)
 			var heading: Vector2 = -pose[1] if carrying else pose[1]
 			loader.rotation.y = lerp_angle(loader.rotation.y,atan2(heading.x,heading.y),minf(1,dt*14))
 			clip = "idle" if waiting else ("carry" if carrying else "walk")
-		elif job>=0:
-			var site: Vector2 = yard.sites[job].at
-			var pile := Vector3(site.x,0,site.y)
-			pile = pile.move_toward(lane,.72)
-			var out := 1.0-absf(2.0*progress-1.0)
-			var lane_split := depot.distance_to(lane)/maxf(.01,depot.distance_to(lane)+lane.distance_to(pile))
-			var heading: Vector3
-			if out<lane_split:
-				pos = depot.lerp(lane,out/maxf(.001,lane_split))
-				heading = lane-depot
-			else:
-				pos = lane.lerp(pile,(out-lane_split)/maxf(.001,1.0-lane_split))
-				heading = pile-lane
-			if carrying:
-				heading = -heading
-			loader.rotation.y = lerp_angle(loader.rotation.y,atan2(heading.x,heading.z),minf(1,dt*14))
-			clip = "carry" if carrying else "walk"
 		loader.position = pos
 		loader.visible = i<yard.workers and yard.phase=="day"
 		var motor := loader.find_child("AnimationPlayer",true,false) as AnimationPlayer
