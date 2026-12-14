@@ -695,10 +695,15 @@ func _build_loader() -> void:
 	_box(bucket,Vector3.ZERO,Vector3(1.72,.12,.76),"#6a747b")
 	_box(bucket,Vector3(0,.24,-.36),Vector3(1.72,.5,.1),"#6a747b")
 	_box(loader_root,Vector3(0,1.79,-.38),Vector3(1.08,.12,1.03),art.GOLD)
+	_box(loader_root,Vector3(0,1.86,-.38),Vector3(.58,.04,.48),art.STEEL)
+	for k in 4:
+		_box(loader_root,Vector3(0,1.89,-.53+k*.1),Vector3(.45,.032,.037),art.IRON)
 	for side in [-1,1]:
 		art.light(self,loader_root,Vector3(side*.37,1.91,.02),Vector3(.15,.14,.12),art.AMBER)
 		_box(bucket,Vector3(side*.83,.24,0),Vector3(.08,.47,.77),art.GOLD)
 		_box(loader_front,Vector3(side*.43,.77,.64),Vector3(.094,.094,.91),art.TRIM)
+		_box(loader_root,Vector3(side*.43,1.34,.04),Vector3(.067,.81,.079),art.GOLD)
+		_box(loader_root,Vector3(side*.46,1.4,-.37),Vector3(.037,.47,.54),"#6297a7")
 		for z in [-.67,.66]:
 			_cyl(loader_front if z>0 else loader_root,Vector3(side*.824,.39,z),.217,.04,art.GOLD,10).rotation.z=PI/2
 	for i in 7:

@@ -8,6 +8,7 @@ const TRIM := "#95a6ad"
 const LEATHER := "#87482d"
 const GLASS := "#091522"
 const ICE := "#61f7ff"
+const PORTRAIT_LAYER := 1 << 8
 const AMBER := "#ffad29"
 
 var head: Node3D
@@ -31,7 +32,7 @@ func light(w,p,at,size,color=ICE):
 	return part
 
 func merchant(w,boat):
-	var body := pivot(boat,"C01",Vector3(.58,.04,-.78))
+	var body := pivot(boat,"C01",Vector3(.99,.04,-.78))
 	head = pivot(body,"Visor",Vector3(0,1.52,0))
 	w._box(head,Vector3.ZERO,Vector3(.60,.44,.49),IRON)
 	w._box(head,Vector3(0,0,.24),Vector3(.55,.32,.08),GLASS)
@@ -70,6 +71,9 @@ func merchant(w,boat):
 		w._box(body,Vector3(s*.17,.11,.06),Vector3(.28,.2,.4),GOLD)
 		w._box(body,Vector3(s*.237,.51,-.08),Vector3(.33,.46,.43),STEEL).rotation.z = s*.19
 	w._box(body,Vector3(-.34,.62,.17),Vector3(.27,.29,.19),LEATHER)
+	# Keep the ordinary game layer too. The inset camera sees only this rig.
+	for mesh in body.find_children("*","MeshInstance3D",true,false):
+		mesh.layers |= PORTRAIT_LAYER
 	for s in [-1,1]:
 		w._cyl(boat,Vector3(s*1.03,1,3.2),.045,1.6,IRON)
 		light(w,boat,Vector3(s*1.03,1.49,3.32),Vector3(.18,.26,.18),AMBER)
@@ -322,11 +326,13 @@ func portrait(sheet: Control):
 	var view := SubViewport.new()
 	view.size = Vector2i(640,316)
 	view.world_3d = head.get_world_3d()
+	view.transparent_bg = true
 	view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	sheet.add_child(view)
 	var camera := Camera3D.new()
 	view.add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.cull_mask = PORTRAIT_LAYER
 	camera.size = 1.53
 	var target := head.global_position-Vector3.UP*.21
 	camera.global_position = target+Vector3(.32,.44,1.66)

@@ -9,6 +9,7 @@ var story_debris := Node3D.new()
 var towers := []
 var agents := []
 var effects := {}
+var dock_fence: Node3D
 var rear_gate: Node3D
 var crossings: Array[Node3D] = []
 var night_only := Node3D.new()
@@ -129,6 +130,7 @@ func build(world) -> void:
 		_span(Vector2(left,12.72),Vector2(x-1.2,12.72))
 		left = x+1.2
 	_span(Vector2(left,12.72),Vector2(14.45,12.72))
+	dock_fence = get_child(-1)
 	for span in [[-14.45,-10.6],[-10.6,-7.4],[-7.4,-4.1],[-2.1,6.6],[6.6,11.4],[11.4,14.45]]:
 		_span(Vector2(span[0],-42.6),Vector2(span[1],-42.6))
 		if span[0] in [-10.6,6.6]:
@@ -435,6 +437,7 @@ func update(y,dt: float) -> void:
 				for tier in 3:
 					variants[tier].visible = tier==watch.fence_tier
 	night_only.visible = active
+	dock_fence.visible = active or y.arms_port_day==0
 	rear_gate.visible = y.barge_state==0
 	crossings[0].visible = active or y.zone<3
 	crossings[1].visible = active or not y.ridge_open
