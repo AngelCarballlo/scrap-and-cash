@@ -21,11 +21,17 @@ Recoge chatarra al acercarte, llena el saco y pisa la placa de la prensa para co
 
 ### Algo se mueve al otro lado de la valla
 
-La primera noche, la bobina está rota y el robot duerme como un tronco. Te toca a ti. Pulsa sobre los intrusos antes de que alcancen la caja.
+La primera noche, la bobina está rota y el robot duerme como un tronco. Te toca a ti. Desliza el dedo para lanzar tajos de plasma antes de que alcancen la caja.
 
-### ¿Vendes el cable o arreglas la bobina?
+### Cada noche cambia el negocio
 
-Al amanecer, la chatarra también sirve para cerrar brechas y poner en marcha tus defensas. Y por $280, **Tuerca** se queda a vivir contigo. De día te sigue entre los montones de metal. De noche persigue a quien se cuele.
+Al amanecer, usa el dinero de las ventas para reparar brechas y poner en marcha tus defensas. Y por $280, **Tuerca** se queda a vivir contigo. De día te sigue entre los montones de metal. De noche persigue a quien se cuele.
+
+### En desarrollo: arsenal nocturno (prototipo v0.1)
+
+**Prototipo jugable, no acabado artístico final.** Modelos, iconos, animaciones, efectos y HUD son recursos provisionales destinados a validar las mecánicas. Se sustituirán o pulirán en una fase artística posterior.
+
+[Diseño completo de la expansión, con conceptos visuales y plan de implementación](docs/night-combat/README.md).
 
 ---
 
@@ -33,3 +39,7 @@ Al amanecer, la chatarra también sirve para cerrar brechas y poner en marcha tu
   <strong>Scrap &amp; Cash</strong> &nbsp; · &nbsp; Incremental 3D y defensa de torres &nbsp; · &nbsp; Táctil y escritorio<br>
   <sub>Abre el proyecto en Godot 4.8 y pulsa F5 para jugar. &nbsp; · &nbsp; <a href="assets/fonts/OFL.txt">Space Grotesk · SIL OFL</a></sub>
 </p>
+
+### En desarrollo: rework del mundo
+
+[Diseño del nuevo mapa, expansión, vehículos y cofres](docs/world-expansion/README.md). Primera fase: prototipo de cofres y recompensas únicas; el nuevo mapa todavía está en diseño.

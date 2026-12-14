@@ -1,5 +1,13 @@
 extends RefCounted
 
+const RIDGE := Rect2(4.,-57.,10.,15.35)
+const PASS := Vector2(8.,-41.65)
+const HAZARDS := [
+	["toxic",Vector2(7.5,-2.),1.3,1],
+	["electric",Vector2(-6.,-10.),1.2,2],
+	["steam",Vector2(8.,-12.),1.4,2],
+	["rockfall",Vector2(7.,-50.),1.65,3],
+]
 const WIDTH := 14.2
 const SOUTH := 12.25
 const CRANE := Vector2(-4.3,-38.5)
@@ -28,7 +36,17 @@ const CACHES := [
 	[Vector2(-11.9,-3.1),1,90],
 	[Vector2(12.1,-15.1),2,228],
 	[Vector2(-11.8,-31.6),3,404],
+	[Vector2(12.,-55.),3,404],
+	[Vector2(-11.,-54.),3,228],
+	[Vector2(-7.,-14.),2,90],
+	[Vector2(5.,-55.),3,404],
 ]
+# Stable cache indexes double as permanent discovery flags in old and new saves.
+const CACHE_NAMES := ["Pieza de la grúa","Pieza de la grúa","Relé del muelle","Pieza de la grúa","Servomotor ligero","Núcleo magnético","Celda de guardia","Reactor auxiliar","Plano de pala","Plano naval","Plano de moto","Plano de pinza"]
+const CACHE_REWARDS := ["Componente de la grúa","Componente de la grúa","Venta en el muelle y pieza de la grúa","Componente de la grúa","+0,35 m/s a pie","+0,16 m de alcance del imán","+2 energía/s por la noche","−8% de consumo de armas","Permite ampliar el cucharón de la pala","Permite ampliar la bodega","Permite mejorar el agarre en barro","Permite ampliar la carga de excavación"]
+const CACHE_COLORS := ["#e6b35b","#e6b35b","#e6b35b","#e6b35b","#79b1a3","#78cbd0","#aa92da","#dc8b67","#bd81db","#78cbd0","#aa92da","#bd81db"]
+const CACHE_FAMILY := ["basic","industrial","tech","industrial","basic","industrial","tech","rare","rare","tech","tech","rare"]
+const CACHE_TOOL := [0,0,0,0,0,0,0,0,3,3,2,3]
 const PARTS := [
 	["Chapa plegada",2,9,0,.24],["Cobre pelado",2,14,0,.32],["Aislador",1,7,0,.25],
 	["Válvula",4,36,1,.62],["Muelle",3,24,1,.53],["Engranaje",4,35,1,.64],

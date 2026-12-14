@@ -11,6 +11,9 @@ const RANGE := [0.,4.7,5.6,4.0]
 const TINT := ["#8da0af","#53f3eb","#ffd077","#e5a2ff"]
 const STEP := 1.0/30.0
 const LIMIT := 42.
+const ARM_NAMES := ["Cuchilla","Ametralladora","Misil"]
+const ARM_PRICES := [[0,350,850],[1500,650,1450],[3500,1200,2400]]
+const BOSS_NAMES := ["El Demoledor","La Araña","El Rey de la Chatarra"]
 const FENCE_HP := [3,6,10]
 const FENCE_NAMES := ["Malla","Acero","Blindada"]
 var fence_tier := 0
@@ -45,6 +48,24 @@ var planned := false
 var told := false
 var taps: Array = []
 var replay_cursor := 0
+var arsenal: Array[int] = [1,0,0]
+var actions: Array = []
+signal impact(enemy: Dictionary,source: String,damage: int,killed: bool)
+signal fired(kind: int,tier: int,origin: Vector2,target: Vector2)
+var gesture := 0
+var action_cursor := 0
+var energy_max := 100.0
+var reactor := 0
+var armor := 0
+var combat_energy := 100.0
+var heat := 0.0
+var overheated := false
+var arm_wait: Array[float] = [0.,0.,0.]
+var missiles: Array[Dictionary] = []
+var combat_fx: Array[Dictionary] = []
+var boss_rewards: Array[Dictionary] = []
+var jammed: Array[float] = [0.,0.,0.,0.,0.]
+var reinforcements: Array[Dictionary] = []
 
 func tap(index: int) -> bool:
 	if not planned or index<0 or index>=enemies.size() or enemies[index].state in ["waiting","done"]:
@@ -53,6 +74,99 @@ func tap(index: int) -> bool:
 	taps.append([roundi(time/STEP),index])
 	replay_cursor = taps.size()
 	return true
+
+func arm_price(kind: int) -> int:
+	if kind<0 or kind>=arsenal.size() or arsenal[kind]>=3:
+		return -1
+	return ARM_PRICES[kind][arsenal[kind]]
+
+func start_swipe() -> void:
+	gesture += 1
+
+func fire(kind: int,a: Vector2,b: Vector2,continuous := false) -> bool:
+	if not planned or actions.size()>=900 or not a.is_finite() or not b.is_finite():
+		return false
+	if kind==0 and not continuous:
+		start_swipe()
+	if not _fire(kind,a,b):
+		return false
+	actions.append([roundi(time/STEP),kind,a.x,a.y,b.x,b.y,gesture])
+	action_cursor = actions.size()
+	fired.emit(kind,arsenal[kind],a,b)
+	return true
+
+func _active(e: Dictionary) -> bool:
+	return e.state not in ["waiting","done"]
+
+func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
+	if kind<0 or kind>2 or arsenal[kind]==0 or arm_wait[kind]>.0001:
+		return false
+	var tier := arsenal[kind]
+	match kind:
+		0:
+			var cost := (5.0-(tier-1))*(1.-.08*reactor)
+			if a.distance_to(b)<.35 or combat_energy<cost:
+				return false
+			combat_energy -= cost
+			arm_wait[0] = .10
+			for e in enemies:
+				if _active(e) and e.get("last_swipe",-1)!=gesture and Geometry2D.get_closest_point_to_segment(e.at,a,b).distance_to(e.at)<(.74+.13*tier+(0.45 if e.has("boss") else 0.)):
+					e.last_swipe = gesture
+					_hurt(e,1+tier,"blade")
+			combat_fx.append({"kind":"blade","a":a,"b":b,"end":time+.18})
+		1:
+			if overheated or combat_energy<1.*(1.-.08*reactor):
+				return false
+			combat_energy -= 1.*(1.-.08*reactor)
+			heat = minf(100.,heat+9.-tier)
+			overheated = heat>=100.
+			arm_wait[1] = .16-.018*tier
+			var target: Dictionary = {}
+			var distance := .90
+			for e in enemies:
+				if _active(e) and e.at.distance_to(b)-(0.35 if e.has("boss") else 0.)<distance:
+					distance = e.at.distance_to(b)-(0.35 if e.has("boss") else 0.)
+					target = e
+			if not target.is_empty():
+				_hurt(target,tier,"gun")
+			combat_fx.append({"kind":"gun","a":Vector2(-4.2,8.35),"b":b,"end":time+.10})
+		2:
+			if combat_energy<30.*(1.-.08*reactor):
+				return false
+			combat_energy -= 30.*(1.-.08*reactor)
+			arm_wait[2] = 3.8-.4*tier
+			missiles.append({"at":b,"impact":time+.55,"tier":tier})
+			combat_fx.append({"kind":"warning","a":b,"b":b,"end":time+.55})
+	return true
+
+func _arm_tick(y) -> void:
+	combat_energy = minf(energy_max,combat_energy+STEP*(12.0+2.0*int(y.watch_modules[1])+(2. if y.has_cache(6) else 0.)))
+	heat = maxf(0.,heat-STEP*22.)
+	if heat<35.:
+		overheated = false
+	for i in 3:
+		arm_wait[i] = maxf(0.,arm_wait[i]-STEP)
+	for i in range(missiles.size()-1,-1,-1):
+		var missile: Dictionary = missiles[i]
+		if missile.impact>time:
+			continue
+		var point: Vector2 = missile.at
+		var tier: int = missile.tier
+		for e in enemies:
+			if not _active(e) or e.at.distance_to(point)>2.0+.45*tier:
+				continue
+			_hurt(e,4+2*tier,"missile")
+			if _active(e):
+				e.stun = 1.0+.25*tier
+				var direction: Vector2 = (e.at-point).normalized()
+				if direction.is_zero_approx():
+					direction = Vector2.RIGHT
+				e.knock = direction*(3.+tier)*(0.55 if e.has("boss") else 1.)
+		combat_fx.append({"kind":"blast","a":point,"b":point,"end":time+.33})
+		missiles.remove_at(i)
+	for i in range(combat_fx.size()-1,-1,-1):
+		if combat_fx[i].end<time:
+			combat_fx.remove_at(i)
 
 var dog_path := PackedVector2Array()
 var dog_goal := Vector2.INF
@@ -65,7 +179,7 @@ static func normal(i: int) -> Vector2:
 
 func pack() -> Dictionary:
 	# Restart the fixed-step simulation from dusk on load. Money changes only at dawn.
-	return {"fence_tier":fence_tier,"told":told,"taps":taps.duplicate(true),"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),"posts":towers.duplicate()}
+	return {"fence_tier":fence_tier,"told":told,"taps":taps.duplicate(true),"arsenal":arsenal.duplicate(),"actions":actions.duplicate(true),"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),"posts":towers.duplicate()}
 
 func unpack(data: Dictionary) -> bool:
 	var tier: Variant = data.get("fence_tier",0)
@@ -82,6 +196,30 @@ func unpack(data: Dictionary) -> bool:
 	if not data.get("told",false) is bool or not data.get("taps",[]) is Array or data.get("taps",[]).size()>400:
 		return false
 	told = data.get("told",false)
+	var levels: Variant = data.get("arsenal",[1,0,0])
+	if not levels is Array or levels.size()!=3:
+		return false
+	for i in 3:
+		if not (levels[i] is int or levels[i] is float) or levels[i]!=int(levels[i]) or levels[i]<(1 if i==0 else 0) or levels[i]>3:
+			return false
+	arsenal.assign(levels)
+	var saved_actions: Variant = data.get("actions",[])
+	if not saved_actions is Array or saved_actions.size()>900:
+		return false
+	for hit in saved_actions:
+		if not hit is Array or hit.size() not in [6,7]:
+			return false
+		for n in hit:
+			if not (n is int or n is float) or not is_finite(n):
+				return false
+		if hit[0]<0 or hit[0]>1260 or hit[0]!=int(hit[0]) or hit[1]<0 or hit[1]>2 or hit[1]!=int(hit[1]):
+			return false
+		for i in range(2,6):
+			if absf(hit[i])>50.:
+				return false
+		if hit.size()==7 and (hit[6]<0 or hit[6]>2147483647 or hit[6]!=int(hit[6])):
+			return false
+		actions.append(hit.duplicate())
 	for hit in data.get("taps",[]):
 		if not hit is Array or hit.size()!=2:
 			return false
@@ -106,6 +244,20 @@ func begin(y) -> void:
 	initial = panels.duplicate()
 	planned = true
 	replay_cursor = 0
+	action_cursor = 0
+	gesture = 0
+	energy_max = float(y.max_energy())
+	reactor = int(y.watch_modules[2])+(1 if y.has_cache(7) else 0)
+	armor = int(y.watch_modules[0])
+	combat_energy = energy_max
+	heat = 0.
+	overheated = false
+	arm_wait.fill(0.)
+	missiles.clear()
+	combat_fx.clear()
+	boss_rewards.clear()
+	jammed.fill(0.)
+	reinforcements.clear()
 	time = 0.
 	wave = 0
 	lost = 0
@@ -149,6 +301,10 @@ func begin(y) -> void:
 		enemies.append({"spawn":1.+group*5.7+(i-ceili(group*count/3.))*(1.85 if y.day<=3 else .96),
 			"wave":group+1,"hp":hp,"max":hp,"big":tough,"kind":kind,"dash_clock":0.,"dash":0.,"shield":2 if kind=="shield" else 0,"panel":-1,"at":Vector2.ZERO,
 			"state":"waiting","next":0,"delay":0.,"flash":0.,"slow":0.,"speed":(1.95 if tough else 2.4) if y.day<=3 else (2.35 if tough else 3.2)})
+	if y.day%5==0:
+		var boss: int = (int(y.day/5)-1)%3
+		var life: int = 20+mini(30,y.day)
+		enemies.append({"spawn":16.,"wave":3,"hp":life,"max":life,"big":true,"kind":["boss_hammer","boss_spider","boss_king"][boss],"boss":boss,"dash_clock":0.,"dash":0.,"shield":6 if boss==2 else 0,"panel":-1,"at":Vector2.ZERO,"state":"waiting","next":0,"delay":0.,"flash":0.,"slow":0.,"speed":[1.45,3.8,1.9][boss]})
 
 func _spawn(e: Dictionary,i: int,day: int) -> void:
 	var choices: Array[int] = []
@@ -163,27 +319,89 @@ func _spawn(e: Dictionary,i: int,day: int) -> void:
 	e.state = "approach"
 	wave = e.wave
 
-func _hurt(e: Dictionary,power: int) -> void:
+func _hurt(e: Dictionary,power: int,weapon := "defense") -> void:
 	if e.hp<=0:
 		return
 	if int(e.get("shield",0))>0:
 		var blocked := mini(power,int(e.shield))
 		e.shield -= blocked
 		power -= blocked
+	var damage := mini(int(e.hp),power)
 	e.hp -= power
 	e.flash = .16
 	if e.hp<=0:
 		e.state = "done"
+		e.death = weapon
+		e.death_time = time
 		stopped += 1
+		if e.has("boss"):
+			boss_rewards.append({"kind":int(e.boss),"x":e.at.x,"z":e.at.y,"cash":400+100*int(e.boss)})
+		elif e.kind in ["brute","sapper"] and (int(e.spawn*10.)+e.panel*3)%5==0:
+			boss_rewards.append({"kind":3,"x":e.at.x,"z":e.at.y,"cash":75})
+
+	impact.emit(e,weapon,damage,e.hp<=0)
+
+func _boss_ability(e: Dictionary) -> void:
+	if not e.has("boss"):
+		return
+	var kind: int = e.boss
+	e.ability_wait = maxf(0.,float(e.get("ability_wait",1.3))-STEP)
+	e.windup = maxf(0.,float(e.get("windup",0.))-STEP)
+	if kind==0:
+		if e.state!="breach":
+			e.slam_pending = false
+			return
+		if e.get("slam_pending",false) and e.windup<=.0001:
+			e.slam_pending = false
+			e.ability_wait = 3.8
+			var panel: int = e.panel
+			panels[panel] = maxi(0,panels[panel]-maxi(1,5-armor))
+			for neighbor in [(panel+PORTS.size()-1)%PORTS.size(),(panel+1)%PORTS.size()]:
+				panels[neighbor] = maxi(0,panels[neighbor]-maxi(1,2-armor))
+			combat_fx.append({"kind":"slam","a":e.at,"b":e.at,"end":time+.48})
+		elif e.ability_wait<=.0001 and not e.get("slam_pending",false):
+			e.slam_pending = true
+			e.windup = .8
+			combat_fx.append({"kind":"boss_warning","a":e.at,"b":e.at,"end":time+.8})
+	elif kind==1:
+		if e.ability_wait<=.0001:
+			e.ability_wait = 5.
+			for i in towers.size():
+				if towers[i] in [1,3] and PADS[i].distance_to(e.at)<6.:
+					jammed[i] = 2.8
+			combat_fx.append({"kind":"jam","a":e.at,"b":e.at,"end":time+.55})
+	else:
+		var ratio: float = float(e.hp)/e.max
+		var stage_: int = 2 if ratio<=.30 else (1 if ratio<=.65 else 0)
+		var prev: int = e.get("boss_stage",0)
+		if stage_>prev:
+			e.boss_stage = stage_
+			e.shield = maxi(int(e.shield),3)
+			for i in 2*(stage_-prev):
+				var at: Vector2 = e.at+Vector2(-.8 if i%2==0 else .8,.65)
+				reinforcements.append({"spawn":time,"wave":3,"hp":5,"max":5,"big":false,"kind":"runner","dash_clock":0.,"dash":0.,"shield":0,"panel":e.panel,"at":at,"state":e.state if e.state!="breach" else "cross","next":e.next,"delay":0.,"flash":0.,"slow":0.,"speed":2.7})
+			combat_fx.append({"kind":"rally","a":e.at,"b":e.at,"end":time+.6})
+		if e.ability_wait<=.0001 and e.state in ["approach","cross","inside"]:
+			e.ability_wait = 4.5
+			e.dash = .55
+			combat_fx.append({"kind":"rally","a":e.at,"b":e.at,"end":time+.55})
 
 func _advance(e: Dictionary,y) -> void:
 	e.flash = maxf(0,e.flash-STEP)
 	e.slow = maxf(0,e.slow-STEP)
+	if e.get("stun",0.)>0.:
+		e.stun = maxf(0.,float(e.stun)-STEP)
+		var knock: Vector2 = e.get("knock",Vector2.ZERO)
+		e.at += knock*STEP
+		e.at = Vector2(clampf(e.at.x,-17.5,17.5),clampf(e.at.y,3.3,15.5))
+		e.knock = knock.move_toward(Vector2.ZERO,STEP*12.)
+		return
+	_boss_ability(e)
 	e.delay -= STEP
 	var id: int = e.panel
 	e.dash = maxf(0.,e.dash-STEP)
 	e.dash_clock -= STEP
-	if e.kind=="dasher" and e.dash_clock<=0 and e.state in ["approach","cross","inside"]:
+	if e.kind in ["dasher","boss_spider"] and e.dash_clock<=0 and e.state in ["approach","cross","inside"]:
 		e.dash = .42
 		e.dash_clock = 2.4
 	var speed: float = e.speed*STEP*(.38 if e.slow>0 else 1.)*(2.5 if e.dash>0 else (.84 if e.kind=="shield" else 1.))
@@ -192,13 +410,13 @@ func _advance(e: Dictionary,y) -> void:
 		var gate: Vector2 = PORTS[id]+normal(id)*.39
 		e.at = at.move_toward(gate,speed)
 		if at.distance_to(gate)<.08:
-			e.state = "breach"
+			e.state = "cross" if e.kind=="boss_spider" else "breach"
 			e.delay = .48
 	elif e.state=="breach":
 		if panels[id]<=0:
 			e.state = "cross"
-		elif e.delay<=0:
-			panels[id] = maxi(0,panels[id]-(3 if e.kind=="sapper" else (2 if e.big else 1)))
+		elif e.delay<=0 and not e.get("slam_pending",false):
+			panels[id] = maxi(0,panels[id]-maxi(1,(4 if e.kind=="boss_hammer" else (3 if e.kind=="sapper" else (2 if e.big else 1)))-armor))
 			e.delay = 1.05 if e.kind=="sapper" else .78
 			_hurt(e,1)
 			if panels[id]==0:
@@ -219,13 +437,14 @@ func _advance(e: Dictionary,y) -> void:
 				e.next += 1
 		else:
 			e.state = "done"
-			lost += mini(maxi(0,y.cash-lost),26+4*y.day+(22 if e.big else 0))
+			lost += mini(maxi(0,y.cash-lost),26+4*y.day+(22 if e.big else 0)+(90 if e.has("boss") else 0))
 
 func _defend(dog: bool) -> void:
 	for i in towers.size():
 		var kind := towers[i]
 		cooldown[i] -= STEP
-		if kind==0 or cooldown[i]>0:
+		jammed[i] = maxf(0.,jammed[i]-STEP)
+		if kind==0 or cooldown[i]>0 or jammed[i]>0:
 			continue
 		var closest := INF
 		var target := {}
@@ -285,15 +504,26 @@ func advance(y,clock: float) -> bool:
 				_spawn(e,i,y.day)
 			if e.state not in ["waiting","done"]:
 				_advance(e,y)
+		if not reinforcements.is_empty():
+			enemies.append_array(reinforcements)
+			reinforcements.clear()
 		_defend(y.dog)
+		_arm_tick(y)
+		while action_cursor<actions.size() and actions[action_cursor][0]<=roundi(time/STEP):
+			var hit: Array = actions[action_cursor]
+			gesture = int(hit[6]) if hit.size()==7 else action_cursor+1
+			_fire(int(hit[1]),Vector2(hit[2],hit[3]),Vector2(hit[4],hit[5]))
+			action_cursor += 1
 		while replay_cursor<taps.size() and taps[replay_cursor][0]<=roundi(time/STEP):
 			var index: int = taps[replay_cursor][1]
 			if index<enemies.size() and enemies[index].state not in ["waiting","done"]:
 				_hurt(enemies[index],1)
 			replay_cursor += 1
-		if enemies.all(func(e): return e.state=="done") or time>=LIMIT-.001:
+		var settled := enemies.all(func(e): return e.state=="done" and time-float(e.get("death_time",-10.))>=.65)
+		if settled or time>=LIMIT-.001:
 			planned = false
 			initial.clear()
 			taps.clear()
+			actions.clear()
 			return true
 	return false

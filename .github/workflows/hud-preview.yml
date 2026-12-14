@@ -1,7 +1,7 @@
 name: HUD visual preview
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feature/night-arsenal]
     paths:
       - 'scripts/main.gd'
       - 'assets/ui/**'
@@ -26,7 +26,7 @@ jobs:
           set -o pipefail
           /tmp/godot --headless --editor --import 2>&1 | tee /tmp/import.log
           if grep -q 'SCRIPT ERROR:' /tmp/import.log; then exit 1; fi
-          timeout 180 xvfb-run -a /tmp/godot --path . --rendering-method gl_compatibility --resolution 390x844 --script res://tools/hud_preview.gd -- "$RUNNER_TEMP/hud-preview" 2>&1 | tee /tmp/captures.log
+          timeout 420 xvfb-run -a /tmp/godot --path . --rendering-method gl_compatibility --resolution 390x844 --script res://tools/hud_preview.gd -- "$RUNNER_TEMP/hud-preview" 2>&1 | tee /tmp/captures.log
           if grep -q "SCRIPT ERROR:" /tmp/captures.log; then exit 1; fi
           test -s "$RUNNER_TEMP/hud-preview/01-inicio.png"
           test -s "$RUNNER_TEMP/hud-preview/04-noche.png"
@@ -35,6 +35,20 @@ jobs:
           test -s "$RUNNER_TEMP/hud-preview/16-guia-6.png"
           test -s "$RUNNER_TEMP/hud-preview/21-ladrones-entrada.png"
           test -s "$RUNNER_TEMP/hud-preview/22-ladrones-dentro.png"
+          test -s "$RUNNER_TEMP/hud-preview/23-contrabandista.png"
+          test -s "$RUNNER_TEMP/hud-preview/24-arsenal-tienda.png"
+          test -s "$RUNNER_TEMP/hud-preview/25-noche-arsenal.png"
+          test -s "$RUNNER_TEMP/hud-preview/26-demoledor.png"
+          test -s "$RUNNER_TEMP/hud-preview/27-arana.png"
+          test -s "$RUNNER_TEMP/hud-preview/28-rey.png"
+          test -s "$RUNNER_TEMP/hud-preview/29-impacto-misil.png"
+          test -s "$RUNNER_TEMP/hud-preview/30-tajo.png"
+          test -s "$RUNNER_TEMP/hud-preview/31-metralleta.png"
+          test -s "$RUNNER_TEMP/hud-preview/32-cofre-cerrado.png"
+          test -s "$RUNNER_TEMP/hud-preview/33-cofre-abierto.png"
+          for frame in 17-moto-rota 19-conduccion 34-pala 35-pala-conduccion 36-barco 37-derrumbe 38-excavadora; do
+            test -s "$RUNNER_TEMP/hud-preview/$frame.png"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: hud-preview-390x844

@@ -100,18 +100,123 @@ func exercise() -> void:
 	game.state.position=game.state.CAR_HOME+Vector2(1.7,0)
 	game.state.cash=2000
 	game.state.energy=100
-	await capture("17-furgoneta-rota")
+	await capture("17-moto-rota")
 	game.car_menu()
-	await capture("18-reparar-furgoneta")
+	await capture("18-reparar-moto")
 	game._repair_car()
 	game.state.board_car()
 	game.state.walk(Vector2.RIGHT,.12)
 	await capture("19-conduccion")
 	for mesh in game.world.interact_meshes["car"]:
-		assert(mesh.material_overlay==null,"Occupied truck must not be highlighted")
+		assert(mesh.material_overlay==null,"Occupied motorcycle must not be highlighted")
 	game.state.exit_car()
 	game.state.position=Vector2(0,3.04)
 	await capture("20-transicion-zona")
+	game.state.phase = "day"
+	game.state.day = 4
+	game.state.arms_port_day = 1
+	game.state.tick(3.)
+	game.state.position = game.state.ARMS_PORT
+	game.state.cash = 3000
+	await capture("23-contrabandista")
+	game.arms_port_menu()
+	await capture("24-arsenal-tienda")
+	game._close()
+	game.state.phase = "night"
+	game.state.day = 5
+	game.state.watch.arsenal.assign([1,1,1])
+	game.state.watch.begin(game.state)
+	game.state.watch.advance(game.state,17.0)
+	game.state.night_clock = 17.0
+	await capture("25-noche-arsenal")
+	var boss: Dictionary = game.state.watch.enemies[-1]
+	boss.at=Vector2(2,8)
+	boss.state="breach"
+	boss.panel=3
+	boss.slam_pending=true
+	boss.windup=.8
+	game.state.watch.combat_fx.append({"kind":"boss_warning","a":boss.at,"b":boss.at,"end":game.state.watch.time+.8})
+	await capture("26-demoledor")
+	game.state.phase="day"
+	await settle(2)
+	game.state.phase="night"
+	game.state.day=10
+	game.state.watch.begin(game.state)
+	game.state.watch.advance(game.state,16.2)
+	game.state.night_clock=16.2
+	boss=game.state.watch.enemies[-1]
+	boss.at=Vector2(2,8)
+	boss.state="inside"
+	boss.panel=3
+	game.state.watch.combat_fx.append({"kind":"jam","a":boss.at,"b":boss.at,"end":game.state.watch.time+.8})
+	await capture("27-arana")
+	game.state.phase="day"
+	await settle(2)
+	game.state.phase="night"
+	game.state.day=15
+	game.state.watch.begin(game.state)
+	game.state.watch.advance(game.state,16.2)
+	game.state.night_clock=16.2
+	boss=game.state.watch.enemies[-1]
+	boss.at=Vector2(2,8)
+	boss.state="inside"
+	boss.panel=3
+	await capture("28-rey")
+	game.state.watch._hurt(boss,100,"missile")
+	game.state.watch.combat_fx.append({"kind":"blast","a":boss.at,"b":boss.at,"end":game.state.watch.time+.6})
+	await capture("29-impacto-misil")
+	game.state.phase="day"
+	await settle(2)
+	game.state.phase="night"
+	game.state.day=2
+	game.state.watch.begin(game.state)
+	game.state.watch.advance(game.state,2.)
+	game.state.night_clock=2.
+	var target: Dictionary = game.state.watch.enemies[0]
+	target.at=Vector2(0,8)
+	target.state="inside"
+	target.hp=2
+	game.state.watch.fire(0,Vector2(-1,8),Vector2(1,8))
+	await capture("30-tajo")
+	game.selected_arm=1
+	var other: Dictionary=game.state.watch.enemies[1]
+	other.state="inside"
+	other.at=Vector2(1,8)
+	other.hp=1
+	game.state.watch.fire(1,other.at,other.at)
+	await capture("31-metralleta")
+	game.state.phase = "day"
+	game.state.day = 6
+	game.state.zone = 0
+	game.state.salvage = 0
+	game.state.position = Vector2(10.3,8.1)
+	game.state.energy = 100
+	game.state.cash = 300
+	await capture("32-cofre-cerrado")
+	assert(game.state.recover()==4,"Optional chest must open explicitly")
+	game._flush_event()
+	await capture("33-cofre-abierto")
+	game.state.zone = 1
+	game.state.position = game.state.shovel.at+Vector2.RIGHT*1.7
+	game.state.cash = 1000
+	await capture("34-pala")
+	assert(game.state.use_loader() and game.state.use_loader())
+	await capture("35-pala-conduccion")
+	assert(game.state.exit_car())
+	game.state.zone = 3
+	game.state.cash = 18000
+	game.state.tool = 3
+	game.state.position = game.state.Recovery.PIER
+	assert(game.state.boat.use(game.state) and game.state.boat.use(game.state))
+	await capture("36-barco")
+	assert(game.state.boat.use(game.state))
+	game.state.position = game.state.COAST.PASS
+	assert(game.state.begin_work())
+	await capture("37-derrumbe")
+	game.state.advance_work(3.)
+	game.state.position = game.state.digger.at+Vector2.RIGHT
+	assert(game.state.digger.use(game.state) and game.state.digger.use(game.state))
+	await capture("38-excavadora")
 	game.queue_free()
 	await settle(2)
 	quit()

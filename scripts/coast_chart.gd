@@ -10,7 +10,8 @@ var yard
 var focus_part := -1
 
 func xy(at: Vector2) -> Vector2:
-	return Vector2(size.x*.5+at.x*7.7,18+(at.y+43)*7.9)
+	var extended: bool = is_instance_valid(yard) and yard.zone==3
+	return Vector2(size.x*.5+at.x*7.7,18+(at.y+57)*6.3 if extended else 18+(at.y+43)*7.9)
 
 func pile_points() -> Array[Vector2]:
 	var found: Array[Vector2] = []
@@ -47,6 +48,10 @@ func _draw() -> void:
 	draw_colored_polygon(land,Paper)
 	land.append(land[0])
 	draw_polyline(land,Dark,2.0,true)
+	if yard.zone==3:
+		draw_rect(Rect2(xy(Shore.RIDGE.position),xy(Shore.RIDGE.end)-xy(Shore.RIDGE.position)),Paper if yard.ridge_open else Rust)
+		draw_circle(xy(yard.Recovery.ISLAND),8.,Paper)
+		draw_circle(xy(yard.boat.at),4.,Dark)
 	if yard.barge_state>0:
 		var near_edge := xy(Vector2(Shore.BARGE_MOOR.x-Shore.BARGE_HALF_WIDTH,Shore.BARGE_END))
 		var far_edge := xy(Vector2(Shore.BARGE_MOOR.x+Shore.BARGE_HALF_WIDTH,-41.65))
