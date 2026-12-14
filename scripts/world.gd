@@ -263,7 +263,6 @@ func _build(yard: Yard) -> void:
 	_register_meshes("safe",vault_body)
 	for i in range(3):
 		var z := 3.04-9.5*i
-		_box(stage,Vector3(0,-.018,z),Vector3(28.6,.035,.29),"#a69b76")
 		var barrier := Node3D.new()
 		stage.add_child(barrier)
 		gate_zones.append(barrier)
@@ -345,25 +344,9 @@ func _build(yard: Yard) -> void:
 		crate_glow.append(pulse)
 		# The recover radius surrounds the crate even when its footprint is solid.
 		_solid(crate.position,Vector3(.95,0,.69))
-	_build_west_cache_approach()
 	collision_yard = null
 
 # Painted quay markings turn around the van instead of pointing through it.
-func _build_west_cache_approach() -> void:
-	west_cache_approach = Node3D.new()
-	west_cache_approach.name = "WestCacheApproach"
-	stage.add_child(west_cache_approach)
-	west_cache_approach.position = Vector3(-8.20,.027,9.52)
-	for x in [0.0,-.8,-1.6]:
-		for side in [-1,1]:
-			var stroke := _box(west_cache_approach,Vector3(x,0,side*.12),Vector3(.34,.012,.066),"#f3c079")
-			stroke.rotation.y = -side*.73
-	for z in [-.12,-.91]:
-		for side in [-1,1]:
-			var stroke := _box(west_cache_approach,Vector3(-2.50+side*.12,0,z),Vector3(.066,.012,.34),"#f3c079")
-			stroke.rotation.y = side*.73
-	west_cache_approach.hide()
-
 func _make_site(i: int,yard: Yard) -> Node3D:
 	var d: Dictionary = yard.sites[i]
 	var at: Vector2 = d["at"]
@@ -397,12 +380,12 @@ func _terrain() -> void:
 	sea.material_override = water
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_box(stage,Vector3(0,-.33,-15.0),Vector3(29,.62,55),IRON)
+	# Adjacent slabs share an edge, never a coplanar surface.
+	var boundaries := [13.20,3.04,-6.46,-15.96,-29.4,-43.0]
 	for i in range(5):
-		var z := 7.7-10.6*i
-		if i==4:
-			z = -37.5
-		var deep := 11.0
-		var pave := _box(stage,Vector3(0,-.12,z),Vector3(29.1,.24,deep),IRON)
+		var south: float = boundaries[i]
+		var north: float = boundaries[i+1]
+		var pave := _box(stage,Vector3(0,-.12,(south+north)*.5),Vector3(29.1,.24,south-north),IRON)
 		var concrete := ShaderMaterial.new()
 		concrete.shader = STONE
 		concrete.set_shader_parameter("base",[Color("#838b90"),Color("#967f71"),Color("#70939d"),Color("#777f95"),Color("#628388")][i])
@@ -1219,7 +1202,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if not sleeping and night_view.previous_night:
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 		snap_camera_next = true
-	west_cache_approach.visible = yard.phase=="day" and not bool(yard.salvage & 1) and yard.position.distance_squared_to(Vector2(-8.20,9.52))<18.49
 	withdraw_fx = maxf(0,withdraw_fx-dt)
 	flash = maxf(0,flash-dt)
 	worker.position = Vector3(yard.position.x,.03,yard.position.y)
