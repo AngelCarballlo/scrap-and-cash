@@ -105,6 +105,7 @@ var crate_glow: Array[MeshInstance3D] = []
 var crate_open: Array[float] = []
 var crate_contents: Array[Node3D] = []
 var west_cache_approach: Node3D
+var batches := preload("res://scripts/yard_batches.gd").new()
 var art := preload("res://scripts/scrappyard.gd").new()
 var mats: Dictionary = {}
 var box_shapes: Dictionary = {}
@@ -274,14 +275,18 @@ func _solid(at: Vector3,dims: Vector3,unlock: StringName = &"") -> void:
 func _build(yard: Yard) -> void:
 	collision_yard = yard
 	current_interaction_yard = yard
+	var first_static := stage.get_child_count()
 	_terrain()
+	batches.scenery(stage,first_static)
 	_box(stage,Vector3(9,-.31,-49.95),Vector3(10,.62,14.1),"#92654a")
 	for h in Shore.HAZARDS:
 		var mark := _cyl(stage,Vector3(h[1].x,.06,h[1].y),h[2],.06,"#eab152",18)
 		mark.name = h[0]
 		hazard_marks.append(mark)
 	_box(stage,Vector3(8,.022,-2.5),Vector3(6,.03,5),"#70543b")
+	first_static = stage.get_child_count()
 	art.districts(self)
+	batches.scenery(stage,first_static)
 	art.atmosphere(self)
 	_landmarks()
 	var crane_begin := stage.get_child_count()
@@ -393,7 +398,7 @@ func _build(yard: Yard) -> void:
 		_solid(crate.position,Vector3(1.08,0,.77))
 	collision_yard = null
 
-# Painted quay markings turn around the van instead of pointing through it.
+# A lightweight transform per stock slot, two draw batches per pile.
 func _make_site(i: int,yard: Yard) -> Node3D:
 	var d: Dictionary = yard.sites[i]
 	var at: Vector2 = d["at"]
@@ -410,15 +415,16 @@ func _make_site(i: int,yard: Yard) -> Node3D:
 		var pivot := Node3D.new()
 		holder.add_child(pivot)
 		pivot.position = Vector3(point.x-at.x,.013,point.y-at.y)
-		_contact(pivot,Vector3.ZERO,Vector2(.94,.74))
-		var part := _part(kind)
-		pivot.add_child(part)
-		part.position.y = .036
+		pivot.position.y += .036
 		if kind==0 and rng.randf()<.58:
-			part.rotation.z = PI*.5
-			part.position.y = .158
-		part.rotation = Vector3(rng.randf_range(-.12,.12),rng.randf()*TAU,part.rotation.z+rng.randf_range(-.14,.14))
-		part.scale = Vector3.ONE*rng.randf_range(.61,.86)
+			pivot.rotation.z = PI*.5
+			pivot.position.y = .171
+		pivot.rotation = Vector3(rng.randf_range(-.12,.12),rng.randf()*TAU,pivot.rotation.z+rng.randf_range(-.14,.14))
+		pivot.scale = Vector3.ONE*rng.randf_range(.61,.86)
+	batches.instances(holder,"Parts",batches.part(self,kind))
+	var shadows := batches.instances(holder,"Contacts",batches.contact)
+	shadows.material_override = contact_ink
+	shadows.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return holder
 
 func _terrain() -> void:
@@ -1586,8 +1592,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		holder.visible = shown>0
 		if sprite_counts[i] != shown:
 			sprite_counts[i] = shown
-			for k in holder.get_child_count():
-				holder.get_child(k).visible = bool(shown & (1<<k))
+			batches.sync(holder,shown)
 	for key: String in stations:
 		var badge: Sprite3D = stations[key]
 		var at := Shore.DISPATCH if key=="dispatch" else Vector2(badge.position.x,badge.position.z-.42)

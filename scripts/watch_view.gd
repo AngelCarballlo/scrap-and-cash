@@ -4,6 +4,7 @@ const WIRE = preload("res://assets/parts/wire.gdshader")
 var w
 var panels := []
 var fence_variants := []
+var fence_meshes := {}
 var displayed_fence_tier := -1
 var story_debris := Node3D.new()
 var towers := []
@@ -46,9 +47,11 @@ func _wire(parent: Node3D,span: float) -> void:
 	for y in [.10,1.51]:
 		w._box(parent,Vector3(0,y,0),Vector3(span,.057,.058),"#54676b")
 
-func _reinforced(parent: Node3D,length: float,tier: int) -> Node3D:
+func _reinforced(length: float,tier: int) -> Mesh:
+	var key := Vector2(length,tier)
+	if fence_meshes.has(key):
+		return fence_meshes[key]
 	var section := Node3D.new()
-	parent.add_child(section)
 	var count := ceili(length/1.2)
 	var width := length/count
 	for j in count:
@@ -62,8 +65,18 @@ func _reinforced(parent: Node3D,length: float,tier: int) -> Node3D:
 			w._box(section,Vector3(x,.86,0),Vector3(width-.035,1.65,.18),"#354f61")
 			w._box(section,Vector3(x,1.53,.115),Vector3(width-.07,.14,.08),"#d5a257")
 			w._box(section,Vector3(x,.75,.115),Vector3(.12,1.34,.08),"#879b9b").rotation.z = .38
-	section.hide()
-	return section
+	fence_meshes[key] = w.batches.bake(section)
+	section.free()
+	return fence_meshes[key]
+
+func _fence(parent: Node3D,length: float):
+	var basic := Node3D.new()
+	parent.add_child(basic)
+	_wire(basic,length)
+	var armor := MeshInstance3D.new()
+	parent.add_child(armor)
+	armor.hide()
+	fence_variants.append([basic,armor,length])
 
 func _span(a: Vector2,b: Vector2,index := -1) -> void:
 	var root := Node3D.new()
@@ -76,16 +89,13 @@ func _span(a: Vector2,b: Vector2,index := -1) -> void:
 		var x := length*(float(j)/frames-.5)
 		w._cyl(root,Vector3(x,.84,0),.059,1.68,"#354753",8)
 		w._cyl(root,Vector3(x,1.68,0),.077,.10,"#d69250",8)
+	w.batches.scenery(root,0)
 	if index<0:
-		var basic := Node3D.new()
-		root.add_child(basic)
-		_wire(basic,length)
-		fence_variants.append([basic,_reinforced(root,length,1),_reinforced(root,length,2)])
+		_fence(root,length)
 		return
 	var section := Node3D.new()
 	root.add_child(section)
-	_wire(section,length)
-	fence_variants.append([section,_reinforced(section,length,1),_reinforced(section,length,2)])
+	_fence(section,length)
 	var tear := Node3D.new()
 	root.add_child(tear)
 	for side in [-1,1]:
@@ -107,6 +117,8 @@ func _span(a: Vector2,b: Vector2,index := -1) -> void:
 		w._box(plank,Vector3(0,.01,k*.32-1.44),Vector3(1.46,.16,.297),"#704935" if k%2 else "#875c40")
 	for side in [-1,1]:
 		w._box(plank,Vector3(side*.58,-.12,0),Vector3(.14,.2,3.54),"#283644")
+
+	w.batches.scenery(plank,0)
 
 func build(world) -> void:
 	w = world
@@ -429,13 +441,11 @@ func update(y,dt: float) -> void:
 	if displayed_fence_tier!=watch.fence_tier:
 		displayed_fence_tier = watch.fence_tier
 		for variants: Array in fence_variants:
-			# The destructible mesh is the parent of its reinforced overlay.
-			if variants[1].get_parent()==variants[0]:
-				for child in variants[0].get_children():
-					child.visible = watch.fence_tier==0 if child not in [variants[1],variants[2]] else child==variants[watch.fence_tier]
-			else:
-				for tier in 3:
-					variants[tier].visible = tier==watch.fence_tier
+			var armor: MeshInstance3D = variants[1]
+			variants[0].visible = watch.fence_tier==0
+			armor.visible = watch.fence_tier>0
+			if armor.visible:
+				armor.mesh = _reinforced(variants[2],watch.fence_tier)
 	night_only.visible = active
 	dock_fence.visible = active or y.arms_port_day==0
 	rear_gate.visible = y.barge_state==0
