@@ -1327,6 +1327,10 @@ func chart(part := -1, recipe := "") -> void:
 	map.yard = state
 	map.focus_part = part
 	sheet.add_child(map)
+	if map.recovery_point()!=Vector2.INF:
+		var site := "Tienda" if state.raid_salvage_till else "Caja"
+		_icon(sheet,GLYPHS["jobs"],Rect2(31,701,22,22))
+		_label(sheet,"Piezas recuperables · %s · %d kg" % [site,Yard.DAWN_STOCK_KG],Rect2(60,695,271,33),15).name = "RecoveryLegend"
 	if from_recipe and state.can_dispatch_worker():
 		if state.worker_freight>=0:
 			var blocker: String = state.freight_problem(state.worker_freight)

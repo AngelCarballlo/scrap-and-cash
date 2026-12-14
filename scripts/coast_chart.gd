@@ -34,6 +34,11 @@ func closest_pile() -> Vector2:
 
 func shows_dispatch() -> bool:
 	return is_instance_valid(yard) and yard.zone==3 and yard.projects["dispatch"]
+func recovery_point() -> Vector2:
+	if focus_part>=0 or not is_instance_valid(yard) or yard.phase!="day" or not yard.raid_salvage:
+		return Vector2.INF
+	return yard.dawn_parcel_at()
+
 
 func _draw() -> void:
 	if not yard:
@@ -92,6 +97,12 @@ func _draw() -> void:
 	var goal := xy(Shore.CRANE)
 	draw_circle(goal,16,Dark if yard.crane else Rust)
 	draw_texture_rect(Crane,Rect2(goal-Vector2(12,12),Vector2(24,24)),false)
+	var recovery := recovery_point()
+	if recovery!=Vector2.INF:
+		var pin := xy(recovery)
+		draw_circle(pin,13,Rust)
+		draw_arc(pin,13,0,TAU,32,Paper,1.8,true)
+		draw_texture_rect(Crate,Rect2(pin-Vector2(9,9),Vector2(18,18)),false)
 	var you := xy(yard.position)
 	draw_circle(you,6,Color("#fcf4d7"))
 	draw_circle(you,3,Dark)
