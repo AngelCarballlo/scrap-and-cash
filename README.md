@@ -5,7 +5,7 @@
 <h2 align="center">De día haces caja. De noche la defiendes.</h2>
 
 <p align="center">
-  Un robot, un imán y una vieja prensa junto al mar.<br>
+  Un robot y una vieja prensa junto al mar.<br>
   ¿Cuánto vale toda esa chatarra? Lo suficiente para que alguien intente colarse esta noche.
 </p>
 
@@ -17,7 +17,7 @@
 
 ### Cada pieza cuenta
 
-Arrastra un montón de chatarra con el imán, llena el saco y pisa la placa de la prensa para cobrar. Con la primera paga llegan las botas. Con la maza puedes abrirte paso hasta los alijos de la dársena.
+Recoge chatarra al acercarte, llena el saco y pisa la placa de la prensa para cobrar. Compra un imán para ampliar tu alcance de recogida. Con la primera paga llegan las botas. Con la maza puedes abrirte paso hasta los alijos de la dársena.
 
 ### Algo se mueve al otro lado de la valla
 

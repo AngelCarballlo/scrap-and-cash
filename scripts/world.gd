@@ -60,6 +60,10 @@ var site_visuals: Array[Node3D] = []
 var sprite_counts := PackedInt32Array()
 var menu_open := false
 var stations: Dictionary = {}
+var interact_meshes: Dictionary = {}
+var highlighted_meshes: Array[MeshInstance3D] = []
+var interaction_material: ShaderMaterial
+
 var vault_body: Node3D
 var vault_leds: Array[MeshInstance3D] = []
 var vault_dial: Node3D
@@ -169,6 +173,7 @@ func setup(yard: Yard) -> void:
 		var wreck := Yard.Wrecks.build(self,i)
 		wreck.visible = yard.blocked(i)
 		wrecks.append(wreck)
+		_register_meshes("wreck_%d" % i,wreck)
 	for port in [Yard.Port.MAIN,Yard.Port.RELAY,Yard.Port.CRANE]:
 		var indicator := _cyl(stage,_intake(port)+Vector3(0,.075,.08),.076,.065,"#6c8271",12)
 		indicator.name = "IntakeStatus%d" % port
@@ -180,13 +185,6 @@ func setup(yard: Yard) -> void:
 	boot_shadow = _contact(stage,Vector3.ZERO,Vector2(1.04,.74))
 	worker.scale = Vector3.ONE*1.08
 	_salvager()
-	flux = Node3D.new()
-	stage.add_child(flux)
-	for i in 2:
-		_torus(flux,Vector3.ZERO,.975,1.0,"#60ffe8")
-		var ring_mesh := flux.get_child(i) as MeshInstance3D
-		ring_mesh.material_override = _mat("#82ffeb",true)
-		ring_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mover = worker.find_child("AnimationPlayer",true,false) as AnimationPlayer
 	_setup_anim(mover)
 	socket = worker.find_child("carry_socket",true,false) as Node3D
@@ -213,7 +211,7 @@ func setup(yard: Yard) -> void:
 	aim.hide()
 	prybar_hint = Sprite3D.new()
 	prybar_hint.name = "PrybarPileHint"
-	prybar_hint.texture = preload("res://assets/ui/magnet.svg")
+	prybar_hint.texture = preload("res://assets/ui/prybar.svg")
 	prybar_hint.pixel_size = .024
 	prybar_hint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	stage.add_child(prybar_hint)
@@ -248,15 +246,21 @@ func _solid(at: Vector3,dims: Vector3,unlock: StringName = &"") -> void:
 
 func _build(yard: Yard) -> void:
 	collision_yard = yard
+	current_interaction_yard = yard
 	_terrain()
 	_landmarks()
+	var crane_begin := stage.get_child_count()
 	_build_crane()
+	_register_stage("crane",crane_begin)
 	_build_barge()
 	_build_relay()
 	_build_dispatch()
+	_register_meshes("dispatch",dispatch_siding)
 	_build_shelter()
 	_build_vendor()
+	_register_meshes("drink",vendor_body)
 	_build_vault()
+	_register_meshes("safe",vault_body)
 	for i in range(3):
 		var z := 3.04-9.5*i
 		_box(stage,Vector3(0,-.018,z),Vector3(28.6,.035,.29),"#a69b76")
@@ -271,6 +275,8 @@ func _build(yard: Yard) -> void:
 			_box(barrier,Vector3(0,y,0),Vector3(28.4,.11,.14),IRON)
 		for i_ in range(18):
 			_box(barrier,Vector3(-13.7+1.6*i_,.77,.079),Vector3(.24,.12,.021),ORANGE)
+		var latch := _box(barrier,Vector3(0,.66,.15),Vector3(2.6,.38,.14),"#a66d3f")
+		register_interaction_mesh("gate_%d" % i,latch)
 		# Painted frames remain after opening; a gate reads as a place, not a lane.
 		for x: float in [-Yard.GATE_POST_X,Yard.GATE_POST_X]:
 			_solid(Vector3(x,0,z),Vector3(.28,0,.35))
@@ -306,6 +312,8 @@ func _build(yard: Yard) -> void:
 	if piston:
 		piston_origin = piston.position
 	# Gold intake and teal service mat are distinct, with a walkable seam between them.
+	_register_meshes("press",machine)
+	_register_meshes("repair",machine)
 	_pad(Yard.SCALE, "#87694b", "press",Yard.INTAKE_HALF*2.0)
 	_pad(Yard.SERVICE,"#52776f","repair",Vector2(.94,1.29),"#a7d6ba")
 	var plate := Label3D.new()
@@ -462,8 +470,12 @@ func _tuft(at: Vector3,j: int) -> void:
 
 func _landmarks() -> void:
 	# Service hut and hand-letter-free marks, dense near the player and low in front.
+	var start := stage.get_child_count()
 	_shed(Vector3(5.15,0,9.23),Vector3(1.9,1.44,2.25),SAGE)
+	_register_stage("shop",start)
+	start = stage.get_child_count()
 	_shed(Vector3(-5.4,0,4.8),Vector3(1.45,1.16,1.67),RUST)
+	_register_stage("jobs",start)
 	_van(Vector3(-8.9,0,7.15))
 	_van(Vector3(9.28,0,3.98))
 	for x: float in [-12.1,10.25]:
@@ -582,6 +594,7 @@ func _build_barge() -> void:
 	_cyl(mooring,Vector3(-.72,.23,-.27),.16,.47,IRON)
 	_cyl(mooring,Vector3(-.72,.48,-.27),.22,.11,ORANGE)
 	_box(mooring,Vector3(0,.026,-.09),Vector3(.80,.033,.24),"#c1ab72")
+	_register_meshes("moor",mooring)
 	moored_barge = Node3D.new()
 	moored_barge.name = "MooredBarge"
 	stage.add_child(moored_barge)
@@ -793,7 +806,8 @@ func _paint_bar(bar: Sprite3D,life: float,hit := false) -> void:
 		bar.texture = ImageTexture.create_from_image(picture)
 
 func _pad(pos: Vector2,col: String,kind: String,footprint := Vector2(1.92,1.29),edge := "#ffda82",station := "") -> Sprite3D:
-	_box(stage,Vector3(pos.x,.014,pos.y),Vector3(footprint.x,.025,footprint.y),col)
+	var pad_mesh := _box(stage,Vector3(pos.x,.014,pos.y),Vector3(footprint.x,.025,footprint.y),col)
+	register_interaction_mesh(kind if station.is_empty() else station,pad_mesh)
 	for side: float in [-1,1]:
 		var x := side*(footprint.x*.5-.07)
 		_box(stage,Vector3(pos.x+x,.03,pos.y),Vector3(.05,.024,footprint.y),edge)
@@ -816,6 +830,72 @@ func _pad(pos: Vector2,col: String,kind: String,footprint := Vector2(1.92,1.29),
 	stage.add_child(badge)
 	stations[kind if station.is_empty() else station] = badge
 	return badge
+
+func register_interaction_mesh(key: String,mesh: MeshInstance3D) -> void:
+	if not interact_meshes.has(key):
+		interact_meshes[key] = []
+	interact_meshes[key].append(mesh)
+
+func _register_meshes(key: String,root: Node) -> void:
+	if root is MeshInstance3D:
+		register_interaction_mesh(key,root)
+	for child in root.get_children():
+		_register_meshes(key,child)
+
+func _register_stage(key: String,first: int) -> void:
+	for i in range(first,stage.get_child_count()):
+		_register_meshes(key,stage.get_child(i))
+
+func _interaction_key(key: String) -> String:
+	if key=="wreck":
+		return "wreck_%d" % current_interaction_yard.nearby_wreck()
+	if key=="gate":
+		return "gate_%d" % current_interaction_yard.zone
+	return key
+
+var current_interaction_yard: Yard
+
+func set_interaction_highlights(keys: Array[String]) -> void:
+	if not is_setup:
+		return
+	if interaction_material==null:
+		var shader := Shader.new()
+		shader.code = "shader_type spatial; render_mode unshaded, blend_mix, depth_draw_never; void fragment(){ float rim = pow(1.0-abs(dot(normalize(NORMAL),normalize(VIEW))),2.0); ALBEDO=vec3(1.0,0.77,0.32); ALPHA=0.16+rim*0.52; }"
+		interaction_material = ShaderMaterial.new()
+		interaction_material.shader = shader
+	var active: Array[MeshInstance3D] = []
+	for key in keys:
+		for mesh: MeshInstance3D in interact_meshes.get(_interaction_key(key),[]):
+			if mesh.is_visible_in_tree() and mesh not in active:
+				active.append(mesh)
+	for mesh in highlighted_meshes:
+		if mesh not in active:
+			mesh.material_overlay = null
+	for mesh in active:
+		if mesh not in highlighted_meshes:
+			mesh.material_overlay = interaction_material
+	highlighted_meshes = active
+
+func interaction_at(pixel: Vector2,keys: Array[String]) -> String:
+	var ray := cam.project_ray_origin(pixel)
+	var direction := cam.project_ray_normal(pixel)
+	var nearest := INF
+	var result := ""
+	for key in keys:
+		for mesh: MeshInstance3D in interact_meshes.get(_interaction_key(key),[]):
+			if not mesh.is_visible_in_tree() or mesh.mesh==null:
+				continue
+			var inv := mesh.global_transform.affine_inverse()
+			var origin := inv*ray
+			var local_dir := inv.basis*direction
+			var hit: Variant = mesh.get_aabb().grow(.035).intersects_ray(origin,local_dir)
+			if hit is Vector3:
+				var point: Vector3 = mesh.global_transform*hit
+				var distance := ray.distance_squared_to(point)
+				if distance<nearest:
+					nearest = distance
+					result = key
+	return result
 
 func _asset(id: String) -> Node3D:
 	if not loaded.has(id):
@@ -1012,7 +1092,7 @@ func _boulder(at: Vector3,factor: float,hex: String) -> void:
 	b.position = at
 	b.scale = Vector3(factor*1.8,factor*.8,factor)
 
-var flux: Node3D
+var equipped_magnet: Node3D
 var jets: Array[MeshInstance3D] = []
 var destination := Node3D.new()
 var wrecks: Array[Node3D] = []
@@ -1020,7 +1100,6 @@ var eyes: Array[MeshInstance3D] = []
 var look_ahead := Vector2.ZERO
 var gesture := 0.0
 var gesture_name := ""
-var visor_light: OmniLight3D
 
 func _salvager() -> void:
 	var head := worker.find_child("Head",true,false) as Node3D
@@ -1062,12 +1141,17 @@ func _salvager() -> void:
 		jet.rotation.x = PI*.5
 		jet.material_override = _mat("#6dfffc",true)
 		jets.append(jet)
-	visor_light = OmniLight3D.new()
-	visor_light.light_color = Color("#84e5ff")
-	visor_light.omni_range = 2.45
-	visor_light.light_energy = 1.6
-	worker.add_child(visor_light)
-	visor_light.position = Vector3(0,1.52,.68)
+	# A physical horseshoe magnet bolted to the outside of the backpack.
+	equipped_magnet = Node3D.new()
+	equipped_magnet.name = "EquippedMagnet"
+	torso.add_child(equipped_magnet)
+	equipped_magnet.position = Vector3(.30,.19,-.46)
+	_box(equipped_magnet,Vector3(0,.15,0),Vector3(.34,.10,.13),"#b33c2c")
+	for side: float in [-1,1]:
+		_box(equipped_magnet,Vector3(side*.12,.02,0),Vector3(.10,.24,.13),"#b33c2c")
+		_box(equipped_magnet,Vector3(side*.12,-.115,0),Vector3(.10,.095,.135),"#c3cdd1")
+	_box(equipped_magnet,Vector3(0,.10,.08),Vector3(.12,.22,.07),"#25323a")
+	equipped_magnet.hide()
 
 func _gesture(clip: String, yard: Yard) -> void:
 	if not yard.reduced and mover.has_animation(clip):
@@ -1136,15 +1220,9 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		last_room_at = yard.room_position
 	var camera_jump := last_position.distance_squared_to(yard.position)>36.0
 	last_position = yard.position
-	flux.visible = yard.magnet_time>0 and not yard.reduced
-	if flux.visible:
-		flux.position = worker.position+Vector3.UP*.11
-		for i in 2:
-			var radius := .38+(yard.pickup_radius()-.38)*fmod(yard.magnet_time*1.72+i*.5,1.0)
-			flux.get_child(i).scale = Vector3(radius,1.,radius)
+	equipped_magnet.visible = yard.magnet_level>0
 	for jet in jets:
 		jet.visible = yard.boost_left>0 and not yard.reduced
-	visor_light.visible = yard.magnet_time>0
 	for eye in eyes:
 		eye.scale.y = .12 if dreaming or (not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105) else 1.0
 	gesture = maxf(0,gesture-dt)
@@ -1231,6 +1309,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		if key == "press":
 			badge.texture = preload("res://assets/ui/feed.svg")
 		badge.modulate.a = 1.0 if yard.position.distance_to(at) < 2.4 else .94
+		if key!="bed":
+			badge.hide()
 		if key=="bed":
 			var ready := yard.can_close() and yard.intro_step==Yard.Intro.DONE
 			var tint := Color("#f8dda0") if ready else Color.WHITE

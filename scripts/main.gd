@@ -12,13 +12,12 @@ const FACE := preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
 const BOLD := preload("res://assets/fonts/SpaceGrotesk_700Bold.ttf")
 const COLOR := Color("#192525")
 const SHEET := Color("#2a3938")
-const INK := Color("#fff4d8")
-const MUTED := Color("#b6c4b8")
+const INK := Color("#fff5dd")
+const MUTED := Color("#b5cbd6")
 const LINE := Color("#52635d")
-const YELLOW := Color("#ffbd61")
-const DARK := Color("#1b2727")
+const YELLOW := Color("#ffc253")
+const DARK := Color("#172335")
 const ALARM := Color("#ff9a76")
-const RIGHT := Rect2(284,724,76,76)
 const GLYPHS := {
 	"maul":preload("res://assets/ui/maul.svg"),
 	"boost":preload("res://assets/ui/boost.svg"),
@@ -30,6 +29,7 @@ const GLYPHS := {
 	"boots":preload("res://assets/ui/boots.svg"),
 
 	"magnet":preload("res://assets/ui/magnet.svg"),
+	"prybar":preload("res://assets/ui/prybar.svg"),
 	"cash":preload("res://assets/ui/cash.svg"), "bag":preload("res://assets/ui/bag.svg"),
 	"energy":preload("res://assets/ui/energy.svg"), "press":preload("res://assets/ui/press.svg"),
 	"feed":preload("res://assets/ui/feed.svg"), "repair":preload("res://assets/ui/repair.svg"), "shop":preload("res://assets/ui/shop.svg"),
@@ -50,7 +50,6 @@ var gate_card: Panel
 var gate_name: Label
 var gate_cost: Label
 var gate_hint: Label
-var gate_pay: Button
 
 var bag_label: Label
 var day_label: Label
@@ -60,8 +59,6 @@ var recipe_need := 0
 var health_label: Label
 var energy_label: Label
 var shift_icon: TextureRect
-var action_icon: TextureRect
-var action_panel: Panel
 var status_panel: Panel
 var status_label: Label
 var boost_button: Button
@@ -74,8 +71,9 @@ var joystick_from := Vector2.ZERO
 var route := preload("res://scripts/route.gd").new()
 var dragged := false
 var move_finger := -2
-var action_finger := -2
-var modal_press := ""
+var pressed_object := ""
+var energy_pips: Array[Panel] = []
+var cargo_fill: ColorRect
 var seen := 0
 var saving_timer := 0.0
 var good_save := true
@@ -91,7 +89,6 @@ var intro_title: Label
 var intro_line: Label
 var intro_meter: ColorRect
 var intro_pointer: TextureRect
-var deter_copy: Label
 var receipt: Label
 var gain_pill: Panel
 var cash_visible := 0.0
@@ -152,10 +149,7 @@ func _fit() -> void:
 	top.scale = Vector2.ONE*hud_scale
 	bottom.position = Vector2(center-195,size.y-844-maxf(0.0,safe_bottom-16.0))
 	control_spread = maxf(0.0,(size.x-520)*.5)
-	var control_scale := 1.27 if wide else 1.0
-	boost_button.position.x = 202+control_spread
-	action_panel.position = RIGHT.position+Vector2(control_spread,0)
-	action_panel.scale = Vector2.ONE*control_scale
+	boost_button.position.x = 302+control_spread
 	if is_instance_valid(overlay):
 		overlay.size = size
 		overlay.get_node("Shade").size = size
@@ -169,52 +163,53 @@ func _build_hud() -> void:
 	for layer: Control in [top,bottom]:
 		layer.mouse_filter = MOUSE_FILTER_IGNORE
 		add_child(layer)
-	var instrument := _panel(top,Rect2(12,0,306,48),Color("#192525f5"),Color("#829087"),9)
-	instrument.name = "InstrumentCluster"
-	for x: float in [85,170,237]:
-		var seam := ColorRect.new()
-		seam.color = Color("#52635d")
-		seam.position = Vector2(x,8)
-		seam.size = Vector2(1,32)
-		seam.mouse_filter = MOUSE_FILTER_IGNORE
-		instrument.add_child(seam)
-	cash_label = _meter(Rect2(12,0,85,40),"safe",85)
-	cash_bar = ColorRect.new()
-	cash_bar.color = Color("#60e3bd")
-	cash_bar.position = Vector2(9,42)
-	cash_bar.size = Vector2(0,2)
-	cash_bar.mouse_filter = MOUSE_FILTER_IGNORE
-	cash_label.get_parent().add_child(cash_bar)
-	bag_label = _meter(Rect2(102,0,80,40),"bag",80)
-	energy_label = _meter(Rect2(187,0,62,40),"energy",62)
-	health_label = _meter(Rect2(254,0,62,40),"press",62)
-	var settings := _button(top,"",Rect2(327,0,50,48),guide)
+
+	# Money, stamina and carried weight have different visual roles, not equal data cells.
+	var shade := _icon(top,preload("res://assets/ui/hud-shade.svg"),Rect2(-4,-24,398,162))
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	cash_label = _label(top,"",Rect2(20,5,157,48),32,YELLOW)
+	cash_label.name = "CashCounter"
+	shift_icon = _icon(top,GLYPHS["day"],Rect2(178,10,20,20))
+	shift_icon.modulate = Color("#e6c690")
+	day_label = _label(top,"",Rect2(204,4,91,32),15,INK)
+	var settings := _button(top,"",Rect2(336,1,42,42),guide)
 	settings.name = "YardSettings"
-	_icon(settings,GLYPHS["options"],Rect2(14,13,22,22))
-	_panel(top,Rect2(12,54,54,30),Color("#192525ee"),LINE,6)
-	shift_icon = _icon(top,GLYPHS["day"],Rect2(19,61,16,16))
-	day_label = _label(top,"",Rect2(40,54,24,30),13,YELLOW)
-	var chart_button := _button(top,"",Rect2(73,54,74,30),chart)
+	_icon(settings,GLYPHS["options"],Rect2(10,10,22,22))
+	var chart_button := _button(top,"",Rect2(285,1,44,42),chart)
 	chart_button.name = "CoastChartButton"
-	_icon(chart_button,GLYPHS["chart"],Rect2(8,6,18,18))
-	route_label = _label(top,"",Rect2(103,54,36,30),12,YELLOW)
-	status_panel = _panel(top,Rect2(155,54,222,30),Color("#192525ed"),LINE,6)
-	status_label = _label(status_panel,"",Rect2(5,0,212,30),13,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
-	boost_button = _button(bottom,"",Rect2(202,731,62,62),_boost,true,13)
+	_icon(chart_button,GLYPHS["chart"],Rect2(12,10,20,20))
+	route_label = _label(top,"",Rect2(275,45,103,19),11,MUTED,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	_icon(top,GLYPHS["energy"],Rect2(19,62,20,20)).modulate = Color("#f0bf60")
+	for i in 10:
+		var pip := _panel(top,Rect2(45+i*11,66,9,13),Color("#edb759"),Color("#e9cb94"),1)
+		energy_pips.append(pip)
+	energy_label = _label(top,"",Rect2(159,57,51,29),14,INK)
+	_icon(top,GLYPHS["bag"],Rect2(224,60,21,24)).modulate = Color("#a7c7af")
+	var track := _panel(top,Rect2(251,77,122,5),Color("#56615a"),Color("#56615a"),2)
+	cargo_fill = ColorRect.new()
+	cargo_fill.color = Color("#a7c7af")
+	cargo_fill.size = Vector2(0,5)
+	cargo_fill.mouse_filter = MOUSE_FILTER_IGNORE
+	track.add_child(cargo_fill)
+	bag_label = _label(top,"",Rect2(251,52,124,25),16,INK,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	cash_bar = ColorRect.new()
+	cash_bar.hide()
+	top.add_child(cash_bar)
+	health_label = _label(top,"",Rect2(20,88,355,26),13,ALARM)
+	health_label.hide()
+	status_panel = _panel(top,Rect2(17,117,356,29),Color("#192525c9"),Color("#697a6d78"),5)
+	status_label = _label(status_panel,"",Rect2(8,0,340,29),13,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+	boost_button = _button(bottom,"",Rect2(302,731,62,62),_boost,true,13)
 	boost_button.name = "Propulsor"
 	boost_button.tooltip_text = "Propulsor · Mayús"
 	_icon(boost_button,GLYPHS["boost"],Rect2(14,14,34,34)).modulate = DARK
-	action_panel = _panel(bottom,RIGHT,YELLOW,Color("#fff4d8ca"),24)
-	action_panel.pivot_offset = RIGHT.size*.5
-	action_icon = _icon(action_panel,null,Rect2(19,19,38,38))
-	deter_copy = _label(action_panel,"Golpear",Rect2(3,53,70,19),11,DARK,true,HORIZONTAL_ALIGNMENT_CENTER)
 
-	intro_card = _panel(top,Rect2(12,91,366,61),Color("#192525f7"),Color("#b28d5b"),8)
+	intro_card = _panel(top,Rect2(17,153,356,57),Color("#192525e8"),Color("#a688567a"),5)
 	intro_icon = _icon(intro_card,INTRO_PART,Rect2(14,11,38,38))
-	intro_title = _label(intro_card,"",Rect2(62,8,296,24),17,YELLOW)
-	intro_line = _label(intro_card,"",Rect2(62,34,296,18),12,INK,false)
+	intro_title = _label(intro_card,"",Rect2(62,5,288,24),16,YELLOW)
+	intro_line = _label(intro_card,"",Rect2(62,29,288,23),12,INK,false)
 	intro_meter = ColorRect.new()
-	intro_meter.position = Vector2(12,58)
+	intro_meter.position = Vector2(12,54)
 	intro_meter.size = Vector2(0,2)
 	intro_meter.mouse_filter = MOUSE_FILTER_IGNORE
 	intro_meter.color = YELLOW
@@ -223,30 +218,16 @@ func _build_hud() -> void:
 	intro_pointer.modulate = YELLOW
 	intro_pointer.pivot_offset = Vector2(13,13)
 	move_child(intro_pointer,1)
-	gain_pill = _panel(top,Rect2(12,160,202,36),Color("#1c382cf0"),Color("#a9dfad"),10)
+	gain_pill = _panel(top,Rect2(17,218,202,33),Color("#1c382cdb"),Color("#a9dfad66"),5)
 	receipt = _label(gain_pill,"",Rect2(12,0,184,36),17,Color("#d0f0b5"))
-	bag_gain = _label(top,"",Rect2(153,54,74,30),15,Color("#ffe6b4"),true,HORIZONTAL_ALIGNMENT_CENTER)
+	bag_gain = _label(top,"",Rect2(274,88,97,26),15,Color("#ffe6b4"),true,HORIZONTAL_ALIGNMENT_CENTER)
 	_night_hud()
 
-	gate_card = _panel(self,Rect2(18,560,354,143),Color("#102337f6"),Color("#e9bd7a"),14)
+	gate_card = _panel(self,Rect2(18,560,354,78),Color("#192525e8"),Color("#a688567a"),5)
 	gate_card.visible = false
 	gate_name = _label(gate_card,"",Rect2(16,8,207,33),22)
 	gate_cost = _label(gate_card,"",Rect2(223,10,113,29),18,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	gate_hint = _label(gate_card,"",Rect2(17,44,318,27),14,MUTED,false)
-	gate_pay = _button(gate_card,"Abrir zona",Rect2(16,84,322,46),_unlock_gate,true,17)
-
-func _meter(rect: Rect2, kind: String, width: float) -> Label:
-	var pill := Control.new()
-	pill.position = rect.position
-	pill.size = Vector2(rect.size.x,48)
-	pill.mouse_filter = MOUSE_FILTER_IGNORE
-	top.add_child(pill)
-	var tint := Color({"safe":"#b9dca2","bag":"#e7c89a","energy":"#ffbd61","press":"#9cc8c2"}[kind])
-	var icon := _icon(pill,GLYPHS[kind],Rect2(7,15,19,19))
-	icon.modulate = tint
-	var copy: String = {"safe":"CAJA","bag":"CARGA","energy":"ENERGÍA","press":"PRENSA"}[kind]
-	_label(pill,copy,Rect2(28,4,width-29,16),9,MUTED)
-	return _label(pill,"",Rect2(28,17,width-29,25),13 if width<70 else 15,INK)
 
 func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
 	var img := TextureRect.new()
@@ -417,18 +398,18 @@ var speed_button: Button
 var last_bark := 0
 
 func _night_hud() -> void:
-	narrator = _panel(self,Rect2(0,0,358,146),Color("#192525f5"),Color("#a4804e"),9)
+	narrator = _panel(self,Rect2(0,0,358,146),Color("#192525f5"),Color("#a4804e"),5)
 	chapter = _label(narrator,"",Rect2(19,12,315,24),13,YELLOW)
 	line = _label(narrator,"",Rect2(19,37,319,96),18,INK,false)
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	skip = _button(self,"Saltar  ›",Rect2(0,0,97,46),_end_story)
-	night_top = _panel(self,Rect2(0,0,358,80),Color("#192525f5"),LINE,9)
+	night_top = _panel(self,Rect2(0,0,358,80),Color("#1b2727e0"),Color("#7d8b746e"),5)
 	_icon(night_top,GLYPHS.night,Rect2(16,14,25,25)).modulate = YELLOW
 	night_title = _label(night_top,"",Rect2(51,10,200,31),21)
 	night_cash = _label(night_top,"",Rect2(228,10,112,30),18,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in 3:
 		wave_bars.append(_panel(night_top,Rect2(17+110*i,55,104,7),LINE,LINE,3))
-	night_bottom = _panel(self,Rect2(0,0,358,84),Color("#192525f5"),LINE,9)
+	night_bottom = _panel(self,Rect2(0,0,358,84),Color("#1b2727e0"),Color("#7d8b746e"),5)
 	night_icon = _icon(night_bottom,GLYPHS.shield,Rect2(15,15,23,23))
 	night_icon.modulate = Color("#74e2ce")
 	night_dog = _label(night_bottom,"",Rect2(47,10,232,32),16)
@@ -476,21 +457,29 @@ func _hud() -> void:
 	night_top.visible = night and not _story_open()
 	night_bottom.visible = night_top.visible
 	if night:
+		world.set_interaction_highlights([])
 		gate_card.hide()
 		_show_watch()
 		return
-	cash_label.text = _num(roundi(cash_visible))
-	cash_bar.size.x = clampf(cash_visible/float(state.vault_capacity()),0,1)*67.0
-	cash_bar.color = ALARM if state.cash>=state.vault_capacity() else YELLOW
-	bag_label.text = "%d/%d" % [state.kg(),state.capacity()]
+	cash_label.text = "$"+_num(roundi(cash_visible))
+	bag_label.text = "%d / %d kg" % [state.kg(),state.capacity()]
+	cargo_fill.size.x = 122.0*clampf(float(state.kg())/state.capacity(),0,1)
+	cargo_fill.color = YELLOW if state.kg()>=state.capacity() else Color("#a7c7af")
 	bag_label.add_theme_color_override("font_color",YELLOW if state.kg()==state.capacity() else INK)
 	energy_label.text = "%d%%" % state.energy
 	energy_label.add_theme_color_override("font_color",ALARM if state.energy < 25 else INK)
-	health_label.text = "%d%%" % state.integrity
+	health_label.text = "PRENSA DAÑADA · %d%%" % state.integrity
+	health_label.visible = state.integrity<65 and overlay_name==""
+	for i in energy_pips.size():
+		var skin := energy_pips[i].get_theme_stylebox("panel") as StyleBoxFlat
+		var filled := state.energy>i*10
+		skin.bg_color = (ALARM if state.energy<25 else YELLOW) if filled else Color("#3d4b44")
+		skin.border_color = skin.bg_color
 	health_label.add_theme_color_override("font_color",ALARM if state.integrity<65 else INK)
 	shift_icon.texture = GLYPHS["night"] if state.phase=="night" else GLYPHS["day"]
-	day_label.text = str(state.day)
-	route_label.text = "✓" if state.crane else "%d/4" % state.crew_parts()
+	day_label.text = "DÍA %d" % state.day
+	route_label.text = "Grúa lista" if state.crane else "Grúa %d/4" % state.crew_parts()
+	route_label.visible = state.zone>=2
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
 	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
@@ -510,11 +499,9 @@ func _hud() -> void:
 	_hud_guide(night)
 	_hud_gate()
 	gain_pill.visible = receipt_time>0 and overlay_name==""
-	gain_pill.position.y = 160 if intro_card.visible else 91
+	gain_pill.position.y = 218 if intro_card.visible else (151 if status_panel.visible else 117)
 	gain_pill.modulate.a = 1.0 if state.reduced else minf(1,receipt_time/.28)
 	receipt.text = receipt_text
-	bag_gain.position.x = 153 if not status_panel.visible else 334
-	bag_gain.size.x = 63 if not status_panel.visible else 52
 	bag_gain.visible = bag_gain_time>0 and overlay_name==""
 	bag_gain.text = "+%d kg" % bag_gain_kg
 	bag_gain.modulate.a = 1.0 if state.reduced else minf(1,bag_gain_time/.22)
@@ -523,43 +510,7 @@ func _hud() -> void:
 	boost_button.disabled = state.boost_wait>0
 	boost_button.get_child(0).visible = not boost_button.disabled
 	boost_button.text = "%.1f s" % state.boost_wait if boost_button.disabled else ""
-	var context := _context()
-	var custom := context in ["dismantle","moor","mend","repair"]
-	action_panel.visible = GLYPHS.has(context) or custom
-	action_icon.texture = GLYPHS.crane if context=="moor" else (GLYPHS.repair if custom else GLYPHS.get(context))
-	action_icon.modulate = DARK
-	action_icon.position = Vector2(19,11 if custom else 19)
-	action_icon.size = Vector2.ONE*38
-	deter_copy.visible = custom
-	deter_copy.text = {"moor":"Amarrar","repair":"Reparar","dismantle":"Despiece","mend":"Reparar"}.get(context,"")
-	action_panel.tooltip_text = ""
-	var style := action_panel.get_theme_stylebox("panel") as StyleBoxFlat
-	style.bg_color = YELLOW
-	if context=="mend":
-		status_panel.show()
-		status_label.text = "Tramo %d · 1 cable + 1 tubo" % (state.nearby_panel()+1)
-		style.bg_color = YELLOW if state.can_mend() else MUTED
-	if context=="wreck":
-		var index := state.nearby_wreck()
-		var level: int = Yard.Wrecks.LEVEL[index]
-		var ready := state.maul>=level
-		action_panel.visible = true
-		action_icon.texture = GLYPHS["maul" if ready else "lock"]
-		action_icon.position = Vector2(21,10)
-		action_icon.size = Vector2(34,34)
-		deter_copy.visible = true
-		deter_copy.text = "Despejar" if ready else "Nivel %d" % level
-		style.bg_color = Color(Yard.Wrecks.COLORS[level]) if ready else ALARM
-		status_panel.show()
-		status_label.text = Yard.Wrecks.NAMES[level] if ready else "Necesitas maza N%d" % level
-		action_panel.tooltip_text = "Despejar · Espacio" if ready else "Compra la herramienta en Equipo"
-	if context=="magnet":
-		action_icon.position = Vector2(20,10)
-		action_icon.size = Vector2(36,36)
-		deter_copy.visible = true
-		deter_copy.text = "Imán" if state.magnet_cooldown<=0 else ("Atrayendo" if state.magnet_time>0 else "%.1f s" % state.magnet_cooldown)
-		style.bg_color = Color("#67f1db") if state.magnet_time>0 else (Color("#859fb5") if state.magnet_cooldown>0 else YELLOW)
-		action_panel.tooltip_text = "Atraer piezas cercanas · Espacio"
+	world.set_interaction_highlights(_available_objects())
 
 func _hud_gate() -> void:
 	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and state.at_gate()
@@ -567,14 +518,12 @@ func _hud_gate() -> void:
 		return
 	var edge: Vector2 = world.cam.unproject_position(Vector3(0,.5,state.gate_z()))
 	var left := clampf(edge.x-177,18,maxf(18,size.x-372))
-	var top_y := clampf(edge.y-156,top.position.y+158*top.scale.y,maxf(top.position.y+158*top.scale.y,size.y-254))
+	var top_y := clampf(edge.y-98,top.position.y+215*top.scale.y,maxf(top.position.y+215*top.scale.y,size.y-110))
 	gate_card.position = Vector2(left,top_y)
 	gate_name.text = Yard.AREAS[state.zone+1]
 	gate_cost.text = "$"+_num(state.price("zone"))
 	var requirement := state.requirement("zone")
-	gate_hint.text = "Listo para abrir" if requirement.is_empty() else requirement
-	# Re-enabling a disabled button under a held finger can treat release as a tap.
-	gate_pay.disabled = not requirement.is_empty() or (gate_pay.disabled and not purchase_pointers.is_empty())
+	gate_hint.text = "Toca la verja para abrir" if requirement.is_empty() else requirement
 
 func _unlock_gate() -> void:
 	if state.buy("zone"):
@@ -610,7 +559,7 @@ func _hud_guide(night: bool) -> void:
 		Yard.Intro.PICK:
 			intro_icon.texture = INTRO_PART
 			intro_title.text = "1/3  Recoge chatarra"
-			intro_line.text = "Acércate o pulsa el imán para atraer piezas."
+			intro_line.text = "Acércate a las piezas para recogerlas."
 		Yard.Intro.SELL:
 			intro_icon.texture = GLYPHS["press"]
 			if state.mass_pending > 0:
@@ -622,12 +571,12 @@ func _hud_guide(night: bool) -> void:
 				intro_line.text = "Recoge piezas antes de volver a la prensa."
 			else:
 				intro_title.text = "2/3  Vende tu primera carga"
-				intro_line.text = "Pisa la placa de la prensa."
+				intro_line.text = "Acércate a la prensa o tócala."
 		Yard.Intro.BOOTS:
 			intro_icon.texture = BOOT_ART
 			intro_title.text = "3/3  Compra las botas" if state.cash>=Yard.INTRO_GOAL else "3/3  Consigue $500"
 			if state.cash>=Yard.INTRO_GOAL:
-				intro_line.text = "Puesto de mejoras  ·  +29% de velocidad"
+				intro_line.text = "Acércate y toca el puesto de mejoras."
 			elif state.boots_funded_by_sale():
 				intro_line.text = "Este cobro paga las botas." if state.mass_pending>0 else "Vende tu carga · Ya alcanza para las botas."
 			else:
@@ -678,34 +627,47 @@ func _update_intro_target() -> void:
 	intro_pointer.rotation = (screen_at-bounded).angle()+PI*.5 if bounded.distance_squared_to(screen_at)>9 else PI
 	intro_pointer.visible = true
 
-func _context() -> String:
-	if state.indoors:
-		return ""
-	if state.phase=="night":
-		return ""
+func _available_objects() -> Array[String]:
+	var result: Array[String] = []
+	if state.indoors or state.phase!="day" or overlay_name!="" or pause_reasons!=0:
+		return result
 	if state.nearby_panel()>=0:
-		return "mend"
+		result.append("mend")
 	if state.near_vending():
-		return "drink"
+		result.append("drink")
+	if not state.nearby_sale_quote().is_empty() and state.near(Yard.SCALE):
+		result.append("press")
 	if state.energy<=0:
-		return ""
+		return result
 	if state.position.distance_squared_to(Yard.VAULT)<.82*.82:
-		return "safe"
+		result.append("safe")
 	if state.at_barge_moor():
-		return "moor"
+		result.append("moor")
 	if state.near(Shore.CRANE) and state.zone==3:
-		return "crane"
+		result.append("crane")
 	if state.at_service():
-		return "repair"
+		result.append("repair")
 	if state.at_dismantle():
-		return "dismantle"
+		result.append("dismantle")
 	if state.near(Yard.SHOP):
-		return "shop"
-	if state.near(Yard.STASH) or state.at_dispatch():
-		return "jobs"
+		result.append("shop")
+	if state.at_dispatch():
+		result.append("dispatch")
+	if state.near(Yard.STASH):
+		result.append("jobs")
 	if state.nearby_wreck()>=0:
-		return "wreck"
-	return "magnet" if state.kg()<state.capacity() else ""
+		result.append("wreck")
+	if state.at_gate():
+		result.append("gate")
+	return result
+
+func _context() -> String:
+	var nearby := _available_objects()
+	return "" if nearby.is_empty() else nearby[0]
+
+func _object_at(at: Vector2) -> String:
+	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
+	return world.interaction_at(pixel,_available_objects())
 
 func _boost() -> void:
 	if overlay_name=="" and pause_reasons==0 and state.propel():
@@ -750,10 +712,10 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		# Web and mobile can emit an emulated mouse event before the physical touch.
-		if e.device == InputEvent.DEVICE_ID_EMULATION and action_panel.visible and action_panel.get_global_rect().has_point(e.position):
+		if e.device == InputEvent.DEVICE_ID_EMULATION:
 			get_viewport().set_input_as_handled()
 			return
-		if move_finger >= 0 or action_finger >= 0:
+		if move_finger >= 0:
 			return
 		if e.pressed:
 			_begin_touch(e.position,-1)
@@ -771,21 +733,19 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 		_boost()
 		get_viewport().set_input_as_handled()
 		return
-	if action_panel.visible and action_panel.get_global_rect().has_point(at) and action_finger==-2:
-		action_finger = finger
-		var context := _context()
-		modal_press = context
-		get_viewport().set_input_as_handled()
-	elif move_finger==-2:
-		for control in [top,bottom,gate_card]:
-			for child in control.get_children():
-				if child is Button and child.is_visible_in_tree() and child.get_global_rect().has_point(at):
-					return
-		route.cancel()
-		move_finger = finger
-		joystick_from = at
-		dragged = false
-		get_viewport().set_input_as_handled()
+	if move_finger!=-2:
+		return
+	for control in [top,bottom]:
+		for child in control.get_children():
+			if child is Button and child.is_visible_in_tree() and child.get_global_rect().has_point(at):
+				return
+	route.cancel()
+	move_finger = finger
+	joystick_from = at
+	dragged = false
+	pressed_object = _object_at(at)
+	get_viewport().set_input_as_handled()
+
 
 func _walk_to(at: Vector2) -> void:
 	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
@@ -799,19 +759,19 @@ func _walk_to(at: Vector2) -> void:
 		route.plan(state,Vector2(point.x,point.z))
 
 func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
-	if finger == move_finger:
-		if not canceled and not dragged and joystick_from.distance_to(at)<9.:
+	if finger!=move_finger:
+		return
+	var tapped := not canceled and not dragged and joystick_from.distance_to(at)<9.
+	var target := pressed_object
+	pressed_object = ""
+	move_finger = -2
+	movement = Vector2.ZERO
+	get_viewport().set_input_as_handled()
+	if tapped:
+		if target!="" and _object_at(at)==target:
+			_start_action(target)
+		elif target=="":
 			_walk_to(at)
-		move_finger = -2
-		movement = Vector2.ZERO
-		get_viewport().set_input_as_handled()
-	if finger == action_finger:
-		action_finger = -2
-		var open_modal := modal_press!="" and not canceled and action_panel.get_global_rect().has_point(at) and _context()==modal_press
-		modal_press = ""
-		get_viewport().set_input_as_handled()
-		if open_modal:
-			_start_action()
 
 func _steer(at: Vector2) -> void:
 	if not dragged and at.distance_to(joystick_from)<8.:
@@ -820,8 +780,16 @@ func _steer(at: Vector2) -> void:
 	var direction := (at-joystick_from)/39.0
 	movement = Vector2.ZERO if direction.length()<.10 else direction.limit_length(1.0)
 
-func _start_action() -> void:
-	match _context():
+func _start_action(target := "") -> void:
+	if target.is_empty():
+		target = _context()
+	if target not in _available_objects():
+		return
+	match target:
+		"press":
+			state.feed()
+			_flush_event()
+		"gate": _unlock_gate()
 		"wreck":
 			route.cancel()
 			if state.dismantle_wreck():
@@ -829,7 +797,6 @@ func _start_action() -> void:
 			else:
 				receipt_text = "Tienda · Equipo"
 				receipt_time = 1.6
-		"magnet": state.pulse_magnet()
 		"crane":
 			if state.crane:
 				crane_return()
@@ -841,7 +808,7 @@ func _start_action() -> void:
 		"drink": vending_menu()
 		"safe": vault_menu()
 		"shop": shop()
-		"jobs":
+		"jobs","dispatch":
 			warehouse_deposit = state.kg()>0 or state.at_dispatch()
 			warehouse_page = 0
 			jobs()
@@ -943,8 +910,7 @@ func _notification(what: int) -> void:
 func _clear_touch() -> void:
 	route.cancel()
 	move_finger = -2
-	action_finger = -2
-	modal_press = ""
+	pressed_object = ""
 	movement = Vector2.ZERO
 
 func _sheet(name_: String,title: String,kicker: String) -> Control:
@@ -1069,11 +1035,12 @@ func shop(starter_boots_paid := false) -> void:
 			var h := mini(3,state.maul+1)
 			var b := mini(3,state.boots+1)
 			var d := mini(3,state.boost+1)
-			_shop_row(sheet,0,"tool",Yard.TOOLS[m],"Radio %.1f m  ·  %d s de recarga  ·  +%d kg" % [Yard.TOOL_REACH[m]+2.15,6-m,Yard.TOOL_LOAD[m]])
+			_shop_row(sheet,0,"tool",Yard.TOOLS[m],"Desmonta piezas y mejora el trabajo.")
 			_shop_row(sheet,1,"maul","Maza N%d" % h,["","Rompe palés y despeja vías.","Rompe palés y rejas oxidadas.","Rompe palés, rejas y bloques de motor."][h])
 			_shop_row(sheet,2,"boots","Botas N%d" % b,"Velocidad sin carga  ·  %.2f m/s" % (5.47+.68*(b-1)))
 			_shop_row(sheet,3,"boost","Propulsor N%d" % d,"Impulso de %.1f m  ·  %d s de recarga" % [(.2+.05*d)*(10+2*d),6-d])
-			_tool_progress(sheet)
+			var magnet_rank := mini(3,state.magnet_level+1)
+			_shop_row(sheet,4,"magnet",Yard.MAGNETS[magnet_rank],"Recoge chatarra desde más lejos.")
 
 var chosen_post := 0
 var chosen_panel := 1
@@ -1226,9 +1193,9 @@ func _tool_progress(sheet: Control) -> void:
 func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> void:
 	var y := 251+i*107
 	_panel(sheet,Rect2(28,y,334,100),SHEET,LINE,9)
-	var ranks := {"tool":state.tool,"maul":state.maul,"boost":state.boost,"boots":state.boots}
+	var ranks := {"tool":state.tool,"magnet":state.magnet_level,"maul":state.maul,"boost":state.boost,"boots":state.boots}
 	var level := mini(3,int(ranks.get(id,0))+1)
-	var symbol: String = {"tool":"magnet","maul":"maul","boost":"boost","pack":"bag","boots":"boots","efficiency":"energy","worker":"helmet","dog":"paw","belt":"press","vending":"drink"}.get(id,"deter")
+	var symbol: String = {"tool":"prybar","magnet":"magnet","maul":"maul","boost":"boost","pack":"bag","boots":"boots","efficiency":"energy","worker":"helmet","dog":"paw","belt":"press","vending":"drink"}.get(id,"deter")
 	var tint := Color(Yard.Wrecks.COLORS[level]) if id in ranks else Color("#81e2d4")
 	var mark := _icon(sheet,GLYPHS[symbol],Rect2(39,y+7,22,22))
 	mark.modulate = Color.WHITE if id=="boots" else tint
@@ -1672,9 +1639,9 @@ func starter_help() -> void:
 	_label(sheet,"Guardia: repara la malla antes de dormir.",Rect2(31,416,330,24),13,YELLOW)
 	var controls := [
 		["chart","Desplazamiento","Toca el suelo o arrastra desde donde quieras."],
-		["magnet","Imán · Espacio","Atrae piezas cercanas que quepan en el saco."],
+		["magnet","Imán · mejora pasiva","Aumenta el alcance de recogida al comprarlo."],
 		["maul","Maza · Espacio junto a un bloqueo","Abre atajos permanentes en las zonas nuevas."],
-		["boost","Propulsor · Mayús","Avanza de golpe. Combínalo con el imán."]
+		["boost","Propulsor · Mayús","Avanza de golpe para llegar a la chatarra."]
 	]
 	for i in controls.size():
 		var y := 444+81*i
