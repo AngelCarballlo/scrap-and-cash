@@ -892,7 +892,7 @@ func unload_if_ready() -> int:
 
 func feed(radius := REACH) -> int:
 	var port := _port_at(radius)
-	if phase != "day" or energy <= 0 or port == Port.NONE or mass_pending > 0:
+	if phase != "day" or indoors or port == Port.NONE or mass_pending > 0:
 		return 0
 	var mass := kg()
 	return 0 if mass==0 else _begin_feed(port,mass,_sale_amount(port))
@@ -927,7 +927,7 @@ func _begin_feed(port: int,mass: int,value: int,keep_kit := false) -> int:
 	return mass
 
 func nearby_sale_quote() -> Dictionary:
-	if phase!="day" or energy<=0 or mass_pending>0 or kg()==0:
+	if phase!="day" or indoors or mass_pending>0 or kg()==0:
 		return {}
 	var port := Port.NONE
 	var radius_sq := 2.10*2.10

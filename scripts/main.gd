@@ -595,7 +595,10 @@ func _hud_guide(night: bool) -> void:
 		intro_icon.texture = BED_ART
 		intro_title.text = "Sin energía"
 		intro_line.text = "Cama o expendedora · $45 por +35 de energía" if state.vending and state.cash>=Yard.DRINK_COST else "Sigue la flecha hasta la cama del cobertizo."
-		if state.at_bed() and state.mass_pending>0:
+		if state.kg()>0:
+			intro_icon.texture = GLYPHS.press
+			intro_line.text = "Aún puedes vender lo que llevas en el saco."
+		elif state.mass_pending>0:
 			intro_line.text = "La prensa sigue procesando tu última carga."
 		return
 	match state.intro_step:
@@ -636,7 +639,13 @@ func _update_intro_target() -> void:
 		return
 	var target := Vector2.ZERO
 	intro_pointer.modulate = YELLOW
-	if state.energy<=0:
+	if state.energy<=0 and state.kg()>0:
+		target = Yard.SCALE
+		if state.relay_open() and state.position.distance_squared_to(Shore.RELAY)<state.position.distance_squared_to(target):
+			target = Shore.RELAY
+		if state.crane and state.position.distance_squared_to(Shore.CRANE)<state.position.distance_squared_to(target):
+			target = Shore.CRANE
+	elif state.energy<=0:
 		var usable := state.vending and state.cash>=Yard.DRINK_COST
 		target = Yard.VEND if usable and state.position.distance_squared_to(Yard.VEND)<state.position.distance_squared_to(Yard.REST) else Yard.REST
 	elif state.intro_step == Yard.Intro.BOOTS and state.cash>=Yard.INTRO_GOAL:

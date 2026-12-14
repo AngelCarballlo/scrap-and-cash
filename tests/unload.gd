@@ -43,6 +43,20 @@ func exercise() -> void:
 	y.tick(5)
 	game._process(.03)
 	check(y.mass_pending==0 and y.cash==28,"Standing empty does not trigger a repeat payment")
+	y.energy = 0
+	y.bag[1] = 2
+	y.position = y.piece_at(0)
+	var stock: int = y.stock[0]
+	game._process(.05)
+	check(y.stock[0]==stock and y.kg()==4 and not y.work(0,1.),"Exhaustion blocks pickups")
+	check(game.intro_line.text.contains("vender"),"Guide points to a sale")
+	y.position = y.SCALE
+	check(y.nearby_sale_quote().get("total")==22,"Sale preview remains available")
+	game._process(.03)
+	check(y.mass_pending==4 and y.kg()==0 and y.energy==0,"Last haul accepted without energy")
+	y.tick(5)
+	game._process(.03)
+	check(y.cash==50 and y.energy==0 and y.mass_pending==0,"Normal payout exactly once")
 	y.zone = 3
 	y.tool = 3
 	y.salvage = 15
