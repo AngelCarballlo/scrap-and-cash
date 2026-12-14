@@ -11,7 +11,21 @@ const RANGE := [0.,4.7,5.6,4.0]
 const TINT := ["#8da0af","#53f3eb","#ffd077","#e5a2ff"]
 const STEP := 1.0/30.0
 const LIMIT := 42.
+const FENCE_HP := [3,6,10]
+const FENCE_NAMES := ["Malla","Acero","Blindada"]
+var fence_tier := 0
 var panels: Array[int] = [3,0,3,3,0,3,3]
+
+func fence_hp() -> int:
+	return FENCE_HP[fence_tier]
+
+func upgrade_fence() -> void:
+	if fence_tier>=2:
+		return
+	var previous := fence_hp()
+	fence_tier += 1
+	for i in panels.size():
+		panels[i] = ceili(float(panels[i])*fence_hp()/previous)
 var towers: Array[int] = [0,0,0,0,0]
 var initial: Array[int] = []
 var enemies: Array[Dictionary] = []
@@ -51,17 +65,21 @@ static func normal(i: int) -> Vector2:
 
 func pack() -> Dictionary:
 	# Restart the fixed-step simulation from dusk on load. Money changes only at dawn.
-	return {"told":told,"taps":taps.duplicate(true),"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),"posts":towers.duplicate()}
+	return {"fence_tier":fence_tier,"told":told,"taps":taps.duplicate(true),"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),"posts":towers.duplicate()}
 
 func unpack(data: Dictionary) -> bool:
+	var tier: Variant = data.get("fence_tier",0)
+	if not (tier is int or tier is float) or not is_finite(tier) or tier<0 or tier>2 or int(tier)!=tier:
+		return false
+	fence_tier = int(tier)
 	for key in ["mesh","posts"]:
 		var values: Variant = data.get(key)
 		if not values is Array or values.size()!=(PORTS.size() if key=="mesh" else PADS.size()):
 			return false
 		for n in values:
-			if not (n is float or n is int) or not is_finite(n) or n<0 or n>3 or int(n)!=n:
+			if not (n is float or n is int) or not is_finite(n) or n<0 or n>(fence_hp() if key=="mesh" else 3) or int(n)!=n:
 				return false
-	if not data.get("told",false) is bool or not data.get("taps",[]) is Array or data.get("taps",[]).size()>160:
+	if not data.get("told",false) is bool or not data.get("taps",[]) is Array or data.get("taps",[]).size()>400:
 		return false
 	told = data.get("told",false)
 	for hit in data.get("taps",[]):
@@ -116,9 +134,16 @@ func begin(y) -> void:
 	for i in count:
 		var group := mini(2,floori(i*3./count))
 		var tough := i==count-1 or (group==2 and i%3==0)
-		var hp := (5 if tough else 3)+mini(9,int((y.day-1)*.86))
+		var kind := "brute" if tough else "runner"
+		if y.day>=2 and not tough and i%3==1:
+			kind = "dasher"
+		if y.day>=3 and not tough and i%4==2:
+			kind = "sapper"
+		if y.day>=4 and not tough and i%5==3:
+			kind = "shield"
+		var hp := (5 if tough else 3)+mini(9,int((y.day-1)*.86))+(3 if kind=="shield" else 0)
 		enemies.append({"spawn":1.+group*5.7+(i-ceili(group*count/3.))*(1.85 if y.day<=3 else .96),
-			"wave":group+1,"hp":hp,"max":hp,"big":tough,"panel":-1,"at":Vector2.ZERO,
+			"wave":group+1,"hp":hp,"max":hp,"big":tough,"kind":kind,"dash_clock":0.,"dash":0.,"shield":2 if kind=="shield" else 0,"panel":-1,"at":Vector2.ZERO,
 			"state":"waiting","next":0,"delay":0.,"flash":0.,"slow":0.,"speed":(1.95 if tough else 2.4) if y.day<=3 else (2.35 if tough else 3.2)})
 
 func _spawn(e: Dictionary,i: int,day: int) -> void:
@@ -137,6 +162,10 @@ func _spawn(e: Dictionary,i: int,day: int) -> void:
 func _hurt(e: Dictionary,power: int) -> void:
 	if e.hp<=0:
 		return
+	if int(e.get("shield",0))>0:
+		var blocked := mini(power,int(e.shield))
+		e.shield -= blocked
+		power -= blocked
 	e.hp -= power
 	e.flash = .16
 	if e.hp<=0:
@@ -148,7 +177,12 @@ func _advance(e: Dictionary,y) -> void:
 	e.slow = maxf(0,e.slow-STEP)
 	e.delay -= STEP
 	var id: int = e.panel
-	var speed: float = e.speed*STEP*(.38 if e.slow>0 else 1.)
+	e.dash = maxf(0.,e.dash-STEP)
+	e.dash_clock -= STEP
+	if e.kind=="dasher" and e.dash_clock<=0 and e.state in ["approach","cross","inside"]:
+		e.dash = .42
+		e.dash_clock = 2.4
+	var speed: float = e.speed*STEP*(.38 if e.slow>0 else 1.)*(2.5 if e.dash>0 else (.84 if e.kind=="shield" else 1.))
 	var at: Vector2 = e.at
 	if e.state=="approach":
 		var gate: Vector2 = PORTS[id]+normal(id)*.39
@@ -160,8 +194,8 @@ func _advance(e: Dictionary,y) -> void:
 		if panels[id]<=0:
 			e.state = "cross"
 		elif e.delay<=0:
-			panels[id] = maxi(0,panels[id]-(2 if e.big else 1))
-			e.delay = .78
+			panels[id] = maxi(0,panels[id]-(3 if e.kind=="sapper" else (2 if e.big else 1)))
+			e.delay = 1.05 if e.kind=="sapper" else .78
 			_hurt(e,1)
 			if panels[id]==0:
 				_hurt(e,2)

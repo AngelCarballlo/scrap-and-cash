@@ -309,8 +309,8 @@ func _flush_event() -> void:
 
 const TALE := [
 	"Al cerrar el taller, el pequeño robot soñó que la lluvia golpeaba el tejado.",
-	"Pero no llovía. Alguien tiraba del alambre. Y venía con amigos.",
-	"«Mañana arreglo la bobina y compro un perro», se había prometido el robot.",
+	"Pero no llovía. Los ladrones arrancaron la malla y abrieron un boquete.",
+	"«Mañana pagaré la reparación de la valla y arreglaré la bobina», pensó el robot.",
 	"Pero aún faltaba para el alba. Solo quedabas tú. Toca a cada ladrón varias veces."
 ]
 var tale_time := 0.
@@ -628,8 +628,6 @@ func _available_objects() -> Array[String]:
 		result.append("shop")
 	if state.at_dispatch():
 		result.append("dispatch")
-	if state.near(Yard.STASH):
-		result.append("jobs")
 	if state.nearby_wreck()>=0:
 		result.append("wreck")
 	if state.at_gate():
@@ -1001,12 +999,14 @@ func shop(starter_boots_paid := false) -> void:
 			_shop_row(sheet,1,"pack","Saco de %d kg" % Yard.PACKS[mini(3,state.pack+1)],"Transporta más por viaje.")
 			_shop_row(sheet,2,"efficiency","Correas eficientes","Usa menos energía con las mismas piezas.")
 			_shop_row(sheet,0,"belt","Cinta de la prensa","Procesa más rápido y mejora el valor.")
+			_shop_row(sheet,3,"battery","Batería N%d · %d u." % [mini(4,state.battery_tier+2),Yard.BATTERY_CAPACITY[mini(3,state.battery_tier+1)]],"Más capacidad de energía por turno.")
+			_button(sheet,"Encargos del taller",Rect2(29,684,332,45),jobs)
 		"yard":
 			_panel(sheet,Rect2(28,251,334,100),SHEET,LINE,9)
 			_icon(sheet,GLYPHS.paw,Rect2(41,267,32,32)).modulate = YELLOW
 			_label(sheet,"Tuerca",Rect2(83,262,220,35),20)
 			_label(sheet,"Vigila el patio mientras duermes." if state.dog else "Disponible en Guardia desde el día 2.",Rect2(41,305,300,28),14,MUTED)
-			_shop_row(sheet,1,"worker","Ayudante","Lleva chatarra ligera al almacén de día.")
+			_shop_row(sheet,1,"worker","Robot recolector","Recoge y vende chatarra por su cuenta.")
 			_shop_row(sheet,2,"vending","Expendedora","Compra energía sin cerrar turno.")
 			if state.workers>0:
 				_crew_order_row(sheet)
@@ -1049,7 +1049,7 @@ func _mend(i: int) -> void:
 		if overlay_name=="shop":
 			shop()
 	else:
-		receipt_text = "Falta 1 cable o 1 tubo"
+		receipt_text = "Faltan $%d" % maxi(0,state.fence_repair_cost(i)-state.cash)
 		receipt_time = 1.8
 
 func _rewire() -> void:
@@ -1100,57 +1100,31 @@ func _watch_shop(sheet: Control) -> void:
 	_label(sheet,"%d brechas" % w.gaps(),Rect2(241,552,116,28),14,ALARM if w.gaps() else YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in Raids.PORTS.size():
 		var hp := w.panels[i]
-		var color := ALARM if hp==0 else (YELLOW if hp<3 else Color("#55d8bb"))
+		var color := ALARM if hp==0 else (YELLOW if hp<w.fence_hp() else Color("#55d8bb"))
 		var btn := _button(sheet,str(i+1),Rect2(30+i*47,590,44,45),_select_panel.bind(i),chosen_panel==i,15)
 		_panel(btn,Rect2(8,38,28,4),color,color,2)
-	_label(sheet,"%s   ·   %d/3" % [Raids.NAMES[chosen_panel],w.panels[chosen_panel]],Rect2(31,645,330,27),16)
-	var materials := "Cable %d/1    ·    Tubo %d/1" % [state.bag[1]+state.warehouse[1],state.bag[2]+state.warehouse[2]]
-	_label(sheet,materials,Rect2(31,675,330,23),14,MUTED)
-	var full := w.panels[chosen_panel]==3
-	var fix := _button(sheet,"Tramo intacto" if full else "Reparar tramo %d" % (chosen_panel+1),Rect2(30,712,329,46),_mend.bind(chosen_panel),true)
-	fix.disabled = full or not state.can_mend()
-	_label(sheet,"Usa material del almacén o del saco.",Rect2(31,762,330,26),13,MUTED,false)
+	_label(sheet,"%s  ·  %d/%d" % [Raids.NAMES[chosen_panel],w.panels[chosen_panel],w.fence_hp()],Rect2(31,641,330,26),15)
+	var price := state.fence_repair_cost(chosen_panel)
+	var fix := _button(sheet,"Intacto" if price==0 else "Reparar · $%d" % price,Rect2(30,674,330,43),_mend.bind(chosen_panel),true,15)
+	_watch_shop_cash(func():
+		fix.disabled = price==0 or not state.can_mend(chosen_panel)
+		_skin_button(fix,not fix.disabled))
+	var next := mini(2,w.fence_tier+1)
+	var upgrade := _button(sheet,"Valla %s · %d PV · $%d" % [Raids.FENCE_NAMES[next],Raids.FENCE_HP[next],state.price("fence")] if w.fence_tier<2 else "Valla blindada · nivel máximo",Rect2(30,727,330,49),_buy.bind("fence"),true,14)
+	_watch_shop_cash(func():
+		upgrade.disabled = not state.requirement("fence").is_empty()
+		_skin_button(upgrade,not upgrade.disabled))
 
 func _crew_order_row(sheet: Control, second := false) -> void:
 	var card := _panel(sheet,Rect2(28,684 if second else 572,334,100),SHEET,LINE,9)
-	var focus: int = state.second_focus if second else state.worker_focus
-	var can_request_order: bool = state.workshop_order_open()
-	var show_order := can_request_order or focus==Yard.WORKER_ORDER
-	var order := "Ayudante · recogida"
+	_label(card,"Robot 2 · Apoyo" if second else "Robot 1 · Recogida",Rect2(11,7,310,31),18)
 	if second:
-		order = "Ayudante 2 · Apoyo (8,5 s)"
-	elif state.workers==2:
-		order = "Ayudante 1 · recogida"
-	if focus==Yard.WORKER_KIT:
-		var pieces := int(state.warehouse[1]>0)+int(state.warehouse[2]>0)
-		order = "Kit de revisión · %d/2" % pieces if pieces<2 else "Kit de revisión · listo"
-	elif focus==Yard.WORKER_ORDER:
-		if state.workshop_order_done:
-			order = "Pedido entregado"
-		else:
-			var missing: Dictionary = state.workshop_order_missing()
-			order = "Pedido · %d/3 · $%d" % [3-int(missing.get(1,0))-int(missing.get(2,0)),Yard.WORKSHOP_REWARD]
-	if state.worker_has_freight(second):
-		order = ("Ayudante %d · " % (2 if second else 1) if state.workers==2 else "Ayudante · ")+Yard.PARTS[state.worker_freight][0]
-	var options: Array = Yard.SECOND_FOCUS if second else Yard.WORKER_FOCUS
-	var labels := ["Apoyo","Kit","Pedido"] if second else ["Variada","Cables","Tubos","Kit","Pedido"]
-	_label(card,order,Rect2(11,7,310,31),18)
-	var count: int = options.size() if show_order else options.size()-1
-	var spacing := 316.0/count
-	for i in range(count):
-		var part: int = options[i]
-		var copy: String = labels[i]
-		var active: bool = focus==part
-		var b := _button(card,copy,Rect2(11+i*spacing,47,spacing-4,43),_assign_crew.bind(part,second),active,13 if count>4 else 14)
-		if second:
-			b.name = "SecondWorkerOrder" if part==Yard.WORKER_ORDER else ("SecondWorkerKit" if part==Yard.WORKER_KIT else "SecondWorkerSupport")
-		b.disabled = not state.can_assign_worker(part,second)
-		if part==Yard.WORKER_ORDER and can_request_order:
-			b.tooltip_text = "Reúne 2 cables y 1 tubo · $%d al entregar" % Yard.WORKSHOP_REWARD
-		elif second and part==Yard.WORKER_SUPPORT:
-			b.tooltip_text = "Acelera al ayudante 1 sin cambiar su tarea"
-		b.accessibility_name = "%s%s%s%s" % ["Ayudante 2 · " if second else "",copy," · asignado" if active else "",
-			" · "+b.tooltip_text if not b.tooltip_text.is_empty() else ""]
+		_label(card,"Acelera al primer robot.",Rect2(11,45,310,32),15,MUTED)
+		return
+	for i in 3:
+		var part: int = [-1,1,2][i]
+		var b := _button(card,["Variada","Cables","Tubos"][i],Rect2(11+i*105,47,101,43),_assign_crew.bind(part,false),state.worker_focus==part,14)
+		b.disabled = not state.can_assign_worker(part,false)
 
 func _assign_crew(part: int, second := false) -> void:
 	if state.set_worker_focus(part,second):
@@ -1178,9 +1152,9 @@ func _tool_progress(sheet: Control) -> void:
 func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> void:
 	var y := 251+i*107
 	_panel(sheet,Rect2(28,y,334,100),SHEET,LINE,9)
-	var ranks := {"tool":state.tool,"magnet":state.magnet_level,"maul":state.maul,"boost":state.boost,"boots":state.boots}
+	var ranks := {"battery":state.battery_tier,"tool":state.tool,"magnet":state.magnet_level,"maul":state.maul,"boost":state.boost,"boots":state.boots}
 	var level := mini(3,int(ranks.get(id,0))+1)
-	var symbol: String = {"tool":"prybar","magnet":"magnet","maul":"maul","boost":"boost","pack":"bag","boots":"boots","efficiency":"energy","worker":"helmet","dog":"paw","belt":"press","vending":"drink"}.get(id,"deter")
+	var symbol: String = {"tool":"prybar","magnet":"magnet","maul":"maul","boost":"boost","pack":"bag","boots":"boots","efficiency":"energy","battery":"energy","worker":"helmet","dog":"paw","belt":"press","vending":"drink"}.get(id,"deter")
 	var tint := Color(Yard.Wrecks.COLORS[level]) if id in ranks else Color("#81e2d4")
 	var mark := _icon(sheet,GLYPHS[symbol],Rect2(39,y+7,22,22))
 	mark.modulate = Color.WHITE if id=="boots" else tint
@@ -1239,7 +1213,7 @@ func _buy(id: String) -> void:
 		state.settle_cash_claim(false)
 		_save()
 		if starter:
-			receipt_text = "Pedido en almacén"
+			receipt_text = "Encargos en la tienda"
 			receipt_time = 3.2
 			if state.tool==0 and state.requirement("tool").is_empty():
 				shop_tab = "tool"
@@ -1256,7 +1230,7 @@ func machine_menu() -> void:
 	_repair_card(sheet,"service","Revisión completa",Vector2(29,466))
 	var surplus: Dictionary = state.service_surplus_quote()
 	if surplus.is_empty():
-		_label(sheet,"Puedes usar las piezas que guardaste en el almacén.",Rect2(31,651,326,31),13,MUTED,false)
+		_label(sheet,"Usa las piezas que llevas en el saco.",Rect2(31,651,326,31),13,MUTED,false)
 	else:
 		_label(sheet,"En tu saco: 1 cable y 1 tubo para revisar.",Rect2(31,651,326,31),13,MUTED,false)
 		_button(sheet,"A la prensa · %d kg → $%s" % [surplus.kg,_num(surplus.total)],Rect2(30,689,330,49),_feed_service_surplus,true,15).name = "ServiceSellSurplus"
@@ -1318,12 +1292,12 @@ func _dismantle_motor() -> void:
 		_flush_event()
 
 func vending_menu() -> void:
-	var sheet := _sheet("vending","Expendedora","Energía %d%%  ·  Caja $%s" % [state.energy,_num(state.cash)])
+	var sheet := _sheet("vending","Expendedora","Energía %d%%  ·  Caja $%s" % [state.energy_percent(),_num(state.cash)])
 	_icon(sheet,GLYPHS["drink"],Rect2(44,238,56,56))
-	var gain := mini(Yard.DRINK_ENERGY,100-state.energy)
+	var gain := mini(Yard.DRINK_ENERGY,state.max_energy()-state.energy)
 	_label(sheet,"+%d de energía" % gain,Rect2(120,242,235,29),21,YELLOW)
 	var copy := "Comprar · $%d" % Yard.DRINK_COST
-	if state.energy>=100:
+	if state.energy>=state.max_energy():
 		copy = "Energía al máximo"
 	elif state.cash<Yard.DRINK_COST:
 		copy = "Faltan $%d" % (Yard.DRINK_COST-state.cash)
@@ -1357,84 +1331,25 @@ func vault_menu() -> void:
 		_label(sheet,"Brechas al amanecer   ·   %d" % int(report.get("gaps",0)),Rect2(33,592,321,28),16,MUTED)
 
 func jobs() -> void:
-	var dispatch: bool = state.at_dispatch()
-	var sheet := _sheet("jobs","Expedición" if dispatch else "Almacén","Saco: %d/%d kg   ·   Guardado: %d/%d kg" % [state.kg(),state.capacity(),state.stored(),state.storage_capacity()])
-	if not dispatch:
-		_button(sheet,"Guardar una",Rect2(30,199,160,43),_warehouse_mode.bind(true),warehouse_deposit,14)
-		_button(sheet,"Retirar una",Rect2(200,199,160,43),_warehouse_mode.bind(false),not warehouse_deposit,14)
-	else:
-		_label(sheet,"Enviar una pieza",Rect2(30,199,305,43),16,MUTED)
-	var parts: Array[int] = []
-	for part in range(state.bag.size()):
-		# The union keeps tiles from shuffling under a second tap.
-		if state.bag[part]>0 or (not dispatch and state.warehouse[part]>0):
-			parts.append(part)
-	var last_page := maxi(0,ceili(float(parts.size())/6)-1)
-	warehouse_page = clampi(warehouse_page,0,last_page)
-	var first := 6*warehouse_page
-	for slot in range(mini(6,parts.size()-first)):
-		var part := parts[first+slot]
-		var at := Vector2(30+(slot%2)*170,252+floori(slot/2.0)*62)
-		var ready: bool = state.can_move_warehouse_piece(part,warehouse_deposit)
-		var tile := _button(sheet,"",Rect2(at,Vector2(160,55)),_warehouse_move.bind(part),false)
-		tile.name = "WarehousePart%02d" % part
-		tile.disabled = not ready
-		if not thumbs.has(part):
-			thumbs[part] = load("res://assets/parts/thumbs/%02d.png" % part)
-		_icon(tile,thumbs[part],Rect2(3,4,50,47))
-		var copy: String = Yard.PARTS[part][0]
-		var title := _label(tile,copy,Rect2(54,5,101,24),13,INK if ready else MUTED)
-		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		var amount: int = state.bag[part] if warehouse_deposit else state.warehouse[part]
-		_label(tile,"×%d  ·  %d kg/ud" % [amount,Yard.PARTS[part][1]],Rect2(54,31,104,17),11,YELLOW if ready else MUTED)
-		tile.accessibility_name = ("%s una unidad de %s. %d disponibles." % ["Guardar" if warehouse_deposit else "Retirar",copy,amount])
-	if parts.is_empty():
-		_label(sheet,"Saco vacío" if dispatch else "Saco y almacén vacíos",Rect2(33,258,310,38),17,MUTED)
-	if last_page>0:
-		_button(sheet,"Anterior",Rect2(30,442,124,32),_warehouse_turn.bind(-1),false,13).disabled = warehouse_page==0
-		_label(sheet,"%d/%d" % [warehouse_page+1,last_page+1],Rect2(159,442,72,32),13,MUTED,true,HORIZONTAL_ALIGNMENT_CENTER)
-		_button(sheet,"Siguiente",Rect2(236,442,124,32),_warehouse_turn.bind(1),false,13).disabled = warehouse_page==last_page
+	var dispatch := state.at_dispatch()
+	var sheet := _sheet("jobs","Expedición" if dispatch else "Encargos del taller","Saco: %d/%d kg" % [state.kg(),state.capacity()])
 	if dispatch:
-		var mass: int = state.dispatch_load_kg()
-		var send := _button(sheet,"Enviar al almacén · %d kg" % mass,Rect2(30,552,330,47),_stash,mass>0,15)
+		var mass := state.dispatch_load_kg()
+		var send := _button(sheet,"Vender carga · %d kg" % mass,Rect2(30,250,330,54),_stash,mass>0,16)
 		send.disabled = mass==0
 		return
-	var actions_y := 552
 	if state.workshop_order_open():
-		var card := _panel(sheet,Rect2(29,477,332,135),SHEET,LINE,12)
-		_label(card,"Pedido del taller",Rect2(12,5,305,28),18)
-		_materials(card,Yard.WORKSHOP_ORDER,Vector2(12,35),36,false,true)
-		if state.workshop_kit_reserved():
-			_label(card,"Kit aparte",Rect2(197,35,119,36),12,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
-		var ready: bool = state.can_deliver_workshop_order()
-		var deliver := _button(card,"Entregar · $%d" % Yard.WORKSHOP_REWARD,Rect2(12,80,308,46),_deliver_workshop_order,ready,16)
-		deliver.disabled = not ready
-		actions_y = 637
-	elif state.workshop_order_done and not state.service_jig:
-		var card := _panel(sheet,Rect2(29,477,332,135),SHEET,LINE,12)
-		_label(card,"Guía de ajuste",Rect2(12,5,180,28),16)
-		_label(card,"+8 por arreglo",Rect2(195,5,122,28),13,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
-		_materials(card,Yard.JIG_PARTS,Vector2(12,35),36)
-		var gain: int = state.jig_repair_edge()
-		_label(card,"Prensa al %d%%" % state.integrity,Rect2(194,32,124,20),12,MUTED,true,HORIZONTAL_ALIGNMENT_RIGHT)
-		_label(card,"Sin ventaja aún" if gain==0 else "Ahora: +%d puntos" % gain,Rect2(186,53,132,22),12,INK,true,HORIZONTAL_ALIGNMENT_RIGHT)
-		var ready: bool = state.can_fit_service_jig()
-		var install := _button(card,"Instalar · $%d" % Yard.JIG_PRICE,Rect2(12,80,308,46),_fit_service_jig,ready,16)
-		install.disabled = not ready
-		actions_y = 637
-	var keep_kit: bool = state.can_keep_review_kit()
-	var deposit := _button(sheet,"Guardar lo que llevas",Rect2(30,actions_y,330,47),_stash,false,15)
-	deposit.disabled = state.kg()==0
-	var withdraw_ := _button(sheet,"Recoger del almacén",Rect2(30,actions_y+(108 if keep_kit else 67),330,47),_withdraw,false,15)
-	withdraw_.disabled = state.stored()==0 or state.kg()>=state.capacity()
-	if keep_kit:
-		var mass: int = state.surplus_load_kg()
-		var surplus := _button(sheet,"Retirar sin tocar el kit · %d kg" % mass,Rect2(30,actions_y+54,330,47),_withdraw_surplus,false,15)
-		surplus.name = "WithdrawSurplus"
-		surplus.tooltip_text = "Deja 1 cable y 1 tubo para reparar"
-		surplus.accessibility_name = surplus.text+" · "+surplus.tooltip_text
-		surplus.disabled = mass==0
-
+		_label(sheet,"Pedido del taller",Rect2(30,240,330,35),22)
+		_materials(sheet,Yard.WORKSHOP_ORDER,Vector2(30,293),48,false,true)
+		var ready := state.can_deliver_workshop_order()
+		_button(sheet,"Entregar · $%d" % Yard.WORKSHOP_REWARD,Rect2(30,373,330,48),_deliver_workshop_order,ready).disabled = not ready
+	elif not state.service_jig:
+		_label(sheet,"Guía de ajuste",Rect2(30,240,330,35),22)
+		_materials(sheet,Yard.JIG_PARTS,Vector2(30,293),48)
+		var ready := state.can_fit_service_jig()
+		_button(sheet,"Instalar · $%d" % Yard.JIG_PRICE,Rect2(30,373,330,48),_fit_service_jig,ready).disabled = not ready
+	else:
+		_label(sheet,"Encargos completados.",Rect2(30,250,330,35),18)
 
 func _warehouse_mode(deposit: bool) -> void:
 	warehouse_deposit = deposit
@@ -1675,9 +1590,9 @@ func guide() -> void:
 	bay.stretch_mode = TextureRect.STRETCH_SCALE
 	_icon(card,preload("res://assets/ui/pause-robot.svg"),Rect2(35,210,120,143))
 	_cartoon_label(card,"TU ROBOT",Rect2(161,210,187,26),18,Color("#ffe6b3"))
-	var charge := clampf(state.energy/100.0,0,1)
+	var charge := clampf(float(state.energy)/state.max_energy(),0,1)
 	var battery_color := Color("#ff7655").lerp(Color("#ffd45d"),charge*2) if charge<.5 else Color("#ffd45d").lerp(Color("#7fe58e"),(charge-.5)*2)
-	_pause_meter(card,Vector2(165,244),"energy","%d%%" % state.energy,charge,battery_color)
+	_pause_meter(card,Vector2(165,244),"energy","%d / %d" % [state.energy,state.max_energy()],charge,battery_color)
 	_pause_meter(card,Vector2(165,301),"bag","%d / %d kg" % [state.kg(),state.capacity()],float(state.kg())/maxi(1,state.capacity()),Color("#f5b667"))
 	_cartoon_label(card,"AJUSTES",Rect2(31,382,320,26),19,Color("#fff0cf"))
 	_pause_setting(card,Rect2(29,416,162,55),"Sonido","Activo" if not state.muted else "Silencio",_mute,not state.muted,"sound")

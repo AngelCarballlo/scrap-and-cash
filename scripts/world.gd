@@ -326,7 +326,6 @@ func _build(yard: Yard) -> void:
 	plate.outline_size = 0
 	stage.add_child(plate)
 	_pad(Yard.SHOP, "#556e63", "shop")
-	_pad(Yard.STASH, "#687e7d", "jobs")
 	# The roster keeps its original indexes; a site's meshes are made when it can enter frame.
 	site_visuals.resize(yard.sites.size())
 	sprite_counts.resize(yard.sites.size())
@@ -473,9 +472,6 @@ func _landmarks() -> void:
 	var start := stage.get_child_count()
 	_shed(Vector3(5.15,0,9.23),Vector3(1.9,1.44,2.25),SAGE)
 	_register_stage("shop",start)
-	start = stage.get_child_count()
-	_shed(Vector3(-5.4,0,4.8),Vector3(1.45,1.16,1.67),RUST)
-	_register_stage("jobs",start)
 	_van(Vector3(-8.9,0,7.15))
 	_van(Vector3(9.28,0,3.98))
 	for x: float in [-12.1,10.25]:
@@ -1383,7 +1379,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 func _update_robot_instruments(yard: Yard) -> void:
 	if last_charge!=yard.energy:
 		last_charge = yard.energy
-		var amount := clampf(yard.energy/100.0,0,1)
+		var amount := clampf(float(yard.energy)/yard.max_energy(),0,1)
 		helmet_charge.visible = amount>0
 		helmet_charge.scale.x = maxf(.001,amount)
 		helmet_charge.position.x = -.245*(1.0-amount)
@@ -1705,13 +1701,35 @@ func _give_crew_uniform(node: Node, second := false) -> void:
 	for child in node.get_children():
 		_give_crew_uniform(child,second)
 
+func _scrap_helper(second: bool) -> Node3D:
+	var bot := Node3D.new()
+	bot.name = "ScrapCollector"
+	var paint := "#718b78" if second else "#9b8258"
+	_box(bot,Vector3(0,.27,0),Vector3(.66,.38,.76),"#303e43")
+	for side: int in [-1,1]:
+		var wheel := _cyl(bot,Vector3(side*.35,.21,0),.24,.15,"#26303b",10)
+		wheel.rotation.z = PI/2
+		_cyl(bot,Vector3(side*.43,.21,0),.12,.025,"#a69371",8).rotation.z = PI/2
+	_box(bot,Vector3(0,.62,0),Vector3(.58,.42,.55),paint)
+	_box(bot,Vector3(0,.84,-.04),Vector3(.43,.11,.44),"#4c5654")
+	_box(bot,Vector3(0,.76,.275),Vector3(.35,.15,.035),"#172e38")
+	_box(bot,Vector3(-.06,.76,.298),Vector3(.09,.065,.028),"#b9ec91").material_override = _mat("#b9ec91",true)
+	_box(bot,Vector3(.20,.99,-.10),Vector3(.04,.31,.04),"#485451")
+	_cyl(bot,Vector3(.20,1.15,-.10),.07,.08,"#e8b360",6)
+	for side: int in [-1,1]:
+		_box(bot,Vector3(side*.34,.55,.18),Vector3(.09,.16,.34),"#475452")
+		_box(bot,Vector3(side*.34,.47,.39),Vector3(.14,.07,.17),"#aa8455")
+	_box(bot,Vector3(0,.59,-.34),Vector3(.52,.12,.43),"#624d3b")
+	var socket := Node3D.new()
+	socket.name = "carry_socket"
+	socket.position = Vector3(0,.71,-.34)
+	bot.add_child(socket)
+	return bot
+
 func _update_staff(yard: Yard,dt: float) -> void:
 	while staff.size()<yard.workers:
-		var hand := WORKER.instantiate() as Node3D
+		var hand := _scrap_helper(not staff.is_empty())
 		stage.add_child(hand)
-		hand.scale = Vector3.ONE*.92
-		_give_crew_uniform(hand,not staff.is_empty())
-		_setup_anim(hand.find_child("AnimationPlayer",true,false) as AnimationPlayer)
 		staff.append(hand)
 		var rack := hand.find_child("carry_socket",true,false) as Node3D
 		if not rack:
@@ -1748,7 +1766,7 @@ func _update_staff(yard: Yard,dt: float) -> void:
 			for piece: Node3D in load_rack.get_children():
 				piece.visible = piece.get_meta("part_kind")==kind
 		var clip := "idle"
-		var depot := Vector3(Yard.STASH.x+.58*i,.04,Yard.STASH.y-.55*i)
+		var depot := Vector3(Yard.SCALE.x+.58*i,.04,Yard.SCALE.y+.55*i)
 		var lane := Vector3(-2.95+.42*i,0,5.13+.16*i)
 		var pos := depot
 		if job>=0 and yard.worker_has_freight(second):

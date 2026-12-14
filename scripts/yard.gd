@@ -31,7 +31,7 @@ const DRINK_ENERGY := 35
 const DISMANTLE_ENERGY := 6
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
-const VERSION := 2
+const VERSION := 3
 const MISSIONS_ENABLED := false
 const WORKSHOP_ORDER := {1:2,2:1}
 const WORKSHOP_REWARD := 75
@@ -68,6 +68,9 @@ const COST_BOOTS := [0,INTRO_GOAL,950,1750]
 const COST_BELT := [0,170,600]
 const COST_ZONE := [0,215,1450,7600]
 const COST_EFFICIENCY := [0,160,540]
+const BATTERY_CAPACITY := [100,140,200,280]
+const COST_BATTERY := [0,190,570,1450]
+const COST_FENCE := [0,240,760]
 const COST_WORKER := [0,420,1100]
 const WORKER_KIT := 3
 const WORKER_ORDER := 4
@@ -187,7 +190,14 @@ func walk_inside(direction: Vector2,dt: float) -> void:
 		leave_cabin()
 
 var rest_seconds := 0.0
+var battery_tier := 0
 var energy := Energy.MAX_ENERGY
+
+func max_energy() -> int:
+	return BATTERY_CAPACITY[battery_tier]
+
+func energy_percent() -> int:
+	return roundi(100.0*energy/max_energy())
 var efficiency := 0
 var day := 1
 var phase := "day"
@@ -299,21 +309,26 @@ func nearby_panel() -> int:
 	if phase!="day" or indoors:
 		return -1
 	for i in Raids.PORTS.size():
-		if watch.panels[i]<3 and position.distance_to(Raids.PORTS[i])<1.88:
+		if watch.panels[i]<watch.fence_hp() and position.distance_to(Raids.PORTS[i])<1.88:
 			return i
 	return -1
 
-func can_mend() -> bool:
-	return bag[1]+warehouse[1]>0 and bag[2]+warehouse[2]>0
+func fence_repair_cost(i: int) -> int:
+	if i<0 or i>=watch.panels.size():
+		return 0
+	return (watch.fence_hp()-watch.panels[i])*[12,22,35][watch.fence_tier]
+
+func can_mend(i := -1) -> bool:
+	var index := nearby_panel() if i<0 else i
+	return index>=0 and fence_repair_cost(index)>0 and cash>=fence_repair_cost(index)
 
 func mend(i: int) -> bool:
-	if i<0 or i>=watch.panels.size() or phase!="day" or indoors or watch.panels[i]==3 or not can_mend():
+	if i<0 or i>=watch.panels.size() or phase!="day" or indoors or not can_mend(i):
 		return false
-	if i!=nearby_panel() and not near(SHOP):
+	if position.distance_to(Raids.PORTS[i])>=1.88 and not near(SHOP):
 		return false
-	_take_repair_piece(1)
-	_take_repair_piece(2)
-	watch.panels[i] = 3
+	cash -= fence_repair_cost(i)
+	watch.panels[i] = watch.fence_hp()
 	_emit("mended",i)
 	return true
 
@@ -562,7 +577,7 @@ func tick(dt: float) -> void:
 			day += 1
 			night_clock = 0
 			day_mass = 0
-			energy = Energy.MAX_ENERGY
+			energy = max_energy()
 			_restock_at_dawn()
 			_emit("dawn",watch.lost)
 
@@ -596,6 +611,8 @@ func _tick_press(dt: float) -> void:
 			_emit("sold",credited,origin)
 
 func can_assign_worker(part: int, second := false) -> bool:
+	if part not in [-1,1,2]:
+		return false
 	if workers<(2 if second else 1) or phase!="day" or energy<=0 or not near(SHOP):
 		return false
 	if part not in (SECOND_FOCUS if second else WORKER_FOCUS):
@@ -674,7 +691,7 @@ func freight_source_name(part: int) -> String:
 	return "%s · %s" % [AREAS[sites[source].zone],"Este" if sites[source].at.x>0 else "Oeste"]
 
 func _freight_has_room(part: int) -> bool:
-	return int(PARTS[part][1])+stored()<=storage_capacity()
+	return part>=0 and part<PARTS.size()
 
 func freight_waits_for_space(second := false) -> bool:
 	if not worker_has_freight(second):
@@ -687,7 +704,7 @@ func freight_problem(part: int) -> String:
 	if i<0 or stock[i]<=0:
 		return "Pila agotada"
 	if not _freight_has_room(part):
-		return "Sin espacio en almacén"
+		return "Sin espacio de carga"
 	return ""
 
 func _freight_site(part: int) -> int:
@@ -696,7 +713,7 @@ func _freight_site(part: int) -> int:
 static func freight_route(source: int) -> PackedVector2Array:
 	var site: Array = SITE_DATA[source]
 	var pile := Vector2(site[1],site[2])
-	return PackedVector2Array([STASH,Vector2(-.15,4.2),Vector2(-.15,pile.y),pile.move_toward(Vector2(-.15,pile.y),.72)])
+	return PackedVector2Array([SCALE,Vector2(-.15,4.2),Vector2(-.15,pile.y),pile.move_toward(Vector2(-.15,pile.y),.72)])
 
 static func freight_duration(source: int) -> float:
 	var route := freight_route(source)
@@ -718,7 +735,7 @@ func worker_site(second := false) -> int:
 	if second and second_focus==WORKER_SUPPORT:
 		return -1
 	var focus := second_focus if second else worker_focus
-	var room := storage_capacity()-stored()
+	var room := 999
 	var needed: Dictionary = {}
 	if focus==WORKER_ORDER:
 		if not workshop_order_open():
@@ -753,7 +770,11 @@ func _worker_tick(dt: float, second := false) -> void:
 		var index := worker_site(second)
 		if index>=0:
 			stock[index] -= 1
-			warehouse[sites[index].part] += 1
+			var part: int = sites[index].part
+			var revenue := _credit(int(PARTS[part][2]))
+			mass_total += int(PARTS[part][1])
+			day_mass += int(PARTS[part][1])
+			_emit("worker_sale",revenue,part)
 			clock = 0.0
 			if freighting:
 				var delivered := worker_freight
@@ -1007,6 +1028,8 @@ func price(command: String) -> int:
 		"belt": return COST_BELT[belt+1] if belt < 2 else -1
 		"zone": return COST_ZONE[zone+1] if zone < 3 else -1
 		"efficiency": return COST_EFFICIENCY[efficiency+1] if efficiency < 2 else -1
+		"battery": return COST_BATTERY[battery_tier+1] if battery_tier<3 else -1
+		"fence": return COST_FENCE[watch.fence_tier+1] if watch.fence_tier<2 else -1
 		"dog": return -1 if dog else 280
 		"worker": return COST_WORKER[workers+1] if workers < 2 else -1
 		"vending": return -1 if vending else VENDING_COST
@@ -1035,7 +1058,7 @@ func requirement(command: String) -> String:
 			return "Taller: 100 kg procesados"
 		if zone == 2 and (mass_total < 445 or day < 4):
 			return "Muelle: 445 kg y día 4"
-	if command=="dog" and day<2:
+	if command in ["dog","fence"] and day<2:
 		return "Completa la primera noche"
 	if command == "worker":
 		if zone < workers+1:
@@ -1063,6 +1086,11 @@ func buy(command: String) -> bool:
 			intro_step = Intro.DONE
 		"belt": belt += 1
 		"efficiency": efficiency += 1
+		"battery":
+			var previous_max := max_energy()
+			battery_tier += 1
+			energy += max_energy()-previous_max
+		"fence": watch.upgrade_fence()
 		"dog": dog = true
 		"worker": workers += 1
 		"vending": vending = true
@@ -1074,12 +1102,12 @@ func near_vending() -> bool:
 	return vending and position.distance_squared_to(VEND) <= 1.10*1.10
 
 func can_drink() -> bool:
-	return phase == "day" and near_vending() and energy < Energy.MAX_ENERGY and cash >= DRINK_COST
+	return phase == "day" and near_vending() and energy < max_energy() and cash >= DRINK_COST
 
 func drink() -> bool:
 	if not can_drink():
 		return false
-	var gain := mini(DRINK_ENERGY,Energy.MAX_ENERGY-energy)
+	var gain := mini(DRINK_ENERGY,max_energy()-energy)
 	cash -= DRINK_COST
 	energy += gain
 	_emit("drink",gain)
@@ -1095,12 +1123,15 @@ func order_payout() -> int:
 	return int(order()[2])
 
 func _can_use_warehouse() -> bool:
-	return phase=="day" and energy>0 and near(STASH)
+	return phase=="day" and energy>0 and near(SHOP)
 
 func at_dispatch() -> bool:
 	return zone==3 and projects["dispatch"] and phase=="day" and energy>0 and near(COAST.DISPATCH)
 
-func can_move_warehouse_piece(part: int, into_storage: bool) -> bool:
+func can_move_warehouse_piece(_part: int, _into_storage: bool) -> bool:
+	return false
+
+func _legacy_can_move_warehouse_piece(part: int, into_storage: bool) -> bool:
 	if part<0 or part>=bag.size() or not (_can_use_warehouse() or (into_storage and at_dispatch())):
 		return false
 	var source: Array[int] = bag if into_storage else warehouse
@@ -1121,9 +1152,9 @@ func move_warehouse_piece(part: int, into_storage: bool) -> bool:
 
 func _stash_plan() -> Dictionary:
 	var plan := {}
-	if not (_can_use_warehouse() or at_dispatch()):
+	if not at_dispatch():
 		return plan
-	var available := storage_capacity()-stored()
+	var available := kg()
 	for i in range(bag.size()):
 		@warning_ignore("integer_division")
 		var accepted := mini(bag[i],available/int(PARTS[i][1]))
@@ -1147,7 +1178,9 @@ func stash_all() -> int:
 	for part: int in plan:
 		var accepted: int = plan[part]
 		bag[part] -= accepted
-		warehouse[part] += accepted
+		_credit(int(PARTS[part][2])*accepted)
+		mass_total += int(PARTS[part][1])*accepted
+		day_mass += int(PARTS[part][1])*accepted
 		moved += accepted
 	if moved:
 		_emit("stored",moved)
@@ -1158,7 +1191,7 @@ func can_keep_review_kit() -> bool:
 
 func _withdraw_plan(keep_review_kit: bool) -> Dictionary:
 	var plan := {}
-	if not _can_use_warehouse() or (keep_review_kit and not can_keep_review_kit()):
+	if stored()==0 or not _can_use_warehouse() or (keep_review_kit and not can_keep_review_kit()):
 		return plan
 	var available := capacity()-kg()
 	for part in range(warehouse.size()-1,-1,-1):
@@ -1262,7 +1295,7 @@ func offer_valid() -> bool:
 func order_available() -> bool:
 	return offer_valid() and order_missing().is_empty()
 func deliver() -> bool:
-	if not near(STASH) or not order_available():
+	if not near(SHOP) or not order_available():
 		return false
 	var quote := order()
 	for i: int in quote[1]:
@@ -1312,7 +1345,7 @@ func snapshot() -> Dictionary:
 		"dog":dog,"watch":watch.pack(),"day":day,"phase":phase,"night":night_clock,"last_shift":last_shift.duplicate(),"integrity":integrity,"wear_kg":wear_kg,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
-		"energy":energy,"efficiency":efficiency,"vending":vending,"workers":workers,
+		"energy":energy,"battery_tier":battery_tier,"efficiency":efficiency,"vending":vending,"workers":workers,
 		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_freight_second":worker_freight_second,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"salvage":salvage,"crane":crane,"crane_repair_hold":crane_repair_hold,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
 	}
 
@@ -1401,7 +1434,10 @@ func restore(data: Dictionary) -> bool:
 	for key in Projects.IDS:
 		if not saved_projects.get(key) is bool or (data["zone"] < 3 and saved_projects[key]):
 			return false
-	var saved_energy = data.get("energy",Energy.MAX_ENERGY)
+	var saved_battery: Variant = data.get("battery_tier",0)
+	if not _int(saved_battery,0,3):
+		return false
+	var saved_energy = data.get("energy",BATTERY_CAPACITY[int(saved_battery)])
 	var saved_efficiency = data.get("efficiency",0)
 	var saved_workers = data.get("workers",0)
 	var saved_worker_clock = data.get("worker_clock",0.0)
@@ -1424,7 +1460,7 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var freight_clock := freight_duration(int(saved_source)) if int(saved_source)>=0 else 14.0
 	var max_worker_clock := 14.0 if saved_freight_second else freight_clock
-	if not _int(saved_energy,0,Energy.MAX_ENERGY) or not _int(saved_efficiency,0,2) or not _int(saved_workers,0,2) or not _finite(saved_worker_clock) or saved_worker_clock < 0 or saved_worker_clock > max_worker_clock:
+	if not _int(saved_energy,0,BATTERY_CAPACITY[int(saved_battery)]) or not _int(saved_efficiency,0,2) or not _int(saved_workers,0,2) or not _finite(saved_worker_clock) or saved_worker_clock < 0 or saved_worker_clock > max_worker_clock:
 		return false
 	var saved_second: Variant = data.get("second_focus",WORKER_SUPPORT)
 	var saved_second_clock: Variant = data.get("second_clock",0.0)
@@ -1460,6 +1496,7 @@ func restore(data: Dictionary) -> bool:
 			return false
 	watch = saved_watch
 	dog = data.get("dog",false)
+	battery_tier = int(saved_battery)
 	energy = int(saved_energy)
 	efficiency = int(saved_efficiency)
 	vending = data.get("vending",false)
@@ -1468,9 +1505,11 @@ func restore(data: Dictionary) -> bool:
 	worker_freight = int(saved_freight)
 	worker_freight_site = int(saved_source)
 	worker_freight_second = saved_freight_second
-	worker_focus = int(saved_focus)
-	second_focus = int(saved_second)
-	second_clock = float(saved_second_clock)
+	worker_focus = int(saved_focus) if int(saved_focus) in [-1,1,2] else -1
+	second_focus = WORKER_SUPPORT
+	if not saved_freight_second:
+		second_clock = 0.0
+	second_clock = float(saved_second_clock) if saved_freight_second else 0.0
 	visitor_done = data.get("visitor_done",false)
 	workshop_order_done = data.get("workshop_order_done",false)
 	service_jig = data.get("service_jig",false)
@@ -1481,6 +1520,9 @@ func restore(data: Dictionary) -> bool:
 	orders.assign(data["orders"])
 	cash = mini(int(data["cash"]),VAULT_CAPACITY[int(data["zone"])])
 	cash_claim = int(data.get("cash_claim",0))+int(data["cash"])-cash
+	# Refund the old warehouse at the normal catalogue value, once on migration.
+	cash_claim += _value(warehouse)
+	warehouse.fill(0)
 	intro_step = int(saved_intro)
 	zone = int(data["zone"])
 	tool = int(data["tool"])

@@ -23,3 +23,5 @@ jobs:
           /tmp/godot --headless --path . --script res://tests/magnet_touch.gd
           /tmp/godot --headless --path . --script res://tests/first_shift.gd
           /tmp/godot --headless --path . --script res://tests/economy.gd
+
+          /tmp/godot --headless --path . --script res://tests/yard_progression.gd
