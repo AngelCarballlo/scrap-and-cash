@@ -1662,20 +1662,23 @@ func guide() -> void:
 	overlay.add_child(card)
 	# Chunky painted lettering and mechanical shapes echo the robot, not a settings app.
 	_cartoon_label(card,"PAUSA",Rect2(20,7,350,73),55,Color("#ffbc57"),HORIZONTAL_ALIGNMENT_CENTER)
-	_cartoon_label(card,"DÍA %02d   ·   %s" % [state.day,Yard.AREAS[state.zone]],Rect2(20,75,350,27),15,Color("#fff0cf"),HORIZONTAL_ALIGNMENT_CENTER)
+	var day_badge := _panel(card,Rect2(126,76,138,29),Color("#e9a549"),Color("#172737"),9)
+	var day_style := day_badge.get_theme_stylebox("panel") as StyleBoxFlat
+	day_style.set_border_width_all(2)
+	day_style.border_width_bottom = 4
+	_label(day_badge,"DÍA %d" % state.day,Rect2(0,0,138,26),17,Color("#203445"),true,HORIZONTAL_ALIGNMENT_CENTER)
 	var resume := _pause_button(card,"CONTINUAR",Rect2(32,112,326,58),_close,true)
 	resume.name = "CloseModal"
 	_icon(resume,preload("res://assets/ui/pause-play.svg"),Rect2(282,16,24,24))
-	# A single illustrated diagnostic readout: battery, scrap and machine condition.
+	# A single illustrated diagnostic readout: battery and scrap.
 	var bay := _icon(card,preload("res://assets/ui/pause-bay.svg"),Rect2(20,189,350,181))
 	bay.stretch_mode = TextureRect.STRETCH_SCALE
 	_icon(card,preload("res://assets/ui/pause-robot.svg"),Rect2(35,210,120,143))
-	_cartoon_label(card,"TU ROBOT",Rect2(161,201,187,26),18,Color("#ffe6b3"))
+	_cartoon_label(card,"TU ROBOT",Rect2(161,210,187,26),18,Color("#ffe6b3"))
 	var charge := clampf(state.energy/100.0,0,1)
 	var battery_color := Color("#ff7655").lerp(Color("#ffd45d"),charge*2) if charge<.5 else Color("#ffd45d").lerp(Color("#7fe58e"),(charge-.5)*2)
-	_pause_meter(card,Vector2(165,232),"energy","%d%%" % state.energy,charge,battery_color)
-	_pause_meter(card,Vector2(165,283),"bag","%d / %d kg" % [state.kg(),state.capacity()],float(state.kg())/maxi(1,state.capacity()),Color("#f5b667"))
-	_label(card,"PRENSA %d%%  ·  GRÚA %d/4" % [state.integrity,state.crew_parts()],Rect2(164,333,190,20),10,Color("#c1d9d4"))
+	_pause_meter(card,Vector2(165,244),"energy","%d%%" % state.energy,charge,battery_color)
+	_pause_meter(card,Vector2(165,301),"bag","%d / %d kg" % [state.kg(),state.capacity()],float(state.kg())/maxi(1,state.capacity()),Color("#f5b667"))
 	_cartoon_label(card,"AJUSTES",Rect2(31,382,320,26),19,Color("#fff0cf"))
 	_pause_setting(card,Rect2(29,416,162,55),"Sonido","Activo" if not state.muted else "Silencio",_mute,not state.muted,"sound")
 	_pause_setting(card,Rect2(199,416,162,55),"Música","Activa" if not state.music_muted else "Silencio",_toggle_music,not state.music_muted,"music")
