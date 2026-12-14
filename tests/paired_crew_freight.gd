@@ -74,9 +74,14 @@ func _initialize()->void:
 	expect(original.request_worker_freight(9,true),"New secondary starts to filled warehouse when authored capacity allows")
 	for n in range(40):
 		original.tick(.25)
+	var halted:float=original.second_clock
 	original.warehouse[0]=original.storage_capacity()-original.stored()
 	original.tick(.25)
-	expect(original.second_clock==0.0 and original.worker_has_freight(true) and original.stock[18]==stock and original.warehouse[9]==0,
-		"Filling storage mid-trip never drops, steals or respawns a heavy item")
+	expect(original.second_clock==halted and original.worker_has_freight(true) and original.stock[18]==stock and original.warehouse[9]==0,
+		"Filling storage holds the second worker's place without reserving or respawning any item")
+	original.stock[18]=0
+	original.tick(.25)
+	expect(original.second_clock==0.0 and not original.freight_waits_for_space(true) and original.worker_freight_site==18,
+		"A truly exhausted source still resets the countdown without switching the pinned pile")
 	print("Paired freight: ", "PASS" if failures==0 else "FAIL")
 	quit(0 if failures==0 else 1)

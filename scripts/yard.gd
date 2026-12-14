@@ -791,11 +791,20 @@ func freight_source_name(part: int) -> String:
 		return ""
 	return "%s · %s" % [AREAS[sites[source].zone],"Este" if sites[source].at.x>0 else "Oeste"]
 
+func _freight_has_room(part: int) -> bool:
+	return int(PARTS[part][1])+stored()<=storage_capacity()
+
+func freight_waits_for_space(second := false) -> bool:
+	if not worker_has_freight(second):
+		return false
+	var source := freight_source(worker_freight)
+	return source>=0 and stock[source]>0 and not _freight_has_room(worker_freight)
+
 func freight_problem(part: int) -> String:
 	var i := freight_source(part)
 	if i<0 or stock[i]<=0:
 		return "Pila agotada"
-	if int(PARTS[part][1])+stored()>storage_capacity():
+	if not _freight_has_room(part):
 		return "Sin espacio en almacén"
 	return ""
 
@@ -848,6 +857,9 @@ func _worker_tick(dt: float, second := false) -> void:
 	var interval := worker_interval(second)
 	var freighting := worker_has_freight(second)
 	if freighting and _freight_site(worker_freight)<0:
+		# A stocked shipment can wait where it is; it reserves neither space nor stock.
+		if freight_waits_for_space(second):
+			return
 		if second:
 			second_clock = 0.0
 		else:

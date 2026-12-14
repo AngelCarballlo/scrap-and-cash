@@ -1323,7 +1323,8 @@ func chart(part := -1, recipe := "") -> void:
 			var source: String = state.freight_source_name(state.worker_freight)
 			var trip := "%s · %s" % [Yard.PARTS[state.worker_freight][0],source]
 			var who := "%d · " % (2 if state.worker_freight_second else 1) if state.workers==2 else ""
-			_label(sheet,who+(source+" · "+blocker if not blocker.is_empty() else trip),Rect2(31,695,328,28),15).name = "FreightSource"
+			var status := "En espera · falta espacio" if state.freight_waits_for_space(state.worker_freight_second) else (source+" · "+blocker if not blocker.is_empty() else trip)
+			_label(sheet,who+status,Rect2(31,695,328,28),15).name = "FreightSource"
 			_button(sheet,"Cancelar viaje",Rect2(30,730,330,43),_freight_order.bind(part,recipe,true))
 		elif recipe_part==part and not state.projects[recipe] and Yard.FREIGHT_SITE.has(part):
 			var blocker: String = state.freight_problem(part)

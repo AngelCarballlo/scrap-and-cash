@@ -1582,7 +1582,8 @@ func _update_staff(yard: Yard,dt: float) -> void:
 	for i in range(staff.size()):
 		var loader := staff[i]
 		var second := i==1
-		var job := yard.worker_site(second)
+		var waiting := yard.freight_waits_for_space(second)
+		var job := yard.freight_source(yard.worker_freight) if waiting else yard.worker_site(second)
 		var clock := yard.second_clock if second else yard.worker_clock
 		var progress := clampf(clock/yard.worker_interval(second),0.0,1.0)
 		var carrying := job>=0 and progress>.5
@@ -1609,7 +1610,7 @@ func _update_staff(yard: Yard,dt: float) -> void:
 			pos = Vector3(pose[0].x,.04,pose[0].y)
 			var heading: Vector2 = -pose[1] if carrying else pose[1]
 			loader.rotation.y = lerp_angle(loader.rotation.y,atan2(heading.x,heading.y),minf(1,dt*14))
-			clip = "carry" if carrying else "walk"
+			clip = "idle" if waiting else ("carry" if carrying else "walk")
 		elif job>=0:
 			var site: Vector2 = yard.sites[job].at
 			var pile := Vector3(site.x,0,site.y)

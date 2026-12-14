@@ -98,9 +98,11 @@ func freight_rules() -> void:
 	expect(loaded.warehouse[9]==1 and loaded.stock[18]==y.stock[18]-1 and loaded.worker_freight==-1 and loaded.worker_focus==Yard.WORKER_KIT,"One physical delivery, then usual Kit resumes")
 	work(loaded,30)
 	expect(loaded.warehouse[9]==1,"A completed order never loops")
+	var paused_clock:float=y.worker_clock
+	var paused_stock:int=y.stock[18]
 	y.warehouse[0]=y.storage_capacity()
 	work(y,20)
-	expect(y.worker_clock==0.0 and y.warehouse[9]==0 and y.worker_freight==9,"A full warehouse pauses pending freight without consuming the pile")
+	expect(y.worker_clock==paused_clock and y.stock[18]==paused_stock and y.warehouse[9]==0 and y.worker_freight==9,"A full warehouse pauses pending freight without rewinding or consuming the pile")
 	y.warehouse[0]=0
 	y.stock[18]=0
 	work(y,30)
