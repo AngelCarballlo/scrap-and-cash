@@ -12,7 +12,16 @@ func settle(n: int) -> void:
 		await RenderingServer.frame_post_draw
 
 func capture(name_: String) -> void:
-	await settle(12)
+	await settle(4)
+	var start := Time.get_ticks_usec()
+	await settle(8)
+	var elapsed := maxi(1,Time.get_ticks_usec()-start)
+	var view: SubViewport = game.world.viewport
+	print("FRAME ",JSON.stringify({
+		"name":name_,"size":str(root.size),"fps_sample":snappedf(8000000./elapsed,.1),
+		"static_mib":snappedf(OS.get_static_memory_usage()/1048576.,.1),
+		"draw_calls":view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	}))
 	var image := root.get_texture().get_image()
 	if image == null or image.save_png(out.path_join(name_ + ".png")) != OK:
 		push_error("Cannot capture " + name_)
