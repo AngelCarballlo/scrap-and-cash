@@ -202,6 +202,21 @@ func exercise() -> void:
 	await capture("34-pala")
 	assert(game.state.use_loader() and game.state.use_loader())
 	await capture("35-pala-conduccion")
+	assert(game.state.exit_car())
+	game.state.zone = 3
+	game.state.cash = 18000
+	game.state.tool = 3
+	game.state.position = game.state.Recovery.PIER
+	assert(game.state.boat.use(game.state) and game.state.boat.use(game.state))
+	await capture("36-barco")
+	assert(game.state.boat.use(game.state))
+	game.state.position = game.state.COAST.PASS
+	assert(game.state.begin_work())
+	await capture("37-derrumbe")
+	game.state.advance_work(3.)
+	game.state.position = game.state.digger.at+Vector2.RIGHT
+	assert(game.state.digger.use(game.state) and game.state.digger.use(game.state))
+	await capture("38-excavadora")
 	game.queue_free()
 	await settle(2)
 	quit()

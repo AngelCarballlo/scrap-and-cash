@@ -1422,6 +1422,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
 	var sleeping := yard.phase=="night"
 	var dreaming := sleeping and night_view.story>=0 and night_view.story<4.
+	worker.set_meta("action",yard.robot_action)
 	worker.visible = (not sleeping or dreaming) and not yard.driving
 	worker.rotation.x = 0.
 	boot_shadow.visible = not sleeping and not yard.driving
@@ -1888,6 +1889,7 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 			clip = "alert"
 			if not yard.reduced:
 				dog.position.y += .25*sin((.72-yard.watch.bite)*PI/.15)
+		dog.set_meta("action",clip)
 		if dog_motion and dog_motion.has_animation(clip) and dog_motion.current_animation!=clip:
 			dog_motion.play(clip,.10)
 	_update_staff(yard,dt)

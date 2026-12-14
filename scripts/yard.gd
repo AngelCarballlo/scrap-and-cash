@@ -379,6 +379,31 @@ var process_left := 0.0
 var jobs_done := 0
 var focus_site := -1
 var work_elapsed := 0.0
+signal action_started(action: String)
+signal action_finished(action: String)
+var robot_action := "idle"
+var reaction_left := 0.
+
+func _action(next: String) -> void:
+	if next==robot_action:
+		return
+	action_finished.emit(robot_action)
+	robot_action = next
+	action_started.emit(robot_action)
+
+func update_action(moving: bool,dt: float) -> void:
+	reaction_left = maxf(0.,reaction_left-dt)
+	if phase=="night":
+		_action("sleep")
+	elif reaction_left>0.:
+		return
+	elif driving:
+		_action("ride")
+	elif kg()>0:
+		_action("carry" if moving else "carry_idle")
+	else:
+		_action("walk" if moving else "idle")
+
 var state_event := ""
 var event_value := 0
 var event_part := -1
@@ -1375,7 +1400,7 @@ func requirement(command: String) -> String:
 		if day < 2:
 			return "Completa la primera noche"
 	if cash < p:
-		return "Faltan $%d" % (p-cash)
+		return "Faltan "+money(p-cash)
 	return ""
 
 func buy(command: String) -> bool:
@@ -1982,7 +2007,27 @@ func _restock_at_dawn() -> void:
 			var limit: int = sites[i]["limit"]
 			stock[i] = mini(limit,stock[i]+ceili(limit*.5))
 func _emit(event: String,value := 0,part := -1) -> void:
+	match event:
+		"picked","cache_opened","fed","hazard","car_boarded","loader_boarded","car_exited","machine":
+			reaction_left = .24
+			match event:
+				"picked","cache_opened": _action("pickup")
+				"fed": _action("unload")
+				"hazard": _action("react")
+				"machine": _action("mount" if driving else "idle")
+				"car_exited": _action("dismount")
+				_: _action("mount")
+		"closed": _action("sleep")
+		"dawn": _action("idle")
 	serial += 1
 	state_event = event
 	event_value = value
 	event_part = part
+
+static func money(n: int) -> String:
+	var raw := str(n)
+	var offset := raw.length()-3
+	while offset>0:
+		raw = raw.insert(offset,".")
+		offset -= 3
+	return "● "+raw
