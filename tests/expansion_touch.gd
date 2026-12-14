@@ -80,6 +80,22 @@ func exercise() -> void:
 	y.position = Vector2(12.,-54.)
 	await tap("cache")
 	check(y.has_cache(8),"Explicit rare chest")
+	y.position = Yard.SHOP
+	game.shop_tab = "plans"
+	game.shop()
+	check(game.overlay_name=="shop","Blueprint menu")
+	game._buy("bucket")
+	check(y.shovel.upgraded,"Buy unlocked upgrade")
+	game._close()
+	y.position = Yard.ARMS_PORT
+	y.arms_port_day = 1
+	y.day = 4
+	y.visit_time = 3.
+	y.cash = 0
+	game.arms_port_menu()
+	game._buy_arm(1,0)
+	check(y.visor=="angry" and y.cash==0,"Insufficient cash leaves wallet intact")
+	game._close()
 	check(Yard.money(1234567)=="● 1.234.567","M01 groups without conversion")
 	y.phase = "night"
 	y.watch.told = true

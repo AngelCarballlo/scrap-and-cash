@@ -685,7 +685,7 @@ func _hud() -> void:
 			hint = "Toca para descargar" if machine.cargo>0 else "Toca para bajar"
 		elif machine.marine and machine.at.distance_to(machine.ISLAND)<2.:
 			hint = "Toca para desembarcar"
-		status_label.text = "%s · %d/2 · %s" % [machine.id(),machine.cargo,hint]
+		status_label.text = "%s · %d/%d · %s" % [machine.id(),machine.cargo,machine.capacity(),hint]
 	elif state.boat.can_board(state) or state.digger.can_board(state):
 		var machine := state.boat if state.boat.can_board(state) else state.digger
 		status_label.text = "Toca para subir" if machine.repaired else "Reparar %s · %s" % [machine.id(),Yard.money(Yard.CAR_REPAIR_COST)]
@@ -1134,7 +1134,8 @@ func arms_port_menu() -> void:
 			_label(row,"Nivel %d / 3" % level,Rect2(67,45,250,23),14,MUTED)
 			var price := state.watch.arm_price(i)
 			var b := _button(row,"Máximo" if price<0 else ("Comprar" if level==0 else "Mejorar")+" · %s" % Yard.money(price),Rect2(14,77,304,35),_buy_arm.bind(i,level),price>=0 and state.cash>=price,15)
-			b.disabled = price<0 or state.cash<price
+			b.disabled = price<0
+			b.button_down.connect(state.react.bind("unsure"))
 
 func _repair_arms_port() -> void:
 	if state.repair_arms_port():
@@ -1145,6 +1146,10 @@ func _buy_arm(kind: int,level: int) -> void:
 	if state.buy_weapon(kind,level):
 		_flush_event()
 		arms_port_menu()
+	elif state.merchant_present():
+		var price := state.watch.arm_price(kind)
+		if price>state.cash:
+			overlay.get_node("Card/ModalKicker").text = "Faltan "+Yard.money(price-state.cash)
 
 func _event() -> void:
 	world.event(state)
@@ -1355,6 +1360,9 @@ func shop(starter_boots_paid := false) -> void:
 	if state.zone==3:
 		tabs.append("projects")
 		tab_labels.append("Obras")
+	if state.zone>=2:
+		tabs.append("plans")
+		tab_labels.append("Planos")
 	var tab_w := 325.0/tabs.size()
 	for i in range(tabs.size()):
 		var active: bool = shop_tab==tabs[i]
@@ -1380,10 +1388,18 @@ func shop(starter_boots_paid := false) -> void:
 				_crew_order_row(sheet)
 			if state.workers==2:
 				_crew_order_row(sheet,true)
+		"plans":
+			for i in 4:
+				var entry: Array = [[10,"grip","Moto · agarre en barro"],[8,"bucket","Pala · cucharón de 60 kg"],[9,"hold","Barco · bodega de 3 piezas"],[11,"grab","Excavadora · carga de 3 piezas"]][i]
+				var id: String = entry[1]
+				var y := 250+113*i
+				var why := state.requirement(id)
+				_label(sheet,entry[2],Rect2(35,y,315,31),17)
+				var caption := "Busca el plano" if not state.has_cache(entry[0]) else why
+				if why.is_empty():
+					caption = "Instalar · "+Yard.money(state.price(id))
+				_button(sheet,caption,Rect2(29,y+36,332,49),_buy.bind(id),why.is_empty(),14).disabled = not why.is_empty()
 		"projects":
-			if state.has_cache(8) and not state.shovel.upgraded:
-				var available := state.requirement("bucket").is_empty()
-				_button(sheet,"Cucharón 60 kg · %s" % Yard.money(state.price("bucket")),Rect2(29,690,332,42),_buy.bind("bucket"),available,15).disabled = not available
 			for i in range(Project.IDS.size()):
 				_project_row(sheet,i,Project.IDS[i])
 		_:

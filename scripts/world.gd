@@ -351,6 +351,7 @@ func _build(yard: Yard) -> void:
 		var crate := Node3D.new()
 		stage.add_child(crate)
 		crate.position = Vector3(at.x,.025,at.y)
+		crate.set_meta("family",Shore.CACHE_FAMILY[i])
 		crates.append(crate)
 		crate_open.append(1. if yard.has_cache(i) else 0.)
 		var tint: String = Shore.CACHE_COLORS[i]

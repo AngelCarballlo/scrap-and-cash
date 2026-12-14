@@ -361,6 +361,7 @@ var shovel := Loader.new(PARTS.size())
 var driving := false
 var car_position := CAR_HOME
 var car_heading := -.28
+var bike_grip := false
 var bike_speed := 0.0
 var steering := 0.0
 var integrity := 100
@@ -637,7 +638,7 @@ func exit_car() -> bool:
 		return false
 	for offset: Vector2 in [Vector2(1.65,0),Vector2(-1.65,0),Vector2(0,1.95),Vector2(0,-1.95),Vector2(1.65,1.65),Vector2(-1.65,-1.65)]:
 		var at := position+offset
-		if shovel.occupied and car_bounds().grow(.18).has_point(at):
+		if parked_bounds().any(func(rect: Rect2): return rect.has_point(at)):
 			continue
 		if absf(at.x)>COAST.WIDTH-.3 or (at.y<gate_z()+.45 and not (ridge_open and COAST.RIDGE.grow(-.2).has_point(at))) or at.y>COAST.SOUTH-.3:
 			continue
@@ -658,6 +659,16 @@ func exit_car() -> bool:
 			_emit("car_exited")
 			return true
 	return false
+
+func parked_bounds(helper := false) -> Array[Rect2]:
+	var obstacles: Array[Rect2] = []
+	if helper or not driving or shovel.occupied:
+		obstacles.append(car_bounds().grow(.18))
+	if zone>=1 and (helper or not shovel.occupied):
+		obstacles.append(Rect2(shovel.at-Vector2.ONE,Vector2.ONE*2.))
+	if ridge_open and (helper or not digger.occupied):
+		obstacles.append(Rect2(digger.at-Vector2.ONE,Vector2.ONE*2.))
+	return obstacles
 
 func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 	if is_zero_approx(step):
@@ -687,8 +698,7 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 		elif step < 0 and origin[axis]>=solid.end[axis] and next[axis]<solid.end[axis]:
 			next[axis] = solid.end[axis]
 		# When importing a save already inside a new footprint, let the player leave.
-	if not driving or shovel.occupied:
-		var wall := car_bounds().grow(.18)
+	for wall in parked_bounds():
 		if origin[cross]>wall.position[cross] and origin[cross]<wall.end[cross]:
 			if step>0 and origin[axis]<=wall.position[axis]:
 				next[axis] = minf(next[axis],wall.position[axis])
@@ -707,7 +717,7 @@ func _ride(input: Vector2,dt: float) -> Vector2:
 	car_heading = wrapf(car_heading+clampf(steering*8.*grip*dt,-absf(angle),absf(angle)),-PI,PI)
 	var desired := -.75*target.length() if backing else CAR_SPEED*target.length()*maxf(.15,cos(angle))
 	bike_speed = move_toward(bike_speed,desired,dt*(8. if desired>bike_speed else 18.))
-	return Vector2(sin(car_heading),cos(car_heading))*bike_speed*dt*(.48 if Loader.MUD.has_point(position) else 1.)
+	return Vector2(sin(car_heading),cos(car_heading))*bike_speed*dt*((.78 if bike_grip else .48) if Loader.MUD.has_point(position) else 1.)
 
 func walk(direction: Vector2,dt: float) -> void:
 	if phase=="night":
@@ -784,7 +794,7 @@ func nearby_cache() -> int:
 	for i in COAST.CACHES.size():
 		var entry: Array = COAST.CACHES[i]
 		var distance := position.distance_to(entry[0])
-		if i==8 and (not ridge_open or tool<3):
+		if tool<COAST.CACHE_TOOL[i] or (i in [8,11] and not ridge_open) or (i==9 and not on_island()):
 			continue
 		if not has_cache(i) and entry[1]<=zone and distance<=closest:
 			chosen = i
@@ -1094,7 +1104,7 @@ func _worker_tick(dt: float, second := false) -> void:
 		worker_paths[slot] = PackedVector2Array()
 		route_keys[slot] = ""
 	else:
-		var key := str([job,zone,cleared,car_position.snapped(Vector2.ONE),solids.size()])
+		var key := str([job,zone,cleared,car_position.snapped(Vector2.ONE),shovel.at.snapped(Vector2.ONE),solids.size()])
 		if route_keys[slot]!=key:
 			var route = load("res://scripts/route.gd").new()
 			route.plan(self,sites[job].at,SCALE)
@@ -1355,6 +1365,9 @@ func price(command: String) -> int:
 		"maul": return [125,440,1200][maul] if maul<3 else -1
 		"boost": return [190,620,1350][boost] if boost<3 else -1
 		"belt": return COST_BELT[belt+1] if belt < 2 else -1
+		"grip": return CAR_REPAIR_COST if not bike_grip else -1
+		"hold": return CAR_REPAIR_COST if not boat.upgraded else -1
+		"grab": return CAR_REPAIR_COST if not digger.upgraded else -1
 		"bucket": return CAR_REPAIR_COST if not shovel.upgraded else -1
 		"zone": return COST_ZONE[zone+1] if zone < 3 else (COST_ZONE[3] if not ridge_open else -1)
 		"efficiency": return COST_EFFICIENCY[efficiency+1] if efficiency < 2 else -1
@@ -1373,6 +1386,12 @@ func requirement(command: String) -> String:
 	var p := price(command)
 	if p < 0:
 		return "Completado"
+	if command=="grip" and (not has_cache(10) or not car_repaired):
+		return "Necesitas el plano y la moto reparada"
+	if command=="hold" and (not has_cache(9) or not boat.repaired):
+		return "Necesitas el plano y el barco reparado"
+	if command=="grab" and (not has_cache(11) or not digger.repaired):
+		return "Necesitas el plano y la excavadora reparada"
 	if command=="bucket" and (not has_cache(8) or not shovel.repaired):
 		return "Necesitas el plano y la pala reparada"
 	if command == "vending" and (zone < 1 or day < 3):
@@ -1413,6 +1432,9 @@ func buy(command: String) -> bool:
 	cash -= price(command)
 	match command:
 		"bucket": shovel.upgraded = true
+		"grip": bike_grip = true
+		"hold": boat.upgraded = true
+		"grab": digger.upgraded = true
 		"maul": maul += 1
 		"boost": boost += 1
 		"tool": tool += 1
@@ -1666,7 +1688,7 @@ func snapshot() -> Dictionary:
 		"conveyor":conveyor.pack(),
 		"V03":boat.pack(),"V04":digger.pack(),
 		"loader":shovel.pack(),
-		"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied and active_machine()==null,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
+		"bike_grip":bike_grip,"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied and active_machine()==null,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
@@ -1752,6 +1774,9 @@ func restore(data: Dictionary) -> bool:
 	if data["zone"] > 3 or data["tool"] > 3 or data["pack"] > 3 or data["boots"] > 3 or data["belt"] > 2:
 		return false
 	if data["night"] < 0 or data["night"] > Raids.LIMIT or data["process_left"] < 0 or data["elapsed"] < 0:
+		return false
+	var grip: Variant = data.get("bike_grip",false)
+	if not grip is bool or (grip and (not saved_car or not (int(saved_salvage)&(1<<10)))):
 		return false
 	var saved_boat := Recovery.new(true)
 	var saved_digger := Recovery.new(false)
@@ -1875,12 +1900,12 @@ func restore(data: Dictionary) -> bool:
 		for key in ["gaps","crossed"]:
 			if not _int(saved_report.get(key,0),0,12):
 				return false
-	salvage = int(saved_salvage)
-	crane = saved_crane
-	barge_state = int(saved_barge)
 	for entry: Array in [["cash_claim",0,1000000000],["wear_kg",0,17]]:
 		if not _int(data.get(entry[0],entry[1]),0,entry[2]):
 			return false
+	salvage = int(saved_salvage)
+	crane = saved_crane
+	barge_state = int(saved_barge)
 	watch = saved_watch
 	ridge_open = ridge
 	hazard_cycle = cycle
@@ -1940,6 +1965,7 @@ func restore(data: Dictionary) -> bool:
 	wear_kg = 0
 	elapsed = float(data["elapsed"])
 	position = Vector2(data["x"],data["z"])
+	bike_grip = grip
 	car_repaired = saved_car
 	driving = saved_driving and data.get("vehicle_id","")=="V01"
 	bike_speed = 0.

@@ -78,8 +78,8 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 		for i in Yard.Wrecks.CENTERS.size():
 			if y.blocked(i):
 				_wall(grid,Yard.Wrecks.bounds(i).grow(.58 if mounted else .18))
-		if not mounted or y.shovel.occupied:
-			_wall(grid,y.car_bounds().grow(.18))
+		for bounds in y.parked_bounds(helper):
+			_wall(grid,bounds)
 	var source := _nearest(grid,start)
 	var goal := _nearest(grid,destination)
 	path = grid.get_point_path(source,goal,true)

@@ -17,6 +17,7 @@ var velocity := Vector2.ZERO
 var repaired := false
 var occupied := false
 var extracted := 0
+var upgraded := false
 var cargo := 0
 var target := -1
 var remaining := 0.
@@ -30,6 +31,9 @@ func id() -> String:
 
 func sources() -> Array:
 	return SUBMERGED if marine else DEPOSITS
+
+func capacity() -> int:
+	return 3 if upgraded else 2
 
 func part() -> int:
 	return 21 if marine else 20
@@ -88,7 +92,7 @@ func use(y) -> bool:
 	return true
 
 func begin(y,i: int) -> bool:
-	if not occupied or y.phase!="day" or target>=0 or cargo>=2 or i<0 or i>=sources().size() or extracted & (1<<i):
+	if not occupied or y.phase!="day" or target>=0 or cargo>=capacity() or i<0 or i>=sources().size() or extracted & (1<<i):
 		return false
 	var delta: Vector2 = sources()[i]-at
 	if delta.length()>2.35:
@@ -126,7 +130,7 @@ func tick(y,input: Vector2,dt: float) -> void:
 	y.position = at
 
 func pack() -> Dictionary:
-	return {"x":at.x,"z":at.y,"heading":heading,"turret":turret,"repaired":repaired,"occupied":occupied,"extracted":extracted,"cargo":cargo,"target":target,"remaining":remaining}
+	return {"upgraded":upgraded,"x":at.x,"z":at.y,"heading":heading,"turret":turret,"repaired":repaired,"occupied":occupied,"extracted":extracted,"cargo":cargo,"target":target,"remaining":remaining}
 
 func unpack(y,d: Variant,save: Dictionary) -> bool:
 	if not d is Dictionary or not d.get("occupied") is bool or not d.get("repaired") is bool:
@@ -134,7 +138,12 @@ func unpack(y,d: Variant,save: Dictionary) -> bool:
 	for key in ["x","z","heading","turret","remaining"]:
 		if not y._finite(d.get(key)):
 			return false
-	if not y._int(d.get("extracted"),0,7) or not y._int(d.get("cargo"),0,2) or not y._int(d.get("target"),-1,2):
+	if not d.get("upgraded",false) is bool:
+		return false
+	upgraded = d.get("upgraded",false)
+	if upgraded and (not d.repaired or not (int(save.get("salvage",0))&(1<<(9 if marine else 11)))):
+		return false
+	if not y._int(d.get("extracted"),0,7) or not y._int(d.get("cargo"),0,capacity()) or not y._int(d.get("target"),-1,2):
 		return false
 	if d.repaired and (save.zone!=3 or (not marine and not save.get("ridge",false))):
 		return false
@@ -151,7 +160,7 @@ func unpack(y,d: Variant,save: Dictionary) -> bool:
 	target = int(d.target)
 	if d.remaining<0. or d.remaining>2. or (target>=0)!=(d.remaining>0.):
 		return false
-	if target>=0 and (not d.occupied or d.cargo==2 or extracted & (1<<target) or at.distance_to(sources()[target])>2.351):
+	if target>=0 and (not d.occupied or d.cargo>=capacity() or extracted & (1<<target) or at.distance_to(sources()[target])>2.351):
 		return false
 	remaining = d.remaining
 	repaired = d.repaired
