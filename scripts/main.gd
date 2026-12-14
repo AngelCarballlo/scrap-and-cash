@@ -1592,7 +1592,7 @@ func guide() -> void:
 	_button(sheet,"Movimiento reducido: "+("Sí" if state.reduced else "No"),Rect2(30,382,330,45),_motion)
 	_button(sheet,"Gráficos: "+("Fluidez" if state.fast_render else "Alta"),Rect2(30,438,330,45),_graphics)
 	_button(sheet,"Ver guía",Rect2(30,494,330,45),starter_help)
-	_button(sheet,"Carta del desguace",Rect2(30,550,330,45),chart))
+	_button(sheet,"Carta del desguace",Rect2(30,550,330,45),chart)
 	if not good_save:
 		_label(sheet,"No se pudo escribir el guardado.",Rect2(31,612,325,31),14,ALARM)
 
