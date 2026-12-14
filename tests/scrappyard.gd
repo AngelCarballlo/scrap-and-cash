@@ -1,0 +1,57 @@
+extends SceneTree
+
+func _initialize():
+	run.call_deferred()
+
+func run():
+	var y = preload("res://scripts/yard.gd").new()
+	var w = preload("res://scripts/world.gd").new()
+	root.add_child(w)
+	w.setup(y)
+	y.dog=true
+	y.workers=2
+	w.update_yard(y,.016,-1,Vector2.ZERO)
+	assert(w.dog and w.staff.size()==2)
+	for id in ["neutral","unsure","happy","angry"]:
+		y.react(id)
+		w.art.react(y,0.)
+		for key in w.art.faces:
+			assert(w.art.faces[key].visible==(key==id))
+	y.construction=1.5
+	w.update_yard(y,.016,-1,Vector2.ZERO)
+	assert(w.art.bridge[0].get_child(4).visible)
+	assert(not w.art.bridge[0].get_child(5).visible)
+	y.construction=0.
+	y.reduced=true
+	w.update_yard(y,.016,-1,Vector2.ZERO)
+	for emitter in w.art.emitters:
+		assert(not emitter.emitting)
+	y.reduced=false
+	for zone in 4:
+		y.zone=zone
+		w.update_yard(y,.016,-1,Vector2.ZERO)
+		assert(w.loader_root.visible==(zone>0))
+		assert(w.art.bridge[0].get_child(8).visible==(zone>0))
+		assert(w.art.bridge[1].get_child(8).visible==(zone>2))
+	assert(not w.night_view.crossings[0].visible)
+	assert(w.night_view.crossings[1].visible)
+	y.ridge_open=true
+	w.update_yard(y,.016,-1,Vector2.ZERO)
+	assert(not w.night_view.crossings[1].visible)
+	var row := Control.new()
+	root.add_child(row)
+	w.art.portrait(row)
+	assert(row.get_child(0).world_3d==w.art.head.get_world_3d())
+	for index in 3:
+		w.art.preview(row,index,2)
+	y.phase="night"
+	y.watch.arsenal.assign([1,2,3])
+	for index in 3:
+		w.art.equip(y,index,.016)
+		assert(w.art.tools[index].visible)
+		assert(not w.art.tools[(index+1)%3].visible)
+	for kind in ["boss_spider","boss_hammer","boss_king"]:
+		var agent = w.night_view._agent(true,kind)
+		w.night_view._pose_agent(agent,1.,"strike",false)
+	print("SCRAPPYARD OK")
+	quit()

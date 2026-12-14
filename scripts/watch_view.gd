@@ -4,12 +4,15 @@ const WIRE = preload("res://assets/parts/wire.gdshader")
 var w
 var panels := []
 var fence_variants := []
+var fence_meshes := {}
 var displayed_fence_tier := -1
 var story_debris := Node3D.new()
 var towers := []
 var agents := []
 var effects := {}
+var dock_fence: Node3D
 var rear_gate: Node3D
+var crossings: Array[Node3D] = []
 var night_only := Node3D.new()
 var clock := 0.
 var actor
@@ -44,9 +47,11 @@ func _wire(parent: Node3D,span: float) -> void:
 	for y in [.10,1.51]:
 		w._box(parent,Vector3(0,y,0),Vector3(span,.057,.058),"#54676b")
 
-func _reinforced(parent: Node3D,length: float,tier: int) -> Node3D:
+func _reinforced(length: float,tier: int) -> Mesh:
+	var key := Vector2(length,tier)
+	if fence_meshes.has(key):
+		return fence_meshes[key]
 	var section := Node3D.new()
-	parent.add_child(section)
 	var count := ceili(length/1.2)
 	var width := length/count
 	for j in count:
@@ -60,8 +65,18 @@ func _reinforced(parent: Node3D,length: float,tier: int) -> Node3D:
 			w._box(section,Vector3(x,.86,0),Vector3(width-.035,1.65,.18),"#354f61")
 			w._box(section,Vector3(x,1.53,.115),Vector3(width-.07,.14,.08),"#d5a257")
 			w._box(section,Vector3(x,.75,.115),Vector3(.12,1.34,.08),"#879b9b").rotation.z = .38
-	section.hide()
-	return section
+	fence_meshes[key] = w.batches.bake(section)
+	section.free()
+	return fence_meshes[key]
+
+func _fence(parent: Node3D,length: float):
+	var basic := Node3D.new()
+	parent.add_child(basic)
+	_wire(basic,length)
+	var armor := MeshInstance3D.new()
+	parent.add_child(armor)
+	armor.hide()
+	fence_variants.append([basic,armor,length])
 
 func _span(a: Vector2,b: Vector2,index := -1) -> void:
 	var root := Node3D.new()
@@ -74,16 +89,13 @@ func _span(a: Vector2,b: Vector2,index := -1) -> void:
 		var x := length*(float(j)/frames-.5)
 		w._cyl(root,Vector3(x,.84,0),.059,1.68,"#354753",8)
 		w._cyl(root,Vector3(x,1.68,0),.077,.10,"#d69250",8)
+	w.batches.scenery(root,0)
 	if index<0:
-		var basic := Node3D.new()
-		root.add_child(basic)
-		_wire(basic,length)
-		fence_variants.append([basic,_reinforced(root,length,1),_reinforced(root,length,2)])
+		_fence(root,length)
 		return
 	var section := Node3D.new()
 	root.add_child(section)
-	_wire(section,length)
-	fence_variants.append([section,_reinforced(section,length,1),_reinforced(section,length,2)])
+	_fence(section,length)
 	var tear := Node3D.new()
 	root.add_child(tear)
 	for side in [-1,1]:
@@ -105,6 +117,8 @@ func _span(a: Vector2,b: Vector2,index := -1) -> void:
 		w._box(plank,Vector3(0,.01,k*.32-1.44),Vector3(1.46,.16,.297),"#704935" if k%2 else "#875c40")
 	for side in [-1,1]:
 		w._box(plank,Vector3(side*.58,-.12,0),Vector3(.14,.2,3.54),"#283644")
+
+	w.batches.scenery(plank,0)
 
 func build(world) -> void:
 	w = world
@@ -128,8 +142,11 @@ func build(world) -> void:
 		_span(Vector2(left,12.72),Vector2(x-1.2,12.72))
 		left = x+1.2
 	_span(Vector2(left,12.72),Vector2(14.45,12.72))
-	_span(Vector2(-14.45,-42.6),Vector2(-4.1,-42.6))
-	_span(Vector2(-2.1,-42.6),Vector2(14.45,-42.6))
+	dock_fence = get_child(-1)
+	for span in [[-14.45,-10.6],[-10.6,-7.4],[-7.4,-4.1],[-2.1,6.6],[6.6,11.4],[11.4,14.45]]:
+		_span(Vector2(span[0],-42.6),Vector2(span[1],-42.6))
+		if span[0] in [-10.6,6.6]:
+			crossings.append(get_child(-1))
 	_span(Vector2(-4.1,-42.6),Vector2(-2.1,-42.6))
 	rear_gate = get_child(-1)
 	for p: Vector2 in Raid.PADS:
@@ -219,9 +236,9 @@ func _agent(big: bool,kind := "runner") -> Array:
 	w._box(head,Vector3(0,.10,.39),Vector3(.36,.09,.04),steel)
 	for side in [-1,1]:
 		w._cyl(head,Vector3(side*.137,.25,.39),.112,.055,edge,10).rotation.x = PI*.5
-		var lens: MeshInstance3D = w._cyl(head,Vector3(side*.137,.25,.425),.074,.022,"#fbd08a",10)
+		var lens: MeshInstance3D = w._cyl(head,Vector3(side*.137,.25,.425),.074,.022,"#ff572c",10)
 		lens.rotation.x = PI*.5
-		lens.material_override = w._mat("#fbd08a",true)
+		lens.material_override = w._mat("#ff572c",true)
 		w._cyl(head,Vector3(side*.34,.18,0),.10,.08,dark,8).rotation.z = PI*.5
 	var arms: Array[Node3D] = []
 	var legs: Array[Node3D] = []
@@ -269,19 +286,31 @@ func _agent(big: bool,kind := "runner") -> Array:
 			w._box(shield,Vector3(-.08,.06,.17),Vector3(.09,.47,.045),edge)
 			w._box(shield,Vector3(-.08,.06,.18),Vector3(.34,.09,.045),edge)
 	if boss:
-		model.scale = Vector3.ONE*1.65
+		model.scale = Vector3.ONE*1.91
 		w._box(head,Vector3(0,.52,0),Vector3(.76,.13,.56),"#e4ad55")
 		if kind=="boss_hammer":
 			w._box(arms[1],Vector3(0,-.45,.42),Vector3(.15,.83,.15),"#ad8e64")
 			w._box(arms[1],Vector3(0,-.80,.42),Vector3(.70,.34,.38),"#586671")
 		elif kind=="boss_spider":
+			for limb in arms+legs:
+				limb.hide()
+			head.position=Vector3(0,.14,.29)
+			var lens = w._cyl(head,Vector3(0,.2,.44),.13,.09,"#ff331c")
+			lens.rotation.x=PI/2
+			lens.material_override=w._mat("#ff331c",true)
 			for side in [-1,1]:
-				for z in [-.25,.25]:
-					var limb: MeshInstance3D = w._box(body,Vector3(side*.61,.02,z),Vector3(.80,.12,.15),"#8a9e80")
-					limb.rotation.z = side*.60
+				for j in 4:
+					var hip := _joint(body,Vector3(side*.28,.14,(j-1.5)*.24))
+					hip.add_to_group("spider_leg")
+					hip.rotation.y=side*(j-1.5)*.48
+					w._box(hip,Vector3(side*.34,.19,0),Vector3(.84,.15,.18),steel).rotation.z=side*.51
+					w._box(hip,Vector3(side*.84,-.16,0),Vector3(.16,1.13,.15),dark).rotation.z=side*.34
+					w._cyl(hip,Vector3(side*.65,.35,0),.14,.21,color,8).rotation.x=PI/2
 		else:
-			for i in 3:
-				w._box(head,Vector3((i-1)*.23,.66,0),Vector3(.12,.25,.13),"#e9b86c")
+			if shield:
+				shield.scale = Vector3(1.48,1.32,1.)
+			for i in 5:
+				w._box(head,Vector3((i-2)*.154,.66,0),Vector3(.105,.32 if i%2==0 else .19,.13),"#ffc052")
 	var halo := Node3D.new()
 	night_only.add_child(halo)
 	w._torus(halo,Vector3.ZERO,.45,.51,color)
@@ -319,6 +348,11 @@ func _pose_agent(a: Array,t: float,action: String,reduced: bool,flash := 0.0) ->
 		elif action=="pry":
 			arm.rotation.x = -.95-.28*sin(t*11.) if not reduced else -.95
 		arm.rotation.z = side*.06
+	if rig.kind=="boss_spider":
+		body.position.y = .56
+		for child in body.get_children():
+			if child.is_in_group("spider_leg"):
+				child.rotation.x = .31*swing*(1 if child.get_index()%2 else -1) if walking else 0.
 	if rig.kind in ["shield","boss_king"]:
 		arms[0].rotation.x = -.78
 	if flash>0 and not reduced:
@@ -407,15 +441,16 @@ func update(y,dt: float) -> void:
 	if displayed_fence_tier!=watch.fence_tier:
 		displayed_fence_tier = watch.fence_tier
 		for variants: Array in fence_variants:
-			# The destructible mesh is the parent of its reinforced overlay.
-			if variants[1].get_parent()==variants[0]:
-				for child in variants[0].get_children():
-					child.visible = watch.fence_tier==0 if child not in [variants[1],variants[2]] else child==variants[watch.fence_tier]
-			else:
-				for tier in 3:
-					variants[tier].visible = tier==watch.fence_tier
+			var armor: MeshInstance3D = variants[1]
+			variants[0].visible = watch.fence_tier==0
+			armor.visible = watch.fence_tier>0
+			if armor.visible:
+				armor.mesh = _reinforced(variants[2],watch.fence_tier)
 	night_only.visible = active
+	dock_fence.visible = active or y.arms_port_day==0
 	rear_gate.visible = y.barge_state==0
+	crossings[0].visible = active or y.zone<3
+	crossings[1].visible = active or not y.ridge_open
 	for key in effects.keys():
 		if not active or key<watch.time or y.reduced:
 			effects[key].queue_free()

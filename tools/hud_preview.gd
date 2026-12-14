@@ -12,7 +12,16 @@ func settle(n: int) -> void:
 		await RenderingServer.frame_post_draw
 
 func capture(name_: String) -> void:
-	await settle(12)
+	await settle(4)
+	var start := Time.get_ticks_usec()
+	await settle(8)
+	var elapsed := maxi(1,Time.get_ticks_usec()-start)
+	var view: SubViewport = game.world.viewport
+	print("FRAME ",JSON.stringify({
+		"name":name_,"size":str(root.size),"fps_sample":snappedf(8000000./elapsed,.1),
+		"nodes":get_node_count(),"static_mib":snappedf(OS.get_static_memory_usage()/1048576.,.1),
+		"draw_calls":view.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE,Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME)
+	}))
 	var image := root.get_texture().get_image()
 	if image == null or image.save_png(out.path_join(name_ + ".png")) != OK:
 		push_error("Cannot capture " + name_)
@@ -119,8 +128,17 @@ func exercise() -> void:
 	game.state.position = game.state.ARMS_PORT
 	game.state.cash = 3000
 	await capture("23-contrabandista")
+	for expression in ["neutral","unsure","angry","happy"]:
+		game.state.react(expression)
+		game.state.expression_left = 10.
+		await capture("C01-"+expression)
+	game.state.react("neutral")
 	game.arms_port_menu()
 	await capture("24-arsenal-tienda")
+	for expression in ["neutral","unsure","angry","happy"]:
+		game.state.react(expression)
+		game.state.expression_left = 10.
+		await capture("tienda-"+expression)
 	game._close()
 	game.state.phase = "night"
 	game.state.day = 5
@@ -217,6 +235,27 @@ func exercise() -> void:
 	game.state.position = game.state.digger.at+Vector2.RIGHT
 	assert(game.state.digger.use(game.state) and game.state.digger.use(game.state))
 	await capture("38-excavadora")
+	game.state.digger.use(game.state)
+	game.state.position = Vector2(-7,-11)
+	await capture("Z03-central")
+	game.state.position = Vector2(-11,-28)
+	await capture("Z04-pecio")
+	game.state.position = Vector2(0,4)
+	game.state.zone = 0
+	game.state.ridge_open = false
+	game.state.reduced = false
+	game.set_process(false)
+	for step in 4:
+		game.state.construction = 3.-step
+		game.state.zone = 1 if step==3 else 0
+		game.world.snap_camera_next = true
+		game.world.update_yard(game.state,.016,-1,Vector2.ZERO)
+		await capture("puente-%d"%step)
+	root.size = Vector2i(600,960)
+	game.set_process(true)
+	game.state.position = game.state.HOME
+	game.state.dog = true
+	await capture("Z01-600x960")
 	game.queue_free()
 	await settle(2)
 	quit()

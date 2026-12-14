@@ -11,6 +11,8 @@ func shown(pile: Node3D) -> int:
 	var total := 0
 	for part: Node3D in pile.get_children():
 		total += int(part.visible)
+	for id in ["Parts","Contacts"]:
+		check(pile.get_node(id).multimesh.visible_instance_count==total,"Instance count matches visible stock")
 	return total
 
 func _initialize() -> void:
@@ -44,7 +46,7 @@ func _initialize() -> void:
 		await process_frame
 	var distant: Node3D = world.site_visuals[far_index]
 	check(distant!=null and not near.visible,"Moving to the last district brings its meshes in and retires the starter geometry")
-	game.machine_menu()
+	game.shop()
 	var previous: float = world.ticker
 	await process_frame
 	await process_frame
