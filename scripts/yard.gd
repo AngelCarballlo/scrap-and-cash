@@ -159,6 +159,7 @@ var belt := 0
 var watch := Raids.new()
 var arms_port_day := 0
 var watch_modules: Array[int] = [0,0,0]
+var show_blood := true
 var night_loot: Array[Dictionary] = []
 
 func near_arms_port() -> bool:
@@ -192,7 +193,8 @@ func collect_night_loot() -> void:
 		if position.distance_to(Vector2(item.x,item.z))>1.25:
 			continue
 		var kind: int = item.kind
-		watch_modules[kind] = mini(3,watch_modules[kind]+1)
+		if kind<3:
+			watch_modules[kind] = mini(3,watch_modules[kind]+1)
 		var earned := _credit(int(item.cash))
 		night_loot.remove_at(i)
 		_emit("salvage",earned)
@@ -1431,7 +1433,7 @@ func snapshot() -> Dictionary:
 	for i in field.points.size():
 		field.sync(i,stock[i])
 	return {
-		"arms_port_day":arms_port_day,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
+		"arms_port_day":arms_port_day,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
 		"car_repaired":car_repaired,"driving":driving,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
 		"cabin":[room_position.x,room_position.y] if indoors else [],
@@ -1585,7 +1587,7 @@ func restore(data: Dictionary) -> bool:
 		if not _int(n,0,3):
 			return false
 	for item in saved_loot:
-		if not item is Dictionary or not _int(item.get("kind"),0,2) or not _int(item.get("cash"),0,10000) or not _finite(item.get("x")) or not _finite(item.get("z")) or absf(item.x)>14. or item.z<3. or item.z>13.:
+		if not item is Dictionary or not _int(item.get("kind"),0,3) or not _int(item.get("cash"),0,10000) or not _finite(item.get("x")) or not _finite(item.get("z")) or absf(item.x)>14. or item.z<3. or item.z>13.:
 			return false
 	var saved_watch := Raids.new()
 	if data.has("watch") and (not data.watch is Dictionary or not saved_watch.unpack(data.watch)):
@@ -1610,6 +1612,7 @@ func restore(data: Dictionary) -> bool:
 			return false
 	watch = saved_watch
 	arms_port_day = int(saved_port_day)
+	show_blood = data.get("show_blood",true) if data.get("show_blood",true) is bool else true
 	watch_modules.assign(saved_modules)
 	night_loot.assign(saved_loot)
 	dog = data.get("dog",false)

@@ -61,6 +61,8 @@ var arm_wait: Array[float] = [0.,0.,0.]
 var missiles: Array[Dictionary] = []
 var combat_fx: Array[Dictionary] = []
 var boss_rewards: Array[Dictionary] = []
+var jammed: Array[float] = [0.,0.,0.,0.,0.]
+var reinforcements: Array[Dictionary] = []
 
 func tap(index: int) -> bool:
 	if not planned or index<0 or index>=enemies.size() or enemies[index].state in ["waiting","done"]:
@@ -146,7 +148,10 @@ func _arm_tick(y) -> void:
 			_hurt(e,4+2*tier,"missile")
 			if _active(e):
 				e.stun = 1.0+.25*tier
-				e.knock = (e.at-point).normalized()*(3.+tier)
+				var direction: Vector2 = (e.at-point).normalized()
+				if direction.is_zero_approx():
+					direction = Vector2.RIGHT
+				e.knock = direction*(3.+tier)*(0.55 if e.has("boss") else 1.)
 		combat_fx.append({"kind":"blast","a":point,"b":point,"end":time+.33})
 		missiles.remove_at(i)
 	for i in range(combat_fx.size()-1,-1,-1):
@@ -238,6 +243,8 @@ func begin(y) -> void:
 	missiles.clear()
 	combat_fx.clear()
 	boss_rewards.clear()
+	jammed.fill(0.)
+	reinforcements.clear()
 	time = 0.
 	wave = 0
 	lost = 0
@@ -315,6 +322,53 @@ func _hurt(e: Dictionary,power: int,weapon := "defense") -> void:
 		stopped += 1
 		if e.has("boss"):
 			boss_rewards.append({"kind":int(e.boss),"x":e.at.x,"z":e.at.y,"cash":400+100*int(e.boss)})
+		elif e.kind in ["brute","sapper"] and (int(e.spawn*10.)+e.panel*3)%5==0:
+			boss_rewards.append({"kind":3,"x":e.at.x,"z":e.at.y,"cash":75})
+
+func _boss_ability(e: Dictionary) -> void:
+	if not e.has("boss"):
+		return
+	var kind: int = e.boss
+	e.ability_wait = maxf(0.,float(e.get("ability_wait",1.3))-STEP)
+	e.windup = maxf(0.,float(e.get("windup",0.))-STEP)
+	if kind==0:
+		if e.state!="breach":
+			e.slam_pending = false
+			return
+		if e.get("slam_pending",false) and e.windup<=.0001:
+			e.slam_pending = false
+			e.ability_wait = 3.8
+			var panel: int = e.panel
+			panels[panel] = maxi(0,panels[panel]-maxi(1,5-armor))
+			for neighbor in [(panel+PORTS.size()-1)%PORTS.size(),(panel+1)%PORTS.size()]:
+				panels[neighbor] = maxi(0,panels[neighbor]-maxi(1,2-armor))
+			combat_fx.append({"kind":"slam","a":e.at,"b":e.at,"end":time+.48})
+		elif e.ability_wait<=.0001 and not e.get("slam_pending",false):
+			e.slam_pending = true
+			e.windup = .8
+			combat_fx.append({"kind":"boss_warning","a":e.at,"b":e.at,"end":time+.8})
+	elif kind==1:
+		if e.ability_wait<=.0001:
+			e.ability_wait = 5.
+			for i in towers.size():
+				if towers[i] in [1,3] and PADS[i].distance_to(e.at)<6.:
+					jammed[i] = 2.8
+			combat_fx.append({"kind":"jam","a":e.at,"b":e.at,"end":time+.55})
+	else:
+		var ratio: float = float(e.hp)/e.max
+		var stage_: int = 2 if ratio<=.30 else (1 if ratio<=.65 else 0)
+		var prev: int = e.get("boss_stage",0)
+		if stage_>prev:
+			e.boss_stage = stage_
+			e.shield = maxi(int(e.shield),3)
+			for i in 2*(stage_-prev):
+				var at: Vector2 = e.at+Vector2(-.8 if i%2==0 else .8,.65)
+				reinforcements.append({"spawn":time,"wave":3,"hp":5,"max":5,"big":false,"kind":"runner","dash_clock":0.,"dash":0.,"shield":0,"panel":e.panel,"at":at,"state":e.state if e.state!="breach" else "cross","next":e.next,"delay":0.,"flash":0.,"slow":0.,"speed":2.7})
+			combat_fx.append({"kind":"rally","a":e.at,"b":e.at,"end":time+.6})
+		if e.ability_wait<=.0001 and e.state in ["approach","cross","inside"]:
+			e.ability_wait = 4.5
+			e.dash = .55
+			combat_fx.append({"kind":"rally","a":e.at,"b":e.at,"end":time+.55})
 
 func _advance(e: Dictionary,y) -> void:
 	e.flash = maxf(0,e.flash-STEP)
@@ -326,6 +380,7 @@ func _advance(e: Dictionary,y) -> void:
 		e.at = Vector2(clampf(e.at.x,-17.5,17.5),clampf(e.at.y,3.3,15.5))
 		e.knock = knock.move_toward(Vector2.ZERO,STEP*12.)
 		return
+	_boss_ability(e)
 	e.delay -= STEP
 	var id: int = e.panel
 	e.dash = maxf(0.,e.dash-STEP)
@@ -344,7 +399,7 @@ func _advance(e: Dictionary,y) -> void:
 	elif e.state=="breach":
 		if panels[id]<=0:
 			e.state = "cross"
-		elif e.delay<=0:
+		elif e.delay<=0 and not e.get("slam_pending",false):
 			panels[id] = maxi(0,panels[id]-maxi(1,(4 if e.kind=="boss_hammer" else (3 if e.kind=="sapper" else (2 if e.big else 1)))-armor))
 			e.delay = 1.05 if e.kind=="sapper" else .78
 			_hurt(e,1)
@@ -366,13 +421,14 @@ func _advance(e: Dictionary,y) -> void:
 				e.next += 1
 		else:
 			e.state = "done"
-			lost += mini(maxi(0,y.cash-lost),26+4*y.day+(22 if e.big else 0))
+			lost += mini(maxi(0,y.cash-lost),26+4*y.day+(22 if e.big else 0)+(90 if e.has("boss") else 0))
 
 func _defend(dog: bool) -> void:
 	for i in towers.size():
 		var kind := towers[i]
 		cooldown[i] -= STEP
-		if kind==0 or cooldown[i]>0:
+		jammed[i] = maxf(0.,jammed[i]-STEP)
+		if kind==0 or cooldown[i]>0 or jammed[i]>0:
 			continue
 		var closest := INF
 		var target := {}
@@ -432,6 +488,9 @@ func advance(y,clock: float) -> bool:
 				_spawn(e,i,y.day)
 			if e.state not in ["waiting","done"]:
 				_advance(e,y)
+		if not reinforcements.is_empty():
+			enemies.append_array(reinforcements)
+			reinforcements.clear()
 		_defend(y.dog)
 		_arm_tick(y)
 		while action_cursor<actions.size() and actions[action_cursor][0]<=roundi(time/STEP):

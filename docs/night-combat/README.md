@@ -78,6 +78,6 @@ El jefe derrotado deja una caja física en el desguace para recoger durante el d
 | A | Gestos, tres armas, energía, calor, recarga, HUD y guardado | Prototipo en código |
 | B | Puerto 3D, comerciante y compra de niveles | Prototipo en código |
 | C | Rotación de jefes, módulos y botín físico | Prototipo en código |
-| D | Modelos definitivos, efectos/muertes cartoon específicos, audio, vibración, barra de jefe, ofertas y habilidades completas | Pendiente |
-| E | Pruebas de toque real, 30/60 FPS, balance, capturas actuales y auditoría visual | Pendiente de validación |
+| D | Efectos/muertes diferenciados, audio, vibración, barra de jefe y habilidades | Implementación en revisión; ofertas rotatorias pendientes |
+| E | Pruebas ampliadas, render de Godot, balance y auditoría visual | En validación; móvil físico pendiente |
 No fusionar hasta comprobar la rama. Las pruebas deben cubrir primera noche, consumo/regeneración, deslizamientos, disparo sostenido, misil demorado, aturdimiento, persistencia, calendario del mercader, jefes 5/10/15 y recogida única. CI añade `tests/night_arsenal.gd`; el renderizador captura puerto, tienda y HUD nocturno. Las capturas anteriores de esta página no se hacen pasar por el prototipo.

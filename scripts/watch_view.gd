@@ -16,6 +16,7 @@ var actor
 var story_crew: Array = []
 var story := -1.
 var previous_night := false
+var death_props: Array[Node3D] = []
 
 func _at(p: Vector2,y := 0.) -> Vector3:
 	return Vector3(p.x,y,p.y)
@@ -324,6 +325,57 @@ func _pose_agent(a: Array,t: float,action: String,reduced: bool,flash := 0.0) ->
 		body.position.y += .035
 		body.rotation.x += .17
 
+func _death_fx(a: Array,e: Dictionary,y,elapsed: float) -> void:
+	var model: Node3D = a[0]
+	var rig: Dictionary = a[1]
+	var body: Node3D = rig.body
+	var style: String = e.get("death","defense")
+	if not model.has_meta("death_started"):
+		model.set_meta("death_started",true)
+		if y.show_blood and death_props.size()<32:
+			var stain := Node3D.new()
+			night_only.add_child(stain)
+			stain.position = _at(e.at,.018)
+			var color := "#783d3c"
+			for i in 5:
+				var p: Vector3 = Vector3(sin(i*2.39)*.24,0.,cos(i*2.39)*.23)
+				w._cyl(stain,p,.12+.03*(i%3),.012,color,8)
+			death_props.append(stain)
+		if not y.reduced and style in ["blade","missile"]:
+			var count := 9 if style=="missile" else 4
+			for i in count:
+				if death_props.size()>=52:
+					break
+				var part: MeshInstance3D = w._box(night_only,_at(e.at,.6),Vector3(.14,.12,.19),"#b48c68" if i%3==0 else "#42515b")
+				var direction := Vector3(cos(i*2.39),0,sin(i*2.39))
+				var end := _at(e.at,.07)+direction*(.7+.12*i)
+				part.rotation = Vector3(i*.5,i*.9,i*.7)
+				var tween := part.create_tween()
+				tween.tween_property(part,"position",(_at(e.at,1.15)+end)*.5+Vector3.UP*.5,.16)
+				tween.tween_property(part,"position",end,.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				death_props.append(part)
+	var f := clampf(elapsed/.50,0.,1.)
+	if y.reduced:
+		f = 1.
+	if style=="blade":
+		model.rotation.x = 0.
+		body.position.y = .72+.28*sin(f*PI)
+		body.position.x = .55*f
+		body.rotation.z = -f*1.35
+		for leg in rig.legs:
+			leg.rotation.x = -f*1.35
+	elif style=="missile":
+		model.rotation.x = -f*PI*.5
+		model.position.y += .75*sin(f*PI)
+		for i in 2:
+			rig.arms[i].position.x = (-1. if i==0 else 1.)*(.36+.70*f)
+			rig.legs[i].position.x = (-1. if i==0 else 1.)*(.17+.48*f)
+			rig.arms[i].rotation.z = f*(1. if i==0 else -1.)
+		body.position.y = .72+.52*f
+	else:
+		model.rotation.x = -f*PI*.5
+		body.rotation.x = .08*sin(f*PI)
+
 func target(i: int) -> Vector2:
 	var model: Node3D = agents[i][0]
 	return w.cam.unproject_position(model.position+Vector3.UP*.94)*w.size/Vector2(w.viewport.size)
@@ -391,6 +443,10 @@ func update(y,dt: float) -> void:
 				for j in [0,2,3]:
 					a[j].queue_free()
 			agents.clear()
+			for prop in death_props:
+				if is_instance_valid(prop):
+					prop.queue_free()
+			death_props.clear()
 		previous_night = false
 		return
 	previous_night = true
@@ -401,7 +457,7 @@ func update(y,dt: float) -> void:
 			agents.append(_agent(e.big,e.get("kind","runner")))
 		var a: Array = agents[i]
 		var model: Node3D = a[0]
-		var dying: bool = e.has("death_time") and watch.time-float(e.death_time)<.85
+		var dying: bool = e.has("death_time") and watch.time-float(e.death_time)<1.6
 		var visible_now: bool = (e.state not in ["done","waiting"] or dying) and story<0
 		model.visible = visible_now
 		a[2].visible = visible_now and not dying
@@ -414,18 +470,25 @@ func update(y,dt: float) -> void:
 			model.rotation.y = atan2(drift.x,drift.z)
 		model.position = point
 		if dying:
-			var fall := clampf((watch.time-float(e.death_time))/.45,0.,1.)
-			model.rotation.x = -fall*PI*.5
-			model.position.y = .04+.3*sin(fall*PI) if e.get("death","")=="missile" else .04
+			_death_fx(a,e,y,watch.time-float(e.death_time))
 			continue
 		model.rotation.x = 0.
-		var action := "strike" if e.state=="breach" else ("dash" if e.get("dash",0.)>0 else "walk")
+		var action := "idle" if e.get("stun",0.)>0. else ("strike" if e.state=="breach" else ("dash" if e.get("dash",0.)>0 else "walk"))
 		_pose_agent(a,clock+i*.39,action,y.reduced,e.flash)
+		if e.get("slam_pending",false):
+			var rig: Dictionary = a[1]
+			rig.arms[1].rotation.x = -2.35
+		if e.get("stun",0.)>0. and not y.reduced:
+			model.rotation.z = .12*sin(clock*18.)
+		else:
+			model.rotation.z = 0.
+		if e.kind=="boss_spider" and e.state=="cross" and not y.reduced:
+			model.position.y = .04+.65*sin(clampf((e.at.distance_to(Raid.PORTS[e.panel])+.05)/.60,0.,1.)*PI)
 		if a[1].shield!=null:
 			a[1].shield.visible = e.get("shield",0)>0
 		a[2].position = point+Vector3.UP*.1
 		a[2].scale = Vector3.ONE*(1.65 if e.get("dash",0.)>0 else (1.4 if e.flash>0 else 1.))
-		a[3].position = point+Vector3.UP*2.+w.cam.basis.y*.39
+		a[3].position = point+Vector3.UP*(3.25 if e.has("boss") else 2.)+w.cam.basis.y*.39
 		a[3].pixel_size = maxf(.017,w.cam.size/w.size.y*.61)
 		w._paint_bar(a[3],float(e.hp)/e.max,e.flash>0)
 	if not y.reduced:

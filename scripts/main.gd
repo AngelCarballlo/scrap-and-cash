@@ -148,7 +148,7 @@ func _fit() -> void:
 		overlay.get_node("Shade").size = size
 		var card := overlay.get_node("Card") as Control
 		if overlay_name in ["guide","how"]:
-			var panel_height := 704.0 if overlay_name=="how" else 660.0
+			var panel_height := 704.0 if overlay_name=="how" else 686.0
 			var pause_scale := minf(1.0,minf(size.x/390.0,(size.y-safe_top-safe_bottom)/panel_height))
 			card.scale = Vector2.ONE*pause_scale
 			card.position = Vector2(center-195*pause_scale,safe_top+(size.y-safe_top-safe_bottom-panel_height*pause_scale)*.5)
@@ -389,6 +389,14 @@ var night_stats: Label
 var night_icon: TextureRect
 var night_dog: Label
 var wave_bars: Array[Panel] = []
+var wave_fills: Array[ColorRect] = []
+var boss_panel: Panel
+var boss_meter: ColorRect
+var boss_name: Label
+var boss_life: Label
+var arm_icons := [preload("res://assets/ui/arm-blade.svg"),preload("res://assets/ui/arm-gun.svg"),preload("res://assets/ui/arm-missile.svg")]
+var weapon_audio := AudioStreamPlayer.new()
+var weapon_sounds: Array[AudioStreamWAV] = []
 var fast_night := false
 var speed_button: Button
 var last_bark := 0
@@ -406,10 +414,37 @@ func _fire_at(a: Vector2,b: Vector2) -> bool:
 	var start := _combat_world(a)
 	var end := _combat_world(b)
 	if state.watch.fire(selected_arm,start,end):
-		_play("heavy_pick" if selected_arm==2 else "pick")
+		_weapon_feedback(selected_arm)
 		_save()
 		return true
 	return false
+
+func _weapon_feedback(kind: int) -> void:
+	if not state.muted and DisplayServer.get_name()!="headless":
+		if weapon_sounds.is_empty():
+			for i in 3:
+				var stream := AudioStreamWAV.new()
+				stream.format = AudioStreamWAV.FORMAT_16_BITS
+				stream.mix_rate = 22050
+				var duration: float = [.18,.09,.38][i]
+				var samples := PackedByteArray()
+				var count := int(duration*stream.mix_rate)
+				samples.resize(count*2)
+				for k in count:
+					var f := float(k)/count
+					var t_ := float(k)/stream.mix_rate
+					var noise := sin(k*12.9898)*sin(k*78.233)
+					var tone := sin(TAU*t_*(900.-650.*f)) if i==0 else sin(TAU*t_*(110.-72.*f))
+					var sample := clampf((tone*(.8 if i==0 else .3)+noise*(.2 if i==0 else .7))*pow(1.-f,2.),-1.,1.)
+					samples.encode_s16(k*2,int(sample*12000.))
+				stream.data = samples
+				weapon_sounds.append(stream)
+			add_child(weapon_audio)
+			weapon_audio.volume_db = -12.
+		weapon_audio.stream = weapon_sounds[kind]
+		weapon_audio.play()
+	if not state.reduced and OS.get_name() in ["Android","iOS"]:
+		Input.vibrate_handheld([16,8,45][kind])
 
 func _pick_arm(kind: int) -> void:
 	if state.watch.arsenal[kind]>0:
@@ -468,10 +503,22 @@ func _draw_combat() -> void:
 			"gun":
 				combat_canvas.draw_line(a,b,Color(1.,.81,.32,alpha),2.,true)
 			"warning":
+				var remaining := clampf((float(effect.end)-state.watch.time)/.55,0.,1.)
+				var rocket := b-Vector2(0,remaining*150.)
 				combat_canvas.draw_arc(b,22.,0.,TAU,32,Color(1.,.60,.28,.8),2.,true)
+				combat_canvas.draw_line(rocket-Vector2(0,22),rocket,Color(1.,.65,.23,.7),5.,true)
+				combat_canvas.draw_circle(rocket,5.,Color("#f5d69c"))
 			"blast":
-				combat_canvas.draw_circle(b,30.+(1.-alpha)*22.,Color(1.,.46,.13,alpha*.65))
-				combat_canvas.draw_arc(b,38.+(1.-alpha)*20.,0.,TAU,32,Color(1.,.84,.39,alpha),4.,true)
+				combat_canvas.draw_circle(b,22.+(1.-alpha)*16.,Color(1.,.46,.13,alpha*.48))
+				combat_canvas.draw_arc(b,32.+(1.-alpha)*20.,0.,TAU,32,Color(1.,.84,.39,alpha),4.,true)
+				for i in 8:
+					var dir := Vector2.from_angle(i*TAU/8.)
+					combat_canvas.draw_line(b+dir*(14.+(1.-alpha)*18.),b+dir*(23.+(1.-alpha)*28.),Color(1.,.75,.28,alpha),3.,true)
+			"boss_warning":
+				combat_canvas.draw_arc(b,28.,0.,TAU,32,Color(1.,.36,.22,.85),3.,true)
+			"slam","jam","rally":
+				var tint := Color(.57,.84,1.,alpha) if effect.kind=="jam" else Color(1.,.55,.29,alpha)
+				combat_canvas.draw_arc(b,30.+(1.-alpha)*25.,0.,TAU,32,tint,3.,true)
 
 func _night_hud() -> void:
 	narrator = _panel(self,Rect2(0,0,358,146),Color("#192525f5"),Color("#a4804e"),5)
@@ -488,8 +535,24 @@ func _night_hud() -> void:
 	_icon(night_top,GLYPHS.night,Rect2(16,14,25,25)).modulate = YELLOW
 	night_title = _cartoon_label(night_top,"",Rect2(51,7,256,33),20,INK,HORIZONTAL_ALIGNMENT_CENTER)
 	for i in 3:
-		wave_bars.append(_panel(night_top,Rect2(53+83*i,45,75,10),Color("#14232d"),Color("#15232d"),3))
+		var rail_ := _panel(night_top,Rect2(53+83*i,45,75,10),Color("#14232d"),Color("#15232d"),3)
+		wave_bars.append(rail_)
+		var fill := ColorRect.new()
+		fill.mouse_filter = MOUSE_FILTER_IGNORE
+		fill.size = Vector2(0,10)
+		rail_.add_child(fill)
+		wave_fills.append(fill)
 	_icon(night_top,GLYPHS.day,Rect2(318,38,21,21)).modulate = YELLOW
+	boss_panel = _panel(self,Rect2(0,0,270,43),Color("#493644"),Color("#c48b69"),9)
+	boss_name = _label(boss_panel,"",Rect2(10,3,200,21),13,INK)
+	boss_life = _label(boss_panel,"",Rect2(210,3,50,21),11,INK,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	var boss_rail := _panel(boss_panel,Rect2(10,27,250,8),Color("#241f2b"),Color("#241f2b"),3)
+	boss_meter = ColorRect.new()
+	boss_meter.color = Color("#e27559")
+	boss_meter.mouse_filter = MOUSE_FILTER_IGNORE
+	boss_meter.size = Vector2(250,8)
+	boss_rail.add_child(boss_meter)
+	boss_panel.hide()
 	night_bottom = _panel(self,Rect2(0,0,358,110),Color("#263c49"),Color("#182a35"),12)
 	night_icon = _icon(night_bottom,GLYPHS.energy,Rect2(12,9,24,24))
 	night_icon.modulate = Color("#98e2a1")
@@ -504,7 +567,7 @@ func _night_hud() -> void:
 	for i in 3:
 		var b := _pause_button(night_bottom,"",Rect2(13+111*i,42,103,54),_pick_arm.bind(i))
 		arm_buttons.append(b)
-		_icon(b,GLYPHS[["hit","deter","boost"][i]],Rect2(6,9,26,26)).modulate = YELLOW
+		_icon(b,arm_icons[i],Rect2(4,8,31,31))
 		_label(b,Raids.ARM_NAMES[i],Rect2(34,7,65,21),12)
 		_label(b,"",Rect2(34,27,65,17),10,MUTED).name = "ArmStatus"
 	night_dog = _label(night_top,"",Rect2(47,58,264,16),10,MUTED,true,HORIZONTAL_ALIGNMENT_CENTER)
@@ -526,11 +589,31 @@ func _show_watch() -> void:
 		var button := arm_buttons[i]
 		button.disabled = w.arsenal[i]==0
 		button.modulate = Color("#ffffff") if i==selected_arm else Color("#a5bac4")
+		var style := button.get_theme_stylebox("normal") as StyleBoxFlat
+		style.border_color = YELLOW if i==selected_arm else Color("#162735")
+		style.bg_color = Color("#765231") if i==selected_arm else Color("#38566b")
 		button.get_node("ArmStatus").text = "Bloqueada" if button.disabled else ("Calor %d%%" % int(w.heat) if i==1 else ("%.1f s" % w.arm_wait[i] if w.arm_wait[i]>.1 else "Lista"))
 	for i in 3:
-		var style := wave_bars[i].get_theme_stylebox("panel") as StyleBoxFlat
-		style.bg_color = Color("#8ec99b") if i<w.wave-1 else (YELLOW if i==w.wave-1 else Color("#14232d"))
-		style.border_color = style.bg_color
+		var total := 0
+		var resolved := 0
+		for enemy in w.enemies:
+			if enemy.wave==i+1:
+				total += 1
+				if enemy.state=="done":
+					resolved += 1
+		wave_fills[i].size.x = 75.*float(resolved)/maxi(1,total)
+		wave_fills[i].color = Color("#8ec99b") if resolved==total else YELLOW
+		wave_bars[i].modulate = Color.WHITE if i==w.wave-1 else Color("#b4c2c7")
+	boss_panel.hide()
+	if not _story_open():
+		for enemy in w.enemies:
+			if enemy.has("boss") and enemy.state not in ["waiting","done"]:
+				boss_panel.position = night_top.position+Vector2(44,81)
+				boss_panel.show()
+				boss_name.text = Raids.BOSS_NAMES[enemy.boss]
+				boss_life.text = "%d/%d" % [enemy.hp,enemy.max]
+				boss_meter.size.x = 250.*clampf(float(enemy.hp)/enemy.max,0.,1.)
+				break
 	night_dog.text = Raids.BOSS_NAMES[(int(state.day/5)-1)%3]+" · última oleada" if state.day%5==0 else ("Desliza para cortar" if selected_arm==0 else ("Mantén para disparar" if selected_arm==1 else "Toca el suelo para lanzar"))
 	night_stats.text = "%d frenados   ·   %d brechas   ·   −$%d" % [w.stopped,w.gaps(),w.lost]
 	if w.barks!=last_bark:
@@ -548,6 +631,8 @@ func _hud() -> void:
 	skip.position = Vector2(size.x-115,maxf(18.,top.position.y))
 	night_top.visible = night and not _story_open()
 	night_bottom.visible = night_top.visible
+	if not night_top.visible:
+		boss_panel.hide()
 	if night:
 		cash_label.text = _num(maxi(0,state.cash-state.watch.lost))+" $"
 		cash_label.add_theme_color_override("font_color",ALARM if state.watch.lost>0 else Color("#fff0cf"))
@@ -941,7 +1026,7 @@ func arms_port_menu() -> void:
 		for i in 3:
 			var yy := 218+130*i
 			var row := _panel(sheet,Rect2(29,yy,332,120),Color("#304e60"),Color("#172737"),12)
-			_icon(row,GLYPHS[["hit","deter","boost"][i]],Rect2(15,15,42,42)).modulate = YELLOW
+			_icon(row,arm_icons[i],Rect2(15,15,42,42))
 			_label(row,Raids.ARM_NAMES[i],Rect2(67,9,250,33),21)
 			var level: int = state.watch.arsenal[i]
 			_label(row,"Nivel %d / 3" % level,Rect2(67,45,250,23),14,MUTED)
@@ -1056,6 +1141,7 @@ func _notification(what: int) -> void:
 		_: return
 	if previous==0 and pause_reasons!=0:
 		purchase_pointers.clear()
+		combat_finger = -2
 		_clear_touch()
 		if not first_frame:
 			audio.stop()
@@ -1721,12 +1807,13 @@ func guide() -> void:
 	_pause_setting(card,Rect2(199,416,162,55),"Música","Activa" if not state.music_muted else "Silencio",_toggle_music,not state.music_muted,"music")
 	_pause_setting(card,Rect2(29,480,162,55),"Movimiento","Reducido" if state.reduced else "Normal",_motion,state.reduced,"boots")
 	_pause_setting(card,Rect2(199,480,162,55),"Gráficos","Fluidez" if state.fast_render else "Alta",_graphics,true,"chart")
-	var map := _pause_button(card,"MAPA",Rect2(29,552,162,56),chart)
+	_pause_setting(card,Rect2(29,548,332,49),"Sangre","Visible" if state.show_blood else "Oculta",_toggle_blood,state.show_blood,"hit")
+	var map := _pause_button(card,"MAPA",Rect2(29,610,162,45),chart)
 	_icon(map,GLYPHS["chart"],Rect2(13,17,22,22)).modulate = Color("#ffd477")
-	var help := _pause_button(card,"GUÍA",Rect2(199,552,162,56),starter_help)
+	var help := _pause_button(card,"GUÍA",Rect2(199,610,162,45),starter_help)
 	_icon(help,GLYPHS["repair"],Rect2(13,17,22,22)).modulate = Color("#ffd477")
 	if not good_save:
-		_label(card,"No se pudo escribir el guardado.",Rect2(30,628,330,24),13,ALARM)
+		_label(card,"No se pudo escribir el guardado.",Rect2(30,658,330,22),13,ALARM)
 	_fit()
 
 # Compact, mobile-first handbook. Each chapter fits on a phone without scrolling.
@@ -1828,6 +1915,11 @@ func starter_help(page := -1) -> void:
 func _graphics() -> void:
 	state.fast_render = not state.fast_render
 	world.set_fluency(state.fast_render)
+	_save()
+	guide()
+
+func _toggle_blood() -> void:
+	state.show_blood = not state.show_blood
 	_save()
 	guide()
 

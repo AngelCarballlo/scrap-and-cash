@@ -128,6 +128,42 @@ func exercise() -> void:
 	game.state.watch.advance(game.state,17.0)
 	game.state.night_clock = 17.0
 	await capture("25-noche-arsenal")
+	var boss: Dictionary = game.state.watch.enemies[-1]
+	boss.at=Vector2(2,8)
+	boss.state="breach"
+	boss.panel=3
+	boss.slam_pending=true
+	boss.windup=.8
+	game.state.watch.combat_fx.append({"kind":"boss_warning","a":boss.at,"b":boss.at,"end":game.state.watch.time+.8})
+	await capture("26-demoledor")
+	game.state.phase="day"
+	await settle(2)
+	game.state.phase="night"
+	game.state.day=10
+	game.state.watch.begin(game.state)
+	game.state.watch.advance(game.state,16.2)
+	game.state.night_clock=16.2
+	boss=game.state.watch.enemies[-1]
+	boss.at=Vector2(2,8)
+	boss.state="inside"
+	boss.panel=3
+	game.state.watch.combat_fx.append({"kind":"jam","a":boss.at,"b":boss.at,"end":game.state.watch.time+.8})
+	await capture("27-arana")
+	game.state.phase="day"
+	await settle(2)
+	game.state.phase="night"
+	game.state.day=15
+	game.state.watch.begin(game.state)
+	game.state.watch.advance(game.state,16.2)
+	game.state.night_clock=16.2
+	boss=game.state.watch.enemies[-1]
+	boss.at=Vector2(2,8)
+	boss.state="inside"
+	boss.panel=3
+	await capture("28-rey")
+	game.state.watch._hurt(boss,100,"missile")
+	game.state.watch.combat_fx.append({"kind":"blast","a":boss.at,"b":boss.at,"end":game.state.watch.time+.6})
+	await capture("29-impacto-misil")
 	game.queue_free()
 	await settle(2)
 	quit()

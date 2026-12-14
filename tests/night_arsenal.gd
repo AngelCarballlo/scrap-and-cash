@@ -32,10 +32,46 @@ func _initialize() -> void:
 	check(y.watch.missiles.size()==1,"Projectile waits before impact")
 	y.watch.advance(y,2.7)
 	check(y.watch.missiles.is_empty(),"Missile detonates")
+	var boss: Dictionary = y.watch.enemies[-1]
+	boss.state = "breach"
+	boss.panel = 3
+	boss.at = Vector2(0,12.9)
+	boss.ability_wait = 0.
+	y.watch.panels[2]=3
+	y.watch.panels[3]=3
+	y.watch.panels[4]=3
+	y.watch._boss_ability(boss)
+	check(boss.slam_pending,"Hammer telegraphs slam")
+	boss.windup = 0.
+	y.watch._boss_ability(boss)
+	check(y.watch.panels[2]<3 and y.watch.panels[4]<3,"Hammer damages neighboring panels")
 	y.day=10
 	y.watch.begin(y)
 	check(y.watch.enemies[-1].kind=="boss_spider","Second boss")
+	var spider: Dictionary = y.watch.enemies[-1]
+	spider.at = y.watch.PADS[0]
+	spider.ability_wait = 0.
+	y.watch.towers[0]=1
+	y.watch._boss_ability(spider)
+	check(y.watch.jammed[0]>2.,"Spider interrupts electrical defenses")
 	y.day=15
 	y.watch.begin(y)
 	check(y.watch.enemies[-1].kind=="boss_king","Third boss")
+	var king: Dictionary = y.watch.enemies[-1]
+	king.hp = int(king.max*.5)
+	king.panel=1
+	king.state="inside"
+	y.watch._boss_ability(king)
+	check(y.watch.reinforcements.size()==2 and king.boss_stage==1,"King summons reinforcements")
+	y.watch._hurt(king,100,"missile")
+	check(y.watch.boss_rewards.size()==1,"Boss reward generated once")
+	y.watch._hurt(king,100,"missile")
+	check(y.watch.boss_rewards.size()==1,"Dead boss cannot award twice")
+	y.phase="day"
+	y.night_loot.assign([{"kind":2,"x":0.,"z":9.,"cash":600}])
+	y.position=Vector2(0,9)
+	y.collect_night_loot()
+	check(y.night_loot.is_empty() and y.watch_modules[2]==1,"Persistent module picked up")
+	y.collect_night_loot()
+	check(y.watch_modules[2]==1,"No duplicate loot")
 	quit(int(failures>0))
