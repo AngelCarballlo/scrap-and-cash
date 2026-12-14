@@ -1603,9 +1603,9 @@ const HELP_SECTIONS := [
 		["boots","Equipo","Compra primero las botas ($500). Mejora palanca, maza, botas y propulsor para recoger y explorar mejor."],
 		["magnet","Imán pasivo","Aumenta la distancia de recogida automáticamente. No necesitas activarlo."],
 		["energy","Planta","Amplía la mochila y la batería (100, 140, 200 o 280 unidades). Las correas reducen el consumo."],
-		["press","Trituradora","Mejora la cinta para procesar antes. Si la máquina se desgasta, acércate a su zona de servicio para repararla."]]],
+		["press","Trituradora","Mejora la cinta para procesar antes. Si se desgasta, toca la zona de servicio: usa una pieza ligera o un cable y un tubo."]]],
 	["day","Turno y descanso","Del día a la noche",[
-		["day","Aprovecha el día","Recoge, vende y compra mejoras. Puedes terminar el turno al agotar batería o alcanzar la cuota de chatarra."],
+		["day","Aprovecha el día","Recoge, vende y compra mejoras. Cierra el turno cuando agotes la batería o alcances la cuota. Espera a que termine cualquier venta."],
 		["drink","Recarga extra","Desde el día 3, con el Taller abierto, puedes comprar una expendedora para recuperar energía sin dormir."],
 		["night","Dormir","Ve al cobertizo y descansa en la cama cuando puedas cerrar el turno. Comenzará la defensa nocturna."],
 		["energy","Al amanecer","Recuperas toda la batería, reaparece parte de la chatarra y puedes consultar lo ocurrido en la caja."]]],
@@ -1615,10 +1615,10 @@ const HELP_SECTIONS := [
 		["repair","Vallas","Repara pagando dinero en la tienda o tocando un tramo dañado. Mejora a acero y blindada: aguantan más, pero reparar cuesta más."],
 		["paw","Defensas automáticas","Tras la primera noche, repara la bobina con 2 cables y 1 tubo. Compra a Tuerca y otros dispositivos en Guardia."]]],
 	["helmet","Expansión y ayudas","Haz crecer el desguace",[
-		["lock","Nuevas zonas","Toca la puerta iluminada. Necesitas dinero, palanca y una cantidad de chatarra procesada. Consulta allí los requisitos."],
+		["lock","Nuevas zonas","Toca la puerta iluminada. Necesitas dinero, palanca y chatarra procesada. La propia puerta muestra los requisitos."],
 		["helmet","Recolectores","Contrata robots en Patio cuando abras el Taller. Recogen y venden por su cuenta. El segundo ayuda al primero."],
-		["jobs","Encargos y obras","Consulta los encargos en Planta. En Dársena aparecen obras para ampliar las instalaciones."],
-		["chart","Costa y atajos","Usa el mapa para localizar piezas y obstáculos. Mejora la maza para abrir pasos; explora el Muelle, la grúa y la Dársena."]]]
+		["jobs","Encargos y obras","Consulta los encargos en Planta. En Dársena compra obras y activa la grúa con sus cuatro piezas."],
+		["chart","Costa y atajos","Mejora la maza para abrir pasos. Busca cajas de costa: reúnen las cuatro piezas de la grúa y desbloquean la venta en el Muelle."]]]
 ]
 
 func _help_text(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,bold := false) -> Label:
@@ -1669,7 +1669,13 @@ func starter_help(page := -1) -> void:
 			style.border_width_bottom = 4
 			_icon(row,GLYPHS[entry[0]],Rect2(13,14,30,30)).modulate = Color("#ffd477")
 			_label(row,entry[1],Rect2(53,8,277,25),17,Color("#ffe6b3"))
-			var copy := _help_text(row,entry[2],Rect2(53,36,275,63),14,INK)
+			var copy := _help_text(row,entry[2],Rect2(53,36,275,66),14,INK)
+			# Narrow phone-safe copy: never let long translations overflow the card.
+			var font := copy.get_theme_font("font")
+			var font_size := 14
+			while font_size>12 and font.get_multiline_string_size(copy.text,HORIZONTAL_ALIGNMENT_LEFT,275,font_size).y>66:
+				font_size -= 1
+			copy.add_theme_font_size_override("font_size",font_size)
 			copy.name = "HelpCopy%d" % i
 		var previous := _pause_button(card,"‹",Rect2(24,596,65,58),starter_help.bind(page-1))
 		previous.disabled = page==0
