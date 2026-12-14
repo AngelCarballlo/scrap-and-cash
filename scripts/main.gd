@@ -324,7 +324,8 @@ func _hud() -> void:
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var near_parcel := not night and state.raid_salvage and state.near(state.dawn_parcel_at())
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
-	status_panel.visible = night or state.mass_pending > 0 or shift_notice_time > 0 or state.cash_claim>0 or near_parcel or barge_full or not quote.is_empty()
+	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
+	status_panel.visible = crane_hold or night or state.mass_pending > 0 or shift_notice_time > 0 or state.cash_claim>0 or near_parcel or barge_full or not quote.is_empty()
 	var arrival := state.raid_in_view()
 	raid_arrow.visible = arrival
 	raid_arrow.modulate = Color.WHITE if warning else YELLOW
@@ -353,6 +354,8 @@ func _hud() -> void:
 		status_label.text = "Vigila la caja fuerte"
 	elif state.mass_pending>0:
 		status_label.text = "%d kg  →  $%s  ·  %d s" % [state.mass_pending,_num(state.money_pending),maxi(1,ceili(state.process_left))]
+	elif crane_hold:
+		status_label.text = "Venta: sal y vuelve"
 	elif barge_full:
 		status_label.text = "Haz hueco · 15 kg"
 	elif near_parcel:

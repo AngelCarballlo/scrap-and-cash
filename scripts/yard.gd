@@ -7,6 +7,7 @@ const Raids := preload("res://scripts/yard_raids.gd")
 
 const SCALE := Vector2(-2.8,8.0)
 const INTAKE_HALF := Vector2(.64,.66)
+const STEP_INTAKE_RADIUS := .92
 const SERVICE := SCALE+Vector2(1.38,.05)
 const SHOP := Vector2(3.2,8.2)
 const GATE_POST_X := 2.3
@@ -167,6 +168,7 @@ var muted := false
 var music_muted := false
 var salvage := 0
 var crane := false
+var crane_repair_hold := false
 var barge_state := 0 # Unmoored, moored with spares, moored and empty.
 
 func _init() -> void:
@@ -587,6 +589,9 @@ func take_crane_return() -> bool:
 	reset_work()
 	return true
 
+func _crane_intake(radius := STEP_INTAKE_RADIUS) -> bool:
+	return position.distance_squared_to(COAST.CRANE)<=radius*radius
+
 func _port_at(radius: float) -> int:
 	var radius_sq := radius*radius
 	var intake_offset := (position-SCALE).abs()
@@ -594,7 +599,7 @@ func _port_at(radius: float) -> int:
 		return Port.MAIN
 	if relay_open() and position.distance_squared_to(COAST.RELAY) <= radius_sq:
 		return Port.RELAY
-	if crane and position.distance_squared_to(COAST.CRANE) <= radius_sq:
+	if crane and not crane_repair_hold and _crane_intake(radius):
 		return Port.CRANE
 	return Port.NONE
 
@@ -602,6 +607,8 @@ func start_crane() -> bool:
 	if crane or zone != 3 or energy <= 0 or phase != "day" or tool < 3 or not near(COAST.CRANE) or crew_parts() != 4:
 		return false
 	crane = true
+	# Repairing the crane underfoot is not an instruction to sell this sack.
+	crane_repair_hold = kg()>0 and _crane_intake()
 	_emit("crane")
 	return true
 
@@ -944,7 +951,9 @@ func reset_work() -> void:
 
 func unload_if_ready() -> int:
 	# Leave room beside the machine to open maintenance without selling repair stock.
-	return feed(.92)
+	if crane_repair_hold and not _crane_intake():
+		crane_repair_hold = false
+	return feed(STEP_INTAKE_RADIUS)
 
 func feed(radius := REACH) -> int:
 	var port := _port_at(radius)
@@ -1396,7 +1405,7 @@ func snapshot() -> Dictionary:
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"efficiency":efficiency,"dog":dog,"vending":vending,"baton":baton,"trap":trap,"trap_placement":trap_placement,"foam":foam,"turret":turret,"workers":workers,"fortified":fortified,
-		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_freight_second":worker_freight_second,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
+		"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_freight_second":worker_freight_second,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"wave_cursor":wave_cursor,"salvage":salvage,"crane":crane,"crane_repair_hold":crane_repair_hold,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
 	}
 
 func restore(data: Dictionary) -> bool:
@@ -1423,6 +1432,9 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var saved_salvage: Variant = data.get("salvage",0)
 	var saved_crane: Variant = data.get("crane",false)
+	var saved_crane_hold: Variant = data.get("crane_repair_hold",false)
+	if not saved_crane_hold is bool:
+		return false
 	var saved_barge: Variant = data.get("barge_state",0)
 	if not _int(saved_barge,0,2) or (int(saved_barge)>0 and not saved_crane):
 		return false
@@ -1620,6 +1632,7 @@ func restore(data: Dictionary) -> bool:
 	raid_hp = 0 if phase=="day" or deterred else clampi(int(data.get("raid_hp",raid_max_hp())),0,raid_max_hp())
 	elapsed = float(data["elapsed"])
 	position = Vector2(data["x"],data["z"])
+	crane_repair_hold = saved_crane_hold and crane and kg()>0 and _crane_intake()
 	mass_total = int(data["mass_total"])
 	day_mass = int(data["day_mass"])
 	mass_pending = int(data["mass_pending"])
