@@ -30,17 +30,21 @@ void fragment(){
 	vec3 soil;
 	vec3 track;
 	if(district==0){
-		// Rusty dust mixed into compacted gravel, with a darker haul road.
-		soil=mix(vec3(.29,.215,.146),vec3(.43,.335,.245),mottled);
-		soil=mix(soil,vec3(.34,.198,.107),smoothstep(.60,.82,patches+.11*broad)*.53);
-		track=mix(vec3(.193,.199,.175),vec3(.284,.266,.214),patches);
+		// The loading yard stays dusty; the outskirts become coastal grassland.
+		float yard=1.-smoothstep(8.7,14.4,length((p-vec2(-.8,7.2))*vec2(.72,1.)));
+		vec3 grit_yard=mix(vec3(.285,.224,.151),vec3(.398,.318,.218),mottled);
+		vec3 meadow=mix(vec3(.135,.224,.10),vec3(.293,.369,.156),mottled);
+		float bare=smoothstep(.57,.84,patches+.10*broad);
+		soil=mix(mix(meadow,grit_yard,bare*.47),grit_yard,yard);
+		track=mix(vec3(.447,.340,.204),vec3(.252,.237,.190),yard);
+		track*=.88+.20*patches;
 	}else if(district==1){
 		// Moss follows wetter patches; the track is the same earth packed down.
 		float moss=smoothstep(.35,.68,mottled);
 		damp=smoothstep(.48,.83,.58*patches+.42*broad);
-		soil=mix(vec3(.192,.136,.083),vec3(.205,.260,.128),moss);
+		soil=mix(vec3(.192,.136,.083),vec3(.246,.328,.142),moss);
 		soil=mix(soil,vec3(.087,.131,.090),damp*.41);
-		track=mix(vec3(.203,.158,.095),vec3(.306,.234,.141),patches);
+		track=mix(vec3(.265,.194,.117),vec3(.364,.287,.164),patches);
 	}else if(district==2){
 		// Weathered concrete and coal dust, no repeating tile seams.
 		soil=mix(vec3(.176,.206,.225),vec3(.317,.349,.351),mottled);
@@ -54,8 +58,9 @@ void fragment(){
 		track=mix(vec3(.217,.249,.240),vec3(.315,.308,.249),patches);
 	}else{
 		// Dry mineral grit, with a warmer iron-rich trail.
-		soil=mix(vec3(.257,.143,.112),vec3(.455,.265,.145),mottled);
-		track=mix(vec3(.318,.197,.125),vec3(.438,.291,.179),patches);
+		soil=mix(vec3(.281,.170,.120),vec3(.439,.273,.159),mottled);
+		soil=mix(soil,vec3(.233,.276,.134),smoothstep(.50,.73,broad+.12*patches)*.59);
+		track=mix(vec3(.380,.257,.142),vec3(.493,.346,.204),patches);
 	}
 
 	vec2 route=texture(roads,(p+vec2(70.,76.)+.0625)/vec2(140.,100.)).rg;
