@@ -11,6 +11,9 @@ const INTAKE_HALF := Vector2(.64,.66)
 const STEP_INTAKE_RADIUS := .92
 const SERVICE := SCALE+Vector2(1.38,.05)
 const SHOP := Vector2(3.2,8.2)
+const STOCKROOM := Vector2(5.43,7.40)
+const DROP_LIMIT := 64
+const DROP_STACK_LIMIT := 150
 const GATE_POST_X := 2.3
 const Freight := preload("res://scripts/freight.gd")
 var freight := Freight.new()
@@ -34,7 +37,7 @@ const DRINK_ENERGY := 35
 const DISMANTLE_ENERGY := 6
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
-const VERSION := 5
+const VERSION := 6
 const ARMS_PORT := Vector2(12.1,12.0)
 const ARMS_PORT_PRICE := 900
 const CAR_HOME := Vector2(-8.9,7.15)
@@ -79,7 +82,13 @@ const COST_BELT := [0,170,600]
 const COST_ZONE := [0,215,1450,7600]
 const COST_EFFICIENCY := [0,160,540]
 const BATTERY_CAPACITY := [100,140,200,280]
-const COST_BATTERY := [0,190,570,1450]
+const COST_BATTERY := [0,0,570,1450]
+# Three first upgrades have a material list instead of a coin price.
+const PART_UPGRADES := {
+	"battery": {1:4},
+	"grip": {5:1,2:2},
+	"press_intake": {6:1,8:1},
+}
 const COST_FENCE := [0,240,760]
 const COST_WORKER := [0,420,1100]
 const WORKER_KIT := 3
@@ -130,6 +139,7 @@ var sites: Array[Dictionary] = []
 var stock: Array[int] = []
 var bag: Array[int] = []
 var warehouse: Array[int] = []
+var ground_drops: Array[Dictionary] = []
 var orders: Array[int] = [0,0,0,0]
 var cash := 0
 var cash_claim := 0
@@ -1500,7 +1510,7 @@ func repair(_mode := "quick") -> bool:
 
 func price(command: String) -> int:
 	match command:
-		"press_intake": return Freight.PRESS_UPGRADE_COST if not freight.press_upgraded else -1
+		"press_intake": return 0 if not freight.press_upgraded else -1
 		"tool": return COST_TOOL[tool+1] if tool < 3 else -1
 		"magnet": return COST_TOOL[magnet_level+1] if magnet_level < 3 else -1
 		"pack": return COST_PACK[pack+1] if pack < 3 else -1
@@ -1508,7 +1518,7 @@ func price(command: String) -> int:
 		"maul": return [125,440,1200][maul] if maul<3 else -1
 		"boost": return [190,620,1350][boost] if boost<3 else -1
 		"belt": return COST_BELT[belt+1] if belt < 2 else -1
-		"grip": return CAR_REPAIR_COST if not bike_grip else -1
+		"grip": return 0 if not bike_grip else -1
 		"hold": return CAR_REPAIR_COST if not boat.upgraded else -1
 		"grab": return CAR_REPAIR_COST if not digger.upgraded else -1
 		"bucket": return CAR_REPAIR_COST if not shovel.upgraded else -1
@@ -1520,6 +1530,14 @@ func price(command: String) -> int:
 		"worker": return COST_WORKER[workers+1] if workers < 2 else -1
 		"vending": return -1 if vending else VENDING_COST
 		_: return -1
+
+func parts_recipe(command: String) -> Dictionary:
+	if (command=="battery" and battery_tier>0) or (command=="grip" and bike_grip) or (command=="press_intake" and freight.press_upgraded):
+		return {}
+	return PART_UPGRADES.get(command,{})
+
+func parts_available(part: int) -> int:
+	return bag[part]+warehouse[part] if part>=0 and part<bag.size() else 0
 
 func requirement(command: String) -> String:
 	if intro_step < Intro.DONE and command != "boots":
@@ -1563,6 +1581,10 @@ func requirement(command: String) -> String:
 			return "Abre " + AREAS[workers+1]
 		if day < 2:
 			return "Completa la primera noche"
+	var recipe := parts_recipe(command)
+	for part: int in recipe:
+		if parts_available(part)<recipe[part]:
+			return "Faltan piezas"
 	if cash < p:
 		return "Faltan "+money(p-cash)
 	return ""
@@ -1574,7 +1596,16 @@ func buy(command: String) -> bool:
 		return false
 	if not near(SHOP):
 		return false
-	cash -= price(command)
+	var recipe := parts_recipe(command)
+	if recipe.is_empty():
+		cash -= price(command)
+	else:
+		# requirement() has checked all parts before either inventory is changed.
+		for part: int in recipe:
+			var required: int = recipe[part]
+			var from_storage := mini(warehouse[part],required)
+			warehouse[part] -= from_storage
+			bag[part] -= required-from_storage
 	match command:
 		"press_intake": freight.press_upgraded = true
 		"bucket": shovel.upgraded = true
@@ -1632,11 +1663,87 @@ func _can_use_warehouse() -> bool:
 func at_dispatch() -> bool:
 	return zone==3 and projects["dispatch"] and phase=="day" and energy>0 and near(COAST.DISPATCH)
 
-func can_move_warehouse_piece(_part: int, _into_storage: bool) -> bool:
-	return false
+func near_stockroom() -> bool:
+	return phase=="day" and not indoors and not driving and near(STOCKROOM)
 
-func move_warehouse_piece(_part: int, _into_storage: bool) -> bool:
-	return false
+func can_move_warehouse_piece(part: int, into_storage: bool) -> bool:
+	if not near_stockroom() or part<0 or part>=PARTS.size():
+		return false
+	var weight: int = PARTS[part][1]
+	return (bag[part]>0 and stored()+weight<=storage_capacity()) if into_storage else (warehouse[part]>0 and kg()+weight<=capacity())
+
+func move_warehouse_piece(part: int, into_storage: bool) -> bool:
+	if not can_move_warehouse_piece(part,into_storage):
+		return false
+	var amount := 1 if into_storage else -1
+	bag[part] -= amount
+	warehouse[part] += amount
+	_emit("inventory_moved",1,part)
+	return true
+
+func _drop_spot() -> Vector2:
+	# Leave the piece where it can be reached: never through a fence, stack or collision.
+	var walls := parked_bounds()
+	walls.append_array(fence_walls())
+	var base := heading if heading.length_squared()>.1 else Vector2.UP
+	for turn in [0,1,-1,2,-2,3,-3,4]:
+		var aim := base.rotated(turn*PI/4.).normalized()*.88
+		var point := position+aim
+		if not land(point,false) or not land(position+aim*.5,false):
+			continue
+		var along_x := _walk_axis(position,0,aim.x,walls)
+		var reached := _walk_axis(along_x,1,aim.y,walls)
+		if reached.distance_squared_to(point)<.0025:
+			return point
+	return Vector2.INF
+
+func drop_piece(part: int) -> bool:
+	if phase!="day" or indoors or driving or part<0 or part>=PARTS.size() or bag[part]<=0:
+		return false
+	var point := _drop_spot()
+	if not point.is_finite():
+		return false
+	for drop in ground_drops:
+		if drop.part==part and drop.count<DROP_STACK_LIMIT and Vector2(drop.at).distance_squared_to(point)<.25:
+			drop.count += 1
+			bag[part] -= 1
+			_emit("inventory_dropped",1,part)
+			return true
+	if ground_drops.size()>=DROP_LIMIT:
+		return false
+	bag[part] -= 1
+	ground_drops.append({"part":part,"count":1,"at":point})
+	_emit("inventory_dropped",1,part)
+	return true
+
+func nearby_drop_indices() -> Array[int]:
+	var result: Array[int] = []
+	if phase!="day" or indoors or driving:
+		return result
+	for i in ground_drops.size():
+		if position.distance_squared_to(ground_drops[i].at)<=REACH*REACH:
+			result.append(i)
+	return result
+
+func pickup_drop(index: int) -> bool:
+	if index not in nearby_drop_indices():
+		return false
+	var drop := ground_drops[index]
+	var part: int = drop.part
+	if kg()+int(PARTS[part][1])>capacity():
+		return false
+	bag[part] += 1
+	drop.count -= 1
+	if drop.count==0:
+		ground_drops.remove_at(index)
+	_emit("picked",int(PARTS[part][1]),part)
+	return true
+
+func _pack_drops() -> Array:
+	var result := []
+	for drop in ground_drops:
+		result.append([drop.part,drop.count,drop.at.x,drop.at.y])
+	return result
 
 func _stash_plan() -> Dictionary:
 	var plan := {}
@@ -1838,7 +1945,7 @@ func snapshot() -> Dictionary:
 		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
-		"version":VERSION,"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
+		"version":VERSION,"storage_layout":1,"ground_drops":_pack_drops(),"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
 		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"magnet_level":magnet_level,"pack":pack,"boots":boots,"belt":belt,
 		"dog":dog,"watch":watch.pack(),"day":day,"phase":phase,"night":night_clock,"day_clock":day_clock,"passive_watch":passive_watch,"blackout_left":blackout_left,"last_shift":last_shift.duplicate(),"integrity":integrity,"wear_kg":wear_kg,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
@@ -1958,6 +2065,20 @@ func restore(data: Dictionary) -> bool:
 			return false
 	var outdoor_at := Vector2(data.x,data.z)
 	var tier := 4 if ridge else int(data.zone)
+	var inventory_layout: Variant = data.get("storage_layout",0)
+	if not _int(inventory_layout,0,1):
+		return false
+	var saved_drops: Variant = data.get("ground_drops",[])
+	if not saved_drops is Array or saved_drops.size()>DROP_LIMIT or (inventory_layout==0 and not saved_drops.is_empty()):
+		return false
+	var restored_drops: Array[Dictionary] = []
+	for row in saved_drops:
+		if not row is Array or row.size()!=4 or not _int(row[0],0,PARTS.size()-1) or not _int(row[1],1,DROP_STACK_LIMIT) or not _finite(row[2]) or not _finite(row[3]):
+			return false
+		var point := Vector2(row[2],row[3])
+		if not Road.open(point,tier):
+			return false
+		restored_drops.append({"part":int(row[0]),"count":int(row[1]),"at":point})
 	var deck: bool = int(saved_barge)>0 and COAST.barge_lane(outdoor_at.x) and outdoor_at.y>=COAST.BARGE_END and outdoor_at.y<=-41.
 	var afloat: bool = saved_boat.occupied or (saved_boat.repaired and saved_boat.at.distance_to(Recovery.ISLAND)<2. and outdoor_at.distance_to(Recovery.ISLAND)<=.81)
 	if not (deck or afloat or Road.open(outdoor_at,tier)):
@@ -2124,12 +2245,14 @@ func restore(data: Dictionary) -> bool:
 	stock.assign(data["stock"])
 	bag.assign(data["bag"])
 	warehouse.assign(data["warehouse"])
+	ground_drops = restored_drops
 	orders.assign(data["orders"])
 	cash = mini(int(data["cash"]),VAULT_CAPACITY[int(data["zone"])])
 	cash_claim = int(data.get("cash_claim",0))+int(data["cash"])-cash
-	# Refund the old warehouse at the normal catalogue value, once on migration.
-	cash_claim += _value(warehouse)
-	warehouse.fill(0)
+	# Only legacy shipments used warehouse as a transient balance to refund.
+	if inventory_layout==0:
+		cash_claim += _value(warehouse)
+		warehouse.fill(0)
 	intro_step = int(saved_intro)
 	zone = int(data["zone"])
 	tool = int(data["tool"])

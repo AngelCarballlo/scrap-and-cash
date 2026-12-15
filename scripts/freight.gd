@@ -4,7 +4,6 @@ const STATIONS := [Vector2(-42.5,-9.6),Vector2(41.3,-7.2),Vector2(-9,-35.4),Vect
 const COSTS := [320,650,1100,1800]
 const TRAVEL_SECONDS := [8.,10.,12.,14.]
 const BUILD_SECONDS := 5.
-const PRESS_UPGRADE_COST := 650
 
 var open_mask := 0
 var building := -1

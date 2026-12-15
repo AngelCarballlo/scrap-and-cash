@@ -12,6 +12,8 @@ func _initialize() -> void:
 	y.day=2
 	y.cash=3500
 	y.position=y.SHOP
+	y.bag[1]=2
+	y.warehouse[1]=2
 	check(y.buy("battery") and y.max_energy()==140 and y.energy==140,"Battery adds real capacity")
 	y.energy=25
 	check(y.buy("battery") and y.max_energy()==200 and y.energy==85,"Battery adds only new capacity")
@@ -29,6 +31,8 @@ func _initialize() -> void:
 	check(clone.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and clone.max_energy()==200 and clone.watch.fence_hp()==6,"Tiers persist")
 	var legacy := y.snapshot()
 	legacy.erase("battery_tier")
+	legacy.erase("storage_layout")
+	legacy.erase("ground_drops")
 	legacy.energy=80
 	legacy.version=2
 	legacy.warehouse[0]=2

@@ -19,6 +19,7 @@ const LINE := Color("#52635d")
 const YELLOW := Color("#ffc253")
 const DARK := Color("#172335")
 const ALARM := Color("#ff9a76")
+const CargoMenu := preload("res://scripts/cargo_menu.gd")
 const FREIGHT_HINT := "Ya puedes enviar chatarra desde aquí."
 const GLYPHS := {
 	"sound":preload("res://assets/ui/pause-sound.svg"),"music":preload("res://assets/ui/pause-music.svg"),
@@ -62,6 +63,8 @@ var control_spread := 0.0
 var top: Control
 var shift_dial := ShiftDial.new()
 var bottom: Control
+var cargo_button: Button
+var cargo_menu: Control
 var thumbs: Dictionary = {}
 var movement := Vector2.ZERO
 var joystick_from := Vector2.ZERO
@@ -171,7 +174,8 @@ func _fit() -> void:
 	top.get_node("YardSettings").position.x = minf(333.,(shift_dial.position.x-top.position.x-51.)/hud_scale)
 	bottom.position = Vector2(center-195,size.y-844-maxf(0.0,safe_bottom-16.0))
 	control_spread = maxf(0.0,(size.x-520)*.5)
-	boost_button.position.x = 302+control_spread
+	cargo_button.position.x = size.x-safe_right-66.-bottom.position.x
+	boost_button.position.x = minf(302+control_spread,cargo_button.position.x-70.)
 	if is_instance_valid(overlay):
 		overlay.size = size
 		overlay.get_node("Shade").size = size
@@ -181,6 +185,11 @@ func _fit() -> void:
 			var pause_scale := minf(1.0,minf(size.x/390.0,(size.y-safe_top-safe_bottom)/panel_height))
 			card.scale = Vector2.ONE*pause_scale
 			card.position = Vector2(center-195*pause_scale,safe_top+(size.y-safe_top-safe_bottom-panel_height*pause_scale)*.5)
+		elif overlay_name=="cargo":
+			var cargo_scale := minf(1.,minf(size.x/390.,(size.y-safe_top-safe_bottom)/723.))
+			card.scale = Vector2.ONE*cargo_scale
+			card.position = Vector2(center-195.*cargo_scale,safe_top+(size.y-safe_top-safe_bottom-706.*cargo_scale)*.5-101.*cargo_scale)
+			_fit_modal_header(card)
 		else:
 			card.position = Vector2(center-195,(size.y-844)*.5)
 			_fit_modal_header(card)
@@ -216,6 +225,12 @@ func _build_hud() -> void:
 	boost_button.name = "Propulsor"
 	boost_button.tooltip_text = "Propulsor · Mayús"
 	_icon(boost_button,GLYPHS["boost"],Rect2(14,14,34,34)).modulate = DARK
+
+	cargo_button = _button(bottom,"",Rect2(324,778,51,51),_show_backpack)
+	cargo_button.name = "BackpackButton"
+	cargo_button.tooltip_text = "Mochila"
+	cargo_button.accessibility_name = "Mochila"
+	_icon(cargo_button,GLYPHS["bag"],Rect2(10,9,31,32)).modulate = Color("#ffcf83")
 
 	intro_card = _panel(top,Rect2(17,58,356,57),Color("#192525e8"),Color("#a688567a"),5)
 	intro_icon = _icon(intro_card,INTRO_PART,Rect2(14,11,38,38))
@@ -732,6 +747,7 @@ func _hud() -> void:
 	top.visible = not cinematic
 	top.get_node("YardSettings").visible = not _story_open()
 	bottom.visible = not night and not cinematic
+	cargo_button.visible = not night and not state.indoors and not state.driving and overlay_name==""
 	shift_dial.visible = not cinematic and not _story_open() and overlay_name==""
 	shift_dial.set_cycle(night,state.night_clock/Raids.LIMIT if night else state.day_progress(),state.reduced,get_process_delta_time())
 	narrator.visible = not cinematic and _story_open()
@@ -1000,6 +1016,10 @@ func _available_objects() -> Array[String]:
 			result.append("press")
 		elif quote.port==Yard.Port.RELAY and state.near(Shore.RELAY):
 			result.append("relay")
+	if state.near_stockroom():
+		result.append("stockroom")
+	for i in state.nearby_drop_indices():
+		result.append("drop_%d" % i)
 	if state.energy<=0:
 		return result
 	if state.position.distance_squared_to(Yard.VAULT)<.82*.82:
@@ -1073,7 +1093,16 @@ func _input(e: InputEvent) -> void:
 			guide()
 		get_viewport().set_input_as_handled()
 		return
+	if e is InputEventKey and e.pressed and not e.echo and e.physical_keycode==KEY_B:
+		if overlay_name=="cargo":
+			_close()
+		elif overlay_name=="":
+			_show_backpack()
+		get_viewport().set_input_as_handled()
+		return
 	if overlay_name != "":
+		if overlay_name=="cargo" and is_instance_valid(cargo_menu) and cargo_menu.route_event(e):
+			get_viewport().set_input_as_handled()
 		return
 	if e is InputEventScreenTouch:
 		var at: Vector2 = e.position
@@ -1088,8 +1117,10 @@ func _input(e: InputEvent) -> void:
 		# Web and mobile can emit an emulated mouse event before the physical touch.
 		if e.device == InputEvent.DEVICE_ID_EMULATION:
 			var pause_button := top.get_node("YardSettings") as Button
-			if move_finger==-2 and pause_button.is_visible_in_tree() and pause_button.get_global_rect().has_point(e.position):
-				return # Let native mobile GUI buttons receive the synthetic mouse click.
+			if move_finger==-2:
+				for button in [pause_button,cargo_button]:
+					if button.is_visible_in_tree() and button.get_global_rect().has_point(e.position):
+						return # Owned by native GUI, not the walking gesture.
 			get_viewport().set_input_as_handled()
 			return
 		if move_finger >= 0:
@@ -1162,6 +1193,14 @@ func _start_action(target := "") -> void:
 		target = _context()
 	if target not in _available_objects():
 		return
+	if target.begins_with("drop_"):
+		route.cancel()
+		if state.pickup_drop(int(target.get_slice("_",1))):
+			_flush_event()
+		else:
+			receipt_text = "No cabe en la mochila"
+			receipt_time = 1.4
+		return
 	if target.begins_with("freight_"):
 		_use_freight(int(target.get_slice("_",1)))
 		return
@@ -1230,6 +1269,7 @@ func _start_action(target := "") -> void:
 			else:
 				car_menu()
 		"arms_port": arms_port_menu()
+		"stockroom": _open_cargo(true)
 		"shop": shop()
 		"dispatch": jobs()
 		"mend": _mend(state.nearby_panel())
@@ -1407,6 +1447,8 @@ func _notification(what: int) -> void:
 	if previous==0 and pause_reasons!=0:
 		purchase_pointers.clear()
 		combat_finger = -2
+		if is_instance_valid(cargo_menu):
+			cargo_menu.cancel()
 		_clear_touch()
 		if not first_frame:
 			audio.stop()
@@ -1417,6 +1459,17 @@ func _clear_touch() -> void:
 	move_finger = -2
 	pressed_object = ""
 	movement = Vector2.ZERO
+
+func _show_backpack() -> void:
+	_open_cargo(false)
+
+func _open_cargo(stockroom: bool) -> void:
+	if state.phase!="day" or state.indoors or state.driving or (stockroom and not state.near_stockroom()):
+		return
+	var card := _sheet("cargo","Almacén" if stockroom else "Mochila","Junto al taller" if stockroom else "Chatarra que llevas")
+	cargo_menu = CargoMenu.new()
+	card.add_child(cargo_menu)
+	cargo_menu.build(self,stockroom)
 
 func _sheet(name_: String,title: String,kicker: String) -> Control:
 	_close()
@@ -1432,7 +1485,7 @@ func _sheet(name_: String,title: String,kicker: String) -> Control:
 	card.name = "Card"
 	overlay.add_child(card)
 	_panel(card,Rect2(14,101,362,706),COLOR,LINE,13).name = "ModalPanel"
-	var symbol: String = {"shop":"shop","jobs":"jobs","guide":"options","chart":"chart","vault":"safe","machine":"press","vending":"drink","moor":"crane","crane_return":"crane","how":"chart"}.get(name_,"repair")
+	var symbol: String = {"shop":"shop","cargo":"bag","jobs":"jobs","guide":"options","chart":"chart","vault":"safe","machine":"press","vending":"drink","moor":"crane","crane_return":"crane","how":"chart"}.get(name_,"repair")
 	_panel(card,Rect2(29,120,40,40),Color("#354134"),Color("#7e7042"),10)
 	_icon(card,GLYPHS[symbol],Rect2(37,128,24,24)).modulate = YELLOW
 	_label(card,title,Rect2(79,119,220,43),26).name = "ModalTitle"
@@ -1484,6 +1537,7 @@ func _close() -> void:
 		overlay.queue_free()
 		world.set_menu_open(false)
 		overlay = null
+	cargo_menu = null
 	_clear_touch()
 	state.reset_work()
 
@@ -1529,12 +1583,18 @@ func shop(starter_boots_paid := false) -> void:
 			_shop_row(sheet,0,"belt","Cinta de la prensa","Procesa más rápido y mejora el valor.")
 			_shop_row(sheet,3,"battery","Batería N%d · %d u." % [mini(4,state.battery_tier+2),Yard.BATTERY_CAPACITY[mini(3,state.battery_tier+1)]],"Más capacidad de energía por turno.")
 			var intake := _button(sheet,"",Rect2(29,684,197,47),_buy.bind("press_intake"),false,13)
-			intake.tooltip_text = "Admite un segundo lote mientras trabaja la prensa"
 			intake.name = "PressSecondIntake"
+			var intake_parts := _label(sheet,"",Rect2(39,734,312,29),13,MUTED)
+			intake_parts.name = "UpgradeMaterials_press_intake"
 			_watch_shop_cash(func():
-				var price: int = state.price("press_intake")
 				var why: String = state.requirement("press_intake")
-				intake.text = "2.ª entrada · Instalada" if state.freight.press_upgraded else ("2.ª entrada  "+Yard.money(price))
+				if state.freight.press_upgraded:
+					intake.text = "2.ª entrada · Instalada"
+				elif why.is_empty():
+					intake.text = "Montar 2.ª entrada"
+				else:
+					intake.text = "2.ª entrada" if why=="Faltan piezas" else why
+				intake_parts.text = _upgrade_materials_text("press_intake")
 				intake.disabled = not why.is_empty()
 				intake.tooltip_text = why if intake.disabled else "Admite un segundo lote mientras trabaja la prensa"
 				_skin_button(intake,not intake.disabled)
@@ -1559,9 +1619,14 @@ func shop(starter_boots_paid := false) -> void:
 				var why := state.requirement(id)
 				_label(sheet,entry[2],Rect2(35,y,315,31),17)
 				var caption := "Busca el plano" if not state.has_cache(entry[0]) else why
+				var parts := _upgrade_materials_text(id)
+				if not parts.is_empty():
+					var label := _label(sheet,parts,Rect2(35,y+27,315,24),13,MUTED)
+					label.name = "UpgradeMaterials_"+id
 				if why.is_empty():
-					caption = "Instalar · "+Yard.money(state.price(id))
-				_button(sheet,caption,Rect2(29,y+36,332,49),_buy.bind(id),why.is_empty(),14).disabled = not why.is_empty()
+					caption = ("Montar" if not parts.is_empty() else "Instalar · "+Yard.money(state.price(id)))
+				var button_y := y+36 if parts.is_empty() else y+53
+				_button(sheet,caption,Rect2(29,button_y,332,49),_buy.bind(id),why.is_empty(),14).disabled = not why.is_empty()
 		"projects":
 			for i in range(Project.IDS.size()):
 				_project_row(sheet,i,Project.IDS[i])
@@ -1707,6 +1772,13 @@ func _tool_progress(sheet: Control) -> void:
 		_label(panel,["","Palés","Rejas","Motores"][level],Rect2(8,23,95,20),13)
 	_label(sheet,"Cada nivel abre también los pasos anteriores.",Rect2(30,766,330,25),13,MUTED,false)
 
+func _upgrade_materials_text(id: String) -> String:
+	var counts := PackedStringArray()
+	var recipe := state.parts_recipe(id)
+	for part: int in recipe:
+		counts.append("%s %d/%d" % [Yard.PARTS[part][0],state.parts_available(part),recipe[part]])
+	return "  ·  ".join(counts)
+
 func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> void:
 	var y := 251+i*107
 	_panel(sheet,Rect2(28,y,334,100),SHEET,LINE,9)
@@ -1724,7 +1796,9 @@ func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> vo
 			var edge := tint if slot<=ranks[id] else LINE
 			_panel(sheet,Rect2(299+slot*17,y+14,13,7),edge if filled else COLOR,edge,2)
 	_label(sheet,copy,Rect2(69,y+5,235,27),16)
-	_label(sheet,desc,Rect2(40,y+31,309,23),13,MUTED,false)
+	var details := _label(sheet,desc,Rect2(40,y+31,309,23),13,MUTED,false)
+	if not state.parts_recipe(id).is_empty():
+		details.name = "UpgradeMaterials_"+id
 	var worker_price: Label
 	if id=="worker":
 		worker_price = _label(sheet,"",Rect2(247,y+6,91,27),15,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -1733,7 +1807,12 @@ func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> vo
 	_watch_shop_cash(func():
 		var why: String = state.requirement(id)
 		var price: int = state.price(id)
-		b.text = "Comprar  %s" % Yard.money(price) if why.is_empty() else why
+		var parts := _upgrade_materials_text(id)
+		details.text = desc if parts.is_empty() else parts
+		if why.is_empty():
+			b.text = "Montar" if not parts.is_empty() else "Comprar  %s" % Yard.money(price)
+		else:
+			b.text = why
 		b.disabled = not why.is_empty()
 		_skin_button(b,not b.disabled)
 		if worker_price:
@@ -1766,9 +1845,11 @@ func _install(id: String) -> void:
 
 func _buy(id: String) -> void:
 	var starter := id=="boots" and state.intro_step<Yard.Intro.DONE
+	var pays_coins := state.parts_recipe(id).is_empty()
 	if state.buy(id):
-		# The purchase frees room for money already earned, not for unprocessed loads.
-		state.settle_cash_claim(false)
+		# Only a coin purchase makes room for previously earned money.
+		if pays_coins:
+			state.settle_cash_claim(false)
 		_save()
 		if starter:
 			receipt_text = "Encargos en la tienda"
