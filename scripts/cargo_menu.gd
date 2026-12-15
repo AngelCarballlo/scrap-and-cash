@@ -8,7 +8,7 @@ var lanes: Array[Control] = []
 var lists: Array[GridContainer] = []
 var scrollers: Array[ScrollContainer] = []
 var weights: Array[Label] = []
-var gauges: Array[ProgressBar] = []
+var gauges: Array[Panel] = []
 var slots: Array[Dictionary] = []
 var note: Label
 var ghost: Panel
@@ -31,14 +31,9 @@ func build(owner,paired: bool) -> void:
 		lanes.append(lane)
 		game._label(lane,"Mochila" if i==0 else "Almacén",Rect2(10,9,width-20,25),18,Color("#ffe6b4"))
 		weights.append(game._label(lane,"",Rect2(10,35,width-20,22),13,Color("#cad5cb")))
-		var meter := ProgressBar.new()
-		meter.position = Vector2(10,58)
-		meter.size = Vector2(width-20,4)
-		meter.show_percentage = false
-		meter.add_theme_stylebox_override("background",game._look(Color("#162a28"),Color("#162a28"),2))
-		meter.add_theme_stylebox_override("fill",game._look(Color("#dbb45d"),Color("#dbb45d"),2))
-		lane.add_child(meter)
-		gauges.append(meter)
+		var track: Panel = game._panel(lane,Rect2(10,59,width-20,7),Color("#162a28"),Color("#162a28"),3)
+		var fill: Panel = game._panel(track,Rect2(0,0,0,7),Color("#dbb45d"),Color("#dbb45d"),3)
+		gauges.append(fill)
 		var grid := GridContainer.new()
 		grid.columns = 3 if dual else 5
 		grid.add_theme_constant_override("h_separation",5)
@@ -71,8 +66,8 @@ func _refresh() -> void:
 		var kg: int = y.kg() if i==0 else y.stored()
 		var capacity: int = y.capacity() if i==0 else y.storage_capacity()
 		weights[i].text = "%d / %d kg" % [kg,capacity]
-		gauges[i].max_value = capacity
-		gauges[i].value = kg
+		gauges[i].visible = kg>0
+		gauges[i].size.x = gauges[i].get_parent().size.x*clampf(float(kg)/capacity,0.,1.)
 		var grid := lists[i]
 		var position_before := scrollers[i].scroll_vertical
 		for child in grid.get_children():

@@ -60,6 +60,8 @@ func exercise() -> void:
 	check(menu.slots[0].control.find_children("*","TextureRect",true,false).size()==1
 		and menu.slots[0].control.find_children("*","Label",true,false).is_empty(),
 		"An occupied slot displays exactly one icon, with no item text")
+	check(menu.gauges[0].get_global_rect().end.y < menu.slots[0].control.get_global_rect().position.y,
+		"The weight bar stays above the first slot without overlap")
 	var first: Dictionary=menu.slots[0]
 	var start: Vector2=first.control.get_global_rect().get_center()
 	var dest: Vector2=menu.lanes[1].get_global_rect().get_center()
