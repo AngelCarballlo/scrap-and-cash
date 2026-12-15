@@ -2284,6 +2284,39 @@ func _shop_coin(button: Button) -> bool:
 		button.icon = null
 	return button.has_meta("shop_coin_text")
 
+func _shop_money_label(label: Label, font_size: int) -> void:
+	if overlay_name not in ["shop","arms_port"] or not is_instance_valid(overlay) or not overlay.is_ancestor_of(label):
+		return
+	var line := label.get_node_or_null("UntintedMoney") as RichTextLabel
+	if "●" not in label.text:
+		if line:
+			line.hide()
+			label.self_modulate.a = 1.0
+		return
+	if line == null:
+		line = RichTextLabel.new()
+		line.name = "UntintedMoney"
+		line.mouse_filter = MOUSE_FILTER_IGNORE
+		line.scroll_active = false
+		line.clip_contents = true
+		line.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.add_child(line)
+		line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	label.self_modulate.a = 0.0
+	line.show()
+	var font := label.get_theme_font("font")
+	line.add_theme_font_override("normal_font",BOLD if font==bold_money else FACE)
+	line.add_theme_font_size_override("normal_font_size",font_size)
+	line.add_theme_color_override("default_color",label.get_theme_color("font_color"))
+	line.clear()
+	line.push_paragraph(label.horizontal_alignment)
+	var pieces := label.text.split("●")
+	for i in pieces.size():
+		if i>0:
+			line.add_image(GLYPHS["cash"],font_size,font_size,Color.WHITE,INLINE_ALIGNMENT_CENTER)
+		line.add_text(pieces[i])
+	line.pop()
+
 func _fit_text(control: Control) -> void:
 	if not is_instance_valid(control):
 		return
@@ -2312,6 +2345,8 @@ func _fit_text(control: Control) -> void:
 		n -= 1
 	control.add_theme_font_size_override("font_size",n)
 	control.size = box
+	if control is Label:
+		_shop_money_label(control,n)
 
 func _fit_all_text() -> void:
 	for i in range(fitted_text.size()-1,-1,-1):

@@ -24,6 +24,17 @@ func exercise() -> void:
 	y.cash = 500
 	game.shop()
 	await process_frame
+	var balance := game.overlay.get_node("Card/ModalKicker") as Label
+	var artwork := balance.get_node_or_null("UntintedMoney") as RichTextLabel
+	expect(artwork!=null and balance.self_modulate.a==0.0,"Balance uses untinted artwork, not a drawn font glyph")
+	if artwork:
+		expect(artwork.is_visible_in_tree() and artwork.get_parsed_text().contains("500") and not artwork.get_parsed_text().contains("●"),"Price stays text with independent replacement artwork")
+		balance.text = "Caja ● 500 · Por ingresar ● 25"
+		game._fit_text(balance)
+		expect(artwork.get_parsed_text().contains("500") and artwork.get_parsed_text().contains("25"),"Dynamic two-amount balance keeps both prices")
+		balance.text = "No disponible"
+		game._fit_text(balance)
+		expect(not artwork.visible and balance.self_modulate.a==1.0,"Plain text restores original label")
 	var button: Button
 	for b: Button in game.overlay.find_children("*","Button",true,false):
 		if b.text.begins_with("Comprar") and b.text.ends_with("86"):
