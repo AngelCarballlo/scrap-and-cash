@@ -267,6 +267,29 @@ func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
 	parent.add_child(img)
 	return img
 
+var bike_turn_back := false
+var bike_return_heading := 0.
+
+# Steering is relative to the frame of the bike, independent of camera lag.
+func _bike_direction(stick: Vector2,dt: float) -> Vector2:
+	var strength := minf(stick.length(),1.)
+	if strength<.035:
+		bike_turn_back = false
+		return Vector2.ZERO
+	var axis := stick.normalized()
+	var turn := -signf(axis.x)*smoothstep(.085,1.,absf(axis.x))*strength
+	# Holding down requests one U-turn, even after the camera catches up.
+	if axis.y>(.68 if bike_turn_back else .88):
+		if not bike_turn_back:
+			bike_return_heading = state.car_heading+PI
+			bike_turn_back = true
+		turn = clampf(angle_difference(state.car_heading,bike_return_heading)*6.,-1.,1.)
+	else:
+		bike_turn_back = false
+	var rate := lerpf(3.65,2.25,smoothstep(0.,Yard.CAR_SPEED,absf(state.bike_speed)))
+	var heading := state.car_heading+turn*rate*dt
+	return Vector2(sin(heading),cos(heading))*strength
+
 func _process(dt: float) -> void:
 	if first_frame or not is_instance_valid(world):
 		return
@@ -277,7 +300,11 @@ func _process(dt: float) -> void:
 	var current_dir := movement
 	if current_dir.length_squared() < .001:
 		current_dir = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
-	current_dir = world.ground_direction(current_dir)
+	if state.driving and not state.shovel.occupied and state.active_machine()==null:
+		current_dir = _bike_direction(current_dir,minf(dt,.05))
+	else:
+		bike_turn_back = false
+		current_dir = world.ground_direction(current_dir)
 	if overlay_name == "" and pause_reasons==0:
 		var step := minf(dt,.05)
 		if not current_dir.is_zero_approx():
@@ -823,7 +850,10 @@ func _hud() -> void:
 		var machine := state.boat if state.boat.can_board(state) else state.digger
 		status_label.text = "Toca para subir" if machine.repaired else "Reparar barco" if machine.marine else "Reparar excavadora"
 	elif state.shovel.occupied:
-		status_label.text = "Pala · %d/%d kg · %s" % [state._mass(state.shovel.cargo),state.shovel.capacity(),"Toca la prensa" if state.shovel.can_dump(state) else "Toca para bajar"]
+		var hint := "Toca la prensa" if state.shovel.can_dump(state) else "Toca para bajar"
+		if state.shovel.charge<=0. and not state.shovel.can_dump(state):
+			hint = "Busca una batería"
+		status_label.text = "%d%% · %d/%d kg · %s" % [ceili(state.shovel.charge),state._mass(state.shovel.cargo),state.shovel.capacity(),hint]
 	elif state.zone>=2 and state.near(Yard.Conveyor.PANEL):
 		status_label.text = "Compra una cinta en Planta" if state.belt==0 else ("Detener cinta" if state.conveyor.enabled else "Activar cinta")
 	elif state.near_loader():
@@ -873,7 +903,8 @@ func _unlock_gate() -> void:
 	if not state.advance_work(Yard.BUILD_SECONDS):
 		if not state.begin_work():
 			return
-		if not state.reduced and state.zone in [0,2]:
+		route.cancel()
+		if not state.reduced:
 			world.begin_bridge_camera(state.zone)
 	_flush_event()
 	_hud_gate()
@@ -1053,6 +1084,8 @@ func _context() -> String:
 	return "" if nearby.is_empty() else nearby[0]
 
 func _object_at(at: Vector2) -> String:
+	if gate_card.visible and gate_card.get_global_rect().has_point(at):
+		return "gate"
 	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
 	return world.interaction_at(pixel,_available_objects())
 
@@ -1162,6 +1195,10 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 
 
 func _walk_to(at: Vector2) -> void:
+	# A tap in a remote shot returns control without routing the robot across the island.
+	if world.freight_shot>=0 or world.bridge_following:
+		world.dismiss_work_camera()
+		return
 	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
 	var origin: Vector3 = world.cam.project_ray_origin(pixel)
 	var direction: Vector3 = world.cam.project_ray_normal(pixel)
@@ -1344,6 +1381,10 @@ func _event() -> void:
 	world.event(state)
 	_save()
 	match state.state_event:
+		"loader_charged":
+			shift_notice = "Pala · +%d%% de batería" % state.event_value
+			shift_notice_time = 1.5
+			_play("upgrade")
 		"freight_started":
 			_play("freight_repair")
 		"freight_repaired":
@@ -1898,7 +1939,7 @@ func _buy(id: String) -> void:
 
 const VEHICLE_REPAIR_COPY := {
 	"car": ["Moto","Recorre el desguace más rápido. No recoge chatarra mientras conduces."],
-	"loader": ["Pala","Recoge y transporta chatarra pesada con el cucharón."],
+	"loader": ["Pala","Recoge chatarra al pasar. Las baterías verdes recargan la pala hasta un 40 % por unidad."],
 	"V03": ["Barco","Recupera piezas sumergidas y vuelve al embarcadero para descargar."],
 	"V04": ["Excavadora","Recupera las piezas encajadas en la cantera."],
 }

@@ -90,21 +90,42 @@ func build(w):
 		var rect: Rect2=Road.LINKS[i]
 		var root : Node3D = w.art.pivot(w.stage,"Causeway",Vector3(rect.get_center().x,0,rect.get_center().y))
 		links.append(root)
-		w._box(root,Vector3(0,-.29,0),Vector3(rect.size.x,.62,rect.size.y+.05),STONE[Road.TIERS[i]])
-		for s in [-1,1]:
-			w._box(root,Vector3(2.42*s,.45,0),Vector3(.14,.15,rect.size.y),TOP[Road.TIERS[i]])
-			w._box(root,Vector3(2.42*s,-.22,0),Vector3(.23,.36,rect.size.y),DARK)
-			for z in [-rect.size.y*.42,0.,rect.size.y*.42]:
-				w._box(root,Vector3(2.42*s,.18,z),Vector3(.17,.61,.19),STEEL)
-				w._cyl(root,Vector3(2.07*s,-.67,z),.32,1.12,STONE[Road.TIERS[i]],8)
 		for k in int(rect.size.y):
-			w._box(root,Vector3(0,.026,k+.5-rect.size.y*.5),Vector3(4.6,.035,.94),STEEL if i==4 else "#b68055")
-		w.batches.scenery(root,0)
+			var z := rect.size.y*.5-k-.5
+			var slab: Node3D = w.art.pivot(root,"Section",Vector3(0,0,z))
+			w._box(slab,Vector3(0,-.29,0),Vector3(rect.size.x,.62,1.),STONE[Road.TIERS[i]])
+			w._box(slab,Vector3(0,.026,0),Vector3(4.6,.035,.94),STEEL if i==4 else "#b68055")
+			for side in [-1,1]:
+				w._box(slab,Vector3(2.42*side,.45,0),Vector3(.14,.15,1.),TOP[Road.TIERS[i]])
+				w._box(slab,Vector3(2.42*side,-.22,0),Vector3(.23,.36,1.),DARK)
+				if k in [0,int(rect.size.y*.5),int(rect.size.y)-1]:
+					w._box(slab,Vector3(2.42*side,.18,0),Vector3(.17,.61,.19),STEEL)
+					w._cyl(slab,Vector3(2.07*side,-.67,0),.32,1.12,STONE[Road.TIERS[i]],8)
+			w.batches.scenery(slab,0)
+
+const OUTER_START := .66
+var crossing_progress := [-1.,-1.]
 
 func sync(y):
-	links[0].visible=y.zone==3
-	links[1].visible=y.ridge_open
+	for i in links.size():
+		var root := links[i]
+		var open: bool = y.zone==3 if i==0 else y.ridge_open
+		var building: bool = not open and y.zone==i+2 and y.construction>0. and not y.reduced
+		var progress := 1. if open else 0.
+		if building:
+			progress = clampf((1.-y.construction/y.BUILD_SECONDS-OUTER_START)/(1.-OUTER_START),0.,1.)
+		if crossing_progress[i]==progress:
+			continue
+		crossing_progress[i] = progress
+		root.visible = progress>0.
+		for slab: Node3D in root.get_children():
+			var start := .73*slab.get_index()/maxi(1,root.get_child_count()-1)
+			var raised := smoothstep(start,start+.26,progress)
+			slab.visible = raised>0.
+			slab.position.y = -1.6*(1.-raised)
+			slab.rotation.x = .34*(1.-raised)
 
+var rocks: Array[Node3D] = []
 var piers := {}
 var decks := {}
 var cranes := {}
@@ -182,6 +203,7 @@ func works(w):
 			else:
 				for k in 13:
 					var stone = w._cyl(barrier,Vector3(2.25*sin(k*2.7),.45+k*.055,-1.2-.89*cos(k)),.63+k*.039,1.35,STONE[4] if k%3 else TOP[4],6)
+					rocks.append(stone)
 					stone.rotation.z=sin(k*.86)*.81
 
 func construction(w,y,t):
@@ -190,13 +212,22 @@ func construction(w,y,t):
 		var finished: bool = y.zone>i or y.ridge_open
 		var working: bool = y.zone==i and y.construction>0. and not y.reduced
 		var amount: float = 1. if finished else (1.-y.construction/y.BUILD_SECONDS if working else 0.)
-		gate.visible = not finished
-		gate.position.y = -2.35*smoothstep(.57,1.,amount) if i in [1,3] else 0.
+		if i>=2:
+			amount = minf(1.,amount/OUTER_START)
+		gate.visible = not finished and amount<1.
+		gate.position.y = -2.45*smoothstep(.22,.88,amount) if i==1 else -1.1*smoothstep(.65,1.,amount)
+		if i==3:
+			for k in rocks.size():
+				var rock := rocks[k]
+				var start := .06+.038*k
+				var cleared := smoothstep(start,start+.43,amount)
+				rock.scale = Vector3.ONE*maxf(.01,1.-cleared)
+				rock.rotation.x = cleared*(1. if k%2 else -1.)
 		var rig := rigs[i]
-		rig.visible = working and i not in decks
+		rig.visible = working and amount<1. and i not in decks
 		if i in decks:
 			var crane: Node3D = cranes[i]
-			crane.visible=working
+			crane.visible=working and amount<1.
 			crane.position.z=-Road.LENGTH[i]*lerpf(.07,.94,smoothstep(.33,.9,amount))
 			for j in piers[i].size():
 				var footing: Node3D = piers[i][j]
@@ -209,7 +240,7 @@ func construction(w,y,t):
 				plank.visible=placed>0.
 				plank.position.y=(1.-placed)*1.06
 				plank.rotation.x=(1.-placed)*.44
-		rig.position = Vector3(sin(t*4.)*1.35,.49+.05*sin(t*9.),-amount*Road.LENGTH[i] if i in [0,2] else .6)
+		rig.position = Vector3(sin(amount*TAU)*1.25,.49+.05*sin(t*9.),.65-smoothstep(.46,1.,amount)*Road.LENGTH[i])
 		for s in [-1,1]:
 			var lamp := status_lights[i*2+int(s>0)]
 			lamp.material_override = w._mat("#69ebd1" if finished else (GOLD if i==y.zone else "#b5432c"),true)

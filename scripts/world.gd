@@ -28,7 +28,7 @@ const Shore := preload("res://scripts/coast.gd")
 const STONE := preload("res://assets/parts/stone.gdshader")
 const TIDE := preload("res://assets/parts/tide.gdshader")
 const PART_COLORS := ["#b9d4c8","#c47755","#d99b58","#749eaa","#dd784f","#414747","#b18b5d","#907ab4","#74ad91","#508e8c","#aab4ae"]
-const PART_MODELS := ["","coil","","fan","battery","","motor","shell","relay","",""]
+const PART_MODELS := ["","coil","","fan","","","motor","shell","relay","",""]
 const RUST := "#ce573b"
 const IRON := "#22354a"
 const OYSTER := "#ffe0a4"
@@ -53,6 +53,8 @@ var gate_zones: Array[Node3D] = []
 var power_panel: MeshInstance3D
 var belt_piece: MeshInstance3D
 var recovery_models := {}
+var loader_cells: Array[Node3D] = []
+var loader_gauge: MeshInstance3D
 var loader_hubs: Array[Node3D] = []
 var hydraulic: Array[Node3D] = []
 var last_loader := Vector2.INF
@@ -726,6 +728,24 @@ func _sync_recovery(yard: Yard) -> void:
 			parts[3][i].visible = model.visible and not machine.extracted & (1<<i)
 
 func _build_loader() -> void:
+	for point: Vector2 in Yard.Loader.CELLS:
+		var cell := Node3D.new()
+		stage.add_child(cell)
+		cell.position = Vector3(point.x,.08,point.y)
+		loader_cells.append(cell)
+		var body := _asset("battery")
+		cell.add_child(body)
+		body.position.y = -.63
+		_box(cell,Vector3(0,.02,0),Vector3(.88,.09,.67),"#285456")
+		for side in [-1,1]:
+			_box(cell,Vector3(side*.39,.23,0),Vector3(.07,.46,.63),"#65ffac").material_override = _mat("#65ffac",true)
+		var bolt := Sprite3D.new()
+		bolt.texture = preload("res://assets/ui/energy.svg")
+		bolt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		bolt.pixel_size = .47/bolt.texture.get_width()
+		bolt.position.y = .96
+		bolt.modulate = Color("#84ffab")
+		cell.add_child(bolt)
 	stage.add_child(loader_root)
 	loader_root.name = "V02"
 	loader_root.add_child(loader_front)
@@ -742,8 +762,8 @@ func _build_loader() -> void:
 	_box(bucket,Vector3(0,.24,-.36),Vector3(1.72,.5,.1),"#6a747b")
 	_box(loader_root,Vector3(0,1.79,-.38),Vector3(1.08,.12,1.03),art.GOLD)
 	_box(loader_root,Vector3(0,1.86,-.38),Vector3(.58,.04,.48),art.STEEL)
-	for k in 4:
-		_box(loader_root,Vector3(0,1.89,-.53+k*.1),Vector3(.45,.032,.037),art.IRON)
+	_box(loader_root,Vector3(0,1.89,-.38),Vector3(.94,.05,.35),art.IRON)
+	loader_gauge = _box(loader_root,Vector3(0,1.93,-.38),Vector3(.84,.045,.23),art.TRIM)
 	for side in [-1,1]:
 		art.light(self,loader_root,Vector3(side*.37,1.91,.02),Vector3(.15,.14,.12),art.AMBER)
 		_box(bucket,Vector3(side*.83,.24,0),Vector3(.08,.47,.77),art.GOLD)
@@ -761,10 +781,19 @@ func _build_loader() -> void:
 	_register_meshes("loader",loader_root)
 
 func _sync_loader(yard: Yard) -> void:
+	for i in loader_cells.size():
+		var cell := loader_cells[i]
+		cell.visible = yard.shovel.cell_available(yard,i)
+		if cell.visible:
+			cell.position.y = .08 if yard.reduced else .1+.055*sin(ticker*2.7+i)
 	loader_root.visible = yard.zone>=1
 	if not loader_root.visible:
 		return
 	var machine := yard.shovel
+	loader_gauge.visible = machine.repaired
+	loader_gauge.scale.x = maxf(.025,machine.charge*.01)
+	loader_gauge.position.x = -.42*(1.-loader_gauge.scale.x)
+	loader_gauge.material_override = _mat("#ef553e" if machine.charge<=15. else ("#ffbd42" if machine.charge<=35. else "#65ffac"),true)
 	loader_root.position = Vector3(machine.at.x,.012*sin(ticker*23.) if machine.occupied and not yard.reduced else 0.,machine.at.y)
 	if last_loader.is_finite() and not yard.reduced:
 		for hub in loader_hubs:
@@ -773,12 +802,16 @@ func _sync_loader(yard: Yard) -> void:
 	loader_root.rotation.y = machine.heading
 	loader_front.rotation.y = machine.joint
 	var fill := yard._mass(machine.cargo)/float(machine.capacity())
+	var dump := 1.-machine.dump_left/machine.DUMP_SECONDS if machine.dump_left>0. and not yard.reduced else 0.
+	var lift := smoothstep(0.,.42,dump)*(1.-smoothstep(.72,1.,dump))
+	var tip := smoothstep(.33,.61,dump)*(1.-smoothstep(.68,.92,dump))
+	fill *= 1.-smoothstep(.5,.71,dump)
 	bucket_fill.visible = fill>0.
 	bucket_fill.scale.y = maxf(.01,fill)
 	bucket_fill.position.y = .06+.23*fill
-	var lift := 1.-machine.dump_left/machine.DUMP_SECONDS if machine.dump_left>0. and not yard.reduced else 0.
-	bucket.position = Vector3(0,.16+.35*fill+lift,1.42)
-	bucket.rotation.x = lift*1.3
+	var curl := 0. if yard.reduced or lift>0. else sin(PI*clampf(machine.pickup_wait/machine.SCOOP_TIME,0.,1.))
+	bucket.position = Vector3(0,.16+.35*fill+lift+.12*curl,1.42)
+	bucket.rotation.x = tip*1.3-.22*curl
 	for rod in hydraulic:
 		var rise := bucket.position.y-.36
 		rod.position.y=.61+rise*.5
@@ -1380,6 +1413,14 @@ func _part(i: int) -> Node3D:
 				var pipe := _cyl(root,Vector3(0,.18,0),.12,.74,"#ba8250")
 				pipe.rotation_degrees.z = 82
 				_cyl(root,Vector3(.26,.20,0),.13,.13,"#734e3d").rotation_degrees.z = 90
+			4:
+				_cyl(root,Vector3(0,.24,0),.23,.42,"#c18a57",12)
+				for k in 12:
+					var a := k*TAU/12.
+					_box(root,Vector3(sin(a)*.23,.24,cos(a)*.23),Vector3(.055,.37,.045),"#865136").rotation.y = a
+				for h in [.045,.45]:
+					_cyl(root,Vector3(0,h,0),.26,.075,"#697579",12)
+				_cyl(root,Vector3(0,.49,0),.11,.025,IRON,10)
 			5:
 				_cyl(root,Vector3(0,.135,0),.51,.27,"#354349",20)
 				_cyl(root,Vector3(0,.273,0),.35,.04,"#9fafa9",16)
@@ -1560,8 +1601,15 @@ var look_ahead := Vector2.ZERO
 var bridge_camera := -1
 var bridge_blend := 0.
 var bridge_following := false
+var showing_outer := false
+
+func dismiss_work_camera() -> void:
+	bridge_following = false
+	if freight_shot>=0:
+		freight_hold = -1.
 
 func begin_bridge_camera(index: int) -> void:
+	_clear_freight_shot()
 	bridge_camera = index
 	bridge_blend = 0.
 	bridge_following = true
@@ -1606,12 +1654,19 @@ func _freight_pan(yard: Yard,dt: float,movement: Vector2) -> void:
 	elif freight_hold>=0.:
 		freight_shot_focus = freight_view.repair_focus(freight_shot,1.)
 		freight_hold -= dt
+	# A long reverse pan over the entire route is disorienting.
+	if freight_hold<0. and freight_shot_focus.distance_to(Vector3(yard.position.x,0,yard.position.y))>14.:
+		snap_camera_next = true
+		_clear_freight_shot()
+		return
 	freight_blend = move_toward(freight_blend,1. if freight_hold>=0. else 0.,dt*(2.5 if freight_hold>=0. else 1.24))
 	if freight_hold<0. and freight_blend==0.:
 		_clear_freight_shot()
 
 var ride_pan := 0.
 var ride_yaw := 0.
+var ride_arc := 0.
+var ride_speed := 0.
 var ride_is_bike := false
 var camera_riding := false
 var gesture := 0.0
@@ -1894,6 +1949,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if riding and not camera_riding:
 		ride_is_bike = not yard.shovel.occupied and yard.active_machine()==null
 		ride_yaw = yard.car_heading
+		ride_speed = 0.
+		ride_arc = angle_difference(atan2(offset.x,offset.z),ride_yaw+PI)
 	camera_riding = riding
 	ride_pan = target_pan if yard.reduced or jump or yard.phase=="night" else move_toward(ride_pan,target_pan,dt*2.35)
 	var pan := smoothstep(0.,1.,ride_pan)
@@ -1901,17 +1958,26 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var low_offset := Vector3(1.7,8.7,9.25)
 		var ride_focus := Vector3(yard.position.x,.65,yard.position.y)
 		if ride_is_bike:
-			# Catch up at rest. Rotating during screen-relative steering would change a held direction.
-			if riding and movement.length_squared()<.001:
-				ride_yaw = yard.car_heading if yard.reduced else lerp_angle(ride_yaw,yard.car_heading,1.-exp(-dt*5.))
+			if riding:
+				ride_yaw = _follow_bike(ride_yaw,yard.car_heading,dt,jump or yard.reduced)
+				var speed := smoothstep(0.,Yard.CAR_SPEED,absf(yard.bike_speed))
+				ride_speed = 0. if yard.reduced else lerpf(ride_speed,speed,1.-exp(-dt*3.))
 			var forward := Vector3(sin(ride_yaw),0,cos(ride_yaw))
-			low_offset = -forward*7.4+Vector3(forward.z,0,-forward.x)*.88+Vector3.UP*2.35
-			ride_focus += forward*3.0+Vector3.UP*.41
+			low_offset = -forward*(7.6+ride_speed*.9)+Vector3.UP*(3.85+ride_speed*.45)
+			ride_focus += forward*(2.15+ride_speed*.85)+Vector3.UP*.25
 		var distance := lerpf(Vector2(offset.x,offset.z).length(),Vector2(low_offset.x,low_offset.z).length(),pan)
 		var heading := lerp_angle(atan2(offset.x,offset.z),atan2(low_offset.x,low_offset.z),pan)
+		if ride_is_bike:
+			# Keep the same side of the orbit when crossing +/- PI mid-mount.
+			var start := atan2(offset.x,offset.z)
+			if pan>=1.:
+				ride_arc = angle_difference(start,ride_yaw+PI)
+			else:
+				ride_arc += angle_difference(start+ride_arc,ride_yaw+PI)
+			heading = start+ride_arc*pan
 		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
 		focus = focus.lerp(ride_focus,pan)
-	fov += pan*(12. if ride_is_bike else 3.)
+	fov = lerpf(fov,54. if wide else 64.,pan) if ride_is_bike else fov+pan*3.
 	if blackout:
 		var lean := smoothstep(0.,.9,Yard.BLACKOUT_SECONDS-yard.blackout_left)
 		focus = focus.lerp(worker.position+Vector3.UP*.50,lean)
@@ -1923,27 +1989,46 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		bridge_following = bridge_following and yard.zone==bridge_camera and yard.construction>0. and not yard.driving and movement.length_squared()<.001
 		bridge_blend = move_toward(bridge_blend,1. if bridge_following else 0.,dt*(2.45 if bridge_following else 1.65))
 		var blend := smoothstep(0.,1.,bridge_blend)
-		var gantry: Node3D = island.cranes[bridge_camera]
-		focus = focus.lerp(gantry.global_position+Vector3.UP*1.02,blend)
+		var site: Node3D = island.cranes.get(bridge_camera,island.rigs[bridge_camera])
+		var target := site.global_position
+		if not island.cranes.has(bridge_camera):
+			target.x = Yard.Road.GATES[bridge_camera].x
+		focus = focus.lerp(target+Vector3.UP*1.02,blend)
 		# Keep the normal walking yaw so the sticks never rotate under the player.
 		offset = offset.lerp(Vector3(1.71,7.0,9.65),blend)
 		fov = lerpf(fov,45. if wide else 64.,blend)
 		if not bridge_following and bridge_blend==0.:
 			_clear_bridge_camera()
+	# Cut to the remote crossing instead of sweeping sideways across the island.
+	var outer: bool = bridge_following and bridge_camera>=2 and yard.construction<=Yard.BUILD_SECONDS*(1.-island.OUTER_START)
+	if outer!=showing_outer:
+		jump = true
+		showing_outer = outer
+	if outer:
+		var link: Rect2 = Yard.Road.LINKS[bridge_camera+2]
+		var center := link.get_center()
+		var progress: float = 1.-yard.construction/(Yard.BUILD_SECONDS*(1.-island.OUTER_START))
+		focus = Vector3(center.x,0.,center.y+lerpf(1.35,-1.35,progress))
+		offset = Vector3(3.2,8.7,9.3)
+		fov = 49. if wide else 62.
 	if freight_shot>=0:
 		var blend := smoothstep(0.,1.,freight_blend)
 		focus = focus.lerp(freight_shot_focus+Vector3.UP*.8,blend)
 		offset = offset.lerp(Vector3(2.1,10.6,11.85),blend)
 		fov = lerpf(fov,47. if wide else 58.,blend)
 	cam.fov = fov
-	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
+	# Yaw is already damped. A second world-space lag pushes the rider sideways.
+	var follow := 1. if jump or yard.reduced else 1.-exp(-dt*10.)
+	if ride_is_bike:
+		follow = lerpf(follow,1.,pan)
+	cam.position = cam.position.lerp(focus+offset,follow)
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
 	if sleeping:
 		_overhead(yard)
 	for i in hazard_marks.size():
 		var status := yard.hazard_state(i)
-		hazard_marks[i].visible = status!="off"
+		hazard_marks[i].visible = status in ["warning","active"]
 		hazard_marks[i].material_override = _mat("#f55030" if status=="active" else ("#ffce42" if status=="warning" else "#686258"),status!="recovery")
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
 	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(310)
@@ -2440,6 +2525,12 @@ func _freight_pose(route: PackedVector2Array,t: float) -> Array[Vector2]:
 			return [route[i-1]+step.limit_length(left),step]
 		left -= step.length()
 	return [route[0],Vector2.ZERO]
+
+func _follow_bike(yaw: float,target: float,dt: float,snap: bool) -> float:
+	if snap:
+		return target
+	var delta := angle_difference(yaw,target)
+	return wrapf(yaw+clampf(delta*(1.-exp(-dt*10.)),-4.*dt,4.*dt),-PI,PI)
 
 func ground_direction(screen_direction: Vector2) -> Vector2:
 	var right := Vector2(cam.global_transform.basis.x.x,cam.global_transform.basis.x.z).normalized()
