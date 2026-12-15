@@ -102,6 +102,10 @@ const PAUSE_BACKGROUND := 1
 const PAUSE_UNFOCUSED := 2
 var pause_reasons := 0
 var first_frame := true
+const OPENING_LANDSCAPE := "res://assets/cinematics/landscape.ogv"
+const OPENING_PORTRAIT := "res://assets/cinematics/portrait.ogv"
+var opening_layer: Control
+var opening_video: VideoStreamPlayer
 var shop_cash_refresh: Array[Callable] = []
 var shop_cash_refresh_pending := false
 var purchase_pointers := {}
@@ -133,7 +137,8 @@ func _money_font(base: Font) -> FontFile:
 func _ready() -> void:
 	regular_money = _money_font(FACE)
 	bold_money = _money_font(BOLD)
-	if not Save.read(save_path,state):
+	var new_game := not Save.read(save_path,state)
+	if new_game:
 		state.begin_intro()
 	cash_visible = float(state.cash)
 	world = World.new()
@@ -148,6 +153,58 @@ func _ready() -> void:
 	_fit()
 	_hud()
 	first_frame = false
+	if new_game and DisplayServer.get_name()!="headless":
+		_show_opening()
+
+func _show_opening() -> void:
+	var portrait := size.y>size.x
+	var path := OPENING_PORTRAIT if portrait else OPENING_LANDSCAPE
+	if not ResourceLoader.exists(path):
+		portrait = not portrait
+		path = OPENING_PORTRAIT if portrait else OPENING_LANDSCAPE
+	if not ResourceLoader.exists(path):
+		return
+	var stream := load(path) as VideoStream
+	if stream==null:
+		return
+	opening_layer = Control.new()
+	opening_layer.z_index = 100
+	add_child(opening_layer)
+	opening_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var shade := ColorRect.new()
+	shade.color = Color.BLACK
+	opening_layer.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var frame := AspectRatioContainer.new()
+	frame.ratio = 480.0/854.0 if portrait else 16.0/9.0
+	opening_layer.add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	opening_video = VideoStreamPlayer.new()
+	opening_video.expand = true
+	opening_video.stream = stream
+	opening_video.volume_db = -80.0 if state.muted else 0.0
+	frame.add_child(opening_video)
+	opening_video.finished.connect(_finish_opening)
+	var skip_opening := Button.new()
+	skip_opening.text = "Saltar"
+	opening_layer.add_child(skip_opening)
+	skip_opening.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	skip_opening.offset_left = -118.0
+	skip_opening.offset_top = -76.0
+	skip_opening.offset_right = -20.0
+	skip_opening.offset_bottom = -28.0
+	skip_opening.pressed.connect(_finish_opening)
+	opening_video.play()
+
+func _finish_opening() -> void:
+	if not is_instance_valid(opening_layer):
+		return
+	opening_video.stop()
+	opening_layer.queue_free()
+	opening_video = null
+	opening_layer = null
+	_clear_touch()
+	_save()
 
 func _fit() -> void:
 	world.size = size
@@ -292,6 +349,9 @@ func _bike_direction(stick: Vector2,dt: float) -> Vector2:
 
 func _process(dt: float) -> void:
 	if first_frame or not is_instance_valid(world):
+		return
+	if is_instance_valid(opening_video):
+		opening_video.paused = pause_reasons!=0
 		return
 	if overlay_name=="arms_port" and pause_reasons==0:
 		state.update_visor(dt)
@@ -1095,6 +1155,11 @@ func _boost() -> void:
 		_play("upgrade")
 
 func _input(e: InputEvent) -> void:
+	if is_instance_valid(opening_video):
+		if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_SPACE,KEY_ENTER]:
+			_finish_opening()
+			get_viewport().set_input_as_handled()
+		return
 	if state.phase=="night" and not _story_open() and e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE:
 		if overlay_name=="":
 			guide()
@@ -1486,6 +1551,8 @@ func _play(key: String) -> void:
 	mute_debounce = .08
 
 func _save() -> void:
+	if is_instance_valid(opening_video):
+		return
 	good_save = Save.write(save_path,state)
 
 func _notification(what: int) -> void:
