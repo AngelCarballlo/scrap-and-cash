@@ -82,16 +82,12 @@ func use(y) -> bool:
 		y.driving = false
 	elif can_board(y):
 		if not repaired:
-			if y.cash<y.CAR_REPAIR_COST:
-				return false
-			y.cash -= y.CAR_REPAIR_COST
-			repaired = true
-		else:
-			occupied = true
-			y.driving = true
-			y.position = at
-			y.boost_left = 0.
-			y.reset_work()
+			return y.repair_vehicle(id())
+		occupied = true
+		y.driving = true
+		y.position = at
+		y.boost_left = 0.
+		y.reset_work()
 	else:
 		return false
 	y._emit("machine")

@@ -813,17 +813,17 @@ func _hud() -> void:
 		status_label.text = "%s · %d/%d · %s" % [machine.id(),machine.cargo,machine.capacity(),hint]
 	elif state.boat.can_board(state) or state.digger.can_board(state):
 		var machine := state.boat if state.boat.can_board(state) else state.digger
-		status_label.text = "Toca para subir" if machine.repaired else "Reparar %s · %s" % [machine.id(),Yard.money(Yard.CAR_REPAIR_COST)]
+		status_label.text = "Toca para subir" if machine.repaired else "Reparar barco" if machine.marine else "Reparar excavadora"
 	elif state.shovel.occupied:
 		status_label.text = "Pala · %d/%d kg · %s" % [state._mass(state.shovel.cargo),state.shovel.capacity(),"Toca la prensa" if state.shovel.can_dump(state) else "Toca para bajar"]
 	elif state.zone>=2 and state.near(Yard.Conveyor.PANEL):
 		status_label.text = "Compra una cinta en Planta" if state.belt==0 else ("Detener cinta" if state.conveyor.enabled else "Activar cinta")
 	elif state.near_loader():
-		status_label.text = "Subir a la pala" if state.shovel.repaired else "Reparar pala · %s" % Yard.money(Yard.CAR_REPAIR_COST)
+		status_label.text = "Subir a la pala" if state.shovel.repaired else "Reparar pala"
 	elif state.driving:
 		status_label.text = "Toca la moto para bajar"
 	elif state.near_car():
-		status_label.text = "Toca para subir" if state.car_repaired else "Reparar moto · %s" % Yard.money(Yard.CAR_REPAIR_COST)
+		status_label.text = "Toca para subir" if state.car_repaired else "Reparar moto"
 	elif state.nearby_panel()>=0:
 		status_label.text = "Reparar valla · %s" % Yard.money(state.fence_repair_cost(state.nearby_panel()))
 	elif barge_full:
@@ -1208,6 +1208,9 @@ func _start_action(target := "") -> void:
 		route.cancel()
 		var machine := state.boat if target.begins_with("V03") else state.digger
 		if target.length()==3:
+			if not machine.repaired:
+				vehicle_repair_menu(machine.id())
+				return
 			machine.use(state)
 		else:
 			machine.begin(state,int(target.right(1)))
@@ -1252,8 +1255,10 @@ func _start_action(target := "") -> void:
 			route.cancel()
 			if state.shovel.occupied:
 				state.exit_car()
-			else:
+			elif state.shovel.repaired:
 				state.use_loader()
+			else:
+				vehicle_repair_menu("loader")
 			_flush_event()
 		"car":
 			route.cancel()
@@ -1267,7 +1272,7 @@ func _start_action(target := "") -> void:
 				if state.board_car():
 					_flush_event()
 			else:
-				car_menu()
+				vehicle_repair_menu("car")
 		"arms_port": arms_port_menu()
 		"stockroom": _open_cargo(true)
 		"shop": shop()
@@ -1885,19 +1890,30 @@ func _buy(id: String) -> void:
 			return
 	shop()
 
-func car_menu() -> void:
-	var sheet := _sheet("car","Moto","Reparación única")
-	_icon(sheet,GLYPHS["repair"],Rect2(44,238,55,55)).modulate = YELLOW
-	_label(sheet,"Motor averiado",Rect2(116,237,235,32),22)
-	_help_text(sheet,"Repárala para recorrer el desguace más rápido. No recoge chatarra mientras conduces.",Rect2(31,315,330,75),17)
-	var ready := state.can_repair_car()
-	var b := _button(sheet,"Reparar · %s" % Yard.money(Yard.CAR_REPAIR_COST),Rect2(31,410,328,56),_repair_car,ready,18)
-	b.disabled = not ready
+const VEHICLE_REPAIR_COPY := {
+	"car": ["Moto","Recorre el desguace más rápido. No recoge chatarra mientras conduces."],
+	"loader": ["Pala","Recoge y transporta chatarra pesada con el cucharón."],
+	"V03": ["Barco","Recupera piezas sumergidas y vuelve al embarcadero para descargar."],
+	"V04": ["Excavadora","Recupera las piezas encajadas en la cantera."],
+}
 
-func _repair_car() -> void:
-	if state.repair_car():
+func vehicle_repair_menu(id: String) -> void:
+	var copy: Array = VEHICLE_REPAIR_COPY[id]
+	var recipe: Dictionary = Yard.VEHICLE_REPAIR_PARTS[id]
+	var sheet := _sheet("vehicle_repair",copy[0],"Reparación con piezas")
+	_help_text(sheet,copy[1],Rect2(31,225,330,74),17)
+	_materials(sheet,recipe,Vector2(31,319),68)
+	var ready := state.can_repair_vehicle(id)
+	var caption := ("Primero, las botas" if state.intro_step<Yard.Intro.DONE else "Faltan piezas") if not ready else "Reparar"
+	var button := _button(sheet,caption,Rect2(31,410,328,56),_repair_vehicle.bind(id),ready,18)
+	button.name = "RepairVehicle"
+	button.disabled = not ready
+
+func _repair_vehicle(id: String) -> void:
+	if state.repair_vehicle(id):
 		_close()
 		_flush_event()
+		_save()
 
 func dismantle_menu() -> void:
 	var motor: Array = Yard.PARTS[6]
@@ -2226,7 +2242,7 @@ const HELP_SECTIONS := [
 		["chart","Moverte","Toca el suelo para ir allí o arrastra el dedo en cualquier dirección para dirigir al robot."],
 		["hit","Interactuar","Acércate a una máquina, tienda, puerta o valla. Cuando se ilumine, tócala para usarla."],
 		["boost","Propulsor","Cuando lo compres, pulsa su botón en pantalla para dar un impulso. Espera a que se recargue."],
-		["options","Moto y pausa","Repara la moto con dinero, tócalo para subir o bajar y conduce arrastrando el dedo. En pausa tienes el mapa."]]],
+		["options","Moto y pausa","Repara la moto con piezas. Tócala para subir o bajar y conduce arrastrando el dedo. En pausa tienes el mapa."]]],
 	["cash","Chatarra y dinero","El ciclo de trabajo",[
 		["bag","Recoge","Pasa junto a las piezas. La mochila se llena y el casco pierde energía. Algunas piezas requieren una palanca."],
 		["press","Vende","Acércate a la placa de la trituradora con chatarra. Espera a que termine de procesarla y recibirás dinero."],

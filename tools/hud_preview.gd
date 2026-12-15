@@ -110,9 +110,11 @@ func exercise() -> void:
 	game.state.cash=2000
 	game.state.energy=100
 	await capture("17-moto-rota")
-	game.car_menu()
+	game.state.bag[1] = 1
+	game.state.warehouse[2] = 2
+	game.vehicle_repair_menu("car")
 	await capture("18-reparar-moto")
-	game._repair_car()
+	game._repair_vehicle("car")
 	game.state.board_car()
 	game.state.walk(Vector2.RIGHT,.12)
 	await capture("19-conduccion")

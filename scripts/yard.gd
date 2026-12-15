@@ -41,7 +41,13 @@ const VERSION := 6
 const ARMS_PORT := Vector2(12.1,12.0)
 const ARMS_PORT_PRICE := 900
 const CAR_HOME := Vector2(-8.9,7.15)
-const CAR_REPAIR_COST := 450
+const COST_VEHICLE_UPGRADE := 450
+const VEHICLE_REPAIR_PARTS := {
+	"car": {1:1,2:2},
+	"loader": {2:1,3:1},
+	"V03": {6:1,7:1},
+	"V04": {6:1,9:1},
+}
 const CAR_SPEED := 10.0
 const COIL_REPAIR_COST := 90
 const BARGE_REPAIR_COST := 350
@@ -629,16 +635,50 @@ func car_bounds() -> Rect2:
 func near_car() -> bool:
 	return phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65
 
-func can_repair_car() -> bool:
-	return near_car() and not car_repaired and intro_step==Intro.DONE and cash>=CAR_REPAIR_COST
+func can_repair_vehicle(id: String) -> bool:
+	if intro_step!=Intro.DONE or not VEHICLE_REPAIR_PARTS.has(id):
+		return false
+	match id:
+		"car":
+			if car_repaired or not near_car(): return false
+		"loader":
+			if shovel.repaired or not near_loader(): return false
+		"V03":
+			if boat.repaired or not boat.can_board(self): return false
+		"V04":
+			if digger.repaired or not digger.can_board(self): return false
+	var recipe: Dictionary = VEHICLE_REPAIR_PARTS[id]
+	for part: int in recipe:
+		if parts_available(part)<recipe[part]:
+			return false
+	return true
+
+func repair_vehicle(id: String) -> bool:
+	if not can_repair_vehicle(id):
+		return false
+	var recipe: Dictionary = VEHICLE_REPAIR_PARTS[id]
+	for part: int in recipe:
+		var required: int = recipe[part]
+		var from_storage := mini(warehouse[part],required)
+		warehouse[part] -= from_storage
+		bag[part] -= required-from_storage
+	match id:
+		"car":
+			car_repaired = true
+			_emit("car_repaired")
+		"loader":
+			shovel.repaired = true
+			_emit("upgrade")
+		"V03":
+			boat.repaired = true
+			_emit("machine")
+		"V04":
+			digger.repaired = true
+			_emit("machine")
+	return true
 
 func repair_car() -> bool:
-	if not can_repair_car():
-		return false
-	cash -= CAR_REPAIR_COST
-	car_repaired = true
-	_emit("car_repaired")
-	return true
+	return repair_vehicle("car")
 
 func near_loader() -> bool:
 	return zone>=1 and phase=="day" and not indoors and not driving and position.distance_to(shovel.at)<=2.6
@@ -647,18 +687,13 @@ func use_loader() -> bool:
 	if not near_loader() or intro_step!=Intro.DONE:
 		return false
 	if not shovel.repaired:
-		if cash<CAR_REPAIR_COST:
-			return false
-		cash -= CAR_REPAIR_COST
-		shovel.repaired = true
-		_emit("upgrade")
-	else:
-		driving = true
-		shovel.occupied = true
-		position = shovel.at
-		boost_left = 0.
-		reset_work()
-		_emit("loader_boarded")
+		return repair_vehicle("loader")
+	driving = true
+	shovel.occupied = true
+	position = shovel.at
+	boost_left = 0.
+	reset_work()
+	_emit("loader_boarded")
 	return true
 
 func board_car() -> bool:
@@ -1519,9 +1554,9 @@ func price(command: String) -> int:
 		"boost": return [190,620,1350][boost] if boost<3 else -1
 		"belt": return COST_BELT[belt+1] if belt < 2 else -1
 		"grip": return 0 if not bike_grip else -1
-		"hold": return CAR_REPAIR_COST if not boat.upgraded else -1
-		"grab": return CAR_REPAIR_COST if not digger.upgraded else -1
-		"bucket": return CAR_REPAIR_COST if not shovel.upgraded else -1
+		"hold": return COST_VEHICLE_UPGRADE if not boat.upgraded else -1
+		"grab": return COST_VEHICLE_UPGRADE if not digger.upgraded else -1
+		"bucket": return COST_VEHICLE_UPGRADE if not shovel.upgraded else -1
 		"zone": return COST_ZONE[zone+1] if zone < 3 else (COST_ZONE[3] if not ridge_open else -1)
 		"efficiency": return COST_EFFICIENCY[efficiency+1] if efficiency < 2 else -1
 		"battery": return COST_BATTERY[battery_tier+1] if battery_tier<3 else -1
