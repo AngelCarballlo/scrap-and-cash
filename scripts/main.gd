@@ -267,6 +267,29 @@ func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
 	parent.add_child(img)
 	return img
 
+var bike_turn_back := false
+var bike_return_heading := 0.
+
+# Steering is relative to the frame of the bike, independent of camera lag.
+func _bike_direction(stick: Vector2,dt: float) -> Vector2:
+	var strength := minf(stick.length(),1.)
+	if strength<.035:
+		bike_turn_back = false
+		return Vector2.ZERO
+	var axis := stick.normalized()
+	var turn := -signf(axis.x)*smoothstep(.085,1.,absf(axis.x))*strength
+	# Holding down requests one U-turn, even after the camera catches up.
+	if axis.y>(.68 if bike_turn_back else .88):
+		if not bike_turn_back:
+			bike_return_heading = state.car_heading+PI
+			bike_turn_back = true
+		turn = clampf(angle_difference(state.car_heading,bike_return_heading)*6.,-1.,1.)
+	else:
+		bike_turn_back = false
+	var rate := lerpf(3.65,2.25,smoothstep(0.,Yard.CAR_SPEED,absf(state.bike_speed)))
+	var heading := state.car_heading+turn*rate*dt
+	return Vector2(sin(heading),cos(heading))*strength
+
 func _process(dt: float) -> void:
 	if first_frame or not is_instance_valid(world):
 		return
@@ -277,7 +300,11 @@ func _process(dt: float) -> void:
 	var current_dir := movement
 	if current_dir.length_squared() < .001:
 		current_dir = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
-	current_dir = world.ground_direction(current_dir)
+	if state.driving and not state.shovel.occupied and state.active_machine()==null:
+		current_dir = _bike_direction(current_dir,minf(dt,.05))
+	else:
+		bike_turn_back = false
+		current_dir = world.ground_direction(current_dir)
 	if overlay_name == "" and pause_reasons==0:
 		var step := minf(dt,.05)
 		if not current_dir.is_zero_approx():
