@@ -237,18 +237,26 @@ func _shallows(w):
 func _relief(w):
 	var rng := RandomNumberGenerator.new()
 	rng.seed=74326
-	# Terraced iron outcrops and the low sea cliffs behind the shipyard.
+	# Connected rock skirts and caps instead of stacked cylinder terraces.
+	var shale := StandardMaterial3D.new()
+	shale.vertex_color_use_as_albedo = true
+	shale.vertex_color_is_srgb = true
+	shale.roughness = .92
+	var cliffs := SurfaceTool.new()
+	cliffs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	cliffs.set_smooth_group(-1)
 	for peak in [Vector3(10,4,-58),Vector3(23,6,-65),Vector3(32,9,-67),Vector3(41,7,-65),Vector3(50,5,-61),Vector3(56,6,-54),Vector3(54,4,-42),Vector3(32,4,-36),Vector3(-42,3,-43),Vector3(-20,3,-47),Vector3(-14,2,-10),Vector3(14,2,-11),Vector3(57,3,-17),Vector3(-56,2,-14)]:
 		var radius: float = minf(4.,peak.y*.48+1.)
 		var center := Vector3(peak.x,0,peak.z)
 		w._solid(center,Vector3(radius*1.52,0,radius*1.52))
-		for k in 5:
-			var band := w._cyl(w.stage,center+Vector3.UP*(k+.45)*peak.y*.2,radius*(1.-k*.146),peak.y*.23,["#784735","#ab5a39","#d68a4d","#984331","#e79e58"][k],7) as Node3D
-			band.mesh=band.mesh.duplicate()
-			band.mesh.top_radius*=.74
-			band.scale.z=.72+.21*absf(sin(peak.z))
-			band.rotation.y=peak.x+.13*k
-			center.x+=.13
+		var district := maxi(0,Road.region(Vector2(peak.x,peak.z)))
+		_outcrop(cliffs,peak,radius,Color(STONE[district]),Color(TOP[district]))
+	cliffs.generate_normals()
+	var terrain_relief := Node3D.new()
+	terrain_relief.name = "TerrainRelief"
+	w.stage.add_child(terrain_relief)
+	_surface(terrain_relief,cliffs,shale)
+	terrain_relief.get_child(0).name = "Cliffs"
 	for id in 5:
 		var poly := Road.contour(id)
 		for i in poly.size():
@@ -272,6 +280,31 @@ func _relief(w):
 				else:
 					var boulder = w._cyl(w.stage,base,.38*h,.44*h,STONE[id] if j%2 else TOP[id],6)
 					boulder.rotation.z=.43*sin(i+j)
+
+func _outcrop(mesh: SurfaceTool, peak: Vector3, radius: float, stone: Color, cap: Color) -> void:
+	const SIDES := 9
+	var rings: Array[PackedVector3Array] = []
+	for level in 5:
+		var ring := PackedVector3Array()
+		for i in SIDES:
+			var angle := TAU*i/SIDES+.18*sin(peak.x)
+			var spread: float = radius*[1.02,.70,.64,.50,.30][level]*(.94+.08*sin(i*2.16+peak.z))
+			var height: float = peak.y*[0.,.16,.47,.77,1.][level]
+			var ridge := height*(.94+.11*sin(i*1.82+peak.x)+.05*cos(i*2.73+level))
+			ring.append(Vector3(peak.x+cos(angle)*spread+.13*level,ridge-.10,peak.z+sin(angle)*spread*.82))
+		rings.append(ring)
+	for level in 4:
+		for i in SIDES:
+			var j := (i+1)%SIDES
+			var tint := stone.lerp(cap,[.18,.43,.31,.64][level]).darkened(.10+.08*sin(i*1.65+peak.x))
+			for point in [rings[level][i],rings[level+1][j],rings[level+1][i],rings[level][i],rings[level][j],rings[level+1][j]]:
+				mesh.set_color(tint)
+				mesh.add_vertex(point)
+	for i in SIDES:
+		mesh.set_color(cap.lerp(stone,.18+.07*sin(i)))
+		mesh.add_vertex(Vector3(peak.x+.52,peak.y*.99,peak.z))
+		mesh.add_vertex(rings[4][i])
+		mesh.add_vertex(rings[4][(i+1)%SIDES])
 
 func _pine(w,base: Vector3,h: float):
 	w._cyl(w.stage,base+Vector3.UP*h*.34,.11*h,h*.68,"#604734",5)

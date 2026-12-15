@@ -166,6 +166,14 @@ func setup(yard: Yard) -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#526967")
+	var coast_sky := ProceduralSkyMaterial.new()
+	coast_sky.sky_top_color = Color("#5794bf")
+	coast_sky.sky_horizon_color = Color("#c1d9d4")
+	coast_sky.ground_horizon_color = coast_sky.sky_horizon_color
+	coast_sky.ground_bottom_color = Color("#607982")
+	env.sky = Sky.new()
+	env.sky.sky_material = coast_sky
+	env.sky.radiance_size = Sky.RADIANCE_SIZE_32
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#a4caff")
 	env.ambient_light_energy = .6
@@ -1450,6 +1458,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	ticker += dt
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
 	var sleeping := yard.phase=="night"
+	env.background_mode = Environment.BG_COLOR if sleeping or yard.indoors else Environment.BG_SKY
 	var dreaming := sleeping and night_view.story>=0 and night_view.story<4.
 	worker.set_meta("action",yard.robot_action)
 	worker.visible = (not sleeping or dreaming) and not yard.driving
@@ -1545,13 +1554,13 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 			if riding and not yard.reduced and movement.length_squared()<.001:
 				ride_yaw = lerp_angle(ride_yaw,yard.car_heading,1.-exp(-dt*5.))
 			var forward := Vector3(sin(ride_yaw),0,cos(ride_yaw))
-			low_offset = -forward*8.15+Vector3(forward.z,0,-forward.x)*1.25+Vector3.UP*5.8
-			ride_focus += forward*1.35
+			low_offset = -forward*7.4+Vector3(forward.z,0,-forward.x)*.88+Vector3.UP*2.35
+			ride_focus += forward*3.0+Vector3.UP*.41
 		var distance := lerpf(Vector2(offset.x,offset.z).length(),Vector2(low_offset.x,low_offset.z).length(),pan)
 		var heading := lerp_angle(atan2(offset.x,offset.z),atan2(low_offset.x,low_offset.z),pan)
 		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
 		focus = focus.lerp(ride_focus,pan)
-	cam.fov = (39.0 if wide else 46.0)+look_ahead.length()*2.2+pan*3.
+	cam.fov = (39.0 if wide else 46.0)+look_ahead.length()*2.2+pan*(12. if ride_is_bike else 3.)
 	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)

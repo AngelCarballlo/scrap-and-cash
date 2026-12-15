@@ -17,65 +17,65 @@ float noise(vec2 p) {
 void vertex(){point=(MODEL_MATRIX*vec4(VERTEX,1.)).xz;}
 void fragment(){
 	vec2 p=point;
-	float stain=noise(p*.48);
-	float grit=noise(p*9.);
-	float clouds=noise(.16*p+stain*.36);
-	float bands=floor(6.*clouds)*.16667;
-	float rim=1.-smoothstep(.0,.08,min(min(fract(p.x*.4),fract(-p.x*.4)),min(fract(p.y*.4),fract(-p.y*.4))));
-	float wet=0.;
-	vec3 c;
+	vec2 q=vec2(dot(p,vec2(.8,.6)),dot(p,vec2(-.6,.8)));
+	float broad=noise(q*.17);
+	float patches=noise(q*.62+vec2(5.8,2.1));
+	float grain=noise(q*7.8);
+	// Soften the small aggregate at distance rather than letting it shimmer.
+	float detail=1.-smoothstep(.38,1.15,length(fwidth(q*7.8)));
+	float aggregate=(grain-.5)*detail;
+	float mottled=.67*broad+.33*patches;
+	float damp=0.;
+	float paint=0.;
+	vec3 soil;
+	vec3 track;
 	if(district==0){
-		vec3 sand=mix(vec3(.43,.245,.12),vec3(.68,.46,.24),bands);
-		vec3 cement=vec3(.52,.46,.37)*(.86+.14*hash(floor(p*.4))-.27*rim);
-		c=mix(sand,cement,smoothstep(.34,.43,clouds+.15*grit));
-		wet=smoothstep(.76,.81,stain+.09*grit)*.45;
+		// Rusty dust mixed into compacted gravel, with a darker haul road.
+		soil=mix(vec3(.29,.215,.146),vec3(.43,.335,.245),mottled);
+		soil=mix(soil,vec3(.34,.198,.107),smoothstep(.60,.82,patches+.11*broad)*.53);
+		track=mix(vec3(.193,.199,.175),vec3(.284,.266,.214),patches);
 	}else if(district==1){
-		c=mix(vec3(.135,.095,.044),vec3(.32,.33,.13),bands);
-		wet=smoothstep(.49,.54,clouds+stain*.12);
-		c=mix(c,mix(vec3(.038,.175,.146),vec3(.22,.38,.16),stain),wet);
-		c+=vec3(.16,.18,.065)*(1.-smoothstep(.0,.019,abs(clouds+.12*stain-.52)));
+		// Moss follows wetter patches; the track is the same earth packed down.
+		float moss=smoothstep(.35,.68,mottled);
+		damp=smoothstep(.48,.83,.58*patches+.42*broad);
+		soil=mix(vec3(.192,.136,.083),vec3(.205,.260,.128),moss);
+		soil=mix(soil,vec3(.087,.131,.090),damp*.41);
+		track=mix(vec3(.203,.158,.095),vec3(.306,.234,.141),patches);
 	}else if(district==2){
-		vec2 panel=fract(p*.4);
-		c=mix(vec3(.105,.156,.207),vec3(.25,.32,.38),hash(floor(p*.4)));
-		c*=1.-rim*.49;
-		c+=.17*(1.-smoothstep(.012,.024,length(abs(panel-.5)-.43)));
-		wet=.37*stain;
+		// Weathered concrete and coal dust, no repeating tile seams.
+		soil=mix(vec3(.176,.206,.225),vec3(.317,.349,.351),mottled);
+		track=mix(vec3(.151,.181,.196),vec3(.242,.279,.282),patches);
+		damp=smoothstep(.56,.85,mottled)*.52;
+		paint=.64;
 	}else if(district==3){
-		float seam=1.-smoothstep(.01,.048,abs(fract(p.x*1.72)-.5));
-		c=mix(vec3(.115,.19,.207),vec3(.49,.34,.19),bands)-.044*seam;
-		wet=.7*stain;
+		// Salt-darkened sand and old iron by the shipyard.
+		damp=smoothstep(.34,.75,mottled);
+		soil=mix(vec3(.340,.250,.169),vec3(.152,.192,.197),damp*.68);
+		track=mix(vec3(.217,.249,.240),vec3(.315,.308,.249),patches);
 	}else{
-		float strata=floor(noise(p*vec2(.13,.41)+stain*.36)*6.)/6.;
-		c=mix(vec3(.22,.114,.133),vec3(.65,.27,.11),strata);
-		c+=.06*step(.76,grit);
+		// Dry mineral grit, with a warmer iron-rich trail.
+		soil=mix(vec3(.257,.143,.112),vec3(.455,.265,.145),mottled);
+		track=mix(vec3(.318,.197,.125),vec3(.438,.291,.179),patches);
 	}
+
 	vec2 route=texture(roads,(p+vec2(70.,76.)+.0625)/vec2(140.,100.)).rg;
 	float d=route.r*2.2;
-	float feather=1.-smoothstep(1.64,1.86,d+(grit-.5)*.11);
-	float wheel=smoothstep(.19,.31,d)*(1.-smoothstep(.72,.93,d));
-	vec3 track;
-	if (district==0) {
-		track=mix(vec3(.13,.135,.12),vec3(.29,.29,.25),stain);
-		track=mix(track,vec3(.83,.61,.29),.72*step(.76,route.g)*(1.-smoothstep(.042,.083,d)));
-	} else if (district==1) {
-		track=mix(vec3(.20,.146,.067),vec3(.43,.34,.18),stain);
-		track=mix(track,vec3(.085,.116,.073),wheel*wet);
-	} else if (district==2) {
-		vec2 grate=fract(p*vec2(8.,3.));
-		track=vec3(.29,.38,.43)-.15*step(.76,grate.x)*step(.19,grate.y);
-		float stripe=step(.51,fract((p.x+p.y)*1.8));
-		track=mix(track,mix(vec3(.095,.12,.13),vec3(.83,.57,.17),stripe),smoothstep(1.4,1.49,d));
-	} else if (district==3) {
-		vec2 block=vec2(p.x+step(.5,fract(p.y*.77))*.54,p.y)*vec2(.93,1.54);
-		vec2 joints=abs(fract(block)-.5);
-		track=mix(vec3(.29,.32,.32),vec3(.42,.435,.42),hash(floor(block)));
-		track*=1.-.39*smoothstep(.42,.49,max(joints.x,joints.y));
-	} else {
-		track=mix(vec3(.40,.23,.15),vec3(.59,.38,.23),stain)-.077*wheel;
-		track+=.16*step(.78,grit)*step(.7,abs(sin(p.x*13.+p.y*9.)));
+	float shoulder=d+(patches-.5)*.49+(grain-.5)*.15*detail;
+	float road=1.-smoothstep(1.05,1.93,shoulder);
+	float rut=smoothstep(.31,.60,d)*(1.-smoothstep(.74,1.04,d));
+	track*=1.-rut*(district==1 ? .08+.09*damp : .042);
+	float worn=smoothstep(.76,.94,route.g)*(1.-smoothstep(.035,.1,d));
+	worn*=mix(.12,.65,smoothstep(.30,.70,patches+.16*grain));
+	track=mix(track,vec3(.59,.43,.24),paint*worn);
+	vec3 color=mix(soil,track,road);
+	ALBEDO=color*(.958+.17*aggregate+.093*(patches-.5));
+	// Small relief catches light without moving the driving plane or pickups.
+	float relief=(.061*patches+.01*grain*detail)*(1.-road*.66);
+	vec3 raised=VERTEX+NORMAL*relief;
+	vec3 face=cross(dFdx(raised),dFdy(raised));
+	if (dot(face,face)>.00000001) {
+		NORMAL=normalize(face)*sign(dot(face,NORMAL));
 	}
-	c=mix(c,track,feather);
-	ALBEDO=c*(.89+.15*grit+.08*stain-.24*wet);
-	ROUGHNESS=.95-.55*wet;
-	SPECULAR=.26;
+	ROUGHNESS=.96-.29*damp;
+	SPECULAR=.21;
 }

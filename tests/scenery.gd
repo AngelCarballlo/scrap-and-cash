@@ -24,6 +24,8 @@ func _initialize() -> void:
 	await process_frame
 	var y = game.state
 	var world = game.world
+	var cliffs := world.stage.get_node_or_null("TerrainRelief/Cliffs") as MeshInstance3D
+	check(cliffs!=null and cliffs.get_aabb().size.y>7.,"Outcrops have real height in the scene, not only painted shadows")
 	var near: Node3D = world.site_visuals[1]
 	var far_index: int = y.sites.size()-1
 	check(near!=null and shown(near)==y.stock[1],"Each remaining item has one visible mesh")

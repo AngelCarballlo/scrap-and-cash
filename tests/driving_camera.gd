@@ -33,7 +33,11 @@ func exercise() -> void:
 	check(mounted_step.distance_to(foot_offset)>0.01 and mounted_step.distance_to(foot_offset)<2.,"Mount begins a pan, not a cut")
 	settle(w,y)
 	var ride_offset := w.cam.position-Vector3(y.position.x,0,y.position.y)
-	check(ride_offset.y<foot_offset.y-3. and ride_offset.z< -3.,"Bike view settles close behind the rider")
+	check(ride_offset.y>2.6 and ride_offset.y<4.2 and ride_offset.z< -3.,"Bike sits low behind the rider rather than looking down")
+	var down_angle := rad_to_deg(asin(clampf(w.cam.basis.z.y,-1.,1.)))
+	check(down_angle>12. and down_angle<w.cam.fov*.5-5.,"Rider has road depth and horizon inside the frame")
+	var rider := w.cam.unproject_position(Vector3(y.position.x,1.15,y.position.y))
+	check(rider.y/float(w.viewport.size.y)>.62 and rider.y/float(w.viewport.size.y)<.9,"Rider sits below center with visible road ahead: %f" % (rider.y/float(w.viewport.size.y)))
 	var right_before := w.ground_direction(Vector2.RIGHT)
 	y.car_heading = PI*.5
 	settle(w,y,Vector2.RIGHT)
