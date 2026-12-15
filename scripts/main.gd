@@ -636,7 +636,9 @@ func _night_hud() -> void:
 	add_child(combat_canvas)
 	combat_canvas.draw.connect(_draw_combat)
 	night_top = _panel(self,Rect2(0,0,358,76),Color("#263c49"),Color("#182a35"),12)
-	_icon(night_top,GLYPHS.night,Rect2(16,14,25,25)).modulate = YELLOW
+	var moon := _icon(night_top,GLYPHS.night,Rect2(17,38,24,24))
+	moon.name = "NightStart"
+	moon.modulate = Color("#d0e6ff")
 	night_title = _cartoon_label(night_top,"",Rect2(51,7,256,33),20,INK,HORIZONTAL_ALIGNMENT_CENTER)
 	for i in 3:
 		var rail_ := _panel(night_top,Rect2(53+83*i,45,75,10),Color("#14232d"),Color("#15232d"),3)
@@ -646,7 +648,9 @@ func _night_hud() -> void:
 		fill.size = Vector2(0,10)
 		rail_.add_child(fill)
 		wave_fills.append(fill)
-	_icon(night_top,GLYPHS.day,Rect2(318,38,21,21)).modulate = YELLOW
+	var dawn := _icon(night_top,preload("res://assets/ui/dawn.svg"),Rect2(317,38,24,24))
+	dawn.name = "NightFinish"
+	dawn.modulate = YELLOW
 	boss_panel = _panel(self,Rect2(0,0,270,43),Color("#493644"),Color("#c48b69"),9)
 	boss_name = _label(boss_panel,"",Rect2(10,3,200,21),13,INK)
 	boss_life = _label(boss_panel,"",Rect2(210,3,50,21),11,INK,true,HORIZONTAL_ALIGNMENT_RIGHT)
