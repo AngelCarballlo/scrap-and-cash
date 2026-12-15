@@ -345,7 +345,15 @@ func energy_percent() -> int:
 var efficiency := 0
 var day := 1
 var phase := "day"
+const DAY_LIMIT := 420.0
+const BLACKOUT_SECONDS := 1.65
+var day_clock := 0.0
 var night_clock := 0.0
+var passive_watch := false
+var blackout_left := 0.0
+
+func day_progress() -> float:
+	return clampf(day_clock/DAY_LIMIT,0.,1.)
 var car_repaired := false
 const Conveyor = preload("res://scripts/conveyor.gd")
 var conveyor := Conveyor.new()
@@ -537,6 +545,19 @@ func rewire() -> bool:
 		return false
 	cash -= COIL_REPAIR_COST
 	watch.towers[0] = 1
+	_emit("upgrade")
+	return true
+
+func can_mend_post(site: int) -> bool:
+	return phase=="day" and not indoors and near(SHOP) and watch.post_disabled(site) and cash>=watch.post_repair_cost(site)
+
+func mend_post(site: int) -> bool:
+	if not can_mend_post(site):
+		return false
+	var price := watch.post_repair_cost(site)
+	if not watch.restore_post(site):
+		return false
+	cash -= price
 	_emit("upgrade")
 	return true
 
@@ -954,7 +975,15 @@ func tick(dt: float) -> void:
 	conveyor.tick(self,dt)
 	if phase=="day":
 		freight.tick(self,dt,press_was_busy and mass_pending==0)
+	if phase == "day" and intro_step==Intro.DONE:
+		day_clock = minf(DAY_LIMIT,day_clock+dt)
+		if day_clock>=DAY_LIMIT:
+			_open_night(not at_bed())
+			return
 	if phase == "night":
+		if blackout_left>0.:
+			blackout_left = maxf(0.,blackout_left-dt)
+			return
 		night_clock = minf(Raids.LIMIT,night_clock+dt)
 		if watch.advance(self,night_clock):
 			cash -= watch.lost
@@ -967,7 +996,10 @@ func tick(dt: float) -> void:
 			phase = "day"
 			day += 1
 			visit_time = 0.
-			night_clock = 0
+			night_clock = 0.
+			day_clock = 0.
+			passive_watch = false
+			blackout_left = 0.
 			day_mass = 0
 			energy = max_energy()
 			_restock_at_dawn()
@@ -1435,17 +1467,27 @@ func rest_if_ready(dt: float) -> bool:
 func close_shift() -> bool:
 	if not can_close() or not at_bed():
 		return false
+	_open_night(false)
+	return true
+
+func _open_night(missed_bed: bool) -> void:
 	rest_seconds = 0
-	if indoors:
+	passive_watch = missed_bed
+	blackout_left = BLACKOUT_SECONDS if missed_bed and not reduced else 0.
+	if indoors and not missed_bed:
 		leave_cabin()
 	phase = "night"
-	night_clock = 0
+	night_clock = 0.
 	watch.begin(self)
+	if missed_bed:
+		energy = 0
+		watch.told = true
 	damaged = 0
 	boost_left = 0.
+	bike_speed = 0.
+	steering = 0.
 	reset_work()
 	_emit("closed",day)
-	return true
 
 func _take_repair_piece(i: int) -> void:
 	if warehouse[i]>0:
@@ -1798,7 +1840,7 @@ func snapshot() -> Dictionary:
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
 		"version":VERSION,"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
 		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"magnet_level":magnet_level,"pack":pack,"boots":boots,"belt":belt,
-		"dog":dog,"watch":watch.pack(),"day":day,"phase":phase,"night":night_clock,"last_shift":last_shift.duplicate(),"integrity":integrity,"wear_kg":wear_kg,"elapsed":elapsed,
+		"dog":dog,"watch":watch.pack(),"day":day,"phase":phase,"night":night_clock,"day_clock":day_clock,"passive_watch":passive_watch,"blackout_left":blackout_left,"last_shift":last_shift.duplicate(),"integrity":integrity,"wear_kg":wear_kg,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"battery_tier":battery_tier,"efficiency":efficiency,"vending":vending,"workers":workers,
@@ -1896,6 +1938,15 @@ func restore(data: Dictionary) -> bool:
 	if data["zone"] > 3 or data["tool"] > 3 or data["pack"] > 3 or data["boots"] > 3 or data["belt"] > 2:
 		return false
 	if data["night"] < 0 or data["night"] > Raids.LIMIT or data["process_left"] < 0 or data["elapsed"] < 0:
+		return false
+	var saved_day_clock: Variant = data.get("day_clock",0.)
+	var saved_passive: Variant = data.get("passive_watch",false)
+	var saved_blackout: Variant = data.get("blackout_left",0.)
+	if not _finite(saved_day_clock) or saved_day_clock<0. or saved_day_clock>DAY_LIMIT:
+		return false
+	if not saved_passive is bool or (saved_passive and data.phase!="night"):
+		return false
+	if not _finite(saved_blackout) or saved_blackout<0. or saved_blackout>BLACKOUT_SECONDS or (saved_blackout>0. and (not saved_passive or data.night>0.)):
 		return false
 	var grip: Variant = data.get("bike_grip",false)
 	if not grip is bool or (grip and (not saved_car or not (int(saved_salvage)&(1<<10)))):
@@ -2093,6 +2144,9 @@ func restore(data: Dictionary) -> bool:
 	day = int(data["day"])
 	phase = data["phase"]
 	night_clock = float(data["night"]) if data.has("watch") else 0.
+	day_clock = float(saved_day_clock)
+	passive_watch = saved_passive
+	blackout_left = float(saved_blackout) if not data.reduced else 0.
 	integrity = 100
 	wear_kg = 0
 	elapsed = float(data["elapsed"])
@@ -2133,7 +2187,7 @@ func restore(data: Dictionary) -> bool:
 	cleared = int(data.cleared) if _int(data.get("cleared"),0,(1<<Wrecks.CENTERS.size())-1) else 0
 	var room: Variant = data.get("cabin",[])
 	indoors = false
-	if not driving and phase=="day" and room is Array and room.size()==2 and _finite(room[0]) and _finite(room[1]):
+	if not driving and (phase=="day" or passive_watch) and room is Array and room.size()==2 and _finite(room[0]) and _finite(room[1]):
 		var saved_at := Vector2(room[0],room[1])
 		enter_cabin()
 		if Cabin.valid_position(saved_at):

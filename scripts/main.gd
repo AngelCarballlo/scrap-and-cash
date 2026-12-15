@@ -7,6 +7,7 @@ const Raids := preload("res://scripts/yard_raids.gd")
 const Chart := preload("res://scripts/coast_chart.gd")
 const Project := preload("res://scripts/yard_projects.gd")
 const World := preload("res://scripts/world.gd")
+const ShiftDial := preload("res://scripts/shift_dial.gd")
 const Save := preload("res://scripts/local_save.gd")
 const FACE := preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
 const BOLD := preload("res://assets/fonts/SpaceGrotesk_700Bold.ttf")
@@ -59,6 +60,7 @@ var status_label: Label
 var boost_button: Button
 var control_spread := 0.0
 var top: Control
+var shift_dial := ShiftDial.new()
 var bottom: Control
 var thumbs: Dictionary = {}
 var movement := Vector2.ZERO
@@ -153,6 +155,7 @@ func _fit() -> void:
 		combat_canvas.size = size
 	var safe_top := 0.0
 	var safe_bottom := 0.0
+	var safe_right := 0.0
 	var center := size.x*.5
 	if OS.get_name() == "iOS" or OS.get_name() == "Android":
 		var screen := get_window().size
@@ -161,12 +164,14 @@ func _fit() -> void:
 			safe_top = maxf(0,safe.position.y*size.y/screen.y)
 			safe_bottom = maxf(0,(screen.y-safe.end.y)*size.y/screen.y)
 			var left := maxf(0,safe.position.x*size.x/screen.x)
-			var right := maxf(0,(screen.x-safe.end.x)*size.x/screen.x)
-			center += (left-right)*.5
+			safe_right = maxf(0,(screen.x-safe.end.x)*size.x/screen.x)
+			center += (left-safe_right)*.5
 	var wide := size.x>=680
 	var hud_scale := 1.36 if wide else 1.0
 	top.position = Vector2(center-195*hud_scale,maxf(26,safe_top+8))
 	top.scale = Vector2.ONE*hud_scale
+	shift_dial.position = Vector2(size.x-safe_right-54.,top.position.y+2.)
+	top.get_node("YardSettings").position.x = minf(333.,(shift_dial.position.x-top.position.x-51.)/hud_scale)
 	bottom.position = Vector2(center-195,size.y-844-maxf(0.0,safe_bottom-16.0))
 	control_spread = maxf(0.0,(size.x-520)*.5)
 	boost_button.position.x = 302+control_spread
@@ -206,6 +211,8 @@ func _build_hud() -> void:
 	settings.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	settings.add_theme_stylebox_override("hover",_look(Color("#14201b85"),Color("#ffffff24"),5))
 	settings.add_theme_stylebox_override("pressed",_look(Color("#14201bb0"),Color("#ffffff24"),5))
+	shift_dial.name = "ShiftDial"
+	add_child(shift_dial)
 	status_panel = _panel(top,Rect2(17,58,356,29),Color("#192525c9"),Color("#697a6d78"),5)
 	status_label = _label(status_panel,"",Rect2(8,0,340,29),13,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	boost_button = _button(bottom,"",Rect2(302,731,62,62),_boost,true,13)
@@ -282,7 +289,7 @@ func _process(dt: float) -> void:
 				_fire_at(combat_at,combat_at)
 		_flush_event()
 		var was_inside := state.indoors
-		if sleeping:
+		if sleeping or state.phase=="night":
 			current_dir = Vector2.ZERO
 		elif was_inside:
 			state.walk_inside(current_dir,step)
@@ -419,6 +426,8 @@ func _story_frame(dt: float) -> void:
 	line.modulate.a = 1. if state.reduced else clampf(minf(fmod(tale_time,4.),4.-fmod(tale_time,4.))*6.,.15,1.)
 
 func _tap_intruder(at: Vector2) -> void:
+	if state.passive_watch:
+		return
 	var nearest := 36.*maxf(1.,size.x/900.)
 	var chosen := -1
 	for i in mini(state.watch.enemies.size(),world.night_view.agents.size()):
@@ -486,6 +495,8 @@ func _combat_ui(point: Vector2) -> bool:
 	return not get_viewport_rect().has_point(point)
 
 func _fire_at(a: Vector2,b: Vector2) -> bool:
+	if state.passive_watch:
+		return false
 	if _combat_ui(a) or _combat_ui(b):
 		return false
 	var start := _combat_world(a)
@@ -525,13 +536,15 @@ func _weapon_feedback(kind: int) -> void:
 		Input.vibrate_handheld([16,8,45][kind])
 
 func _pick_arm(kind: int) -> void:
+	if state.passive_watch:
+		return
 	if state.watch.arsenal[kind]>0:
 		selected_arm = kind
 		combat_finger = -2
 		_show_watch()
 
 func _combat_input(e: InputEvent) -> void:
-	if pause_reasons!=0 or overlay_name!="":
+	if state.passive_watch or pause_reasons!=0 or overlay_name!="":
 		combat_finger = -2
 		return
 	var pointer := -2
@@ -709,6 +722,7 @@ func _show_watch() -> void:
 				boss_life.text = "%d/%d" % [enemy.hp,enemy.max]
 				boss_meter.size.x = 250.*clampf(float(enemy.hp)/enemy.max,0.,1.)
 				break
+	night_dog.visible = not state.passive_watch or state.day%5==0
 	night_dog.text = Raids.BOSS_NAMES[(int(state.day/5)-1)%3]+" · última oleada" if state.day%5==0 else ("Desliza para cortar" if selected_arm==0 else ("Mantén para disparar" if selected_arm==1 else "Toca el suelo para lanzar"))
 	night_stats.text = "%d frenados   ·   %d brechas   ·   −%s" % [w.stopped,w.gaps(),Yard.money(w.lost)]
 	if w.barks!=last_bark:
@@ -717,18 +731,28 @@ func _show_watch() -> void:
 
 func _hud() -> void:
 	var night := state.phase=="night"
-	var freight_cinematic: bool = not night and world.freight_shot>=0 and overlay_name==""
-	top.visible = not freight_cinematic
+	var cinematic: bool = state.blackout_left>0. or (not night and world.freight_shot>=0 and overlay_name=="")
+	top.visible = not cinematic
 	top.get_node("YardSettings").visible = not _story_open()
-	bottom.visible = not night and not freight_cinematic
-	narrator.visible = not freight_cinematic and _story_open()
+	bottom.visible = not night and not cinematic
+	shift_dial.visible = not cinematic and not _story_open() and overlay_name==""
+	shift_dial.set_cycle(night,state.night_clock/Raids.LIMIT if night else state.day_progress(),state.reduced,get_process_delta_time())
+	narrator.visible = not cinematic and _story_open()
 	skip.visible = narrator.visible
 	narrator.position = Vector2((size.x-358)*.5,bottom.position.y+660)
 	skip.position = Vector2(size.x-115,maxf(18.,top.position.y))
-	night_top.visible = night and not _story_open()
-	night_bottom.visible = night_top.visible
+	night_top.visible = night and not cinematic and not _story_open()
+	night_bottom.visible = night_top.visible and not state.passive_watch
 	if not night_top.visible:
 		boss_panel.hide()
+	if cinematic:
+		status_panel.hide()
+		intro_card.hide()
+		gain_pill.hide()
+		bag_gain.hide()
+		gate_card.hide()
+		world.set_interaction_highlights([])
+		return
 	if night:
 		cash_label.text = Yard.money(maxi(0,state.cash-state.watch.lost))
 		cash_label.add_theme_color_override("font_color",ALARM if state.watch.lost>0 else Color("#fff0cf"))
@@ -739,14 +763,6 @@ func _hud() -> void:
 		world.set_interaction_highlights([])
 		gate_card.hide()
 		_show_watch()
-		return
-	if freight_cinematic:
-		status_panel.hide()
-		intro_card.hide()
-		gain_pill.hide()
-		bag_gain.hide()
-		gate_card.hide()
-		world.set_interaction_highlights([])
 		return
 	if freight_hint_pending and overlay_name=="" and not state.indoors:
 		freight_hint_pending = false
@@ -1345,6 +1361,8 @@ func _event() -> void:
 			receipt_time = 1.7
 			_play("upgrade")
 		"closed":
+			route.cancel()
+			_clear_touch()
 			selected_arm = 0
 			combat_finger = -2
 			last_bark = 0
@@ -1352,7 +1370,7 @@ func _event() -> void:
 				_story_frame(0.)
 			fast_night = false
 			speed_button.text = "1×"
-			if state.dog:
+			if state.dog and not state.passive_watch:
 				_play("dog_alert")
 		"dawn":
 			shift_notice = "%d frenados · −%s" % [state.last_shift.repelled,Yard.money(state.event_value)]
@@ -1594,6 +1612,11 @@ func _rewire() -> void:
 		_save()
 		shop()
 
+func _mend_post(i: int) -> void:
+	if state.mend_post(i):
+		_flush_event()
+		shop()
+
 func _watch_shop(sheet: Control) -> void:
 	var w := state.watch
 	_label(sheet,"Puestos de guardia",Rect2(30,249,324,30),19)
@@ -1601,16 +1624,20 @@ func _watch_shop(sheet: Control) -> void:
 	for i in range(5):
 		var x := 30+67*i
 		var btn := _button(sheet,Raids.SITES[i],Rect2(x,312,63,44),_select_post.bind(i),chosen_post==i,13)
-		var color := Color(Raids.TINT[w.towers[i]])
+		var color := ALARM if w.post_disabled(i) else Color(Raids.TINT[w.towers[i]])
 		_panel(btn,Rect2(8,37,47,3),color,color,1)
 	var installed := w.towers[chosen_post]
+	var broken := w.post_disabled(chosen_post)
 	if chosen_post==0:
 		_panel(sheet,Rect2(30,366,330,81),SHEET,LINE,9)
 		_icon(sheet,GLYPHS.energy,Rect2(41,380,22,22)).modulate = YELLOW
-		_label(sheet,"Bobina activa" if installed else "Bobina averiada",Rect2(72,378,172,26),16)
-		_label(sheet,"Protege la caja" if installed else "Reparación con dinero",Rect2(43,410,193,23),13,MUTED)
-		var repair := _button(sheet,"Lista" if installed else Yard.money(Yard.COIL_REPAIR_COST),Rect2(249,383,101,46),_rewire,true,14)
-		repair.disabled = not state.can_rewire()
+		_label(sheet,"Bobina activa" if installed and not broken else "Bobina averiada",Rect2(72,378,172,26),16)
+		_label(sheet,"Protege la caja" if installed and not broken else "Reparación con dinero",Rect2(43,410,193,23),13,MUTED)
+		var price: int = w.post_repair_cost(0) if broken else Yard.COIL_REPAIR_COST
+		var repair := _button(sheet,"Lista" if installed and not broken else Yard.money(price),Rect2(249,383,101,46),_mend_post.bind(0) if broken else _rewire,true,14)
+		_watch_shop_cash(func():
+			repair.disabled = not state.can_mend_post(0) if broken else not state.can_rewire()
+			_skin_button(repair,not repair.disabled))
 		_panel(sheet,Rect2(30,455,330,81),SHEET,LINE,9)
 		_icon(sheet,GLYPHS.paw,Rect2(41,469,22,22)).modulate = Color("#74e2ce")
 		_label(sheet,"Tuerca",Rect2(72,467,160,26),16)
@@ -1626,11 +1653,12 @@ func _watch_shop(sheet: Control) -> void:
 		_icon(sheet,GLYPHS[["","energy","light","deter"][kind]],Rect2(40,y+14,24,24)).modulate = tint
 		_label(sheet,Raids.TYPES[kind],Rect2(74,y+3,182,24),15,tint)
 		_label(sheet,["","Descarga individual","Ralentiza a los intrusos","Pulso de área"][kind],Rect2(74,y+25,184,22),12,INK,false)
-		var price: int = Raids.COST[kind]
-		var copy: String = "Instalada" if installed==kind else ("Ocupado" if installed else Yard.money(price))
-		var order := _button(sheet,copy,Rect2(263,y+6,89,43),_install_watch.bind(kind),false,13)
+		var needs_repair: bool = broken and kind==installed
+		var price: int = w.post_repair_cost(chosen_post) if needs_repair else Raids.COST[kind]
+		var copy: String = "Reparar "+Yard.money(price) if needs_repair else ("Instalada" if installed==kind else ("Ocupado" if installed else Yard.money(price)))
+		var order := _button(sheet,copy,Rect2(263,y+6,89,43),_mend_post.bind(chosen_post) if needs_repair else _install_watch.bind(kind),false,13)
 		_watch_shop_cash(func():
-			order.disabled = state.day<2 or installed!=0 or state.cash<price
+			order.disabled = not state.can_mend_post(chosen_post) if needs_repair else state.day<2 or installed!=0 or state.cash<price
 			_skin_button(order,not order.disabled))
 	_label(sheet,"Valla · "+Raids.FENCE_NAMES[w.fence_tier],Rect2(30,552,211,28),18)
 	_label(sheet,"%d brechas" % w.gaps(),Rect2(241,552,116,28),14,ALARM if w.gaps() else YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -2110,15 +2138,15 @@ const HELP_SECTIONS := [
 		["energy","Planta","Amplía la mochila y la batería (100, 140, 200 o 280 unidades). Las correas reducen el consumo."],
 		["press","Trituradora","Mejora la cinta para procesar antes. La trituradora no se desgasta ni necesita reparaciones."]]],
 	["day","Turno y descanso","Del día a la noche",[
-		["day","Aprovecha el día","Recoge, vende y compra mejoras. Cierra el turno cuando agotes la batería o alcances la cuota. Espera a que termine cualquier venta."],
+		["day","Reloj de sol y luna","El disco de arriba a la derecha avanza hacia la luna. Tiembla en los últimos tics del atardecer, salvo si usas movimiento reducido."],
 		["drink","Recarga extra","Desde el día 3, con el Taller abierto, puedes comprar una expendedora para recuperar energía sin dormir."],
-		["night","Dormir","Ve al cobertizo y descansa en la cama cuando puedas cerrar el turno. Comenzará la defensa nocturna."],
-		["energy","Al amanecer","Recuperas toda la batería, reaparece parte de la chatarra y puedes consultar lo ocurrido en la caja."]]],
+		["night","Vuelve a la cama","Si la noche te pilla fuera de la cama, el robot se apaga. Puedes ver la incursión, pero solo actúan tus defensas."],
+		["energy","Al amanecer","Si te apagaste, despiertas donde caíste, con tu carga. Recuperas toda la batería y puedes consultar lo ocurrido en la caja."]]],
 	["shield","Defensa nocturna","Protege el dinero",[
 		["hit","Ataca con el dedo","Desliza el dedo para cortar con la cuchilla. La batería nocturna se regenera. El puerto vende nuevas armas cada tres noches."],
 		["deter","Tipos de enemigos","Hay ladrones normales, brutos, velocistas con impulsos, saboteadores que dañan más la valla y enemigos con escudo."],
 		["repair","Vallas","Repara pagando dinero en la tienda o tocando un tramo dañado. Mejora a acero y blindada: aguantan más, pero reparar cuesta más."],
-		["paw","Defensas automáticas","Tras la primera noche, repara la bobina con dinero. Compra a Tuerca y otros dispositivos en Guardia."]]],
+		["paw","Defensas automáticas","Los saboteadores pueden inutilizar un puesto. Repáralo con dinero en Guardia sin volver a comprar el dispositivo."]]],
 	["helmet","Expansión y ayudas","Haz crecer el desguace",[
 		["lock","Nuevas zonas","Toca la puerta iluminada. Necesitas dinero, palanca y chatarra procesada. La propia puerta muestra los requisitos."],
 		["helmet","Recolectores","Contrata robots en Patio cuando abras el Taller. Recogen y venden por su cuenta. El segundo ayuda al primero."],
