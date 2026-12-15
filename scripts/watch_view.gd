@@ -143,14 +143,22 @@ func build(world) -> void:
 	story_debris.hide()
 	night_only.hide()
 
-func _post(pad: Node3D,kind: int) -> void:
+func _post(pad: Node3D,kind: int,disabled := false) -> void:
 	for old in pad.get_children():
+		pad.remove_child(old)
 		old.queue_free()
+	if pad.has_meta("post_light"):
+		var previous_light: Node3D = pad.get_meta("post_light")
+		if is_instance_valid(previous_light):
+			previous_light.hide()
+			previous_light.queue_free()
+		pad.remove_meta("post_light")
 	pad.set_meta("type",kind)
+	pad.set_meta("disabled",disabled)
 	var broken: bool = pad==towers[0] and kind==0
 	if not kind and not broken:
 		return
-	var tint: String = Raid.TINT[kind]
+	var tint: String = "#8b6352" if disabled else Raid.TINT[kind]
 	w._cyl(pad,Vector3.UP*.13,.5,.26,"#263546",8)
 	w._cyl(pad,Vector3.UP*.29,.41,.09,"#b9743a",8)
 	w._cyl(pad,Vector3.UP*.74,.23,.96,"#334456",10)
@@ -168,15 +176,19 @@ func _post(pad: Node3D,kind: int) -> void:
 		1:
 			for i in 3:
 				w._torus(pad,Vector3.UP*(1.12+.17*i),.23-i*.04,.32-i*.04,tint)
-				pad.get_child(-1).material_override = w._mat(tint,true)
+				pad.get_child(-1).material_override = w._mat(tint,not disabled)
 		2:
 			w._box(pad,Vector3.UP*1.3,Vector3(.86,.61,.45),"#34313b")
-			w._box(pad,Vector3(0,1.32,.24),Vector3(.69,.45,.06),tint).material_override = w._mat(tint,true)
+			w._box(pad,Vector3(0,1.32,.24),Vector3(.69,.45,.06),tint).material_override = w._mat(tint,not disabled)
 		3:
 			for side in [-1,1]:
 				w._cyl(pad,Vector3(side*.32,1.32,0),.29,.19,tint).rotation.z = PI/2.
-	w._cyl(pad,Vector3.UP*1.59,.135,.2,tint).material_override = w._mat(tint,true)
+	w._cyl(pad,Vector3.UP*1.59,.135,.2,tint).material_override = w._mat(tint,not disabled)
+	if disabled:
+		w._box(pad,Vector3(0,.82,.35),Vector3(.34,.075,.05),"#e68c57").rotation.z = -.48
+		return
 	var aura := Node3D.new()
+	pad.set_meta("post_light",aura)
 	night_only.add_child(aura)
 	aura.position = pad.position
 	_glow(aura,Vector3.UP*1.76,tint,3.25,1.65)
@@ -444,8 +456,8 @@ func update(y,dt: float) -> void:
 		if section[3].visible:
 			w._paint_bar(section[3],float(hp)/max_hp)
 	for i in towers.size():
-		if towers[i].get_meta("type",-1)!=watch.towers[i]:
-			_post(towers[i],watch.towers[i])
+		if towers[i].get_meta("type",-1)!=watch.towers[i] or towers[i].get_meta("disabled",false)!=watch.post_disabled(i):
+			_post(towers[i],watch.towers[i],watch.post_disabled(i))
 	if not active:
 		if previous_night:
 			for a in agents:
@@ -482,7 +494,7 @@ func update(y,dt: float) -> void:
 			_death_fx(a,e,y,watch.time-float(e.death_time))
 			continue
 		model.rotation.x = 0.
-		var action := "idle" if e.get("stun",0.)>0. else ("strike" if e.state=="breach" else ("dash" if e.get("dash",0.)>0 else "walk"))
+		var action := "idle" if e.get("stun",0.)>0. else ("strike" if (e.state=="breach" or e.has("sabotage_until")) else ("dash" if e.get("dash",0.)>0 else "walk"))
 		_pose_agent(a,clock+i*.39,action,y.reduced,e.flash)
 		if e.get("slam_pending",false):
 			var rig: Dictionary = a[1]

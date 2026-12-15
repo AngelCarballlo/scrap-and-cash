@@ -39,6 +39,7 @@ var stage: Node3D
 var cam: Camera3D
 var env: Environment
 var sun: DirectionalLight3D
+var shift_atmosphere := preload("res://scripts/shift_atmosphere.gd").new()
 var lamp: OmniLight3D
 var worker: Node3D
 var mover: AnimationPlayer
@@ -178,6 +179,8 @@ func setup(yard: Yard) -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 26
 	stage.add_child(sun)
+	stage.add_child(shift_atmosphere)
+	shift_atmosphere.bind(env,sun)
 	lamp = OmniLight3D.new()
 	lamp.position = Vector3(-2.2,3.8,6.8)
 	lamp.omni_range = 10.1
@@ -748,7 +751,7 @@ func _update_van(yard: Yard,dt: float) -> void:
 	van_chassis.rotation.x = lerpf(van_chassis.rotation.x,-.035*clampf((speed-van_velocity)/3.,-1.,1.) if moving else 0.,minf(1.,dt*9.))
 	van_broken.visible = not yard.car_repaired
 	van_lights.visible = yard.car_repaired
-	van_driver.visible = yard.driving and yard.active_machine()==null and not yard.shovel.occupied
+	van_driver.visible = yard.driving and yard.active_machine()==null and not yard.shovel.occupied and yard.blackout_left==0.
 	seat_time = minf(.24,seat_time+dt) if van_driver.visible else 0.
 	var mount := 1. if yard.reduced else smoothstep(0.,.24,seat_time)
 	van_driver.position=Vector3(.43*(1.-mount),.24*sin(mount*PI),0.)
@@ -1464,14 +1467,15 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		return
 	ticker += dt
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
-	var sleeping := yard.phase=="night"
-	if bridge_camera>=0 and (sleeping or yard.indoors or yard.reduced):
+	var blackout := yard.blackout_left>0.
+	var sleeping := yard.phase=="night" and not blackout
+	if bridge_camera>=0 and (yard.phase=="night" or yard.indoors or yard.reduced):
 		_clear_bridge_camera()
 	freight_view.sync(yard,dt)
 	_freight_pan(yard,dt,movement)
 	var dreaming := sleeping and night_view.story>=0 and night_view.story<4.
 	worker.set_meta("action",yard.robot_action)
-	worker.visible = (not sleeping or dreaming) and not yard.driving
+	worker.visible = blackout or ((not sleeping or dreaming) and not yard.driving)
 	worker.rotation.x = 0.
 	boot_shadow.visible = not sleeping and not yard.driving
 	_update_van(yard,dt)
@@ -1484,7 +1488,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	withdraw_fx = maxf(0,withdraw_fx-dt)
 	flash = maxf(0,flash-dt)
 	worker.position = Vector3(yard.position.x,.03,yard.position.y)
-	if yard.indoors:
+	if yard.indoors and not sleeping:
 		worker.position = Cabin.ORIGIN+Vector3(yard.room_position.x,.062,yard.room_position.y)
 	elif cabin and cabin.visible and not dreaming:
 		cabin.hide()
@@ -1522,7 +1526,18 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if last_cargo != cargo_hash:
 		last_cargo = cargo_hash
 		_sync_cargo(yard)
+	if blackout:
+		var drain := 1.-yard.blackout_left/Yard.BLACKOUT_SECONDS
+		var slump := smoothstep(.33,.86,drain)
+		worker.position.y -= .16*slump
+		worker.rotation.x = .99*slump
+		for eye in eyes:
+			eye.visible = drain<.60 and (drain<.28 or int(drain*20.)%2==0)
+	else:
+		for eye in eyes:
+			eye.visible = true
 	if dreaming:
+		shift_atmosphere.suspend()
 		_room_view(yard)
 		worker.position = Cabin.ORIGIN+Vector3(-2.18,1.08,.87)
 		worker.rotation = Vector3(-PI*.5,0,0)
@@ -1531,7 +1546,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		cam.look_at(focus_cot,Vector3.UP)
 		cam.size = maxf(3.7,3.8*size.y/size.x)*(1. if yard.reduced else 1.06-night_view.story*.038)
 		return
-	if yard.indoors:
+	if yard.indoors and not sleeping:
+		shift_atmosphere.suspend()
 		_room_view(yard)
 		return
 	var wide := size.x>size.y
@@ -1542,13 +1558,18 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var deck_pitch := smoothstep(41.65,42.85,-yard.position.y) if yard.barge_state>0 and Shore.barge_lane(yard.position.x) else 0.0
 	var focus := Vector3(yard.position.x+look_ahead.x-.45,0,yard.position.y+look_ahead.y-lerpf(2.45,.36,deck_pitch))
 	var approach := 1.-smoothstep(1.25,3.8,yard.position.distance_to(Yard.ARMS_PORT))
-	if yard.driving:
+	if yard.driving or blackout:
 		approach = 0.
 	focus = focus.lerp(Vector3(Yard.ARMS_PORT.x,.85,Yard.ARMS_PORT.y+.56),approach)
 	var offset := Vector3(2.1,lerpf(12.4,16.0,deck_pitch),11.85).lerp(Vector3(2.6,5.25,8.35),approach)
 	island.sync(yard)
 	island.construction(self,yard,ticker)
 	var fov := (39.0 if wide else 46.0)+look_ahead.length()*2.2
+	if blackout:
+		var lean := smoothstep(0.,.9,Yard.BLACKOUT_SECONDS-yard.blackout_left)
+		focus = focus.lerp(worker.position+Vector3.UP*.50,lean)
+		offset = offset.lerp(Vector3(2.9,5.6,7.3),lean*.58)
+		fov -= 4.*lean
 	if bridge_camera>=0:
 		# Use the actual gantry position after the build advances this frame.
 		# Moving the robot gives the player their ordinary framing back early.
@@ -1709,13 +1730,21 @@ func _update_safe(yard: Yard,dt: float) -> void:
 		vault_leds[i].material_override = _mat("#fa9b7c",true) if robbed else (_mat("#bae6af",true) if i < lit else _mat("#394d44"))
 
 func _night(yard: Yard,dt: float) -> void:
-	var active: bool = yard.phase == "night"
-	sun.light_energy = lerpf(sun.light_energy,.33 if active else .94,minf(1,dt*5.0))
-	sun.light_color = sun.light_color.lerp(Color("#85afff") if active else Color("#ffe2b4"),minf(1,dt*5.0))
-	env.ambient_light_color = env.ambient_light_color.lerp(Color("#728dda") if active else Color("#a4caff"),minf(1,dt*5.0))
-	env.ambient_light_energy = lerpf(env.ambient_light_energy,.38 if active else .49,minf(1,dt*5.0))
+	var active := yard.phase=="night" and yard.blackout_left==0.
+	var time := yard.day_progress()
+	var biome := Yard.Road.region(yard.position)
+	# Dry intervals share the same readable time-of-day lighting.
+	if (yard.day+biome)%4==0 or yard.blackout_left>0.:
+		biome = -1
+	var sheltered_shot := freight_shot>=0 or bridge_camera>=0 or (yard.position.distance_to(Yard.ARMS_PORT)<2. and not active)
+	shift_atmosphere.sync(dt,time,active,yard.night_clock/Yard.Raids.LIMIT,biome,cam,yard.reduced,yard.fast_render,sheltered_shot)
+	if not sheltered_shot:
+		var height := sin(PI*time)
+		var heading := Vector3(lerpf(-24.,-59.,height),lerpf(-21.,-72.,time),-8.)
+		sun.rotation_degrees = sun.rotation_degrees.lerp(Vector3(-48.,-45.,-8.) if active else heading,1.-exp(-dt*3.4))
 	lamp.visible = active
 	porch.visible = active
+
 
 func _intake(port: int) -> Vector3:
 	match port:
