@@ -767,8 +767,19 @@ func parked_bounds(helper := false) -> Array[Rect2]:
 var _fence_mask := -1
 var _fence_walls: Array[Rect2] = []
 
-func fence_walls() -> Array[Rect2]:
-	var mask := 1<<Raids.PORTS.size() if arms_port_day==0 else 0
+func automatic_gate_open(index: int, planning := false) -> bool:
+	if phase!="day" or index not in Raids.AUTO_GATES:
+		return false
+	if planning:
+		return true
+	return not indoors and position.distance_squared_to(Raids.gate_center(index))<=3.65*3.65
+
+func fence_walls(planning := false) -> Array[Rect2]:
+	var mask := 1<<Raids.PORTS.size() if arms_port_day==0 or phase=="night" else 0
+	if automatic_gate_open(Raids.PRESS_GATE,planning):
+		mask |= 1<<(Raids.PORTS.size()+1)
+	if automatic_gate_open(Raids.HOUSE_GATE,planning):
+		mask |= 1<<(Raids.PORTS.size()+2)
 	for i in watch.panels.size():
 		if watch.panels[i]>0:
 			mask |= 1<<i
@@ -780,7 +791,9 @@ func fence_walls() -> Array[Rect2]:
 		var a:Vector2 = span[0]
 		var b:Vector2 = span[1]
 		var index:int = span[2]
-		if index==Raids.DOCK_SPAN and arms_port_day>0:
+		if index==Raids.DOCK_SPAN and arms_port_day>0 and phase=="day":
+			continue
+		if automatic_gate_open(index,planning):
 			continue
 		if index>=0 and watch.panels[index]==0:
 			var end := (b-a).normalized()*Raids.TORN_END
