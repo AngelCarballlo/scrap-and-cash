@@ -5,7 +5,7 @@
   · <a href="README.md">Español</a>
 </p>
 
-![The Jaw, the scrapyard's main press, beside the robot and piles of scrap](docs/preview/store/01-mandibula.webp)
+![The coastal scrapyard with The Jaw, warehouse, shop and cabin under one roof](docs/preview/store/01-patio-norte.webp)
 
 You start with a sack, a press and a yard by the sea. Gather scrap, feed **The Jaw** and decide what to do with the cash. Buy an upgrade that earns you more tomorrow, or fix the fence that has to hold tonight.
 
@@ -28,7 +28,7 @@ You start with a sack, a press and a yard by the sea. Gather scrap, feed **The J
 
 **Scrapyard sim · 3D incremental · Night defense · Touch and keyboard**
 
-Play the browser demo through Gherkin Games. Sign in to continue a saved game, or start fresh as a guest. Screenshots are from the [published web build](https://github.com/AngelCarballlo/scrap-and-cash/commit/33e67340a59ef96b4f0c656dc8d72fffcc9313e9).
+Play the browser demo through Gherkin Games. Sign in to continue a saved game, or start fresh as a guest. The cover shows the [released north yard](https://github.com/AngelCarballlo/scrap-and-cash/commit/b001831e675a554eaf234dabc4f7459b6c03152a); the four gallery screenshots are from the [previous build](https://github.com/AngelCarballlo/scrap-and-cash/commit/33e67340a59ef96b4f0c656dc8d72fffcc9313e9).
 
 <details>
 <summary>Development</summary>

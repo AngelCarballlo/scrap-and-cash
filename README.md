@@ -5,7 +5,7 @@
   · <a href="README.en.md">English</a>
 </p>
 
-![La Mandíbula, la prensa del desguace, junto al robot y sus montones de chatarra](docs/preview/store/01-mandibula.webp)
+![El desguace costero, con La Mandíbula, el almacén, la tienda y la casa bajo una misma cubierta](docs/preview/store/01-patio-norte.webp)
 
 Empiezas con un saco, una prensa y un desguace junto al mar. Recoge metal, lleva la carga a **La Mandíbula** y decide en qué gastas lo que saques: ¿una mejora que te haga ganar más mañana o la valla que tiene que aguantar esta noche?
 
@@ -30,7 +30,7 @@ Empiezas con un saco, una prensa y un desguace junto al mar. Recoge metal, lleva
 
 **Simulación de desguace · Incremental 3D · Defensa nocturna · Táctil y teclado**
 
-La demo se juega en el navegador. En Gherkin Games puedes continuar con tu cuenta o empezar una partida nueva como invitado. Las capturas son de la [versión web publicada](https://github.com/AngelCarballlo/scrap-and-cash/commit/33e67340a59ef96b4f0c656dc8d72fffcc9313e9).
+La demo se juega en el navegador. En Gherkin Games puedes continuar con tu cuenta o empezar una partida nueva como invitado. La portada muestra el [patio norte publicado](https://github.com/AngelCarballlo/scrap-and-cash/commit/b001831e675a554eaf234dabc4f7459b6c03152a); las cuatro capturas de la galería son de la [versión anterior](https://github.com/AngelCarballlo/scrap-and-cash/commit/33e67340a59ef96b4f0c656dc8d72fffcc9313e9).
 
 <details>
 <summary>Para desarrolladores</summary>
