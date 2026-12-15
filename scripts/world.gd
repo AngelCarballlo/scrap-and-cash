@@ -446,10 +446,7 @@ func _tuft(at: Vector3,j: int) -> void:
 		reed.rotation.z = .31*(i-1)
 
 func _landmarks() -> void:
-	# Service hut and hand-letter-free marks, dense near the player and low in front.
-	var start := stage.get_child_count()
-	_shed(Vector3(5.15,0,9.23),Vector3(1.9,1.44,2.25),SAGE)
-	_register_stage("shop",start)
+	_build_shop()
 	_build_recovery(collision_yard)
 	_build_loader()
 	_van(Vector3(Yard.CAR_HOME.x,0,Yard.CAR_HOME.y),true)
@@ -888,31 +885,49 @@ func _build_dispatch() -> void:
 func _build_shelter() -> void:
 	var p := Vector3(Yard.REST.x,0,Yard.REST.y)
 	var badge := _pad(Yard.REST,"#585645","bed")
-	porch.position = p+Vector3(0,1.67,1.25)
+	var lodge := Node3D.new()
+	lodge.name = "CabinExterior"
+	stage.add_child(lodge)
+	lodge.position = p
+	porch.position = Vector3(0,1.85,-.90)
 	porch.light_color = Color("#ffad56")
 	porch.light_energy = 2.5
 	porch.omni_range = 3.1
-	stage.add_child(porch)
-	_box(stage,p+Vector3(0,1.22,1.17),Vector3(.52,.105,.09),ORANGE).material_override = _mat("#ffe498",true)
-	_box(stage,p+Vector3(0,.034,.05),Vector3(1.95,.07,1.90),"#454b42")
-	_solid(p+Vector3(0,0,.90),Vector3(1.96,0,.14))
-	_box(stage,p+Vector3(0,.58,.90),Vector3(1.96,1.12,.14),"#386479")
-	for side: float in [-1,1]:
-		_solid(p+Vector3(side*.91,0,.35),Vector3(.13,0,1.05))
-		_box(stage,p+Vector3(side*.91,.38,.35),Vector3(.13,.74,1.05),"#325168")
-		_box(stage,p+Vector3(side*.92,.66,.85),Vector3(.18,1.33,.16),"#182c40")
-	for i in range(8):
-		_box(stage,p+Vector3(-.84+i*.24,1.11,.98),Vector3(.16,.33,.32),"#e9713f")
-	_box(stage,p+Vector3(0,1.29,.87),Vector3(2.08,.14,.56),"#1d394c")
-	# Corrugated roof and open doorway facing the tracks.
-	_box(stage,p+Vector3(0,1.58,.26),Vector3(2.22,.16,1.91),IRON)
-	for i in 9:
-		_box(stage,p+Vector3(-.96+.24*i,1.68,.26),Vector3(.07,.061,1.91),SAGE)
-	for side: float in [-1,1]:
-		_box(stage,p+Vector3(.78*side,.77,-.38),Vector3(.47,1.54,.15),RUST)
-	_box(stage,p+Vector3(0,.08,-.85),Vector3(1.38,.13,.5),OYSTER)
-	rest_light = _box(stage,p+Vector3(0,1.53,-.73),Vector3(.76,.11,.08),"#ffda79")
-	badge.position.y = 2.58
+	lodge.add_child(porch)
+	_box(lodge,Vector3(0,.044,.08),Vector3(2.93,.085,2.33),"#454b42")
+	# Maintain the original center approach from the tracks (-Z) and leave the vending aisle clear.
+	_solid(p+Vector3(0,0,1.04),Vector3(2.90,0,.24))
+	_box(lodge,Vector3(0,.93,1.04),Vector3(2.90,1.80,.24),"#31586b")
+	for side: int in [-1,1]:
+		_solid(p+Vector3(side*1.35,0,.28),Vector3(.18,0,1.73))
+		_box(lodge,Vector3(side*1.35,.93,.28),Vector3(.18,1.80,1.73),"#325168")
+		_box(lodge,Vector3(side*.99,.90,-.60),Vector3(.89,1.72,.16),"#365d70")
+		_box(lodge,Vector3(side*.62,.98,-.73),Vector3(.14,1.95,.16),"#d69d64")
+		_box(lodge,Vector3(side*1.19,1.18,-.71),Vector3(.42,.53,.095),"#dfa66d")
+		_box(lodge,Vector3(side*1.19,1.18,-.77),Vector3(.31,.41,.035),"#764a37")
+		_box(lodge,Vector3(side*1.19,1.18,-.794),Vector3(.044,.41,.027),"#e0bd85")
+		_box(lodge,Vector3(side*1.19,1.17,-.794),Vector3(.31,.044,.027),"#e0bd85")
+	for i in 6:
+		_box(lodge,Vector3(0,.32+i*.242,1.176),Vector3(2.80,.042,.030),"#466d7a")
+	_box(lodge,Vector3(-.40,1.12,1.211),Vector3(.88,.64,.12),"#b78d64")
+	_box(lodge,Vector3(-.40,1.12,1.286),Vector3(.70,.47,.035),"#9c7450")
+	for x: float in [-.59,-.23]:
+		_box(lodge,Vector3(x,1.12,1.311),Vector3(.27,.39,.025),"#d8ae68")
+	_box(lodge,Vector3(-.40,.819,1.32),Vector3(.99,.10,.26),"#d69d64")
+	# Two sloped panels give the cabin a silhouette instead of another flat utility roof.
+	for side: int in [-1,1]:
+		var roof := _box(lodge,Vector3(side*.81,2.12,.18),Vector3(1.84,.12,2.58),"#75483b")
+		roof.rotation.z = side*-.37
+		for i in 6:
+			var seam := _box(lodge,Vector3(side*.79,2.183,-.88+i*.39),Vector3(1.80,.037,.039),"#a56950")
+			seam.rotation.z = roof.rotation.z
+	_box(lodge,Vector3(0,2.469,.18),Vector3(.20,.13,2.57),"#b97752")
+	_box(lodge,Vector3(.91,2.39,.69),Vector3(.36,.88,.36),"#5c5260")
+	_box(lodge,Vector3(.91,2.84,.69),Vector3(.48,.16,.48),"#a37d64")
+	_box(lodge,Vector3(0,.10,-.98),Vector3(1.25,.17,.48),OYSTER)
+	_box(lodge,Vector3(0,1.87,-.77),Vector3(1.42,.23,.74),"#b97752")
+	rest_light = _box(lodge,Vector3(0,1.74,-1.06),Vector3(.65,.10,.08),"#ffda79")
+	badge.position.y = 2.78
 
 const Cabin := preload("res://scripts/cabin.gd")
 var cabin: Cabin
@@ -956,23 +971,86 @@ func _yard_sign(parent: Node3D,at: Vector3,title: String,width: float) -> void:
 	label.position=at+Vector3(0,.01,.129)
 	parent.add_child(label)
 
-func _build_stockroom() -> void:
-	var shop_sign := Node3D.new()
-	stage.add_child(shop_sign)
-	_yard_sign(shop_sign,Vector3(Yard.SHOP.x,1.91,Yard.SHOP.y-.68),"TIENDA",1.64)
-	_register_meshes("shop",shop_sign)
+func _shop_facade(parent: Node3D,at: Vector3,title: String,width: float) -> void:
+	_box(parent,at,Vector3(width,.29,.12),"#283f3a")
+	var label := Label3D.new()
+	label.text = title
+	label.font = preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
+	label.font_size = 66
+	label.pixel_size = .004
+	label.modulate = Color("#fff2cf")
+	label.outline_size = 0
+	label.position = at+Vector3(0,.008,.075)
+	parent.add_child(label)
+
+func _build_shop() -> void:
 	var store := Node3D.new()
+	store.name = "RetailShop"
+	stage.add_child(store)
+	store.position = Vector3(5.15,0,9.23)
+	# Keep the old footprint; the counter faces the original shop pad.
+	store.rotation.y = -PI*.5
+	_solid(store.position,Vector3(1.9,0,2.25))
+	_contact(stage,store.position+Vector3(0,.008,0),Vector2(2.70,2.95))
+	var wall := _box(store,Vector3(0,.77,-.29),Vector3(2.22,1.52,1.32),"#35675b")
+	var window := _box(store,Vector3(-.25,1.08,.40),Vector3(1.40,.73,.11),"#243f45")
+	_box(store,Vector3(-.25,.71,.50),Vector3(1.54,.135,.29),"#d1ab71")
+	_box(store,Vector3(-.25,1.31,.469),Vector3(1.30,.041,.070),"#b4d2a6")
+	_box(store,Vector3(-.20,1.08,.475),Vector3(.049,.69,.07),"#b4d2a6")
+	for i in 3:
+		_box(store,Vector3(-.75+i*.38,.86,.481),Vector3(.22,.19+i*.04,.060),"#dda04f" if i%2==0 else "#75a097")
+	_box(store,Vector3(.78,.74,.40),Vector3(.55,1.32,.08),"#b48951")
+	_cyl(store,Vector3(.66,.65,.467),.043,.08,ORANGE,8).rotation.x=PI*.5
+	_box(store,Vector3(0,1.57,-.28),Vector3(2.39,.18,1.54),"#223f42")
+	for i in 7:
+		var canvas := _box(store,Vector3((i-3)*.33,1.58,.63),Vector3(.33,.077,.69),"#cb784b" if i%2==0 else "#e8c996")
+		canvas.rotation.x=.22
+		_box(store,Vector3((i-3)*.33,1.47,.96),Vector3(.33,.16,.054),"#b96c45" if i%2==0 else "#d7b584")
+	_shop_facade(store,Vector3(0,1.95,.593),"TIENDA",1.58)
+	# The wraparound corner gives approaching players a storefront even from the overhead camera.
+	var corner := Node3D.new()
+	store.add_child(corner)
+	corner.position = Vector3(1.11,0,-.20)
+	corner.rotation.y = PI*.5
+	var side_window := _box(corner,Vector3(0,1.04,.023),Vector3(1.10,.66,.085),"#233d43")
+	_box(corner,Vector3(0,.75,.084),Vector3(1.17,.094,.13),"#d1ab71")
+	for i in 5:
+		var trim := _box(corner,Vector3((i-2)*.24,1.47,.15),Vector3(.24,.073,.40),"#cb784b" if i%2==0 else "#e8c996")
+		trim.rotation.x=.22
+	_shop_facade(corner,Vector3(0,1.78,.10),"TIENDA",1.33)
+	register_interaction_mesh("shop",side_window)
+	register_interaction_mesh("shop",wall)
+	register_interaction_mesh("shop",window)
+
+func _build_stockroom() -> void:
+	var store := Node3D.new()
+	store.name = "IndustrialWarehouse"
 	stage.add_child(store)
 	store.position = Vector3(Yard.STOCKROOM.x,0,Yard.STOCKROOM.y)
-	_solid(store.position+Vector3(0,0,-.16),Vector3(1.05,0,.60))
-	_box(store,Vector3(0,.40,-.16),Vector3(1.13,.77,.71),"#47675a")
-	_box(store,Vector3(0,.80,-.16),Vector3(1.23,.12,.79),"#baa274")
-	_box(store,Vector3(0,.14,.22),Vector3(1.02,.15,.065),"#2d4b44")
+	var body := Vector3(0,0,-1.97)
+	_solid(store.position+body,Vector3(2.88,0,1.80))
+	_contact(stage,store.position+body+Vector3(0,.009,0),Vector2(3.35,2.72))
+	var wall := _box(store,body+Vector3(0,1.14,0),Vector3(2.88,2.28,1.80),"#4d6771")
+	_box(store,body+Vector3(0,2.35,0),Vector3(3.09,.22,2.01),"#30444d")
+	for i in 7:
+		_box(store,body+Vector3((i-3)*.41,2.48,0),Vector3(.047,.046,1.92),"#637f8a")
+	var door := _box(store,Vector3(0,.89,-1.035),Vector3(1.69,1.75,.11),"#263941")
+	door.name = "WarehouseDoor"
+	for i in 7:
+		_box(store,Vector3(0,.20+i*.215,-.961),Vector3(1.54,.137,.037),"#829a9e" if i%2==0 else "#708a92")
 	for side: int in [-1,1]:
-		_box(store,Vector3(side*.47,.42,.20),Vector3(.075,.69,.085),"#b99b62")
-		_box(store,Vector3(side*.19,.45,.21),Vector3(.11,.06,.085),"#d0bb95")
-	_yard_sign(store,Vector3(0,2.50,-.43),"ALMACÉN",1.77)
-	_register_meshes("stockroom",store)
+		_box(store,Vector3(side*.87,.91,-.966),Vector3(.132,1.82,.094),"#b27949")
+		_cyl(store,Vector3(side*1.03,.31,-.86),.073,.62,ORANGE,9)
+	_box(store,Vector3(0,.058,-.58),Vector3(1.96,.11,.73),"#536061")
+	for i in 5:
+		_box(store,Vector3((i-2)*.34,.12,-.29),Vector3(.18,.015,.065),"#e6b461").rotation.y = -.48
+	_box(store,Vector3(-1.16,.22,-.92),Vector3(.41,.44,.37),"#b48961")
+	_box(store,Vector3(-1.16,.22,-.718),Vector3(.35,.061,.041),"#d9b685")
+	_box(store,Vector3(1.16,.66,-1.006),Vector3(.25,.36,.15),"#344e47")
+	_box(store,Vector3(1.16,.72,-.92),Vector3(.13,.072,.020),"#74c5ab").material_override=_mat("#74c5ab",true)
+	_shop_facade(store,Vector3(0,1.99,-.987),"ALMACÉN",1.69)
+	register_interaction_mesh("stockroom",wall)
+	register_interaction_mesh("stockroom",door)
 
 func _sync_ground_drops(yard: Yard) -> void:
 	var signature := hash(yard.ground_drops)

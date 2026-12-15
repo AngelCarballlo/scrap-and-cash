@@ -112,6 +112,7 @@ func build() -> void:
 	_box(self,Vector3(0,2.52,-.65),Vector3(3.13,.45,.91),BLUE)
 	_box(self,Vector3(0,2.76,-.65),Vector3(2.85,.13,.78),PAINT)
 	_hazard(self,2.47,-.169,13,.187)
+	_build_header()
 	for side: int in [-1,1]:
 		var x := side*1.25
 		_box(self,Vector3(x,1.14,-.61),Vector3(.58,1.85,1.28),BLUE)
@@ -170,6 +171,29 @@ func build() -> void:
 	input_scrap.hide()
 	out_bale.hide()
 	_pose(0.,false,false,false,0.)
+
+func _build_header() -> void:
+	# Rear casting, utility duct and a flush nameplate; nothing projects into the intake or moving jaw.
+	var header := _pivot(self,Vector3(0,2.78,-.60))
+	header.name = "MandibulaHeader"
+	_box(header,Vector3(0,.13,0),Vector3(2.66,.35,.85),INK)
+	_box(header,Vector3(0,.34,-.03),Vector3(2.49,.12,.76),PAINT)
+	_box(header,Vector3(0,.12,.435),Vector3(1.60,.31,.095),ORANGE)
+	_box(header,Vector3(0,.12,.488),Vector3(1.49,.23,.036),INK)
+	for side: int in [-1,1]:
+		_tube(header,Vector3(side*.735,.117,.514),.026,.028,STEEL,Vector3(PI*.5,0,0),6)
+		_box(header,Vector3(side*1.064,.105,.43),Vector3(.36,.22,.086),BLUE)
+		for i in 3:
+			_box(header,Vector3(side*1.065,.044+i*.052,.48),Vector3(.29,.027,.039),STEEL)
+	var label := Label3D.new()
+	label.text = "LA MANDÍBULA"
+	label.font = preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
+	label.font_size = 48
+	label.pixel_size = .0045
+	label.modulate = Color("#ffdb91")
+	label.outline_size = 0
+	label.position = Vector3(0,.12,.516)
+	header.add_child(label)
 
 func _build_loads() -> void:
 	input_scrap = _pivot(self)

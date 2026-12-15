@@ -46,13 +46,16 @@ func exercise() -> void:
 	await frames()
 	var rect: Rect2=game.cargo_button.get_global_rect()
 	check(rect.end.x<=game.size.x and rect.end.y<=game.size.y and rect.position.x>game.size.x*.65,"Backpack icon is in the portrait phone safe canvas")
-	var target: Vector2=game.world.cam.unproject_position(Vector3(y.STOCKROOM.x,.43,y.STOCKROOM.y))
+	var door: MeshInstance3D=game.world.stage.find_child("WarehouseDoor",true,false)
+	check(is_instance_valid(door),"Warehouse has a physical roll-up door")
+	if not is_instance_valid(door): quit(1);return
+	var target: Vector2=game.world.cam.unproject_position(door.to_global(Vector3(0,0,.06)))
 	target*=game.world.size/Vector2(game.world.viewport.size)
-	check(game._object_at(target)=="stockroom","The physical cabinet is tappable from the yard")
+	check(game._object_at(target)=="stockroom","The physical warehouse door is tappable from the yard")
 	tap(target)
 	await frames()
 	var menu=game.cargo_menu
-	check(is_instance_valid(menu) and menu.dual and menu.lanes.size()==2,"Tapping the cabinet opens both grouped inventories")
+	check(is_instance_valid(menu) and menu.dual and menu.lanes.size()==2,"Tapping the warehouse door opens both grouped inventories")
 	if not is_instance_valid(menu): quit(1);return
 	check(menu.lists[0] is GridContainer and menu.lists[1] is GridContainer,"Both inventories are grids")
 	check(menu.slots.size()==4 and menu.slots[0].part==1 and menu.slots[1].part==1 and menu.slots[2].part==1,
