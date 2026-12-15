@@ -1444,7 +1444,6 @@ func _freight_pan(yard: Yard,dt: float,movement: Vector2) -> void:
 
 var ride_pan := 0.
 var ride_yaw := 0.
-var ride_yaw_following := false
 var ride_is_bike := false
 var camera_riding := false
 var gesture := 0.0
@@ -1588,19 +1587,6 @@ func _hold_handlebars() -> void:
 		_point_arm(elbow,hand.position,goal)
 		hand.global_basis = van_chassis.global_basis*1.08
 
-func _update_ride_yaw(nose: float,dt: float,snap: bool,reduced: bool) -> void:
-	if snap:
-		ride_yaw = nose
-		ride_yaw_following = false
-		return
-	var error := absf(angle_difference(ride_yaw,nose))
-	# Separate start and stop angles avoid repeated re-centering on small turns.
-	ride_yaw_following = error > deg_to_rad(2.6 if ride_yaw_following else 12.)
-	if not ride_yaw_following:
-		return
-	var rate := lerpf(8.5,16.,smoothstep(.22,.80,error))
-	ride_yaw = nose if reduced else lerp_angle(ride_yaw,nose,1.-exp(-dt*rate))
-
 func _overhead(yard: Yard) -> void:
 	var portrait := size.y>size.x
 	var target := Vector3(0,0,8.35)
@@ -1721,6 +1707,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		_room_view(yard)
 		return
 	var wide := size.x>size.y
+	# Stable yaw keeps touch steering aligned. Follow actual travel, not stick pressure.
 	var lead := Vector2.ZERO if yard.reduced or not shifted else movement.limit_length()*1.08
 	var jump := snap_camera_next or cam.position.length_squared()<.1 or camera_jump
 	look_ahead = Vector2.ZERO if jump or yard.reduced else look_ahead.lerp(lead,1.-exp(-dt*4.6))
@@ -1738,8 +1725,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var target_pan := 1. if riding else 0.
 	if riding and not camera_riding:
 		ride_is_bike = not yard.shovel.occupied and yard.active_machine()==null
-		ride_yaw = drive_van.rotation.y
-		ride_yaw_following = false
+		ride_yaw = yard.car_heading
 	camera_riding = riding
 	ride_pan = target_pan if yard.reduced or jump or yard.phase=="night" else move_toward(ride_pan,target_pan,dt*2.35)
 	var pan := smoothstep(0.,1.,ride_pan)
@@ -1747,16 +1733,17 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var low_offset := Vector3(1.7,8.7,9.25)
 		var ride_focus := Vector3(yard.position.x,.65,yard.position.y)
 		if ride_is_bike:
-			if riding:
-				_update_ride_yaw(drive_van.rotation.y,dt,jump,yard.reduced)
+			# Catch up at rest. Rotating during screen-relative steering would change a held direction.
+			if riding and movement.length_squared()<.001:
+				ride_yaw = yard.car_heading if yard.reduced else lerp_angle(ride_yaw,yard.car_heading,1.-exp(-dt*5.))
 			var forward := Vector3(sin(ride_yaw),0,cos(ride_yaw))
-			low_offset = -forward*7.4+Vector3.UP*2.35
+			low_offset = -forward*7.4+Vector3(forward.z,0,-forward.x)*.88+Vector3.UP*2.35
 			ride_focus += forward*3.0+Vector3.UP*.41
 		var distance := lerpf(Vector2(offset.x,offset.z).length(),Vector2(low_offset.x,low_offset.z).length(),pan)
 		var heading := lerp_angle(atan2(offset.x,offset.z),atan2(low_offset.x,low_offset.z),pan)
 		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
 		focus = focus.lerp(ride_focus,pan)
-	fov += pan*(12.-look_ahead.length()*2.2 if ride_is_bike else 3.)
+	fov += pan*(12. if ride_is_bike else 3.)
 	if blackout:
 		var lean := smoothstep(0.,.9,Yard.BLACKOUT_SECONDS-yard.blackout_left)
 		focus = focus.lerp(worker.position+Vector3.UP*.50,lean)
@@ -1781,8 +1768,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		offset = offset.lerp(Vector3(2.1,10.6,11.85),blend)
 		fov = lerpf(fov,47. if wide else 58.,blend)
 	cam.fov = fov
-	var bike_chase := riding and ride_is_bike and ride_pan>=1.
-	cam.position = focus+offset if jump or yard.reduced or bike_chase else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
+	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
 	if sleeping:
