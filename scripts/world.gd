@@ -1560,8 +1560,15 @@ var look_ahead := Vector2.ZERO
 var bridge_camera := -1
 var bridge_blend := 0.
 var bridge_following := false
+var showing_outer := false
+
+func dismiss_work_camera() -> void:
+	bridge_following = false
+	if freight_shot>=0:
+		freight_hold = -1.
 
 func begin_bridge_camera(index: int) -> void:
+	_clear_freight_shot()
 	bridge_camera = index
 	bridge_blend = 0.
 	bridge_following = true
@@ -1606,6 +1613,11 @@ func _freight_pan(yard: Yard,dt: float,movement: Vector2) -> void:
 	elif freight_hold>=0.:
 		freight_shot_focus = freight_view.repair_focus(freight_shot,1.)
 		freight_hold -= dt
+	# A long reverse pan over the entire route is disorienting.
+	if freight_hold<0. and freight_shot_focus.distance_to(Vector3(yard.position.x,0,yard.position.y))>14.:
+		snap_camera_next = true
+		_clear_freight_shot()
+		return
 	freight_blend = move_toward(freight_blend,1. if freight_hold>=0. else 0.,dt*(2.5 if freight_hold>=0. else 1.24))
 	if freight_hold<0. and freight_blend==0.:
 		_clear_freight_shot()
@@ -1936,13 +1948,28 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		bridge_following = bridge_following and yard.zone==bridge_camera and yard.construction>0. and not yard.driving and movement.length_squared()<.001
 		bridge_blend = move_toward(bridge_blend,1. if bridge_following else 0.,dt*(2.45 if bridge_following else 1.65))
 		var blend := smoothstep(0.,1.,bridge_blend)
-		var gantry: Node3D = island.cranes[bridge_camera]
-		focus = focus.lerp(gantry.global_position+Vector3.UP*1.02,blend)
+		var site: Node3D = island.cranes.get(bridge_camera,island.rigs[bridge_camera])
+		var target := site.global_position
+		if not island.cranes.has(bridge_camera):
+			target.x = Yard.Road.GATES[bridge_camera].x
+		focus = focus.lerp(target+Vector3.UP*1.02,blend)
 		# Keep the normal walking yaw so the sticks never rotate under the player.
 		offset = offset.lerp(Vector3(1.71,7.0,9.65),blend)
 		fov = lerpf(fov,45. if wide else 64.,blend)
 		if not bridge_following and bridge_blend==0.:
 			_clear_bridge_camera()
+	# Cut to the remote crossing instead of sweeping sideways across the island.
+	var outer: bool = bridge_following and bridge_camera>=2 and yard.construction<=Yard.BUILD_SECONDS*(1.-island.OUTER_START)
+	if outer!=showing_outer:
+		jump = true
+		showing_outer = outer
+	if outer:
+		var link: Rect2 = Yard.Road.LINKS[bridge_camera+2]
+		var center := link.get_center()
+		var progress: float = 1.-yard.construction/(Yard.BUILD_SECONDS*(1.-island.OUTER_START))
+		focus = Vector3(center.x,0.,center.y+lerpf(1.35,-1.35,progress))
+		offset = Vector3(3.2,8.7,9.3)
+		fov = 49. if wide else 62.
 	if freight_shot>=0:
 		var blend := smoothstep(0.,1.,freight_blend)
 		focus = focus.lerp(freight_shot_focus+Vector3.UP*.8,blend)
@@ -1960,7 +1987,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		_overhead(yard)
 	for i in hazard_marks.size():
 		var status := yard.hazard_state(i)
-		hazard_marks[i].visible = status!="off"
+		hazard_marks[i].visible = status in ["warning","active"]
 		hazard_marks[i].material_override = _mat("#f55030" if status=="active" else ("#ffce42" if status=="warning" else "#686258"),status!="recovery")
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
 	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(310)

@@ -67,30 +67,42 @@ func setup(world) -> void:
 	builder.hide()
 
 # Called by the camera during the construction pan; matches the actual visible rig.
+# First seat the hopper, then follow the installation crew to the press.
+func _line_progress(progress: float) -> float:
+	return smoothstep(.14,.97,progress)
+
 func repair_focus(index:int,progress:float) -> Vector3:
 	if index<0 or index>=curves.size():
 		return press_at
-	return _sample(curves[index],progress)+Vector3.UP*.43
+	return _sample(curves[index],_line_progress(progress))+Vector3.UP*.43
 
 func sync(yard,dt:float) -> void:
 	clock += dt
 	var freight = yard.freight
 	var site:int = freight.building
 	var progress := 1.-clampf(float(freight.build_left)/Freight.BUILD_SECONDS,0.,1.)
+	var line := _line_progress(progress)
 	for i in stations.size():
 		var unlocked:bool = int(yard.zone)>i or (i==3 and yard.ridge_open)
 		var ready:bool = freight.repaired(i)
 		stations[i].visible = unlocked or ready or i==site
-		working[i].visible = ready or (i==site and progress>.12)
+		working[i].visible = ready or (i==site and progress>.055)
+		var seating := smoothstep(.055,.16,progress) if i==site and not yard.reduced else 1.
+		working[i].position.y = (1.-seating)*1.3
+		working[i].rotation.z = (1.-seating)*.24
 		broken[i].visible = not working[i].visible
 		lamps[i].material_override = _mat(MINT if ready else (GOLD if i==site and (yard.reduced or sin(clock*12.)>0.) else OFF))
 		var parts: Array = hardware[i]
 		for n in parts.size():
-			parts[n].visible = ready or (i==site and float(n+1)/float(parts.size())<=progress)
+			var installed := smoothstep(0.,1.,line*parts.size()-n) if i==site else (1. if ready else 0.)
+			parts[n].visible = installed>0.
+			if parts[n].visible:
+				var lift := 0. if yard.reduced else 1.-installed
+				parts[n].position.y = .48*lift if MODES[i] else .07+.32*lift
 	builder.visible = site>=0 and site<curves.size()
 	if builder.visible:
-		_place(builder,curves[site],progress)
-		builder.position.y += .12
+		_place(builder,curves[site],line)
+		builder.position.y += .12+2.25*(1.-smoothstep(.14,.26,progress))
 		for rotor in helper_rotors:
 			rotor.rotation.y = 0. if yard.reduced else fmod(clock*34.,TAU)
 		for i in sparks.size():
@@ -145,7 +157,6 @@ func _route(src:Vector3,index:int) -> Curve3D:
 		if index==1:
 			for k in range(7,-1,-1):
 				_add_road(result,Road.EAST[k])
-			_add_road(result,Vector2(.6,-5.))
 		else:
 			_add_road(result,Road.PIER[3])
 			_add_road(result,Road.PIER[2])

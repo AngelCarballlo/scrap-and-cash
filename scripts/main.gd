@@ -900,7 +900,8 @@ func _unlock_gate() -> void:
 	if not state.advance_work(Yard.BUILD_SECONDS):
 		if not state.begin_work():
 			return
-		if not state.reduced and state.zone in [0,2]:
+		route.cancel()
+		if not state.reduced:
 			world.begin_bridge_camera(state.zone)
 	_flush_event()
 	_hud_gate()
@@ -1080,6 +1081,8 @@ func _context() -> String:
 	return "" if nearby.is_empty() else nearby[0]
 
 func _object_at(at: Vector2) -> String:
+	if gate_card.visible and gate_card.get_global_rect().has_point(at):
+		return "gate"
 	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
 	return world.interaction_at(pixel,_available_objects())
 
@@ -1189,6 +1192,10 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 
 
 func _walk_to(at: Vector2) -> void:
+	# A tap in a remote shot returns control without routing the robot across the island.
+	if world.freight_shot>=0 or world.bridge_following:
+		world.dismiss_work_camera()
+		return
 	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
 	var origin: Vector3 = world.cam.project_ray_origin(pixel)
 	var direction: Vector3 = world.cam.project_ray_normal(pixel)

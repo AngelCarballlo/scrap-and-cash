@@ -73,7 +73,7 @@ func _draw() -> void:
 		var offset := Vector2.RIGHT*rect.size.x*.5 if i<2 else Vector2.DOWN*rect.size.y*.5
 		var point := rect.get_center()
 		draw_line(xy(point-offset),xy(point+offset),Paper if Road.TIERS[i]<=tier else sea,4.)
-		if i==tier:
+		if i==tier and i<Road.GATES.size():
 			draw_circle(xy(point),8.,Color("#ffb735"))
 			draw_string(font,xy(point)+Vector2(-2,5),"!",0,-1,14,Dark)
 	if yard.zone==3:
