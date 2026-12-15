@@ -348,7 +348,10 @@ func begin(y) -> void:
 	grid.cell_size = Vector2.ONE*.25
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	grid.update()
-	for rect: Rect2 in y.solids:
+	for i in y.solids.size():
+		if not y.solid_active(i):
+			continue
+		var rect: Rect2 = y.solids[i]
 		var start := Vector2i((rect.position*4.).ceil())
 		var finish := Vector2i((rect.end*4.).floor())
 		var area := Rect2i(start,finish-start+Vector2i.ONE).intersection(grid.region)
