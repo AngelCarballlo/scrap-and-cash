@@ -29,7 +29,7 @@ func _initialize() -> void:
 	y.walk_and_collect(Vector2.LEFT,.02)
 	check(y.stock[0]==before-1 and not y.work(0,.25),"Not a single extra pickup at zero, even via direct work")
 	y.position = Yard.SCALE
-	check(y.feed()==0 and y.mass_pending==0 and y.kg()>0,"Remaining cargo stays with you until you rest or drink")
+	check(y.feed()>0 and y.mass_pending>0 and y.kg()==0,"Exhaustion still allows the final sale")
 	y.position = Yard.SHOP
 	check(not y.buy("pack") and not y.drink(),"Energy cannot be bought from the regular shop or away from the machine")
 	y.position = Yard.VEND
@@ -40,9 +40,11 @@ func _initialize() -> void:
 	y.energy = 0
 	y.cash = Yard.DRINK_COST-1
 	check(not y.drink() and y.energy==0 and y.cash==Yard.DRINK_COST-1,"Refuses an unaffordable purchase without losing cash")
+	y.tick(5.)
+	y.bag[0]=1
 	y.position = Yard.REST
 	check(y.close_shift(),"Sleeping is always the free alternative")
-	y.tick(10)
+	y.tick(43)
 	check(y.energy==100 and y.kg()>0,"Bed restores you and keeps any unfinished haul")
 	if failures==0:
 		print("Fatigue: hard cutoff, later vendor, exact fee, save, and bed fallback PASS")

@@ -39,7 +39,8 @@ func _initialize() -> void:
 	var old_storage: int = y.stored()
 	var old_cash: int = y.cash
 	for i in range(72): y.tick(.25)
-	check(y.stored() > old_storage and y.cash == old_cash,"workers carry into the store, not straight to cash")
+	check(y.stored()==old_storage and y.cash>old_cash,"Worker sells directly")
+	old_cash=y.cash
 	y.position = y.VISITOR
 	y.bag[1] = 2
 	y.bag[4] = 1

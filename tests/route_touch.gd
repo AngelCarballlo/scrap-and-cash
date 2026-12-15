@@ -1,4 +1,4 @@
-extends "res://tests/workshop_order_touch.gd"
+extends "res://tools/test_input.gd"
 
 func tap_floor(target: Vector2) -> void:
 	var pixel: Vector2 = game.world.cam.unproject_position(Vector3(target.x,0,target.y))

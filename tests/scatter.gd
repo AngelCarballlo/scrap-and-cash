@@ -22,7 +22,9 @@ func exercise() -> void:
 	y.walk_and_collect(Vector2.ZERO,.016)
 	assert(y.pickup_origin==y.position and y.stock[1]==5)
 	assert(not (field.masks[1] & 4))
-	assert(y.pulse_magnet() and not y.pulse_magnet())
+	var reach := y.pickup_radius()
+	y.magnet_level=3
+	assert(y.pickup_radius()>reach)
 	for i in 45:
 		y.tick(.033)
 		y.walk_and_collect(Vector2.ZERO,.033)
@@ -32,7 +34,7 @@ func exercise() -> void:
 	assert(copy.restore(JSON.parse_string(JSON.stringify(y.snapshot()))))
 	copy.field.build(copy)
 	assert(copy.field.points==field.points and copy.field.masks==field.masks)
-	assert(not copy.pulse_magnet())
+	assert(copy.magnet_level==3 and copy.pickup_radius()==y.pickup_radius())
 	y.position = Yard.SCALE
 	y.unload_if_ready()
 	for i in 160:

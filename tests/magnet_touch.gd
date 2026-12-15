@@ -1,4 +1,4 @@
-extends "res://tests/workshop_order_touch.gd"
+extends "res://tools/test_input.gd"
 
 func exercise() -> void:
 	root.size = Vector2i(390,844)

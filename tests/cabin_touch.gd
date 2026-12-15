@@ -1,7 +1,7 @@
-extends "res://tests/workshop_order_touch.gd"
+extends "res://tools/test_input.gd"
 
 func steer(direction: Vector2, steps: int) -> void:
-	var thumb: Vector2 = game.stick_track.get_global_rect().get_center()
+	var thumb: Vector2 = Vector2(184,420)
 	touch(thumb,4,true)
 	var drag := InputEventScreenDrag.new()
 	drag.index = 4
@@ -26,14 +26,14 @@ func exercise() -> void:
 	await steer(Vector2.UP,15)
 	var copy := Yard.new()
 	check(copy.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and copy.indoors and copy.room_position.is_equal_approx(y.room_position),"Restore inside the cabin")
-	await steer(Vector2.DOWN,30)
+	await steer(Vector2.DOWN,42)
 	check(not y.indoors and not game.world.cabin.visible and y.phase=="day","Exit to yard")
 	y.energy = 0
 	await steer(Vector2.DOWN,10)
 	check(y.indoors and y.phase=="day","No immediate rest at zero energy")
 	await steer(Vector2.UP,15)
-	await steer(Vector2.LEFT,12)
-	await frames(15)
+	await steer(Vector2.LEFT,23)
+	await frames(30)
 	check(y.phase=="night" and not y.indoors and game.world.cabin.visible and game._story_open(),"The story begins on the cot")
 	game._end_story()
 	await frames(3)

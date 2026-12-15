@@ -37,6 +37,13 @@ func run():
 	for i in y.field.points.size():
 		for p in y.field.points[i]:
 			assert(not Road.reserved(p) and y.field.clear_of_props(p,y))
+	var route = preload("res://scripts/route.gd").new()
+	for i in y.COAST.CACHES.size():
+		if i==9:
+			continue # Reached by boat in recovery.gd.
+		var chest: Vector2 = y.COAST.CACHES[i][0]
+		route.plan(y,chest)
+		assert(not route.path.is_empty() and route.path[-1].distance_to(chest)<1.65,"Unreachable cache %d"%i)
 	for mode in 3:
 		y.position=Road.SPINE[0]
 		y.driving=mode!=0
@@ -67,7 +74,8 @@ func run():
 	assert(copy.restore(JSON.parse_string(JSON.stringify(y.snapshot()))))
 	copy.field.build(copy)
 	assert(copy.field.points==y.field.points)
-	copy.position=Road.SPINE[0]
-	assert(traverse(copy,Road.SPINE))
+	for line in Road.ROUTES:
+		copy.position=line[0]
+		assert(traverse(copy,line))
 	print("Road, stock, max magnet and save PASS")
 	quit()

@@ -463,7 +463,7 @@ var boss_meter: ColorRect
 var boss_name: Label
 var boss_life: Label
 var arm_icons := [preload("res://assets/ui/arm-blade.svg"),preload("res://assets/ui/arm-gun.svg"),preload("res://assets/ui/arm-missile.svg")]
-var weapon_audio := AudioStreamPlayer.new()
+var weapon_audio: AudioStreamPlayer
 var weapon_sounds: Array[AudioStreamWAV] = []
 var fast_night := false
 var speed_button: Button
@@ -516,6 +516,7 @@ func _weapon_feedback(kind: int) -> void:
 					samples.encode_s16(k*2,int(sample*12000.))
 				stream.data = samples
 				weapon_sounds.append(stream)
+			weapon_audio=AudioStreamPlayer.new()
 			add_child(weapon_audio)
 			weapon_audio.volume_db = -12.
 		weapon_audio.stream = weapon_sounds[kind]

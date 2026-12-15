@@ -34,8 +34,8 @@ func exercise() -> void:
 		check(score.players[score.active].stream.loop,"Cue must loop locally")
 		await create_timer(.07).timeout
 	check(game._music_cue()==0,"First yard starts with the entry cue")
-	game.state.position.y = -10
-	check(game._music_cue()==2,"Muelle has its own cue")
+	game.state.position = game.state.COAST.RELAY
+	check(game._music_cue()==2,"Central has its own cue")
 	game.state.phase = "night"
 	check(game._music_cue()==4,"Night overrides geography")
 	game.state.music_muted = true
