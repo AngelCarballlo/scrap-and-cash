@@ -79,8 +79,7 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 		if y.barge_state>0 and not mounted:
 			_open_rect(grid,Rect2(-4.,Yard.COAST.BARGE_END,1.8,4.2))
 		for i in y.solids.size():
-			var key := y.solid_unlocks[i]
-			if key.is_empty() or y.get(key):
+			if y.solid_active(i):
 				_wall(grid,y.solids[i].grow(.42) if mounted else y.solids[i])
 		for wall in y.fence_walls(true):
 			_wall(grid,wall.grow(.35) if mounted else wall)
