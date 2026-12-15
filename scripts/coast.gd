@@ -43,7 +43,7 @@ const CACHES := [
 ]
 # Stable cache indexes double as permanent discovery flags in old and new saves.
 const CACHE_NAMES := ["Pieza de la grúa","Pieza de la grúa","Relé del muelle","Pieza de la grúa","Servomotor ligero","Núcleo magnético","Celda de guardia","Reactor auxiliar","Plano de pala","Plano naval","Plano de moto","Plano de pinza"]
-const CACHE_REWARDS := ["Componente de la grúa","Componente de la grúa","Venta en el muelle y pieza de la grúa","Componente de la grúa","+0,35 m/s a pie","+0,16 m de alcance del imán","+2 energía/s por la noche","−8% de consumo de armas","Permite ampliar el cucharón de la pala","Permite ampliar la bodega","Permite mejorar el agarre en barro","Permite ampliar la carga de excavación"]
+const CACHE_REWARDS := ["Pieza de grúa · +0,15 m/s a pie","Pieza de grúa · +10% trituración","Relé y pieza de grúa · −10% tiempo de extracción","Pieza de grúa · +0,10 m de imán","+0,35 m/s a pie","+0,16 m de alcance del imán","+2 energía/s por la noche","−8% de consumo de armas","−15% consumo de pala · plano de cucharón","+15% extracción naval · plano de bodega","+8 puntos de tracción en barro · plano de agarre","+15% extracción de excavadora · plano de carga"]
 const CACHE_COLORS := ["#e6b35b","#e6b35b","#e6b35b","#e6b35b","#79b1a3","#78cbd0","#aa92da","#dc8b67","#bd81db","#78cbd0","#aa92da","#bd81db"]
 const CACHE_FAMILY := ["basic","industrial","tech","industrial","basic","industrial","tech","rare","rare","tech","tech","rare"]
 const CACHE_TOOL := [0,0,0,0,0,0,0,0,3,3,2,3]
