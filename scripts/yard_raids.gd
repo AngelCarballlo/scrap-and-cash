@@ -1,10 +1,19 @@
 extends RefCounted
 
-# Coordinates follow the south quay. The north is backed by the industrial seawall.
-const PORTS := [Vector2(-14.45,5),Vector2(-14.45,9),Vector2(-7,12.72),Vector2(0,12.72),Vector2(8,12.72),Vector2(14.45,9),Vector2(14.45,5)]
+# Coordinates follow the closed scrapyard perimeter; the north runs behind the workshops.
+const PORTS := [Vector2(-14.45,5.65),Vector2(-14.45,9),Vector2(-7,12.72),Vector2(0,12.72),Vector2(8,12.72),Vector2(14.45,9),Vector2(14.45,5)]
 const FENCE_HALF_SPAN := 1.2
 const TORN_END := .39
 const DOCK_SPAN := -2
+const HOUSE_GATE := -3
+const PRESS_GATE := 0
+const NORTH_FENCE_Z := 1.45
+const HOUSE_GATE_CENTER := Vector2(0.,NORTH_FENCE_Z)
+const HOUSE_GATE_HALF := 1.65
+const AUTO_GATES := [PRESS_GATE,HOUSE_GATE]
+
+static func gate_center(index: int) -> Vector2:
+	return HOUSE_GATE_CENTER if index==HOUSE_GATE else PORTS[PRESS_GATE]
 static var _spans: Array[Array] = []
 
 # Shared by the visible fence and movement. Non-negative IDs are repairable sections.
@@ -16,7 +25,7 @@ static func fence_spans() -> Array[Array]:
 		var along := Vector2.RIGHT if i in [2,3,4] else Vector2.DOWN
 		_spans.append([p-along*FENCE_HALF_SPAN,p+along*FENCE_HALF_SPAN,i])
 	for x:float in [-14.45,14.45]:
-		var previous := 3.2
+		var previous := NORTH_FENCE_Z
 		for i:int in ([0,1] if x<0 else [6,5]):
 			var p:Vector2 = PORTS[i]
 			_spans.append([Vector2(x,previous),Vector2(x,p.y-FENCE_HALF_SPAN),-1])
@@ -28,6 +37,9 @@ static func fence_spans() -> Array[Array]:
 		_spans.append([Vector2(left,12.72),Vector2(x-FENCE_HALF_SPAN,12.72),-1])
 		left = x+FENCE_HALF_SPAN
 	_spans.append([Vector2(left,12.72),Vector2(14.45,12.72),DOCK_SPAN])
+	_spans.append([Vector2(-14.45,NORTH_FENCE_Z),HOUSE_GATE_CENTER-Vector2.RIGHT*HOUSE_GATE_HALF,-1])
+	_spans.append([HOUSE_GATE_CENTER-Vector2.RIGHT*HOUSE_GATE_HALF,HOUSE_GATE_CENTER+Vector2.RIGHT*HOUSE_GATE_HALF,HOUSE_GATE])
+	_spans.append([HOUSE_GATE_CENTER+Vector2.RIGHT*HOUSE_GATE_HALF,Vector2(14.45,NORTH_FENCE_Z),-1])
 	return _spans
 
 const NAMES := ["Oeste · naves","Oeste · barriles","Sur · caja","Sur · vías","Sur · tienda","Este · muelle","Este · camiones"]
