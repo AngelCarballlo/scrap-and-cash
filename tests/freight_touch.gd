@@ -40,7 +40,7 @@ func exercise() -> void:
 		"The freight shot shows no progress, construction text or HUD over the scene")
 	var early:Vector3=w.cam.position
 	await frames(166)
-	check(w.cam.position.distance_to(early)>13. and w.freight_shot_focus.distance_to(Vector3(-2.82,0,6.96))<24.,"Camera follows the line, not merely a fixed station")
+	check(w.cam.position.distance_to(early)>13. and w.freight_shot_focus.distance_to(w.machine.position)<24.,"Camera follows the line, not merely a fixed station")
 	await frames(89)
 	check(y.freight.repaired(0) and not game.status_panel.visible,"The first hint waits until the shot ends")
 	await frames(98)

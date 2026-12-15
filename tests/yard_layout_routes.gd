@@ -1,0 +1,87 @@
+extends "res://tools/test_input.gd"
+
+func reach(y: Yard, points: Array[Vector2]) -> bool:
+	for target in points:
+		for i in 240:
+			if y.position.distance_to(target)<.09:
+				break
+			y.walk(y.position.direction_to(target),1./60.)
+		if y.position.distance_to(target)>=.09:
+			printerr("Blocked reaching ",target," from ",y.position)
+			return false
+	return true
+
+func exercise() -> void:
+	root.size = Vector2i(320,568)
+	game = (load("res://main.tscn") as PackedScene).instantiate()
+	game.save_path = "user://layout-%d.json" % Time.get_ticks_usec()
+	root.add_child(game)
+	await frames(5)
+	var y: Yard = game.state
+	var world = game.world
+	check(Yard.SCALE.x < -5. and Yard.STOCKROOM.x < Yard.SCALE.x-3. and Yard.SHOP.x>0. and Yard.REST.x>0.,"Loading and business districts on opposite sides")
+	check(world.stage.find_child("LoadingApron",true,false)!=null and world.stage.find_child("PedestrianForecourt",true,false)!=null,"Precincts have different continuous paved surfaces")
+	var from_main := Vector2(-1.7,6.85)
+	var midway := Vector2(-3.3,7.24)
+	var scale_approach := Vector2(Yard.SCALE.x,8.35)
+	y.position = Vector2(0,8.0)
+	check(reach(y,[from_main,midway,Yard.SCALE]),"Reach loading pad without colliding")
+	y.bag[0] = 1
+	check(y.feed()==1 and y.mass_pending==1,"New apron preserves physical sale")
+	y.position = Vector2(-2.8,8.0)
+	check(y._port_at(.92)==Yard.Port.NONE,"Old location is no longer an intake")
+	y.position = Yard.SCALE
+	check(reach(y,[scale_approach,Vector2(-7.55,8.52),Vector2(-10.19,8.56),Yard.STOCKROOM]),"Walk between the horizontal warehouse and press")
+	check(y.near_stockroom() and not y.near(Yard.SHOP),"Warehouse interaction remains exclusive")
+	y.position = Vector2(0,8.0)
+	check(reach(y,[Vector2(-3.30,7.50),Vector2(-3.45,8.35)]) and y.position.distance_squared_to(Yard.VAULT)<.82*.82,"Original cash safe remains reachable beyond the loading turn")
+	var old_yard := Yard.new()
+	old_yard.position = Vector2(-11.,4.75) # Previously open ground now inside the warehouse footprint.
+	var loaded_yard := Yard.new()
+	check(loaded_yard.restore(JSON.parse_string(JSON.stringify(old_yard.snapshot()))),"An old save inside the new warehouse footprint can load")
+	loaded_yard.solids.assign(y.solids)
+	loaded_yard.solid_unlocks.assign(y.solid_unlocks)
+	check(reach(loaded_yard,[Yard.STOCKROOM]),"A previously walkable saved position can escape the new wall")
+	# A repaired and loaded pala can still drive to and unload from the south yard.
+	y.tick(2.)
+	y.zone = 1
+	y.intro_step = Yard.Intro.DONE
+	y.position = Vector2(Yard.SCALE.x,10.60)
+	y.shovel.at = y.position
+	y.shovel.heading = PI
+	y.shovel.repaired = true
+	y.shovel.cargo[0] = 2
+	check(y.use_loader() and not y.shovel.can_dump(y),"Outside the marked bay the loaded pala cannot dump")
+	for i in 60:
+		if y.shovel.can_dump(y):
+			break
+		y.walk(Vector2.UP,1./60.)
+	check(y.shovel.can_dump(y) and y.shovel.start_dump(y),"New loading bay accessible by vehicle with cargo")
+	y.tick(y.shovel.DUMP_SECONDS+.01)
+	check(y.shovel.cargo[0]==0 and y.mass_pending==2,"Loaded vehicle deposits once in the new bay")
+	var freight = world.freight_view
+	for j in freight.curves.size():
+		var curve: Curve3D = freight.curves[j]
+		var end := curve.get_point_position(curve.point_count-1)
+		check(Vector2(end.x,end.z).is_equal_approx(Vector2(freight.press_at.x,freight.press_at.z)),"Every transport ends at the physical receiver")
+	for point in y.field.points:
+		for piece in point:
+			check(not Yard.starter_paving_contains(piece),"No loose scrap spawned inside loading or pedestrian lanes")
+	var previous := Yard.new()
+	previous.zone = 1
+	previous.intro_step = Yard.Intro.DONE
+	previous.position = Vector2(-2.8,8.0)
+	previous.shovel.at = previous.position
+	previous.shovel.repaired = true
+	previous.shovel.occupied = true
+	previous.shovel.cargo[0] = 2
+	previous.shovel.dump_left = .25
+	var restored := Yard.new()
+	check(restored.restore(JSON.parse_string(JSON.stringify(previous.snapshot()))),"An old mid-dump save is still valid")
+	if restored.shovel.occupied:
+		restored.tick(.26)
+		check(restored.mass_pending==2 and restored.shovel.cargo[0]==0 and not restored.shovel.can_dump(restored),"A previously started dump settles once, without reactivating the old pad")
+	print("Yard layout routes: ","FAIL" if failed else "PASS")
+	game.queue_free()
+	await frames(3)
+	quit(1 if failed else 0)

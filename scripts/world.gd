@@ -305,6 +305,7 @@ func _build(yard: Yard) -> void:
 	art.districts(self)
 	batches.scenery(stage,first_static)
 	art.atmosphere(self)
+	_build_starter_precincts()
 	_landmarks()
 	var crane_begin := stage.get_child_count()
 	_build_crane()
@@ -321,7 +322,7 @@ func _build(yard: Yard) -> void:
 	island.works(self)
 	machine = Press.new()
 	stage.add_child(machine)
-	machine.position = Vector3(-2.82,0,6.96)
+	machine.position = Vector3(Yard.PRESS_BODY.x,0,Yard.PRESS_BODY.y)
 	machine.rotation.y = .12
 	machine.build()
 	_contact(stage,machine.position+Vector3(0,.011,0),Vector2(4.3,3.6))
@@ -444,6 +445,84 @@ func _tuft(at: Vector3,j: int) -> void:
 	for i in range(3):
 		var reed := _box(stage,at+Vector3((i-1)*.08,.15,i*.075),Vector3(.035,.29+i*.043,.025),"#88916c" if (j+i)%2==0 else "#536a56")
 		reed.rotation.z = .31*(i-1)
+
+func _paved_precinct(name_: String, outline: Array, tint: String, height := .014) -> Node3D:
+	var root := Node3D.new()
+	root.name = name_
+	stage.add_child(root)
+	var poly := PackedVector2Array(outline)
+	var triangles := Geometry2D.triangulate_polygon(poly)
+	var geometry := SurfaceTool.new()
+	geometry.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for index in triangles:
+		var v := poly[index]
+		geometry.set_normal(Vector3.UP)
+		geometry.add_vertex(Vector3(v.x,height,v.y))
+	var surface := MeshInstance3D.new()
+	surface.mesh = geometry.commit()
+	var material: StandardMaterial3D = _mat(tint).duplicate()
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	surface.material_override = material
+	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(surface)
+	return root
+
+func _paving_joint(root: Node3D, a: Vector2, b: Vector2, width: float, tint: String) -> void:
+	var direction := b-a
+	var center := (a+b)*.5
+	var joint := _box(root,Vector3(center.x,.046,center.y),Vector3(width,.015,direction.length()),tint)
+	joint.rotation.y = atan2(direction.x,direction.y)
+
+func _build_starter_precincts() -> void:
+	var connector := _paved_precinct("CourtConnector",Yard.COURT_CONNECTOR,"#786c59",.006)
+	for i in 4:
+		var z := 3.93+i*.67
+		_paving_joint(connector,Vector2(-1.10,z),Vector2(.91,z+.03),.029,"#69685e")
+	var load_apron := _paved_precinct("LoadingApron",Yard.LOADING_APRON,"#62666a")
+	# Concrete joints and inset paint leave the entire forklift lane flush.
+	for x in [-12.2,-10.4,-8.6,-6.8,-5.0,-3.2]:
+		_paving_joint(load_apron,Vector2(x,5.04),Vector2(x,8.34),.028,"#51585b")
+	_paving_joint(load_apron,Vector2(-12.5,6.92),Vector2(-3.04,6.92),.033,"#55595c")
+	for i in 12:
+		var x := -.85-i*.85
+		var z := 7.72 if i<4 else 8.03
+		_paving_joint(load_apron,Vector2(x,z),Vector2(x-.42,z),.055,"#a18c61")
+	# The press and warehouse are beside the same loading apron, not in the through lane.
+	for offset: float in [-.94,.94]:
+		var x := Yard.SCALE.x+offset
+		_paving_joint(load_apron,Vector2(x,7.62),Vector2(x,8.18),.076,"#be9a57")
+	# A marked recess makes the parked motorcycle look parked, not abandoned in the aisle.
+	for x in [-9.47,-8.32]:
+		_paving_joint(load_apron,Vector2(x,6.54),Vector2(x,7.65),.058,"#bca77d")
+	_paving_joint(load_apron,Vector2(-9.46,6.53),Vector2(-8.32,6.53),.058,"#bca77d")
+	for i in 3:
+		var x := -12.35+i*.41
+		_box(load_apron,Vector3(x,.104,6.23),Vector3(.34,.14,.51),"#78644e")
+		_box(load_apron,Vector3(x,.24,6.23),Vector3(.30,.16,.46),"#af9270")
+	_paving_joint(load_apron,Vector2(-4.58,9.05),Vector2(-3.25,8.90),.12,"#747b74")
+	var walk := _paved_precinct("PedestrianForecourt",Yard.PEDESTRIAN_FORECOURT,"#a08a6d",.022)
+	# Larger slabs for the square, then a smaller path toward the cabin.
+	for row in 4:
+		var z := 7.35+row*.51
+		_paving_joint(walk,Vector2(.56+row*.17,z),Vector2(4.34-row*.09,z),.025,"#83745e")
+	for col in 6:
+		var x := .81+col*.54
+		_paving_joint(walk,Vector2(x,7.18),Vector2(x,8.84),.026,"#83745e")
+	for i in 3:
+		var z := 9.18+i*.40
+		_paving_joint(walk,Vector2(2.15,z),Vector2(3.48,z),.029,"#83745e")
+	_paving_joint(walk,Vector2(3.32,6.76),Vector2(4.29,7.42),.095,"#b19e88")
+	_paving_joint(walk,Vector2(3.60,9.68),Vector2(4.55,9.04),.095,"#b19e88")
+	for i in 5:
+		var x := 1.12+i*.59
+		var curb := _box(walk,Vector3(x,.068,6.88),Vector3(.54,.11,.13),"#b6a48b")
+		curb.rotation.y = .025
+	# A short boot scraper and warm lamp sit outside the pedestrian line.
+	var planter := Vector3(3.92,.17,7.03)
+	_box(walk,planter,Vector3(.68,.30,.34),"#736453")
+	_box(walk,planter+Vector3(0,.154,0),Vector3(.60,.044,.27),"#455746")
+	for i in 3:
+		_cyl(walk,planter+Vector3(-.18+i*.18,.24,0),.100,.22,"#6e8255",7)
 
 func _landmarks() -> void:
 	_build_shop()
@@ -1785,7 +1864,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		_room_view(yard)
 		return
 	var wide := size.x>size.y
-	# Stable yaw keeps touch steering aligned. Follow actual travel, not stick pressure.
 	var lead := Vector2.ZERO if yard.reduced or not shifted else movement.limit_length()*1.08
 	var jump := snap_camera_next or cam.position.length_squared()<.1 or camera_jump
 	look_ahead = Vector2.ZERO if jump or yard.reduced else look_ahead.lerp(lead,1.-exp(-dt*4.6))
@@ -1803,7 +1881,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var target_pan := 1. if riding else 0.
 	if riding and not camera_riding:
 		ride_is_bike = not yard.shovel.occupied and yard.active_machine()==null
-		ride_yaw = yard.car_heading
 	camera_riding = riding
 	ride_pan = target_pan if yard.reduced or jump or yard.phase=="night" else move_toward(ride_pan,target_pan,dt*2.35)
 	var pan := smoothstep(0.,1.,ride_pan)
@@ -1811,17 +1888,16 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var low_offset := Vector3(1.7,8.7,9.25)
 		var ride_focus := Vector3(yard.position.x,.65,yard.position.y)
 		if ride_is_bike:
-			# Catch up at rest. Rotating during screen-relative steering would change a held direction.
-			if riding and movement.length_squared()<.001:
-				ride_yaw = yard.car_heading if yard.reduced else lerp_angle(ride_yaw,yard.car_heading,1.-exp(-dt*5.))
+			if riding:
+				ride_yaw = drive_van.rotation.y
 			var forward := Vector3(sin(ride_yaw),0,cos(ride_yaw))
-			low_offset = -forward*7.4+Vector3(forward.z,0,-forward.x)*.88+Vector3.UP*2.35
+			low_offset = -forward*7.4+Vector3.UP*2.35
 			ride_focus += forward*3.0+Vector3.UP*.41
 		var distance := lerpf(Vector2(offset.x,offset.z).length(),Vector2(low_offset.x,low_offset.z).length(),pan)
 		var heading := lerp_angle(atan2(offset.x,offset.z),atan2(low_offset.x,low_offset.z),pan)
 		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
 		focus = focus.lerp(ride_focus,pan)
-	fov += pan*(12. if ride_is_bike else 3.)
+	fov += pan*(12.-look_ahead.length()*2.2 if ride_is_bike else 3.)
 	if blackout:
 		var lean := smoothstep(0.,.9,Yard.BLACKOUT_SECONDS-yard.blackout_left)
 		focus = focus.lerp(worker.position+Vector3.UP*.50,lean)
@@ -1846,7 +1922,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		offset = offset.lerp(Vector3(2.1,10.6,11.85),blend)
 		fov = lerpf(fov,47. if wide else 58.,blend)
 	cam.fov = fov
-	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
+	var bike_chase := riding and ride_is_bike and ride_pan>=1.
+	cam.position = focus+offset if jump or yard.reduced or bike_chase else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
 	if sleeping:

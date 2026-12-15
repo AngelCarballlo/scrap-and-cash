@@ -69,8 +69,11 @@ func scoop(y) -> bool:
 		return true
 	return false
 
+func _can_dump_at(y,scale: Vector2) -> bool:
+	return occupied and y.phase=="day" and at.distance_to(scale)<=2.1 and y.mass_pending==0 and y._mass(cargo)>0
+
 func can_dump(y) -> bool:
-	return occupied and y.phase=="day" and at.distance_to(y.SCALE)<=2.1 and y.mass_pending==0 and y._mass(cargo)>0
+	return _can_dump_at(y,y.SCALE)
 
 func start_dump(y) -> bool:
 	if dump_left>0. or not can_dump(y):
@@ -85,7 +88,8 @@ func tick(y,dt: float) -> void:
 	if dump_left<=0.:
 		return
 	dump_left = maxf(0.,dump_left-dt)
-	if dump_left==0. and can_dump(y):
+	# Only a dump already in progress may settle at the previous intake.
+	if dump_left==0. and (can_dump(y) or _can_dump_at(y,y.LEGACY_SCALE)):
 		var mass: int = y._mass(cargo)
 		var value: int = y._sale_amount(y.Port.MAIN,y._value(cargo))
 		cargo.fill(0)
@@ -118,7 +122,7 @@ func unpack(data: Variant,y,save: Dictionary) -> bool:
 		return false
 	if data.occupied and (save.phase!="day" or save.get("driving",false) or not Vector2(data.x,data.z).is_equal_approx(Vector2(save.x,save.z))):
 		return false
-	if data.dump>0 and (not data.occupied or y._mass(data.cargo)==0 or save.mass_pending>0 or Vector2(data.x,data.z).distance_to(y.SCALE)>2.1):
+	if data.dump>0 and (not data.occupied or y._mass(data.cargo)==0 or save.mass_pending>0 or minf(Vector2(data.x,data.z).distance_to(y.SCALE),Vector2(data.x,data.z).distance_to(y.LEGACY_SCALE))>2.1):
 		return false
 	at = Vector2(data.x,data.z)
 	repaired = data.repaired

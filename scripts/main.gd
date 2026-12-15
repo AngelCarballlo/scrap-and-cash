@@ -67,6 +67,7 @@ var cargo_button: Button
 var cargo_menu: Control
 var thumbs: Dictionary = {}
 var movement := Vector2.ZERO
+var held_bike_right := Vector2.ZERO
 var joystick_from := Vector2.ZERO
 var route := preload("res://scripts/route.gd").new()
 var dragged := false
@@ -277,7 +278,15 @@ func _process(dt: float) -> void:
 	var current_dir := movement
 	if current_dir.length_squared() < .001:
 		current_dir = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
-	current_dir = world.ground_direction(current_dir)
+	var on_bike := state.driving and not state.shovel.occupied and state.active_machine()==null
+	if on_bike and current_dir.length_squared()>=.001:
+		# A held gesture keeps the screen axes it started with.
+		if held_bike_right.is_zero_approx():
+			held_bike_right = world.ground_direction(Vector2.RIGHT)
+		current_dir = (held_bike_right*current_dir.x-held_bike_right.orthogonal()*current_dir.y).limit_length()
+	else:
+		held_bike_right = Vector2.ZERO
+		current_dir = world.ground_direction(current_dir)
 	if overlay_name == "" and pause_reasons==0:
 		var step := minf(dt,.05)
 		if not current_dir.is_zero_approx():
@@ -1155,6 +1164,7 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 				return
 	route.cancel()
 	move_finger = finger
+	held_bike_right = Vector2.ZERO
 	joystick_from = at
 	dragged = false
 	pressed_object = _object_at(at)
@@ -1179,6 +1189,7 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 	var target := pressed_object
 	pressed_object = ""
 	move_finger = -2
+	held_bike_right = Vector2.ZERO
 	movement = Vector2.ZERO
 	get_viewport().set_input_as_handled()
 	if tapped:
@@ -1468,6 +1479,7 @@ func _notification(what: int) -> void:
 func _clear_touch() -> void:
 	route.cancel()
 	move_finger = -2
+	held_bike_right = Vector2.ZERO
 	pressed_object = ""
 	movement = Vector2.ZERO
 

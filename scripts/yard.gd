@@ -6,12 +6,28 @@ const Projects := preload("res://scripts/yard_projects.gd")
 const Energy := preload("res://scripts/yard_energy.gd")
 const Raids := preload("res://scripts/yard_raids.gd")
 
-const SCALE := Vector2(-2.8,8.0)
+const LEGACY_SCALE := Vector2(-2.8,8.0) # Preserve in-progress pre-layout shipments.
+const SCALE := Vector2(-5.65,7.23)
+const PRESS_BODY := SCALE+Vector2(-.02,-1.04)
+const LOADING_APRON := [
+	Vector2(-12.72,3.54),Vector2(-9.46,3.38),Vector2(-7.83,4.34),Vector2(-3.14,4.45),
+	Vector2(-.82,5.75),Vector2(.31,6.62),Vector2(.38,7.91),Vector2(-2.86,8.97),
+	Vector2(-4.72,9.28),Vector2(-7.36,8.65),Vector2(-12.72,8.48),Vector2(-13.16,7.80),
+]
+const COURT_CONNECTOR := [
+	Vector2(-1.14,3.54),Vector2(.94,3.54),Vector2(1.37,6.52),Vector2(1.53,7.89),
+	Vector2(-1.32,7.89),Vector2(-1.46,6.67),
+]
+const PEDESTRIAN_FORECOURT := [
+	Vector2(-.49,7.94),Vector2(.54,6.74),Vector2(3.41,6.57),Vector2(4.50,7.35),
+	Vector2(4.77,9.15),Vector2(3.79,9.85),Vector2(3.55,10.48),Vector2(2.04,10.48),
+	Vector2(1.42,9.64),Vector2(.18,9.05),
+]
 const INTAKE_HALF := Vector2(.64,.66)
 const STEP_INTAKE_RADIUS := .92
 const SERVICE := SCALE+Vector2(1.38,.05)
 const SHOP := Vector2(3.2,8.2)
-const STOCKROOM := Vector2(7.05,7.22)
+const STOCKROOM := Vector2(-11.0,6.65)
 const DROP_LIMIT := 64
 const DROP_STACK_LIMIT := 150
 const GATE_POST_X := 2.3
@@ -1175,16 +1191,28 @@ func freight_problem(part: int) -> String:
 func _freight_site(part: int) -> int:
 	return freight_source(part) if freight_problem(part).is_empty() else -1
 
+static var _starter_paving: Array[PackedVector2Array] = [
+	PackedVector2Array(LOADING_APRON), PackedVector2Array(COURT_CONNECTOR), PackedVector2Array(PEDESTRIAN_FORECOURT),
+]
+
+static func starter_paving_contains(at: Vector2) -> bool:
+	for precinct in _starter_paving:
+		if Geometry2D.is_point_in_polygon(at,precinct):
+			return true
+	return false
+
 static func freight_route(source: int) -> PackedVector2Array:
 	var site: Array = SITE_DATA[source]
 	var pile := Vector2(site[1],site[2])
-	return PackedVector2Array([SCALE,Vector2(-.15,4.2),Vector2(-.15,pile.y),pile.move_toward(Vector2(-.15,pile.y),.72)])
+	return PackedVector2Array([SCALE,Vector2(-3.0,7.23),Vector2(-.15,5.66),Vector2(-.15,4.2),Vector2(-.15,pile.y),pile.move_toward(Vector2(-.15,pile.y),.72)])
 
 static func freight_duration(source: int) -> float:
-	var route := freight_route(source)
-	var distance := 0.0
-	for i in range(1,route.size()):
-		distance += route[i-1].distance_to(route[i])
+	# Keep the original route budget for scheduling/saved clocks; the display
+	# route follows the rebuilt loading turn without rebalancing dispatch.
+	var site: Array = SITE_DATA[source]
+	var pile := Vector2(site[1],site[2])
+	var approach := Vector2(-.15,pile.y)
+	var distance := LEGACY_SCALE.distance_to(Vector2(-.15,4.2)) + absf(pile.y-4.2) + minf(.72,pile.distance_to(approach))
 	return maxf(14.0,2.0*distance/3.0)
 
 func worker_interval(second := false) -> float:

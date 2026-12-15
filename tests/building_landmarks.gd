@@ -23,7 +23,8 @@ func exercise() -> void:
 	y.position = Vector2(0,8.0)
 	check(reach(y,Yard.SHOP),"Reach shop from central lane")
 	check(not y.near_stockroom(),"Shop does not handle stockroom transfers")
-	check(reach(y,Vector2(Yard.SHOP.x,7.56)) and reach(y,Vector2(Yard.STOCKROOM.x,7.56)) and reach(y,Yard.STOCKROOM),"Reach separate warehouse from connecting lane")
+	for point in [Vector2(0,7.0),Vector2(-3.3,7.24),Yard.SCALE,Vector2(Yard.SCALE.x,8.48),Vector2(-10.19,8.62),Yard.STOCKROOM]:
+		check(reach(y,point),"Yard route reaches "+str(point))
 	y.bag[0] = 1
 	check(y.move_warehouse_piece(0,true) and y.warehouse[0]==1 and y.move_warehouse_piece(0,false),"Existing warehouse transfer is reversible")
 	y.position = Yard.REST+Vector2(0,-1.37)

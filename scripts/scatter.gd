@@ -64,7 +64,7 @@ func _fallback(center: Vector2,zone: int,yard,occupied: Array[Vector2]) -> Vecto
 	return best
 
 func clear_of_props(p: Vector2,yard) -> bool:
-	if yard.Road.reserved(p) or not Geometry2D.is_point_in_polygon(p,yard.Road.contour(yard.area_at(p))):
+	if yard.Road.reserved(p) or yard.starter_paving_contains(p) or not Geometry2D.is_point_in_polygon(p,yard.Road.contour(yard.area_at(p))):
 		return false
 	for i in yard.Wrecks.CENTERS.size():
 		if yard.Wrecks.bounds(i).grow(.36).has_point(p):
