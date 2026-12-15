@@ -10,7 +10,7 @@ func tap_floor(target: Vector2) -> void:
 func exercise() -> void:
 	root.size = Vector2i(390,844)
 	game = (load("res://main.tscn") as PackedScene).instantiate()
-	game.save_path = "user://path-test.json"
+	game.save_path = "user://path-test-%d.json" % Time.get_ticks_usec()
 	root.add_child(game)
 	await frames(5)
 	var y = game.state
@@ -26,12 +26,13 @@ func exercise() -> void:
 	await tap_floor(Vector2(0,6))
 	check(y.position.distance_to(Vector2(0,6))<.2,"Tap in perspective reaches target")
 	y.zone = 1
-	y.position = Vector2(0,-1.7)
+	var pallet: Vector2 = y.Wrecks.CENTERS[0]
+	y.position = pallet+Vector2.DOWN*1.25
 	game.world.snap_camera_next = true
 	await frames(4)
-	await tap_floor(Vector2(0,-4.5))
-	check(y.position.distance_to(Vector2(0,-4.5))<.2,"Route goes around closed shortcut")
-	y.position = Vector2(0,-1.7)
+	await tap_floor(pallet+Vector2.UP*1.55)
+	check(y.position.distance_to(pallet+Vector2.UP*1.55)<.2,"Route goes around closed shortcut")
+	y.position = pallet+Vector2.DOWN*1.25
 	y.boost = 3
 	y.heading = Vector2.UP
 	await frames(2)
@@ -40,10 +41,10 @@ func exercise() -> void:
 	touch(boost_at,7,false)
 	check(y.boost_left>0 and not y.propel(),"Touch propulsion and cooldown")
 	await frames(15)
-	check(y.position.y> -2.3,"Boost cannot bypass barriers")
+	check(y.position.y>=pallet.y+.72,"Boost cannot bypass barriers")
 	y.maul = 1
 	game._start_action()
-	await frames(16)
+	await frames(45)
 	check(not y.blocked(0) and not game.world.wrecks[0].visible,"Smash releases collision and hides debris")
 	game.queue_free()
 	await frames(2)

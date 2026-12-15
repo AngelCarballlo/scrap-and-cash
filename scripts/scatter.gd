@@ -22,7 +22,7 @@ func build(yard) -> void:
 			for attempt in 128:
 				if attempt>=48 and clearance>=0:
 					break
-				var spread := rng.randf_range(.2,2.4 if attempt<25 else 3.6)
+				var spread := rng.randf_range(.2,2.4 if attempt<25 else (4.2 if attempt<64 else 9.))
 				var p := center+drift+Vector2.RIGHT.rotated(rng.randf()*TAU)*spread
 				if absf(p.x)>13.75 or p.y>11.94 or p.y< -41.46 or yard.area_at(p)!=site.zone:
 					continue
@@ -42,22 +42,37 @@ func build(yard) -> void:
 					clearance = distance
 				if clearance>.55:
 					break
-			# Preserve the seeded stream for existing saves. Move only obstructed slots.
-			var visible := best
-			for obstacle in yard.Wrecks.CENTERS.size():
-				var wall: Rect2 = yard.Wrecks.bounds(obstacle).grow(.35)
-				if wall.has_point(best):
-					visible.y = wall.end.y if best.y>=wall.get_center().y else wall.position.y
-					if not clear_of_props(visible,yard):
-						visible.y = wall.end.y if visible.y==wall.position.y else wall.position.y
+			# Never fall back to a source anchor on a road, even for old seeds.
+			if clearance<0:
+				best = _fallback(center,site.zone,yard,occupied)
 			occupied.append(best)
-			slots.append(visible)
+			slots.append(best)
 		points.append(slots)
 		var all := (1<<slots.size())-1
 		masks.append(int(saved_masks[i]) if i<saved_masks.size() and yard._int(saved_masks[i],0,all) else all)
 		sync(i,yard.stock[i])
 
+func _fallback(center: Vector2,zone: int,yard,occupied: Array[Vector2]) -> Vector2:
+	var best := Vector2.INF
+	var nearest := INF
+	var north := -41. if zone==3 else 3.6-9.5*zone
+	var south := 11.9 if zone==0 else 2.56-9.5*(zone-1)
+	for row in range(ceili(north*2),floori(south*2)+1):
+		for col in range(-27,28):
+			var p := Vector2(col,row)*.5
+			var d := center.distance_squared_to(p)
+			if d<nearest and clear_of_props(p,yard) and not occupied.has(p):
+				best = p
+				nearest = d
+	assert(best.is_finite())
+	return best
+
 func clear_of_props(p: Vector2,yard) -> bool:
+	if yard.Road.reserved(p):
+		return false
+	for i in yard.Wrecks.CENTERS.size():
+		if yard.Wrecks.bounds(i).grow(.36).has_point(p):
+			return false
 	for rect: Rect2 in yard.solids:
 		if rect.grow(.16).has_point(p):
 			return false

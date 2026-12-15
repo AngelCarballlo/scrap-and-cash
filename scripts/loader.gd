@@ -32,15 +32,17 @@ func move(input: Vector2,dt: float,y) -> Vector2:
 	if dump_left>0.:
 		return Vector2.ZERO
 	var weight: float = y._mass(cargo)/float(capacity())
-	var traction := .62 if MUD.has_point(at) else 1.
+	var traction := .84 if MUD.has_point(at) else 1.
 	var desired := input.limit_length()
 	var angle := angle_difference(heading,atan2(input.x,input.y)) if desired.length()>.01 else 0.
-	var reverse := absf(angle)>2.7
-	joint = move_toward(joint,0. if reverse else clampf(angle,-.61,.61),dt*1.6)
-	var target := (-2. if reverse else 5.2*maxf(.22,cos(angle)))*desired.length()
-	speed = move_toward(speed,target*traction/(1.+.55*weight),dt*traction*(4. if desired.is_zero_approx() else 2.6)/(1.+weight))
-	heading = wrapf(heading+joint*speed*dt*.61,-PI,PI)
-	return Vector2(sin(heading),cos(heading))*speed*dt
+	joint = move_toward(joint,clampf(angle,-.56,.56),dt*4.8)
+	var turn := (7.5-weight)*dt
+	heading = wrapf(heading+clampf(angle,-turn,turn),-PI,PI)
+	var target := 5.85*desired.length()*maxf(.22,cos(angle))*traction*(1.-.19*weight)
+	speed = move_toward(speed,target,dt*(17.-3.*weight if target>speed else 38.))
+	var forward := Vector2(sin(heading),cos(heading))
+	var travel := desired.normalized().lerp(forward,.22).normalized() if desired.length()>.01 else forward
+	return travel*speed*dt
 
 func scoop(y) -> bool:
 	if not occupied or dump_left>0. or pickup_wait>0. or speed<=0. or y.phase!="day":

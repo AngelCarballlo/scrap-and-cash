@@ -117,11 +117,12 @@ func tick(y,input: Vector2,dt: float) -> void:
 		return
 	var desired := input.limit_length()
 	if desired.length()>.01:
-		heading = rotate_toward(heading,atan2(input.x,input.y),dt*(1.55 if marine else 2.4))
+		heading = rotate_toward(heading,atan2(input.x,input.y),dt*(6.4 if marine else 5.6))
 	var forward := Vector2(sin(heading),cos(heading))
-	var speed := (4.1 if marine else 2.25)/(1.+.18*cargo)
-	velocity = velocity.move_toward(forward*speed*maxf(0.,desired.dot(forward)),dt*(2. if marine else 6.))
-	var flow := Vector2.RIGHT*.72 if marine and CHANNEL.has_point(at) else Vector2.ZERO
+	var speed := (5.0 if marine else 3.65)/(1.+.08*cargo)
+	var travel := desired.normalized().lerp(forward,.19).normalized()
+	velocity = velocity.move_toward(travel*speed*desired.length(),dt*(15. if marine else 19.))
+	var flow := Vector2.RIGHT*.44*desired.length() if marine and CHANNEL.has_point(at) else Vector2.ZERO
 	var area := WATER if marine else QUARRY
 	var next := (at+(velocity+flow)*dt).clamp(area.position,area.end)
 	if marine and next.distance_to(ISLAND)<1.25:

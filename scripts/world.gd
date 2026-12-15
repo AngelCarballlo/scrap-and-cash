@@ -274,6 +274,8 @@ func _solid(at: Vector3,dims: Vector3,unlock: StringName = &"") -> void:
 
 func _build(yard: Yard) -> void:
 	collision_yard = yard
+	for bank in Yard.Road.channel_banks():
+		yard.add_solid(bank)
 	current_interaction_yard = yard
 	var first_static := stage.get_child_count()
 	_terrain()

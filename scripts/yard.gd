@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Road := preload("res://scripts/road.gd")
 const COAST := preload("res://scripts/coast.gd")
 const Projects := preload("res://scripts/yard_projects.gd")
 const Energy := preload("res://scripts/yard_energy.gd")
@@ -636,7 +637,8 @@ func board_car() -> bool:
 func exit_car() -> bool:
 	if not driving or shovel.dump_left>0. or active_machine()!=null:
 		return false
-	for offset: Vector2 in [Vector2(1.65,0),Vector2(-1.65,0),Vector2(0,1.95),Vector2(0,-1.95),Vector2(1.65,1.65),Vector2(-1.65,-1.65)]:
+	for direction in [0,4,2,6,1,5,3,7]:
+		var offset := Vector2.RIGHT.rotated(direction*PI/4)*1.78
 		var at := position+offset
 		if parked_bounds().any(func(rect: Rect2): return rect.has_point(at)):
 			continue
@@ -710,14 +712,20 @@ func _ride(input: Vector2,dt: float) -> Vector2:
 	if shovel.occupied:
 		return shovel.move(input,dt,self)
 	var target := input.limit_length()
-	var angle := angle_difference(car_heading,atan2(target.x,target.y)) if target.length_squared()>.001 else 0.
-	var backing := absf(angle)>2.85
-	steering = 0. if backing else clampf(angle,-.55,.55)
-	var grip := 1.0 - .52*absf(bike_speed)/CAR_SPEED
-	car_heading = wrapf(car_heading+clampf(steering*8.*grip*dt,-absf(angle),absf(angle)),-PI,PI)
-	var desired := -.75*target.length() if backing else CAR_SPEED*target.length()*maxf(.15,cos(angle))
-	bike_speed = move_toward(bike_speed,desired,dt*(8. if desired>bike_speed else 18.))
-	return Vector2(sin(car_heading),cos(car_heading))*bike_speed*dt*((.78 if bike_grip else .48) if Loader.MUD.has_point(position) else 1.)
+	var moving := target.length_squared()>.001
+	var angle := angle_difference(car_heading,atan2(target.x,target.y)) if moving else 0.
+	steering = clampf(angle,-.75,.75)
+	# Roll back on the first frame of a U-turn, then pivot in place.
+	var turn_rate := lerpf(13.,8.,absf(bike_speed)/CAR_SPEED)
+	car_heading = wrapf(car_heading+clampf(angle,-turn_rate*dt,turn_rate*dt),-PI,PI)
+	var forward := Vector2(sin(car_heading),cos(car_heading))
+	var desired := CAR_SPEED*target.length()*maxf(.14,cos(angle))
+	if absf(angle)>2.85:
+		desired = -.75*target.length()
+	bike_speed = move_toward(bike_speed,desired,dt*(42. if desired>bike_speed else 76.))
+	var traction := (.95 if bike_grip else .82) if Loader.MUD.has_point(position) else 1.
+	var travel_dir := target.normalized().lerp(forward,.14).normalized() if moving and bike_speed>0. else forward
+	return travel_dir*bike_speed*dt*traction
 
 func walk(direction: Vector2,dt: float) -> void:
 	if phase=="night":

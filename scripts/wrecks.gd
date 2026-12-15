@@ -1,7 +1,7 @@
 extends RefCounted
 
 # Stable indices in the save. Each district keeps a way around the obstruction.
-const CENTERS := [Vector2(.05,-2.95),Vector2(-10.15,-1.62),Vector2(5,-11.75),Vector2(-6.35,-12.1),Vector2(.05,-26.6),Vector2(7.5,-32.55)]
+const CENTERS := [Vector2(-3.45,-3.85),Vector2(-10.15,-1.62),Vector2(5,-11.75),Vector2(-6.35,-12.1),Vector2(-6.3,-26.6),Vector2(7.5,-32.55)]
 const LEVEL := [1,2,2,3,1,3]
 const NAMES := ["","Palé roto","Reja oxidada","Bloque de motor"]
 const COLORS := ["","#ffbf56","#5adacc","#bf9bff"]
