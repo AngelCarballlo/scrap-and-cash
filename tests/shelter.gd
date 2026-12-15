@@ -17,7 +17,7 @@ func exercise() -> void:
 	root.add_child(game)
 	await process_frame
 	var y = game.state
-	var bed: Vector2 = Vector2(2.75,11.02)
+	var bed: Vector2 = y.REST
 	check(y.has_method("rest_if_ready"),"A shelter entrance, not a HUD button, must close the shift")
 	check(not "end_button" in game,"No duplicate global close button")
 	if not y.has_method("rest_if_ready"):

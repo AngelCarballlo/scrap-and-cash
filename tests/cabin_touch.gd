@@ -19,8 +19,8 @@ func exercise() -> void:
 	await frames(4)
 	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	var y = game.state
-	y.position = Yard.REST+Vector2(0,-1.37)
-	await steer(Vector2.DOWN,10)
+	y.position = Yard.REST_EXIT
+	await steer(Vector2.UP,10)
 	check(y.indoors and game.world.cabin.visible and y.phase=="day","Walk through the door without sleeping")
 	check(game.world.cam.projection==Camera3D.PROJECTION_ORTHOGONAL,"Interior camera")
 	await steer(Vector2.UP,15)
@@ -29,7 +29,7 @@ func exercise() -> void:
 	await steer(Vector2.DOWN,42)
 	check(not y.indoors and not game.world.cabin.visible and y.phase=="day","Exit to yard")
 	y.energy = 0
-	await steer(Vector2.DOWN,10)
+	await steer(Vector2.UP,10)
 	check(y.indoors and y.phase=="day","No immediate rest at zero energy")
 	await steer(Vector2.UP,15)
 	await steer(Vector2.LEFT,23)

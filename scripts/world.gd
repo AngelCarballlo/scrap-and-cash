@@ -321,9 +321,9 @@ func _build(yard: Yard) -> void:
 	_register_meshes("safe",vault_body)
 	island.works(self)
 	machine = Press.new()
-	stage.add_child(machine)
+	north_yard.add_child(machine)
 	machine.position = Vector3(Yard.PRESS_BODY.x,0,Yard.PRESS_BODY.y)
-	machine.rotation.y = .12
+	machine.rotation.y = 0.
 	machine.build()
 	_contact(stage,machine.position+Vector3(0,.011,0),Vector2(4.3,3.6))
 	# Keep the approach clear for both the robot and a loaded shovel.
@@ -473,56 +473,67 @@ func _paving_joint(root: Node3D, a: Vector2, b: Vector2, width: float, tint: Str
 	var joint := _box(root,Vector3(center.x,.046,center.y),Vector3(width,.015,direction.length()),tint)
 	joint.rotation.y = atan2(direction.x,direction.y)
 
+var north_yard: Node3D
+
 func _build_starter_precincts() -> void:
-	var connector := _paved_precinct("CourtConnector",Yard.COURT_CONNECTOR,"#786c59",.006)
-	for i in 4:
-		var z := 3.93+i*.67
-		_paving_joint(connector,Vector2(-1.10,z),Vector2(.91,z+.03),.029,"#69685e")
-	var load_apron := _paved_precinct("LoadingApron",Yard.LOADING_APRON,"#62666a")
-	# Concrete joints and inset paint leave the entire forklift lane flush.
-	for x in [-12.2,-10.4,-8.6,-6.8,-5.0,-3.2]:
-		_paving_joint(load_apron,Vector2(x,5.04),Vector2(x,8.34),.028,"#51585b")
-	_paving_joint(load_apron,Vector2(-12.5,6.92),Vector2(-3.04,6.92),.033,"#55595c")
-	for i in 12:
-		var x := -.85-i*.85
-		var z := 7.72 if i<4 else 8.03
-		_paving_joint(load_apron,Vector2(x,z),Vector2(x-.42,z),.055,"#a18c61")
-	# The press and warehouse are beside the same loading apron, not in the through lane.
-	for offset: float in [-.94,.94]:
-		var x := Yard.SCALE.x+offset
-		_paving_joint(load_apron,Vector2(x,7.62),Vector2(x,8.18),.076,"#be9a57")
-	# A marked recess makes the parked motorcycle look parked, not abandoned in the aisle.
-	for x in [-9.47,-8.32]:
-		_paving_joint(load_apron,Vector2(x,6.54),Vector2(x,7.65),.058,"#bca77d")
-	_paving_joint(load_apron,Vector2(-9.46,6.53),Vector2(-8.32,6.53),.058,"#bca77d")
-	for i in 3:
-		var x := -12.35+i*.41
-		_box(load_apron,Vector3(x,.104,6.23),Vector3(.34,.14,.51),"#78644e")
-		_box(load_apron,Vector3(x,.24,6.23),Vector3(.30,.16,.46),"#af9270")
-	_paving_joint(load_apron,Vector2(-4.58,9.05),Vector2(-3.25,8.90),.12,"#747b74")
-	var walk := _paved_precinct("PedestrianForecourt",Yard.PEDESTRIAN_FORECOURT,"#a08a6d",.022)
-	# Larger slabs for the square, then a smaller path toward the cabin.
-	for row in 4:
-		var z := 7.35+row*.51
-		_paving_joint(walk,Vector2(.56+row*.17,z),Vector2(4.34-row*.09,z),.025,"#83745e")
-	for col in 6:
-		var x := .81+col*.54
-		_paving_joint(walk,Vector2(x,7.18),Vector2(x,8.84),.026,"#83745e")
-	for i in 3:
-		var z := 9.18+i*.40
-		_paving_joint(walk,Vector2(2.15,z),Vector2(3.48,z),.029,"#83745e")
-	_paving_joint(walk,Vector2(3.32,6.76),Vector2(4.29,7.42),.095,"#b19e88")
-	_paving_joint(walk,Vector2(3.60,9.68),Vector2(4.55,9.04),.095,"#b19e88")
-	for i in 5:
-		var x := 1.12+i*.59
-		var curb := _box(walk,Vector3(x,.068,6.88),Vector3(.54,.11,.13),"#b6a48b")
-		curb.rotation.y = .025
-	# A short boot scraper and warm lamp sit outside the pedestrian line.
-	var planter := Vector3(3.92,.17,7.03)
-	_box(walk,planter,Vector3(.68,.30,.34),"#736453")
-	_box(walk,planter+Vector3(0,.154,0),Vector3(.60,.044,.27),"#455746")
-	for i in 3:
-		_cyl(walk,planter+Vector3(-.18+i*.18,.24,0),.100,.22,"#6e8255",7)
+	north_yard = Node3D.new()
+	north_yard.name = "NorthYardComplex"
+	stage.add_child(north_yard)
+	_paved_precinct("ContinuousYardPaving",Yard.YARD_FORECOURT,"#77736d")
+	# Low poured plinth and the same wall and eaves tie the workshop row together.
+	_box(north_yard,Vector3(-8.57,.049,3.54),Vector3(13.45,.095,2.32),"#858479")
+	_box(north_yard,Vector3(-8.57,.17,2.50),Vector3(13.53,.34,.19),"#62645a")
+	_box(north_yard,Vector3(-8.57,1.53,2.50),Vector3(13.53,2.50,.22),"#394e53")
+	_box(north_yard,Vector3(-8.57,2.80,2.49),Vector3(13.65,.18,.32),"#788785")
+	_solid(Vector3(-8.57,0,2.50),Vector3(13.53,0,.24))
+	for i in 13:
+		var x := -14.77+i*1.04
+		_box(north_yard,Vector3(x,1.50,2.645),Vector3(.048,2.38,.05),"#496268")
+		_paving_joint(north_yard,Vector2(x,4.72),Vector2(x,6.65),.027,"#615f58")
+	for z: float in [4.78,5.57,6.42]:
+		_paving_joint(north_yard,Vector2(-14.8,z),Vector2(-1.79,z),.027,"#69655f")
+	# The press gets a high open loading bay; the shared gallery steps down towards the house.
+	_box(north_yard,Vector3(-13.33,3.00,3.34),Vector3(3.54,.17,2.30),"#4c6469").rotation.x = .055
+	_box(north_yard,Vector3(-13.33,2.89,4.42),Vector3(3.61,.20,.14),"#cc9259")
+	_box(north_yard,Vector3(-6.73,2.33,3.46),Vector3(9.80,.14,2.10),"#4c6469").rotation.x = .065
+	_box(north_yard,Vector3(-6.73,2.20,4.50),Vector3(9.80,.16,.13),"#c69b63")
+	_shop_facade(north_yard,Vector3(-9.73,2.19,4.585),"ALMACÉN",1.94)
+	# Zinc vent housings echo the press bay ribs and break up the shared roof.
+	for x in [-8.67,-7.42,-6.17]:
+		_box(north_yard,Vector3(x,2.46,3.55),Vector3(.83,.13,.61),"#344e56")
+		for i in 4:
+			_box(north_yard,Vector3(x,2.538,3.32+i*.142),Vector3(.70,.030,.074),"#759194")
+	_box(north_yard,Vector3(-14.55,3.18,2.89),Vector3(.38,.47,.49),"#324851")
+	_box(north_yard,Vector3(-14.55,3.45,2.89),Vector3(.48,.12,.58),"#789195")
+	for entry: Vector3 in [Vector3(-15.07,2.83,4.37),Vector3(-11.69,2.83,3.09),Vector3(-7.93,2.19,4.42),Vector3(-4.65,2.19,4.42),Vector3(-1.83,2.19,4.42)]:
+		_box(north_yard,Vector3(entry.x,entry.y*.5,entry.z),Vector3(.12,entry.y,.15),"#435657")
+		_box(north_yard,Vector3(entry.x,.14,entry.z),Vector3(.22,.28,.23),"#a99368")
+		_solid(Vector3(entry.x,0,entry.z),Vector3(.20,0,.20))
+	for x: float in [-14.45,-10.93,-7.10,-4.30,-2.14]:
+		_box(north_yard,Vector3(x,2.04,4.52),Vector3(.24,.14,.12),"#283f45")
+		_box(north_yard,Vector3(x,2.02,4.59),Vector3(.17,.064,.022),"#f3c78b").material_override = _mat("#f3c78b",true)
+	# Paint the open shovel bay and the receiving lane, not the public footpath.
+	for x in [Yard.SCALE.x-1.11,Yard.SCALE.x+1.11]:
+		_paving_joint(north_yard,Vector2(x,4.95),Vector2(x,6.45),.070,"#d4ad63")
+		for i in 4:
+			var z := 5.03+i*.36
+			_paving_joint(north_yard,Vector2(x-.13,z),Vector2(x+.13,z+.16),.037,"#d4ad63")
+	for i in 9:
+		var x := -11.42+i*.82
+		_paving_joint(north_yard,Vector2(x,6.52),Vector2(x+.43,6.52),.042,"#bdab83")
+	for i in 2:
+		var p := Vector3(-14.63,.19,4.10+i*.44)
+		_box(north_yard,p,Vector3(.54,.36,.38),"#8c6a51")
+		for z in [-.11,.11]:
+			_box(north_yard,p+Vector3(0,.186,z),Vector3(.52,.026,.057),"#b48b64")
+		_solid(p,Vector3(.52,0,.39))
+	# A bench, planter and sheltered lights finish the quieter end.
+	_box(north_yard,Vector3(-2.01,.31,5.30),Vector3(.42,.12,.95),"#bb8d63")
+	for z: float in [4.99,5.58]:
+		_box(north_yard,Vector3(-2.01,.13,z),Vector3(.27,.26,.105),"#4d5d5c")
+	_solid(Vector3(-2.01,0,5.30),Vector3(.42,0,.95))
+	_box(north_yard,Vector3(-1.91,.20,4.69),Vector3(.44,.40,.39),"#6f6556")
+	_box(north_yard,Vector3(-1.91,.405,4.69),Vector3(.38,.035,.32),"#64734c")
 
 func _landmarks() -> void:
 	_build_shop()
@@ -966,19 +977,22 @@ func _build_shelter() -> void:
 	var badge := _pad(Yard.REST,"#585645","bed")
 	var lodge := Node3D.new()
 	lodge.name = "CabinExterior"
-	stage.add_child(lodge)
-	lodge.position = p
+	north_yard.add_child(lodge)
+	lodge.position = p-Vector3(0,0,.96)
+	lodge.rotation.y = PI
 	porch.position = Vector3(0,1.85,-.90)
 	porch.light_color = Color("#ffad56")
 	porch.light_energy = 2.5
 	porch.omni_range = 3.1
 	lodge.add_child(porch)
 	_box(lodge,Vector3(0,.044,.08),Vector3(2.93,.085,2.33),"#454b42")
-	# Maintain the original center approach from the tracks (-Z) and leave the vending aisle clear.
-	_solid(p+Vector3(0,0,1.04),Vector3(2.90,0,.24))
+	# Separate side and rear solids leave the south-facing doorway open.
+	p = lodge.position
+	_solid(p-Vector3(0,0,1.04),Vector3(2.90,0,.24))
 	_box(lodge,Vector3(0,.93,1.04),Vector3(2.90,1.80,.24),"#31586b")
 	for side: int in [-1,1]:
-		_solid(p+Vector3(side*1.35,0,.28),Vector3(.18,0,1.73))
+		_solid(p+Vector3(side*1.35,0,-.28),Vector3(.18,0,1.73))
+		_solid(p+Vector3(side*.99,0,.60),Vector3(.89,0,.16))
 		_box(lodge,Vector3(side*1.35,.93,.28),Vector3(.18,1.80,1.73),"#325168")
 		_box(lodge,Vector3(side*.99,.90,-.60),Vector3(.89,1.72,.16),"#365d70")
 		_box(lodge,Vector3(side*.62,.98,-.73),Vector3(.14,1.95,.16),"#d69d64")
@@ -1065,11 +1079,9 @@ func _shop_facade(parent: Node3D,at: Vector3,title: String,width: float) -> void
 func _build_shop() -> void:
 	var store := Node3D.new()
 	store.name = "RetailShop"
-	stage.add_child(store)
-	store.position = Vector3(5.15,0,9.23)
-	# Keep the old footprint; the counter faces the original shop pad.
-	store.rotation.y = -PI*.5
-	_solid(store.position,Vector3(1.9,0,2.25))
+	north_yard.add_child(store)
+	store.position = Vector3(Yard.SHOP.x,0,4.04)
+	_solid(store.position+Vector3(0,0,-.29),Vector3(2.22,0,1.32))
 	_contact(stage,store.position+Vector3(0,.008,0),Vector2(2.70,2.95))
 	var wall := _box(store,Vector3(0,.77,-.29),Vector3(2.22,1.52,1.32),"#35675b")
 	var window := _box(store,Vector3(-.25,1.08,.40),Vector3(1.40,.73,.11),"#243f45")
@@ -1104,7 +1116,7 @@ func _build_shop() -> void:
 func _build_stockroom() -> void:
 	var store := Node3D.new()
 	store.name = "IndustrialWarehouse"
-	stage.add_child(store)
+	north_yard.add_child(store)
 	store.position = Vector3(Yard.STOCKROOM.x,0,Yard.STOCKROOM.y)
 	var body := Vector3(0,0,-1.97)
 	_solid(store.position+body,Vector3(2.88,0,1.80))
@@ -1127,7 +1139,6 @@ func _build_stockroom() -> void:
 	_box(store,Vector3(-1.16,.22,-.718),Vector3(.35,.061,.041),"#d9b685")
 	_box(store,Vector3(1.16,.66,-1.006),Vector3(.25,.36,.15),"#344e47")
 	_box(store,Vector3(1.16,.72,-.92),Vector3(.13,.072,.020),"#74c5ab").material_override=_mat("#74c5ab",true)
-	_shop_facade(store,Vector3(0,1.99,-.987),"ALMACÉN",1.69)
 	register_interaction_mesh("stockroom",wall)
 	register_interaction_mesh("stockroom",door)
 
@@ -1155,7 +1166,7 @@ func _sync_ground_drops(yard: Yard) -> void:
 func _build_vendor() -> void:
 	vendor_body = Node3D.new()
 	vendor_body.position = Vector3(Yard.VEND.x,0,Yard.VEND.y)
-	stage.add_child(vendor_body)
+	north_yard.add_child(vendor_body)
 	_solid(vendor_body.position,Vector3(.80,0,.55),&"vending")
 	_box(vendor_body,Vector3(0,.60,0),Vector3(.80,1.20,.55),"#628173")
 	_box(vendor_body,Vector3(0,1.22,0),Vector3(.83,.10,.57),"#b5804e")
@@ -1864,6 +1875,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		_room_view(yard)
 		return
 	var wide := size.x>size.y
+	# Stable yaw keeps touch steering aligned. Follow actual travel, not stick pressure.
 	var lead := Vector2.ZERO if yard.reduced or not shifted else movement.limit_length()*1.08
 	var jump := snap_camera_next or cam.position.length_squared()<.1 or camera_jump
 	look_ahead = Vector2.ZERO if jump or yard.reduced else look_ahead.lerp(lead,1.-exp(-dt*4.6))
@@ -1881,6 +1893,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var target_pan := 1. if riding else 0.
 	if riding and not camera_riding:
 		ride_is_bike = not yard.shovel.occupied and yard.active_machine()==null
+		ride_yaw = yard.car_heading
 	camera_riding = riding
 	ride_pan = target_pan if yard.reduced or jump or yard.phase=="night" else move_toward(ride_pan,target_pan,dt*2.35)
 	var pan := smoothstep(0.,1.,ride_pan)
@@ -1888,16 +1901,17 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var low_offset := Vector3(1.7,8.7,9.25)
 		var ride_focus := Vector3(yard.position.x,.65,yard.position.y)
 		if ride_is_bike:
-			if riding:
-				ride_yaw = drive_van.rotation.y
+			# Catch up at rest. Rotating during screen-relative steering would change a held direction.
+			if riding and movement.length_squared()<.001:
+				ride_yaw = yard.car_heading if yard.reduced else lerp_angle(ride_yaw,yard.car_heading,1.-exp(-dt*5.))
 			var forward := Vector3(sin(ride_yaw),0,cos(ride_yaw))
-			low_offset = -forward*7.4+Vector3.UP*2.35
+			low_offset = -forward*7.4+Vector3(forward.z,0,-forward.x)*.88+Vector3.UP*2.35
 			ride_focus += forward*3.0+Vector3.UP*.41
 		var distance := lerpf(Vector2(offset.x,offset.z).length(),Vector2(low_offset.x,low_offset.z).length(),pan)
 		var heading := lerp_angle(atan2(offset.x,offset.z),atan2(low_offset.x,low_offset.z),pan)
 		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
 		focus = focus.lerp(ride_focus,pan)
-	fov += pan*(12.-look_ahead.length()*2.2 if ride_is_bike else 3.)
+	fov += pan*(12. if ride_is_bike else 3.)
 	if blackout:
 		var lean := smoothstep(0.,.9,Yard.BLACKOUT_SECONDS-yard.blackout_left)
 		focus = focus.lerp(worker.position+Vector3.UP*.50,lean)
@@ -1922,8 +1936,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		offset = offset.lerp(Vector3(2.1,10.6,11.85),blend)
 		fov = lerpf(fov,47. if wide else 58.,blend)
 	cam.fov = fov
-	var bike_chase := riding and ride_is_bike and ride_pan>=1.
-	cam.position = focus+offset if jump or yard.reduced or bike_chase else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
+	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
 	if sleeping:

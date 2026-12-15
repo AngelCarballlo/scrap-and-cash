@@ -154,10 +154,10 @@ func _route(src:Vector3,index:int) -> Curve3D:
 				_add_road(result,Road.SPINE[k])
 		for k in range(2,0,-1):
 			_add_road(result,Road.SPINE[k])
-		# Follow the west loading turn instead of diagonally crossing the vault.
-		result.add_point(Vector3(.30,.035,5.60))
-		result.add_point(Vector3(-.84,.035,5.82))
-		result.add_point(Vector3(-2.72,.035,6.40))
+		# Enter from the central lane, then approach the open receiver along the apron.
+		result.add_point(Vector3(.30,.035,6.38))
+		result.add_point(Vector3(-1.72,.035,5.91))
+		result.add_point(Vector3(press_at.x,.035,5.91))
 		result.add_point(press_at+Vector3.UP*.03)
 	return result
 

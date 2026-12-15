@@ -89,7 +89,7 @@ func tick(y,dt: float) -> void:
 		return
 	dump_left = maxf(0.,dump_left-dt)
 	# Only a dump already in progress may settle at the previous intake.
-	if dump_left==0. and (can_dump(y) or _can_dump_at(y,y.LEGACY_SCALE)):
+	if dump_left==0. and (can_dump(y) or _can_dump_at(y,y.LEGACY_SCALE) or _can_dump_at(y,y.PREVIOUS_PATIO_SCALE)):
 		var mass: int = y._mass(cargo)
 		var value: int = y._sale_amount(y.Port.MAIN,y._value(cargo))
 		cargo.fill(0)
@@ -122,7 +122,7 @@ func unpack(data: Variant,y,save: Dictionary) -> bool:
 		return false
 	if data.occupied and (save.phase!="day" or save.get("driving",false) or not Vector2(data.x,data.z).is_equal_approx(Vector2(save.x,save.z))):
 		return false
-	if data.dump>0 and (not data.occupied or y._mass(data.cargo)==0 or save.mass_pending>0 or minf(Vector2(data.x,data.z).distance_to(y.SCALE),Vector2(data.x,data.z).distance_to(y.LEGACY_SCALE))>2.1):
+	if data.dump>0 and (not data.occupied or y._mass(data.cargo)==0 or save.mass_pending>0 or minf(Vector2(data.x,data.z).distance_to(y.PREVIOUS_PATIO_SCALE),minf(Vector2(data.x,data.z).distance_to(y.SCALE),Vector2(data.x,data.z).distance_to(y.LEGACY_SCALE)))>2.1):
 		return false
 	at = Vector2(data.x,data.z)
 	repaired = data.repaired

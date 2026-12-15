@@ -28,7 +28,7 @@ static func barge_lane(x: float) -> bool:
 
 # Point, territory, payout. First four carry the parts for the crane.
 const CACHES := [
-	[Vector2(-13.08,5.21),0,48],
+	[Vector2(-11.74,7.62),0,48],
 	[Vector2(-57,-6),1,145],
 	[Vector2(54.,-14.),2,325],
 	[Vector2(11.0,-34.0),3,615],

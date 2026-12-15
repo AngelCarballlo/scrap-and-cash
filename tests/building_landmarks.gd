@@ -23,23 +23,23 @@ func exercise() -> void:
 	y.position = Vector2(0,8.0)
 	check(reach(y,Yard.SHOP),"Reach shop from central lane")
 	check(not y.near_stockroom(),"Shop does not handle stockroom transfers")
-	for point in [Vector2(0,7.0),Vector2(-3.3,7.24),Yard.SCALE,Vector2(Yard.SCALE.x,8.48),Vector2(-10.19,8.62),Yard.STOCKROOM]:
+	for point in [Vector2(Yard.SHOP.x,5.91),Vector2(Yard.SCALE.x,5.91),Yard.SCALE,Vector2(Yard.SCALE.x,5.91),Vector2(Yard.STOCKROOM.x,5.91),Yard.STOCKROOM]:
 		check(reach(y,point),"Yard route reaches "+str(point))
 	y.bag[0] = 1
 	check(y.move_warehouse_piece(0,true) and y.warehouse[0]==1 and y.move_warehouse_piece(0,false),"Existing warehouse transfer is reversible")
-	y.position = Yard.REST+Vector2(0,-1.37)
+	y.position = Yard.REST_EXIT
 	var thumb := Vector2(150,390)
 	touch(thumb,4,true)
 	var drag := InputEventScreenDrag.new()
 	drag.index = 4
-	drag.position = thumb+Vector2.DOWN*48
+	drag.position = thumb+Vector2.UP*48
 	root.push_input(drag,true)
 	await frames(19)
 	touch(thumb,4,false)
 	await frames(2)
 	check(y.indoors,"Exterior shape preserves the real cabin threshold")
 	y.leave_cabin()
-	check(not y.indoors and y.position.is_equal_approx(Yard.REST+Vector2(0,-1.37)),"Original exterior exit remains")
+	check(not y.indoors and y.position.is_equal_approx(Yard.REST_EXIT),"Exterior exit stays clear of the new facade")
 	y.position = Yard.SCALE
 	y.bag[0] = 1
 	check(y.feed()==1 and y.mass_pending==1,"New shell leaves existing press intake working")

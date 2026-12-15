@@ -7,27 +7,19 @@ const Energy := preload("res://scripts/yard_energy.gd")
 const Raids := preload("res://scripts/yard_raids.gd")
 
 const LEGACY_SCALE := Vector2(-2.8,8.0) # Preserve in-progress pre-layout shipments.
-const SCALE := Vector2(-5.65,7.23)
+const PREVIOUS_PATIO_SCALE := Vector2(-5.65,7.23)
+const SCALE := Vector2(-13.1,5.08)
 const PRESS_BODY := SCALE+Vector2(-.02,-1.04)
-const LOADING_APRON := [
-	Vector2(-12.72,3.54),Vector2(-9.46,3.38),Vector2(-7.83,4.34),Vector2(-3.14,4.45),
-	Vector2(-.82,5.75),Vector2(.31,6.62),Vector2(.38,7.91),Vector2(-2.86,8.97),
-	Vector2(-4.72,9.28),Vector2(-7.36,8.65),Vector2(-12.72,8.48),Vector2(-13.16,7.80),
-]
-const COURT_CONNECTOR := [
-	Vector2(-1.14,3.54),Vector2(.94,3.54),Vector2(1.37,6.52),Vector2(1.53,7.89),
-	Vector2(-1.32,7.89),Vector2(-1.46,6.67),
-]
-const PEDESTRIAN_FORECOURT := [
-	Vector2(-.49,7.94),Vector2(.54,6.74),Vector2(3.41,6.57),Vector2(4.50,7.35),
-	Vector2(4.77,9.15),Vector2(3.79,9.85),Vector2(3.55,10.48),Vector2(2.04,10.48),
-	Vector2(1.42,9.64),Vector2(.18,9.05),
+const YARD_FORECOURT := [
+	Vector2(-15.45,2.38),Vector2(-1.60,2.38),Vector2(-1.58,5.96),
+	Vector2(-.2,6.20),Vector2(-.2,7.28),Vector2(-4.83,6.88),
+	Vector2(-14.87,6.96),Vector2(-15.51,6.12),
 ]
 const INTAKE_HALF := Vector2(.64,.66)
 const STEP_INTAKE_RADIUS := .92
 const SERVICE := SCALE+Vector2(1.38,.05)
-const SHOP := Vector2(3.2,8.2)
-const STOCKROOM := Vector2(-11.0,6.65)
+const SHOP := Vector2(-6.24,5.03)
+const STOCKROOM := Vector2(-9.73,5.23)
 const DROP_LIMIT := 64
 const DROP_STACK_LIMIT := 150
 const GATE_POST_X := 2.3
@@ -42,11 +34,12 @@ const INTRUDER := Vector2(2.6,6.6)
 const VISITOR := Vector2(3.9,5.25)
 const VISITOR_REWARD := 185
 const VISITOR_NEEDS := {1:2,4:1}
-const REST := Vector2(2.75,11.02)
+const REST := Vector2(-3.06,5.44)
+const REST_EXIT := REST+Vector2(0,1.37)
 const VAULT := Vector2(-4.2,8.35)
 const VAULT_CAPACITY := [1200,3800,9600,22000]
 # Stand the dispenser fully in front of the service hut, facing the quay.
-const VEND := Vector2(4.93,10.90)
+const VEND := Vector2(-4.74,4.90)
 const VENDING_COST := 650
 const DRINK_COST := 45
 const DRINK_ENERGY := 35
@@ -353,7 +346,7 @@ func enter_cabin() -> void:
 
 func leave_cabin() -> void:
 	indoors = false
-	position = REST+Vector2(0,-1.37)
+	position = REST_EXIT
 	rest_seconds = 0.0
 
 func walk_inside(direction: Vector2,dt: float) -> void:
@@ -1192,7 +1185,7 @@ func _freight_site(part: int) -> int:
 	return freight_source(part) if freight_problem(part).is_empty() else -1
 
 static var _starter_paving: Array[PackedVector2Array] = [
-	PackedVector2Array(LOADING_APRON), PackedVector2Array(COURT_CONNECTOR), PackedVector2Array(PEDESTRIAN_FORECOURT),
+	PackedVector2Array(YARD_FORECOURT),
 ]
 
 static func starter_paving_contains(at: Vector2) -> bool:
@@ -1204,7 +1197,7 @@ static func starter_paving_contains(at: Vector2) -> bool:
 static func freight_route(source: int) -> PackedVector2Array:
 	var site: Array = SITE_DATA[source]
 	var pile := Vector2(site[1],site[2])
-	return PackedVector2Array([SCALE,Vector2(-3.0,7.23),Vector2(-.15,5.66),Vector2(-.15,4.2),Vector2(-.15,pile.y),pile.move_toward(Vector2(-.15,pile.y),.72)])
+	return PackedVector2Array([SCALE,Vector2(SCALE.x,5.91),Vector2(-1.80,5.91),Vector2(-.15,5.93),Vector2(-.15,4.2),Vector2(-.15,pile.y),pile.move_toward(Vector2(-.15,pile.y),.72)])
 
 static func freight_duration(source: int) -> float:
 	# Keep the original route budget for scheduling/saved clocks; the display
