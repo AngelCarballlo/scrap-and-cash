@@ -741,7 +741,15 @@ func _hud() -> void:
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
 	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
-	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0 or state.near_car() or state.near_loader() or (state.zone>=2 and state.near(Yard.Conveyor.PANEL)) or state.driving or state.boat.can_board(state) or state.digger.can_board(state))
+	var machine_occupied := state.shovel.occupied or state.active_machine()!=null
+	var riding_bike := state.driving and not machine_occupied
+	var at_station := (
+		crane_hold or barge_full or (state.near(Yard.SCALE) and (not quote.is_empty() or state.mass_pending>0))
+		or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0
+		or state.near_car() or state.near_loader() or (state.zone>=2 and state.near(Yard.Conveyor.PANEL))
+		or state.boat.can_board(state) or state.digger.can_board(state)
+	)
+	status_panel.visible = overlay_name=="" and (shift_notice_time>0 or machine_occupied or (not riding_bike and at_station))
 	if shift_notice_time>0:
 		status_label.text = shift_notice
 	elif state.mass_pending>0:
@@ -765,8 +773,6 @@ func _hud() -> void:
 		status_label.text = "Compra una cinta en Planta" if state.belt==0 else ("Detener cinta" if state.conveyor.enabled else "Activar cinta")
 	elif state.near_loader():
 		status_label.text = "Subir a la pala" if state.shovel.repaired else "Reparar pala · %s" % Yard.money(Yard.CAR_REPAIR_COST)
-	elif state.driving:
-		status_label.text = "Toca la moto para bajar"
 	elif state.near_car():
 		status_label.text = "Toca para subir" if state.car_repaired else "Reparar moto · %s" % Yard.money(Yard.CAR_REPAIR_COST)
 	elif state.nearby_panel()>=0:

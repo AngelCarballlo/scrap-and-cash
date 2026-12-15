@@ -1,5 +1,7 @@
 # Scrap-yard worker asset
 
+**C02:** [Diseño canónico del protagonista](arte/README.md#c02--animación-e-interfaz-integrada). El GLB aporta la articulación; el aspecto final del robot lo define `_salvager()` en [world.gd](../scripts/world.gd). A pie y en moto se reutiliza el mismo rig y los mismos indicadores. No usar la malla humana sin los materiales y accesorios del robot.
+
 Original stylized mechanic, modeled and animated from primitives in Blender 4.3. No texture downloads, brand material, or externally generated frames.
 
 - [`worker.glb`](../assets/worker/worker.glb): reusable Godot-ready model, +Z forward / +Y up, centered at the feet; approx. 1.53 Godot units tall. 15 rigid joint meshes, ~19.8k triangles, ~1.0 MiB.
