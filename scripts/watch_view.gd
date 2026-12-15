@@ -11,6 +11,7 @@ var towers := []
 var agents := []
 var effects := {}
 var dock_fence: Node3D
+var automatic_gates := {}
 var night_only := Node3D.new()
 var clock := 0.
 var actor
@@ -82,18 +83,29 @@ func _span(a: Vector2,b: Vector2,index := -1) -> void:
 	root.position = _at((a+b)*.5)
 	root.rotation.y = -(b-a).angle()
 	var length := a.distance_to(b)
-	var frames := ceili(length/2.95)
+	var is_gate := index in Raid.AUTO_GATES
+	var frames := 1 if is_gate else ceili(length/2.95)
 	for j in range(frames+1):
 		var x := length*(float(j)/frames-.5)
 		w._cyl(root,Vector3(x,.84,0),.059,1.68,"#354753",8)
 		w._cyl(root,Vector3(x,1.68,0),.077,.10,"#d69250",8)
+	if is_gate:
+		for side: int in [-1,1]:
+			w._box(root,Vector3(side*length*.5,1.76,0),Vector3(.14,3.52,.17),"#354753")
+			w._box(root,Vector3(side*length*.5,3.30,.11),Vector3(.20,.24,.14),"#d69250")
+		w._box(root,Vector3(0,3.49,0),Vector3(length+.18,.15,.19),"#354753")
 	w.batches.scenery(root,0)
-	if index<0:
+	if index<0 and not is_gate:
 		_fence(root,length)
 		return
 	var section := Node3D.new()
 	root.add_child(section)
 	_fence(section,length)
+	if is_gate:
+		var lamp = w._box(root,Vector3(0,3.31,.13),Vector3(.26,.12,.08),"#6cddbc")
+		automatic_gates[index] = [section,lamp]
+	if index==Raid.HOUSE_GATE:
+		return
 	var tear := Node3D.new()
 	root.add_child(tear)
 	for side in [-1,1]:
@@ -437,6 +449,13 @@ func update(y,dt: float) -> void:
 				armor.mesh = _reinforced(variants[2],watch.fence_tier)
 	night_only.visible = active
 	dock_fence.visible = active or y.arms_port_day==0
+	for index: int in automatic_gates.keys():
+		var gate: Array = automatic_gates[index]
+		var opened: bool = y.automatic_gate_open(index)
+		var target := 1.84 if opened else 0.
+		var leaf: Node3D = gate[0]
+		leaf.position.y = target if y.reduced or active else move_toward(leaf.position.y,target,dt*6.8)
+		gate[1].material_override = w._mat("#6cddbc" if opened else "#ee8864",true)
 	for key in effects.keys():
 		if not active or key<watch.time or y.reduced:
 			effects[key].queue_free()

@@ -55,7 +55,7 @@ func cell_available(y,i: int) -> bool:
 	return repaired and y.phase=="day" and not y.indoors and not (used_cells & (1<<i)) and (y.ridge_open if i==4 else i<=y.zone)
 
 func travel_power(y,distance: float) -> void:
-	charge = maxf(0.,charge-distance*.24)
+	charge = maxf(0.,charge-distance*.24*(.85 if y.has_cache(8) else 1.))
 	if charge>90.:
 		return
 	for i in CELLS.size():
@@ -73,7 +73,7 @@ func _inside_bucket(point: Vector2,front: Vector2) -> bool:
 
 func _load_piece(y,part: int) -> bool:
 	cargo[part] += 1
-	charge = maxf(0.,charge-1.5)
+	charge = maxf(0.,charge-1.5*(.85 if y.has_cache(8) else 1.))
 	pickup_wait = SCOOP_TIME
 	y._emit("scooped",y.PARTS[part][1],part)
 	return true

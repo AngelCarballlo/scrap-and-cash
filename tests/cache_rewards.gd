@@ -34,4 +34,31 @@ func _initialize() -> void:
 	y.watch.combat_energy=0.
 	y.watch.advance(y,1.)
 	check(y.watch.combat_energy>13.,"Night cell increases regeneration")
+	var persistent := Yard.new()
+	persistent.add_solid(Rect2(Vector2(10.3,9.3)-Vector2(.54,.385),Vector2(1.08,.77)),&"cache_closed_4")
+	check(persistent.solid_active(0),"Unopened chest blocks movement")
+	persistent.position = Yard.COAST.CACHES[4][0]
+	check(persistent.recover()==4 and not persistent.solid_active(0),"Opening removes collision immediately")
+	var saved := Yard.new()
+	check(saved.restore(JSON.parse_string(JSON.stringify(persistent.snapshot()))),"Chest save is valid")
+	saved.add_solid(Rect2(Vector2.ZERO,Vector2.ONE),&"cache_closed_4")
+	check(not saved.solid_active(0) and saved.recover()==-1,"Reload does not restore chest or reward")
+	var bonuses := Yard.new()
+	var base_speed := bonuses.speed()
+	var base_press := bonuses.throughput()
+	var base_reach := bonuses.pickup_radius()
+	var base_work := bonuses.work_duration(0)
+	for i in range(4):
+		bonuses.zone = 3
+		bonuses.position = Yard.COAST.CACHES[i][0]
+		check(bonuses.recover()==i,"Crane chest grants its discovery flag")
+	check(bonuses.crew_parts()==4 and bonuses.relay_open(),"Crane and relay progression preserved")
+	check(bonuses.speed()>base_speed and bonuses.throughput()>base_press and bonuses.pickup_radius()>base_reach and bonuses.work_duration(0)<base_work,"Every crane component provides a passive bonus")
+	bonuses.shovel.charge = 100.
+	bonuses.shovel.travel_power(bonuses,10.)
+	var ordinary_charge := bonuses.shovel.charge
+	bonuses.salvage |= 1<<8
+	bonuses.shovel.charge = 100.
+	bonuses.shovel.travel_power(bonuses,10.)
+	check(bonuses.shovel.charge>ordinary_charge,"Loader chest permanently reduces battery usage")
 	quit(int(failures>0))

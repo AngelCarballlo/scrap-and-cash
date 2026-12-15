@@ -383,7 +383,8 @@ func _build(yard: Yard) -> void:
 			_box(contents,Vector3((j-1)*.25,.25,.06*(j%2)),Vector3(.19,.24,.31),tint).rotation.y = .3*j
 		contents.visible = not yard.has_cache(i)
 		_register_meshes("cache_%d" % i,crate)
-		_solid(crate.position,Vector3(1.08,0,.77))
+		crate.visible = not yard.has_cache(i)
+		_solid(crate.position,Vector3(1.08,0,.77),StringName("cache_closed_%d" % i))
 	collision_yard = null
 
 # A lightweight transform per stock slot, two draw batches per pile.
@@ -2080,6 +2081,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var done := yard.has_cache(i)
 		crate_open[i] = 1. if done and yard.reduced else move_toward(crate_open[i],1. if done else 0.,dt*2.7)
 		var opening := smoothstep(0.,1.,crate_open[i])
+		crates[i].visible = not done or crate_open[i]<1.
+		crates[i].scale = Vector3.ONE*(1.-smoothstep(.72,1.,crate_open[i]))
 		crate_glow[i].visible = not done
 		lids[i].rotation.x = -1.35*opening
 		lids[i].position = Vector3(0,.47+.28*sin(opening*PI*.5),-.39+.39*cos(opening*PI*.5))
@@ -2366,7 +2369,7 @@ func event(yard: Yard) -> void:
 			_send_batch(yard.event_part,yard)
 			_gesture("drop",yard)
 		"sold": _sell_batch(yard.event_part,yard)
-	if yard.state_event == "cache_opened" and yard.event_value>0 and not yard.reduced:
+	if yard.state_event == "cache_opened" and not yard.reduced:
 		var origin := crates[yard.event_part].position+Vector3.UP*.65
 		_chips(origin,8,true)
 	if yard.state_event in ["salvage","cache_opened"] and yard.event_value>0 and not yard.reduced:

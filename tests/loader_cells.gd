@@ -46,7 +46,10 @@ func _init() -> void:
 	assert(legacy.restore(saved) and legacy.shovel.charge==100.)
 	saved.loader.charge = 101.
 	assert(not Yard.new().restore(saved))
+	var parked_at := shovel.at
 	y._restock_at_dawn()
+	assert(shovel.charge==100. and shovel.used_cells==0)
+	assert(shovel.at==parked_at and shovel.cargo[0]==1)
 	assert(shovel.cell_available(y,1))
 	y.zone=3
 	y.ridge_open=true
@@ -65,5 +68,24 @@ func _init() -> void:
 	assert(shovel.start_dump(y))
 	shovel.tick(y,2.)
 	assert(y.mass_pending==1)
+	# Actual night-to-day transition, both normal and missed-bed shifts.
+	for missed_bed: bool in [false,true]:
+		var overnight := Yard.new()
+		overnight.zone = 1
+		overnight.shovel.repaired = true
+		overnight.shovel.at = Yard.Loader.CELLS[1]
+		overnight.shovel.charge = 0.
+		overnight.shovel.used_cells = 2
+		overnight.shovel.cargo[0] = 1
+		overnight.energy = 0
+		overnight._open_night(missed_bed)
+		assert(overnight.shovel.charge==0.)
+		if overnight.blackout_left>0.:
+			overnight.tick(overnight.blackout_left)
+		overnight.tick(Yard.Raids.LIMIT)
+		assert(overnight.phase=="day" and overnight.day==2)
+		assert(overnight.energy==overnight.max_energy())
+		assert(overnight.shovel.charge==100. and overnight.shovel.used_cells==0)
+		assert(overnight.shovel.at==Yard.Loader.CELLS[1] and overnight.shovel.cargo[0]==1)
 	print("PASS loader cells, collection and saves")
 	quit()
