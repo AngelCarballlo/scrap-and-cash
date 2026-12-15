@@ -35,13 +35,16 @@ func move(input: Vector2,dt: float,y) -> Vector2:
 	var traction := .84 if MUD.has_point(at) else 1.
 	var desired := input.limit_length()
 	var angle := angle_difference(heading,atan2(input.x,input.y)) if desired.length()>.01 else 0.
-	joint = move_toward(joint,clampf(angle,-.56,.56),dt*4.8)
-	var turn := (7.5-weight)*dt
-	heading = wrapf(heading+clampf(angle,-turn,turn),-PI,PI)
+	var reversing: bool = y.reverse_input and absf(angle)>(2.55 if speed<-.05 else 2.85)
+	joint = move_toward(joint,0. if reversing else clampf(angle,-.56,.56),dt*4.8)
+	if not reversing:
+		heading = rotate_toward(heading,heading+angle,(7.5-weight)*dt)
 	var target := 5.85*desired.length()*maxf(.22,cos(angle))*traction*(1.-.19*weight)
+	if reversing:
+		target = -1.65*desired.length()*traction
 	speed = move_toward(speed,target,dt*(17.-3.*weight if target>speed else 38.))
 	var forward := Vector2(sin(heading),cos(heading))
-	var travel := desired.normalized().lerp(forward,.22).normalized() if desired.length()>.01 else forward
+	var travel := desired.normalized().lerp(forward,.22).normalized() if desired.length()>.01 and not reversing and speed>0. else forward
 	return travel*speed*dt
 
 func scoop(y) -> bool:

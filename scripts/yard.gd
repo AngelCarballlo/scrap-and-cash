@@ -390,6 +390,7 @@ var car_position := CAR_HOME
 var car_heading := -.28
 var bike_grip := false
 var bike_speed := 0.0
+var reverse_input := false
 var steering := 0.0
 var integrity := 100
 var wear_kg := 0
@@ -737,6 +738,7 @@ func exit_car() -> bool:
 	if not at.is_finite():
 		return false
 	driving = false
+	reverse_input = false
 	shovel.occupied = false
 	shovel.speed = 0.
 	bike_speed = 0.
@@ -823,17 +825,18 @@ func _ride(input: Vector2,dt: float) -> Vector2:
 	var target := input.limit_length()
 	var moving := target.length_squared()>.001
 	var angle := angle_difference(car_heading,atan2(target.x,target.y)) if moving else 0.
-	steering = clampf(angle,-.75,.75)
-	# Roll back on the first frame of a U-turn, then pivot in place.
-	var turn_rate := lerpf(13.,8.,absf(bike_speed)/CAR_SPEED)
-	car_heading = wrapf(car_heading+clampf(angle,-turn_rate*dt,turn_rate*dt),-PI,PI)
+	var reversing := reverse_input and absf(angle)>(2.55 if bike_speed<-.05 else 2.85)
+	steering = 0. if reversing else clampf(angle,-.75,.75)
+	if not reversing:
+		var turn_rate := lerpf(13.,8.,absf(bike_speed)/CAR_SPEED)
+		car_heading = rotate_toward(car_heading,car_heading+angle,turn_rate*dt)
 	var forward := Vector2(sin(car_heading),cos(car_heading))
 	var desired := CAR_SPEED*target.length()*maxf(.14,cos(angle))
-	if absf(angle)>2.85:
+	if reversing or absf(angle)>2.85:
 		desired = -.75*target.length()
 	bike_speed = move_toward(bike_speed,desired,dt*(42. if desired>bike_speed else 76.))
 	var traction := (.95 if bike_grip else .82) if Loader.MUD.has_point(position) else 1.
-	var travel_dir := target.normalized().lerp(forward,.14).normalized() if moving and bike_speed>0. else forward
+	var travel_dir := target.normalized().lerp(forward,.14).normalized() if moving and not reversing and bike_speed>0. else forward
 	return travel_dir*bike_speed*dt*traction
 
 func walk(direction: Vector2,dt: float) -> void:

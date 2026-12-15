@@ -38,12 +38,21 @@ func exercise() -> void:
 	check(down_angle>12. and down_angle<w.cam.fov*.5-5.,"Rider has road depth and horizon inside the frame")
 	var rider := w.cam.unproject_position(Vector3(y.position.x,1.15,y.position.y))
 	check(rider.y/float(w.viewport.size.y)>.62 and rider.y/float(w.viewport.size.y)<.9,"Rider sits below center with visible road ahead: %f" % (rider.y/float(w.viewport.size.y)))
-	var right_before := w.ground_direction(Vector2.RIGHT)
 	y.car_heading = PI*.5
 	settle(w,y,Vector2.RIGHT)
-	check(w.ground_direction(Vector2.RIGHT).dot(right_before)>.98,"A held steering input keeps the same ground direction")
+	check((w.cam.position.x-y.position.x)<-3., "Camera follows behind the new heading before releasing the held turn")
+	var start_heading := y.car_heading
+	var backwards := Vector2(-1.,0.)
+	y.reverse_input = true
+	for i in 45:
+		y._ride(backwards,1./60.)
+		w.update_yard(y,1./60.,-1,backwards)
+	check(y.bike_speed<-.05 and absf(angle_difference(start_heading,y.car_heading))<.09,"Sustained reverse rolls back without turning the bike around")
+	check(w.cam.position.x-y.position.x>3.,"While reversing the camera shows the space behind the bike")
+	y.reverse_input = false
+	y._ride(Vector2.ZERO,1./15.)
 	settle(w,y)
-	check((w.cam.position.x-y.position.x)< -3.,"Camera catches up behind the new heading when the input is released")
+	check(w.cam.position.x-y.position.x< -3.,"Releasing reverse restores the forward view")
 	check(y.exit_car(),"Dismount with a free exit")
 	var before_exit := w.cam.position
 	w.update_yard(y,1./60.,-1,Vector2.ZERO)
@@ -56,12 +65,9 @@ func exercise() -> void:
 	check(y.board_car(),"Mount again with reduced motion")
 	w.update_yard(y,1./60.,-1,Vector2.ZERO)
 	check(w.cam.position.y<foot_offset.y-3.,"Reduced motion changes frame immediately without a pan")
-	var reduced_right := w.ground_direction(Vector2.RIGHT)
 	y.car_heading = PI
-	settle(w,y,Vector2.RIGHT)
-	check(w.ground_direction(Vector2.RIGHT).dot(reduced_right)>.98,"Reduced motion preserves the direction of a held input")
-	w.update_yard(y,1./60.,-1,Vector2.ZERO)
-	check(w.cam.position.z-y.position.y>3.,"Reduced motion instantly reframes behind the bike on release")
+	w.update_yard(y,1./60.,-1,Vector2.RIGHT)
+	check(w.cam.position.z-y.position.y>3.,"Reduced motion reframes behind the bike even while steering")
 	check(y.exit_car(),"Dismount the bike")
 	y.reduced = false
 	y.zone = 1
@@ -71,6 +77,15 @@ func exercise() -> void:
 	check(y.use_loader(),"Board the actual loader")
 	settle(w,y)
 	check(w.cam.position.y>8. and w.cam.position.y<foot_offset.y-1.,"Loader pans closer, but stays higher than the bike")
+	y.shovel.heading = PI*.5
+	settle(w,y,Vector2.RIGHT)
+	check(w.cam.position.x-y.position.x< -4.,"Loader keeps its elevated view but follows a held turn")
+	y.reverse_input = true
+	for i in 50:
+		y._ride(Vector2.LEFT,1./60.)
+		w.update_yard(y,1./60.,-1,Vector2.LEFT)
+	check(y.shovel.speed<-.05 and y.shovel.heading>1.45 and y.shovel.heading<1.7,"Loader can hold reverse without a U-turn")
+	check(w.cam.position.x-y.position.x>4.,"Loader looks behind while backing up")
 	check(y.exit_car(),"Dismount the loader")
 	# Main's sunset/blackout must keep priority over the ride shot.
 	y.position = y.car_position
@@ -90,5 +105,62 @@ func exercise() -> void:
 	y.blackout_left = 0.
 	w.update_yard(y,1./60.,-1,Vector2.ZERO)
 	check(w.cam.projection==Camera3D.PROJECTION_ORTHOGONAL and not w.worker.visible and not w.bike_seated,"Guard mode takes the overhead camera after blackout")
+	await check_held_touch()
 	print("Driving camera: ", "PASS" if failures==0 else "FAIL")
 	quit(int(failures>0))
+
+
+func check_held_touch() -> void:
+	root.size = Vector2i(390,844)
+	var game = (load("res://main.tscn") as PackedScene).instantiate()
+	game.save_path = "user://drive-camera-test-%d.json" % Time.get_ticks_usec()
+	root.add_child(game)
+	for i in 6:
+		await process_frame
+	game.set_process(false)
+	var y: Yard = game.state
+	y.intro_step = Yard.Intro.DONE
+	y.car_repaired = true
+	y.position = y.car_position
+	y.car_heading = 0.
+	check(y.board_car(),"Mount the bike in the real main scene")
+	settle(game.world,y)
+	var start := Vector2(192,400)
+	var touch := InputEventScreenTouch.new()
+	touch.position = start
+	touch.index = 3
+	touch.pressed = true
+	game._input(touch)
+	var drag := InputEventScreenDrag.new()
+	drag.index = 3
+	drag.position = start+Vector2(38.,-23.)
+	game._input(drag)
+	for i in 65:
+		game._process(1./60.)
+	var fov_heading: Vector3 = game.world.cam.global_basis.z
+	check(game.move_finger==3 and game.dragged,"The actual touch is still held during the turn")
+	check(absf(angle_difference(y.car_heading,-1.03))<.14,"Camera rotation does not rotate a held input into an endless turn")
+	check(absf(fov_heading.x)>.50,"Gameplay camera has already turned before finger release")
+	touch.pressed = false
+	touch.position = drag.position
+	game._input(touch)
+	check(game.move_finger==-2,"The real release clears the gesture")
+	var heading_before: float = y.car_heading
+	var free_space := Vector2(-8.,5.)
+	y.position = free_space
+	y.car_position = free_space
+	y.bike_speed = 0.
+	touch.pressed = true
+	touch.position = start
+	game._input(touch)
+	drag.position = start+Vector2(0.,38.)
+	game._input(drag)
+	for i in 65:
+		game._process(1./60.)
+	var backwards := -Vector2(sin(heading_before),cos(heading_before))
+	var camera_back := Vector2(game.world.cam.global_basis.z.x,game.world.cam.global_basis.z.z).normalized()
+	check(game.move_finger==3 and y.reverse_input and y.bike_speed<-.05
+		and (y.position-free_space).dot(backwards)>.3 and camera_back.dot(backwards)<-.9,
+		"Holding a real backward gesture moves in reverse and shows the path behind")
+	game.queue_free()
+	await process_frame
