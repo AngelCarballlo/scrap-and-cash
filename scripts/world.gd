@@ -228,7 +228,6 @@ func setup(yard: Yard) -> void:
 	if socket==worker:
 		cargo.position = Vector3(0,1.08,.46)
 	night_view.build(self)
-	art.arsenal(self,night_view.night_only)
 	aim = Node3D.new()
 	stage.add_child(aim)
 	var ring := MeshInstance3D.new()

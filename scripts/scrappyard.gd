@@ -15,8 +15,6 @@ var head: Node3D
 var arm: Node3D
 var faces := {}
 var fans: Array[Node3D] = []
-var tools: Array[Node3D] = []
-var recoil := 0.
 
 func pivot(parent: Node3D,id: String,at: Vector3) -> Node3D:
 	var joint := Node3D.new()
@@ -188,56 +186,43 @@ func coin(w,p):
 		stamp.position.y = s*.025
 		p.add_child(stamp)
 
-func arsenal(w,parent):
-	for i in 3:
-		var item := pivot(parent,"A0%d"%(i+1),Vector3.ZERO)
-		tools.append(item)
-		w._box(item,Vector3(0,0,-.18),Vector3(.34,.32,.6),GOLD)
-		w._box(item,Vector3(0,-.18,-.3),Vector3(.16,.29,.17),IRON)
-		w._box(item,Vector3(0,0,.12),Vector3(.4,.36,.13),STEEL)
-		for j in 3:
-			light(w,item,Vector3(0,.17,-.37+j*.11),Vector3(.19,.035,.047)).name="Rank%d"%j
-		if i==0:
-			for k in 7:
-				var u := k/6.
-				var edge = light(w,item,Vector3(.24*u*u,0,.22+.14*k),Vector3(.26-.16*u,.07,.19))
-				edge.rotation.y = .53*u
-		elif i==1:
-			for k in 5:
-				w._cyl(item,Vector3(.122*cos(k*TAU/5),.122*sin(k*TAU/5),.52),.055,.78,IRON,8).rotation.x=PI/2
-			for z in [.3,.77]:
-				w._cyl(item,Vector3(0,0,z),.2,.087,TRIM).rotation.x=PI/2
-		else:
-			w._box(item,Vector3(0,0,.38),Vector3(.41,.37,.55),GOLD)
-			w._cyl(item,Vector3(0,0,.69),.235,.19,IRON).rotation.x=PI/2
-			var nose = w._cyl(item,Vector3(0,0,.94),.18,.36,"#ea4028")
-			nose.mesh=nose.mesh.duplicate()
-			nose.mesh.top_radius=.025
-			nose.rotation.x=PI/2
-
-func equip(y,index,dt):
-	recoil = maxf(0.,recoil-dt)
-	for i in tools.size():
-		var item := tools[i]
-		item.visible = y.phase=="night" and i==index and y.watch.arsenal[i]>0
-		if item.visible:
-			item.position = Vector3(-4.2,1.9,8.35+(0. if y.reduced else recoil))
-			item.rotation.y = PI+(0. if y.reduced or i!=0 else recoil*5.)
-			for k in 3:
-				item.get_node("Rank%d"%k).visible = k<y.watch.arsenal[i]
+func _preview_model(w,parent: SubViewport,i: int) -> Node3D:
+	var item := Node3D.new()
+	item.name = "A0%d"%(i+1)
+	parent.add_child(item)
+	w._box(item,Vector3(0,0,-.18),Vector3(.34,.32,.6),GOLD)
+	w._box(item,Vector3(0,-.18,-.3),Vector3(.16,.29,.17),IRON)
+	w._box(item,Vector3(0,0,.12),Vector3(.4,.36,.13),STEEL)
+	for j in 3:
+		light(w,item,Vector3(0,.17,-.37+j*.11),Vector3(.19,.035,.047)).name="Rank%d"%j
+	if i==0:
+		for k in 7:
+			var u := k/6.
+			var edge = light(w,item,Vector3(.24*u*u,0,.22+.14*k),Vector3(.26-.16*u,.07,.19))
+			edge.rotation.y = .53*u
+	elif i==1:
+		for k in 5:
+			w._cyl(item,Vector3(.122*cos(k*TAU/5),.122*sin(k*TAU/5),.52),.055,.78,IRON,8).rotation.x=PI/2
+		for z in [.3,.77]:
+			w._cyl(item,Vector3(0,0,z),.2,.087,TRIM).rotation.x=PI/2
+	else:
+		w._box(item,Vector3(0,0,.38),Vector3(.41,.37,.55),GOLD)
+		w._cyl(item,Vector3(0,0,.69),.235,.19,IRON).rotation.x=PI/2
+		var nose = w._cyl(item,Vector3(0,0,.94),.18,.36,"#ea4028")
+		nose.mesh=nose.mesh.duplicate()
+		nose.mesh.top_radius=.025
+		nose.rotation.x=PI/2
+	return item
 
 # Render one small transparent image per row, only when opening the shop.
-func preview(row: Control,index: int,level: int):
+func preview(w,row: Control,index: int,level: int):
 	var view := SubViewport.new()
 	view.size = Vector2i(128,128)
 	view.own_world_3d = true
 	view.transparent_bg = true
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	row.add_child(view)
-	var sample := tools[index].duplicate() as Node3D
-	view.add_child(sample)
-	sample.transform = Transform3D.IDENTITY
-	sample.show()
+	var sample := _preview_model(w,view,index)
 	for k in 3:
 		sample.get_node("Rank%d"%k).visible = k<level
 	var camera := Camera3D.new()

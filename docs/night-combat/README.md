@@ -12,6 +12,8 @@
 **De día haces caja. De noche la defiendes. Al amanecer recoges el premio.**
 La defensa deja de consistir en pulsar repetidamente enemigos. El jugador usa gestos diferentes para cada arma, toma decisiones sobre energía, calor y recarga, y mantiene su inversión diurna en vallas, Tuerca y defensas automáticas. Sin combos por ahora. Sin menús de mantenimiento ni recetas de reparación.
 
+Durante la defensa, el jugador es una presencia invisible sobre el desguace. Los ataques manuales llegan desde arriba y el terreno no los bloquea. Las defensas automáticas sí conservan sus modelos y posiciones en el suelo.
+
 <p align="center"><img src="../preview/patio.png" width="32%" alt="Patio actual"><img src="../preview/primera-noche.png" width="32%" alt="Cinemática actual"><img src="../preview/ronda.png" width="32%" alt="Defensa actual"></p>
 <sub>Capturas de referencia del juego previo a la expansión.</sub>
 

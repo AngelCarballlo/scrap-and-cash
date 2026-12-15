@@ -44,13 +44,13 @@ func run():
 	w.art.portrait(row)
 	assert(row.get_child(0).world_3d==w.art.head.get_world_3d())
 	for index in 3:
-		w.art.preview(row,index,2)
-	y.phase="night"
-	y.watch.arsenal.assign([1,2,3])
-	for index in 3:
-		w.art.equip(y,index,.016)
-		assert(w.art.tools[index].visible)
-		assert(not w.art.tools[(index+1)%3].visible)
+		var preview := Control.new()
+		row.add_child(preview)
+		w.art.preview(w,preview,index,2)
+		var model_name := "A0%d"%(index+1)
+		var model := preview.get_child(0).get_node(model_name)
+		assert(model.get_node("Rank1").visible and not model.get_node("Rank2").visible)
+		assert(not w.night_view.night_only.has_node(model_name))
 	for kind in ["boss_spider","boss_hammer","boss_king"]:
 		var agent = w.night_view._agent(true,kind)
 		w.night_view._pose_agent(agent,1.,"strike",false)

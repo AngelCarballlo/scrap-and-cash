@@ -320,7 +320,6 @@ func _process(dt: float) -> void:
 					refresh.call()
 	mute_debounce = maxf(0,mute_debounce-dt)
 	if overlay_name=="":
-		world.art.equip(state,selected_arm,dt)
 		world.update_yard(state,dt,-1 if state.indoors else state.nearest_site(),current_dir)
 		world.destination.visible = not route.path.is_empty()
 		if world.destination.visible:
@@ -490,7 +489,6 @@ func _fire_at(a: Vector2,b: Vector2) -> bool:
 	var start := _combat_world(a)
 	var end := _combat_world(b)
 	if state.watch.fire(selected_arm,start,end,true):
-		world.art.recoil = .18
 		_weapon_feedback(selected_arm)
 		_save()
 		return true
@@ -576,11 +574,11 @@ func _draw_combat() -> void:
 	if state.phase!="night" or _story_open():
 		return
 	for effect in state.watch.combat_fx:
-		var a := _combat_screen(effect.a)
 		var b := _combat_screen(effect.b)
 		var alpha := clampf((float(effect.end)-state.watch.time)/.15,0.,1.)
 		match effect.kind:
 			"blade":
+				var a := _combat_screen(effect.a)
 				if not state.reduced:
 					var arc := (b-a).orthogonal().normalized()*minf(21.,a.distance_to(b)*.2)
 					for i in 9:
@@ -592,7 +590,7 @@ func _draw_combat() -> void:
 			"gun":
 				combat_canvas.draw_circle(b,3.+4.*alpha,Color(1.,.56,.14,alpha*.58))
 				combat_canvas.draw_circle(b,2.4,Color(1.,.97,.78,alpha))
-				combat_canvas.draw_line(a,b,Color(1.,.81,.32,alpha),2.,true)
+				combat_canvas.draw_line(b-Vector2(0,68.+30.*alpha),b,Color(1.,.81,.32,alpha),2.,true)
 			"warning":
 				var remaining := clampf((float(effect.end)-state.watch.time)/.55,0.,1.)
 				var rocket := b-Vector2(0,remaining*150.)
@@ -1201,7 +1199,7 @@ func arms_port_menu() -> void:
 		for i in 3:
 			var yy := 218+130*i
 			var row := _panel(sheet,Rect2(29,yy,332,120),Color("#304e60"),Color("#172737"),12)
-			world.art.preview(row,i,state.watch.arsenal[i])
+			world.art.preview(world,row,i,state.watch.arsenal[i])
 			_label(row,Raids.ARM_NAMES[i],Rect2(67,9,250,33),21)
 			var level: int = state.watch.arsenal[i]
 			_label(row,"Nivel %d / 3" % level,Rect2(67,45,250,23),14,MUTED)

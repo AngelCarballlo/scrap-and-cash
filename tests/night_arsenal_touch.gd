@@ -34,6 +34,10 @@ func exercise() -> void:
 	enemy.hp=8
 	enemy.max=8
 	var p: Vector2=game._combat_screen(enemy.at)
+	check(not game.world.worker.is_visible_in_tree(),"Day worker is not the night player")
+	check(game.world.night_view.towers[0].get_child_count()>0,"The separate ground coil remains")
+	for weapon_name in ["A01","A02","A03"]:
+		check(not game.world.night_view.night_only.has_node(weapon_name),"No player weapon model on the battlefield: "+weapon_name)
 	check(not game.night_top.get_global_rect().has_point(p) and not game.night_bottom.get_global_rect().has_point(p),"Target is in playable area")
 	var before: int=enemy.hp
 	touch(p,true)
@@ -58,10 +62,23 @@ func exercise() -> void:
 	check(hit_once<before-2 and enemy.hp==hit_once,"Backtracking cannot hit twice in a gesture")
 	game.state.watch.arsenal[1]=1
 	game._pick_arm(1)
+	# A solid obstacle between the former ground origin and the target cannot block player input.
+	var blocker := StaticBody3D.new()
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.,4.,2.)
+	collision.shape = shape
+	blocker.add_child(collision)
+	game.world.stage.add_child(blocker)
+	blocker.position = Vector3(-2.,1.5,8.)
+	await physics_frame
+	p = game._combat_screen(enemy.at)
 	var before_gun: int=enemy.hp
 	touch(p,true)
 	touch(p,false)
-	check(enemy.hp<before_gun and game.state.watch.heat>0.,"Gun input spends heat and deals damage")
+	check(enemy.hp<before_gun and game.state.watch.heat>0.,"Gun input damages through intervening cover and spends heat")
+	var impact: Dictionary = game.state.watch.combat_fx[-1]
+	check(impact.kind=="gun" and not impact.has("a") and Vector2(impact.b).distance_to(enemy.at)<.01,"Gun effect has only an impact point, never a ground source")
 	game.state.watch.arsenal[2]=1
 	game._pick_arm(2)
 	touch(p,true)

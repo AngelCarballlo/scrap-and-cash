@@ -129,7 +129,7 @@ func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
 					target = e
 			if not target.is_empty():
 				_hurt(target,tier,"gun")
-			combat_fx.append({"kind":"gun","a":Vector2(-4.2,8.35),"b":b,"end":time+.10})
+			combat_fx.append({"kind":"gun","b":b,"end":time+.10})
 		2:
 			if combat_energy<30.*(1.-.08*reactor):
 				return false
