@@ -1,1 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M12 46Q21 17 55 6L46 23Q29 28 20 47Z" fill="#6df2e8" stroke="#1b3646" stroke-width="3"/><path d="M15 43L49 12" stroke="#dffff5" stroke-width="3" stroke-linecap="round"/><path d="M9 43L23 52M8 54L16 62" stroke="#f4b655" stroke-width="7" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+ <defs>
+  <radialGradient id="glass" cx="47%" cy="47%" r="62%">
+   <stop stop-color="#1b5267"/><stop offset="1" stop-color="#091b2b"/>
+  </radialGradient>
+ </defs>
+ <rect x="1.25" y="1.25" width="61.5" height="61.5" rx="11" fill="#091723" stroke="#5dd8e1" stroke-width="2.5"/>
+ <rect x="5" y="5" width="54" height="54" rx="8" fill="url(#glass)" stroke="#174356" stroke-width="1.5"/>
+ <path d="M17 8v48m15-48v48m15-48v48M8 17h48M8 32h48M8 47h48" fill="none" stroke="#509ab2" stroke-opacity=".15"/>
+
+ <path fill="#92f5f4" d="M22 39 36 24 55 9c-1 13-7 25-18 31l-7 4z"/>
+ <path fill="#238b9c" d="M27 37 48 18c-2 7-6 13-13 17l-5 3z"/>
+ <path fill="#d0ffff" d="M26 34 47 17l-4 5-16 15z"/>
+ <path fill="#79e3e9" stroke="#092130" stroke-width="2" d="m18 37 12 11-4 5-13-12z"/>
+ <path fill="#79e3e9" d="m15 43 7 6-7 8-7-6z"/>
+ <path fill="#132f40" d="m15 46 3 3-4 5-3-3z"/>
+</svg>

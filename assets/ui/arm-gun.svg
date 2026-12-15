@@ -1,1 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><g transform="rotate(-25 32 32)"><rect x="4" y="21" width="25" height="23" rx="5" fill="#e1ae65" stroke="#1d3443" stroke-width="3"/><rect x="27" y="22" width="32" height="6" rx="2" fill="#c6d6d3"/><rect x="27" y="31" width="32" height="6" rx="2" fill="#8ca7b1"/><rect x="27" y="40" width="32" height="6" rx="2" fill="#c6d6d3"/><rect x="10" y="42" width="9" height="12" rx="2" fill="#c18b51"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+ <defs>
+  <radialGradient id="glass" cx="47%" cy="47%" r="62%">
+   <stop stop-color="#1b5267"/><stop offset="1" stop-color="#091b2b"/>
+  </radialGradient>
+ </defs>
+ <rect x="1.25" y="1.25" width="61.5" height="61.5" rx="11" fill="#091723" stroke="#5dd8e1" stroke-width="2.5"/>
+ <rect x="5" y="5" width="54" height="54" rx="8" fill="url(#glass)" stroke="#174356" stroke-width="1.5"/>
+ <path d="M17 8v48m15-48v48m15-48v48M8 17h48M8 32h48M8 47h48" fill="none" stroke="#509ab2" stroke-opacity=".15"/>
+
+ <g transform="rotate(-32 32 32)">
+  <path fill="#6bdbe2" d="M9 22h18l6 5v15H9l-3-5V28z"/>
+  <rect x="10" y="23" width="17" height="18" rx="3" fill="#9cf6f2"/>
+  <path fill="#225f70" d="M14 28h10v9H14z"/>
+  <path fill="#76e2e8" d="M17 30h5v5h-5z"/>
+  <path fill="#8deef0" d="M31 24h21v5H31zm0 7h21v5H31zm0 7h21v5H31z"/>
+  <rect x="50" y="22" width="4" height="23" rx="2" fill="#befdf9"/>
+  <path fill="#a2f5ef" d="M55 25h3v4h-3zm0 6h3v5h-3zm0 7h3v4h-3z"/>
+  <path fill="#4ab7c8" d="m11 42 13 0-3 5h-8z"/>
+ </g>
+</svg>

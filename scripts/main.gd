@@ -2167,24 +2167,44 @@ func _track_text(control: Control,box: Vector2,n: int) -> void:
 	fitted_text.append(control)
 	_fit_text(control)
 
+func _shop_coin(button: Button) -> bool:
+	if overlay_name not in ["shop","arms_port"] or not is_instance_valid(overlay) or not overlay.is_ancestor_of(button):
+		return false
+	if "●" in button.text:
+		# A font glyph inherits the ink color (dark on a gold purchase button).
+		# Keep the original coin artwork in the button's independent icon slot.
+		button.text = button.text.replace("● ","").replace("●","")
+		button.set_meta("shop_coin_text",button.text)
+		button.icon = GLYPHS["cash"]
+		button.expand_icon = true
+		button.add_theme_constant_override("icon_max_width",18)
+		for state_ in ["normal","hover","pressed","focus","disabled","hover_pressed"]:
+			button.add_theme_color_override("icon_"+state_+"_color",Color.WHITE)
+		button.add_theme_font_override("font",BOLD)
+	elif button.has_meta("shop_coin_text") and button.text!=button.get_meta("shop_coin_text"):
+		button.remove_meta("shop_coin_text")
+		button.icon = null
+	return button.has_meta("shop_coin_text")
+
 func _fit_text(control: Control) -> void:
 	if not is_instance_valid(control):
 		return
 	var box: Vector2 = control.get_meta("fit_box",control.size)
 	var font_size: int = control.get_meta("fit_font",16)
 	var outline := control.get_theme_constant("outline_size")
+	var coin := _shop_coin(control) if control is Button else false
 	var copy: String = control.text
 	if "●" in copy:
 		var current := control.get_theme_font("font")
 		if current==FACE or current==BOLD:
 			control.add_theme_font_override("font",bold_money if current==BOLD else regular_money)
 	var wrap: bool = control is Label and control.autowrap_mode!=TextServer.AUTOWRAP_OFF
-	var key := [copy,box,font_size,outline,wrap]
+	var key := [copy,box,font_size,outline,wrap,coin]
 	if control.get_meta("fit_key",[])==key:
 		return
 	control.set_meta("fit_key",key)
 	var font := control.get_theme_font("font")
-	var width := maxf(1.,box.x-(14. if control is Button else 4.)-outline*2.)
+	var width := maxf(1.,box.x-(14. if control is Button else 4.)-outline*2.-(22. if coin else 0.))
 	var height := maxf(1.,box.y-(8. if control is Button else 2.)-outline)
 	var n := font_size
 	while n>9:
