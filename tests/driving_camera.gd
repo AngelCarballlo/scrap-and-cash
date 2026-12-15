@@ -56,6 +56,12 @@ func exercise() -> void:
 	check(y.board_car(),"Mount again with reduced motion")
 	w.update_yard(y,1./60.,-1,Vector2.ZERO)
 	check(w.cam.position.y<foot_offset.y-3.,"Reduced motion changes frame immediately without a pan")
+	var reduced_right := w.ground_direction(Vector2.RIGHT)
+	y.car_heading = PI
+	settle(w,y,Vector2.RIGHT)
+	check(w.ground_direction(Vector2.RIGHT).dot(reduced_right)>.98,"Reduced motion preserves the direction of a held input")
+	w.update_yard(y,1./60.,-1,Vector2.ZERO)
+	check(w.cam.position.z-y.position.y>3.,"Reduced motion instantly reframes behind the bike on release")
 	check(y.exit_car(),"Dismount the bike")
 	y.reduced = false
 	y.zone = 1

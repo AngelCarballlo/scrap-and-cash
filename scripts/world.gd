@@ -1628,8 +1628,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var ride_focus := Vector3(yard.position.x,.65,yard.position.y)
 		if ride_is_bike:
 			# Catch up at rest. Rotating during screen-relative steering would change a held direction.
-			if riding and not yard.reduced and movement.length_squared()<.001:
-				ride_yaw = lerp_angle(ride_yaw,yard.car_heading,1.-exp(-dt*5.))
+			if riding and movement.length_squared()<.001:
+				ride_yaw = yard.car_heading if yard.reduced else lerp_angle(ride_yaw,yard.car_heading,1.-exp(-dt*5.))
 			var forward := Vector3(sin(ride_yaw),0,cos(ride_yaw))
 			low_offset = -forward*7.4+Vector3(forward.z,0,-forward.x)*.88+Vector3.UP*2.35
 			ride_focus += forward*3.0+Vector3.UP*.41
