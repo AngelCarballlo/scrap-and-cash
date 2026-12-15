@@ -138,7 +138,7 @@ func dismantle_wreck() -> bool:
 
 var field := preload("res://scripts/scatter.gd").new()
 func pickup_radius() -> float:
-	return TOOL_REACH[magnet_level]+(.16 if has_cache(5) else 0.)
+	return TOOL_REACH[magnet_level]+(.16 if has_cache(5) else 0.)+(.10 if has_cache(3) else 0.)
 
 var pickup_points: Array[Vector2] = []
 
@@ -484,9 +484,9 @@ func storage_capacity() -> int:
 func speed() -> float:
 	if driving:
 		return CAR_SPEED
-	return 4.25 + (1.22 if boots>0 else 0.0) + .68*maxi(0,boots-1) - .35*float(kg())/capacity()+(.35 if has_cache(4) else 0.)
+	return 4.25 + (1.22 if boots>0 else 0.0) + .68*maxi(0,boots-1) - .35*float(kg())/capacity()+(.35 if has_cache(4) else 0.)+(.15 if has_cache(0) else 0.)
 func throughput(_at_integrity := -1) -> float:
-	return 3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0)
+	return (3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0))*(1.10 if has_cache(1) else 1.)
 func _batch_duration(mass: int,condition := -1) -> float:
 	return maxf(.72,float(mass)/throughput(condition))
 
@@ -638,6 +638,12 @@ func add_solid(footprint: Rect2, unlock: StringName = &"") -> void:
 	solids.append(footprint.grow(.18))
 	solid_unlocks.append(unlock)
 
+func solid_active(i: int) -> bool:
+	var key := String(solid_unlocks[i])
+	if key.begins_with("cache_closed_"):
+		return not has_cache(int(key.trim_prefix("cache_closed_")))
+	return key.is_empty() or bool(get(key))
+
 func car_bounds() -> Rect2:
 	return Rect2(car_position-Vector2(.94,.94),Vector2(1.88,1.88))
 
@@ -723,7 +729,7 @@ func free_exit(origin: Vector2) -> Vector2:
 				continue
 			var blocked_exit := false
 			for i in solids.size():
-				if (solid_unlocks[i].is_empty() or bool(get(solid_unlocks[i]))) and solids[i].grow(.2).has_point(at):
+				if solid_active(i) and solids[i].grow(.2).has_point(at):
 					blocked_exit = true
 			for i in Wrecks.CENTERS.size():
 				if blocked(i) and Wrecks.bounds(i).grow(.4).has_point(at):
@@ -820,11 +826,10 @@ func _walk_axis(origin: Vector2, axis: int, step: float, barriers: Array[Rect2])
 		elif step<0 and origin[axis]>=wall.end[axis]:
 			next[axis] = maxf(next[axis],wall.end[axis])
 	for i in range(solids.size()):
-		var gate := solid_unlocks[i]
+		if not solid_active(i):
+			continue
 		var solid := solids[i].grow(.42) if driving else solids[i]
 		if origin[cross]<=solid.position[cross] or origin[cross]>=solid.end[cross]:
-			continue
-		if not gate.is_empty() and not bool(get(gate)):
 			continue
 		if step > 0 and origin[axis]<=solid.position[axis] and next[axis]>solid.position[axis]:
 			next[axis] = solid.position[axis]
@@ -854,7 +859,7 @@ func _ride(input: Vector2,dt: float) -> Vector2:
 	if absf(angle)>2.85:
 		desired = -.75*target.length()
 	bike_speed = move_toward(bike_speed,desired,dt*(42. if desired>bike_speed else 76.))
-	var traction := (.95 if bike_grip else .82) if Loader.MUD.has_point(position) else 1.
+	var traction := minf(1.,(.95 if bike_grip else .82)+(.08 if has_cache(10) else 0.)) if Loader.MUD.has_point(position) else 1.
 	var travel_dir := target.normalized().lerp(forward,.14).normalized() if moving and bike_speed>0. else forward
 	return travel_dir*bike_speed*dt*traction
 
@@ -1387,7 +1392,7 @@ func work(index: int, dt: float, batch := 1) -> bool:
 
 func work_duration(i: int) -> float:
 	var kind: int = sites[i]["part"]
-	return Energy.seconds(float(PARTS[kind][4]),tool,energy,efficiency,kind)
+	return Energy.seconds(float(PARTS[kind][4]),tool,energy,efficiency,kind)*(.90 if has_cache(2) else 1.)
 
 func reset_work() -> void:
 	focus_site = -1
