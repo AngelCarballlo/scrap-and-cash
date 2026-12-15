@@ -12,6 +12,8 @@ func _initialize() -> void:
 	y.day=2
 	y.cash=3500
 	y.position=y.SHOP
+	y.bag[1]=2
+	y.warehouse[1]=2
 	check(y.buy("battery") and y.max_energy()==140 and y.energy==140,"Battery adds real capacity")
 	y.energy=25
 	check(y.buy("battery") and y.max_energy()==200 and y.energy==85,"Battery adds only new capacity")
@@ -29,6 +31,8 @@ func _initialize() -> void:
 	check(clone.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and clone.max_energy()==200 and clone.watch.fence_hp()==6,"Tiers persist")
 	var legacy := y.snapshot()
 	legacy.erase("battery_tier")
+	legacy.erase("storage_layout")
+	legacy.erase("ground_drops")
 	legacy.energy=80
 	legacy.version=2
 	legacy.warehouse[0]=2
@@ -54,7 +58,9 @@ func _initialize() -> void:
 	car.cash=600
 	car.position=Yard.CAR_HOME+Vector2(1.7,0)
 	check(not car.board_car(),"Broken motorcycle cannot be driven")
-	check(car.repair_car() and car.cash==150,"Vehicle repair costs money only")
+	car.bag[1] = 1
+	car.warehouse[2] = 2
+	check(car.repair_car() and car.cash==600,"Vehicle repair costs pieces only")
 	check(car.board_car() and car.driving,"Board repaired motorcycle")
 	var old_at := car.position
 	var energy_before := car.energy

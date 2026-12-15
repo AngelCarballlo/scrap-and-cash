@@ -40,6 +40,9 @@ func _initialize() -> void:
 			check(y.boat.use(y),"Back to port")
 		y.position = Yard.SHOP
 		var price := y.price(id)
+		if id=="grip":
+			y.bag[5] = 1
+			y.warehouse[2] = 2
 		check(y.buy(id) and not y.buy(id),"One upgrade per plan")
 		check(y.cash==before+Yard.COAST.CACHES[i][2]-price,"One payment")
 	var copy := Yard.new()

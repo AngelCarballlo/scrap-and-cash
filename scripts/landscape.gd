@@ -28,6 +28,9 @@ static func _margin(p: Vector2,ward: int,yard: Yard) -> bool:
 	for zone in [Yard.HOME,Yard.SHOP,Yard.ARMS_PORT,Yard.SCALE]:
 		if p.distance_squared_to(zone)<7.:
 			return false
+	for station: Vector2 in Yard.Freight.STATIONS:
+		if p.distance_squared_to(station)<9.:
+			return false
 	for site in yard.sites:
 		if p.distance_squared_to(site.at)<3.15:
 			return false

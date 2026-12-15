@@ -58,6 +58,8 @@ func _initialize() -> void:
 	y.tick(3.)
 	check(y.featured_arm()==1,"Offer rotates")
 	y.position = Yard.CAR_HOME+Vector2.RIGHT*1.65
+	y.bag[1] = 1
+	y.bag[2] = 2
 	check(y.repair_car() and y.board_car(),"Mount")
 	var legacy := y.snapshot()
 	legacy.erase("vehicle_id")

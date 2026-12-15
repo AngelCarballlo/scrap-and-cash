@@ -16,6 +16,8 @@ func _initialize() -> void:
 		y.tool = 3
 		var m := y.boat if marine else y.digger
 		var home := m.at
+		y.bag[6] = 1
+		y.warehouse[7 if marine else 9] = 1
 		y.position = m.PIER if marine else home
 		check(m.use(y) and m.use(y) and m.occupied,"Enter "+m.id())
 		check(not m.begin(y,2),"Remote extraction denied")

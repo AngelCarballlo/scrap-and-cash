@@ -22,7 +22,8 @@ func _contact(parent: Node3D, at: Vector3, span: Vector2) -> MeshInstance3D:
 const Yard := preload("res://scripts/yard.gd")
 const ASSETS := "res://assets/parts/"
 const WORKER := preload("res://assets/worker/worker.glb")
-const CRUSHER := preload("res://assets/parts/yard-crusher.glb")
+const Press := preload("res://scripts/production_press.gd")
+const FreightView := preload("res://scripts/freight_view.gd")
 const Shore := preload("res://scripts/coast.gd")
 const STONE := preload("res://assets/parts/stone.gdshader")
 const TIDE := preload("res://assets/parts/tide.gdshader")
@@ -38,17 +39,15 @@ var stage: Node3D
 var cam: Camera3D
 var env: Environment
 var sun: DirectionalLight3D
+var shift_atmosphere := preload("res://scripts/shift_atmosphere.gd").new()
 var lamp: OmniLight3D
 var worker: Node3D
 var mover: AnimationPlayer
 var socket: Node3D
 var cargo: Node3D
-var machine: Node3D
+var machine: Press
+var freight_view: FreightView
 var service_jig: Node3D
-var piston: Node3D
-var drum: Node3D
-var ready_light: Node3D
-var alarm_light: Node3D
 var hazard_marks: Array[MeshInstance3D] = []
 var gate_zones: Array[Node3D] = []
 var power_panel: MeshInstance3D
@@ -94,6 +93,8 @@ var sprite_counts := PackedInt32Array()
 var menu_open := false
 var stations: Dictionary = {}
 var interact_meshes: Dictionary = {}
+var drop_nodes: Array[Node3D] = []
+var last_drops := -1
 var highlighted_meshes: Array[MeshInstance3D] = []
 var interaction_material: ShaderMaterial
 
@@ -131,13 +132,10 @@ var indicators: Dictionary = {}
 var withdraw_fx := 0.0
 var sale_marker := 0.0
 var sale_port := Yard.Port.NONE
-var processing_beat := 0.0
-var next_compaction := .46
 var last_known_piece := 0
 var anim := ""
 var ticker := 0.0
 var is_setup := false
-var piston_origin := Vector3.ZERO
 var flash := 0.0
 var fx: Node3D
 var generation := -1
@@ -197,6 +195,8 @@ func setup(yard: Yard) -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 26
 	stage.add_child(sun)
+	stage.add_child(shift_atmosphere)
+	shift_atmosphere.bind(env,sun)
 	lamp = OmniLight3D.new()
 	lamp.position = Vector3(-2.2,3.8,6.8)
 	lamp.omni_range = 10.1
@@ -319,32 +319,22 @@ func _build(yard: Yard) -> void:
 	_build_vault()
 	_register_meshes("safe",vault_body)
 	island.works(self)
-	machine = CRUSHER.instantiate() as Node3D
+	machine = Press.new()
 	stage.add_child(machine)
 	machine.position = Vector3(-2.82,0,6.96)
-	machine.scale = Vector3.ONE*1.10
-	machine.rotation.y = 0.12
-	_repaint_press(machine)
-	# Recessed cooling grille and enamel hazard band on the pressure head.
-	_box(machine,Vector3(.32,1.56,-.39),Vector3(1.13,.035,.61),IRON)
-	for i in range(7):
-		_box(machine,Vector3(.32+(i-3)*.14,1.6,-.39),Vector3(.064,.058,.49),"#6996a3")
-	_box(machine,Vector3(0,1.56,.19),Vector3(2.15,.028,.22),IRON)
-	for i in range(10):
-		_box(machine,Vector3((i-4.5)*.206,1.58,.19),Vector3(.097,.024,.22),"#ffb536").rotation.y = -.45
+	machine.rotation.y = .12
+	machine.build()
 	_contact(stage,machine.position+Vector3(0,.011,0),Vector2(4.3,3.6))
-	# The rear body is solid; leave the front conveyor approach and plate walkable.
+	# Keep the approach clear for both the robot and a loaded shovel.
 	_solid(machine.position+Vector3(0,0,-.37),Vector3(2.40,0,1.04))
-	piston = machine.find_child("compression_piston",true,false) as Node3D
-	drum = machine.find_child("feed_drum",true,false) as Node3D
-	ready_light = machine.find_child("status_good",true,false) as Node3D
-	alarm_light = machine.find_child("status_alarm",true,false) as Node3D
-	if piston:
-		piston_origin = piston.position
 	# Gold intake and teal service mat are distinct, with a walkable seam between them.
 	_register_meshes("press",machine)
 	_pad(Yard.SCALE, "#87694b", "press",Yard.INTAKE_HALF*2.0)
 	_pad(Yard.SHOP, "#556e63", "shop")
+	_build_stockroom()
+	freight_view = FreightView.new()
+	stage.add_child(freight_view)
+	freight_view.setup(self)
 	# The roster keeps its original indexes; a site's meshes are made when it can enter frame.
 	site_visuals.resize(yard.sites.size())
 	sprite_counts.resize(yard.sites.size())
@@ -781,7 +771,7 @@ func _update_van(yard: Yard,dt: float) -> void:
 	van_chassis.rotation.x = lerpf(van_chassis.rotation.x,-.035*clampf((speed-van_velocity)/3.,-1.,1.) if moving else 0.,minf(1.,dt*9.))
 	van_broken.visible = not yard.car_repaired
 	van_lights.visible = yard.car_repaired
-	var mounted := yard.phase=="day" and yard.driving and yard.active_machine()==null and not yard.shovel.occupied
+	var mounted := yard.phase=="day" and not yard.indoors and yard.driving and yard.active_machine()==null and not yard.shovel.occupied
 	seat_time = minf(.24,seat_time+dt) if mounted else 0.
 	var mount := 1. if yard.reduced else smoothstep(0.,.24,seat_time)
 	van_seat.position = Vector3(.43*(1.-mount),.29+.24*sin(mount*PI),-.032)
@@ -857,24 +847,6 @@ func _build_barge() -> void:
 	_box(barge_spares,Vector3(0,.26,0),Vector3(.79,.52,.65),"#a47c46")
 	_box(barge_spares,Vector3(0,.54,0),Vector3(.87,.10,.69),OYSTER)
 	_box(barge_spares,Vector3(0,.36,.33),Vector3(.16,.12,.038),"#e0b172")
-
-func _repaint_press(root: Node) -> void:
-	if root is MeshInstance3D:
-		var model := root as MeshInstance3D
-		for i in range(model.mesh.get_surface_count()):
-			var mat := model.get_active_material(i) as StandardMaterial3D
-			if mat == null or mat.emission_enabled:
-				continue
-			var c := mat.albedo_color
-			var replacement := mat.duplicate() as StandardMaterial3D
-			if c.g > c.r*1.13 and c.g > c.b*1.04:
-				replacement.albedo_color = Color("#217c87") if c.g>.35 else Color("#173345")
-			elif c.r > c.b*1.7 and c.g > c.b*1.3:
-				replacement.albedo_color = Color(ORANGE)
-			replacement.roughness = .84
-			model.set_surface_override_material(i,replacement)
-	for child in root.get_children():
-		_repaint_press(child)
 
 func _build_relay() -> void:
 	var p := Vector3(Shore.RELAY.x,0,Shore.RELAY.y)
@@ -962,6 +934,66 @@ func _room_view(yard: Yard) -> void:
 	cam.position = target+Vector3(.72,10,9.3)
 	cam.look_at(target,Vector3.UP)
 	snap_camera_next = true
+
+func _yard_sign(parent: Node3D,at: Vector3,title: String,width: float) -> void:
+	for side: int in [-1,1]:
+		var x := at.x+side*width*.36
+		_box(parent,Vector3(x,at.y*.50,at.z-.06),Vector3(.12,at.y,.13),"#344e47")
+		_box(parent,Vector3(x,.13,at.z-.06),Vector3(.23,.25,.23),"#776a54")
+	_box(parent,at,Vector3(width,.44,.17),"#b9a168")
+	_box(parent,at+Vector3(0,0,.088),Vector3(width-.085,.35,.048),"#283f3a")
+	_box(parent,at+Vector3(0,-.17,.12),Vector3(width-.11,.04,.034),"#dbad5a")
+	for side: int in [-1,1]:
+		for height: float in [-.116,.116]:
+			_cyl(parent,at+Vector3(side*(width*.5-.088),height,.121),.022,.032,"#c0ad7f",6).rotation.x=PI*.5
+	var label := Label3D.new()
+	label.text=title
+	label.font=preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
+	label.font_size=52
+	label.pixel_size=.005
+	label.modulate=Color("#fff2cf")
+	label.outline_size=0
+	label.position=at+Vector3(0,.01,.129)
+	parent.add_child(label)
+
+func _build_stockroom() -> void:
+	var shop_sign := Node3D.new()
+	stage.add_child(shop_sign)
+	_yard_sign(shop_sign,Vector3(Yard.SHOP.x,1.91,Yard.SHOP.y-.68),"TIENDA",1.64)
+	_register_meshes("shop",shop_sign)
+	var store := Node3D.new()
+	stage.add_child(store)
+	store.position = Vector3(Yard.STOCKROOM.x,0,Yard.STOCKROOM.y)
+	_solid(store.position+Vector3(0,0,-.16),Vector3(1.05,0,.60))
+	_box(store,Vector3(0,.40,-.16),Vector3(1.13,.77,.71),"#47675a")
+	_box(store,Vector3(0,.80,-.16),Vector3(1.23,.12,.79),"#baa274")
+	_box(store,Vector3(0,.14,.22),Vector3(1.02,.15,.065),"#2d4b44")
+	for side: int in [-1,1]:
+		_box(store,Vector3(side*.47,.42,.20),Vector3(.075,.69,.085),"#b99b62")
+		_box(store,Vector3(side*.19,.45,.21),Vector3(.11,.06,.085),"#d0bb95")
+	_yard_sign(store,Vector3(0,2.50,-.43),"ALMACÉN",1.77)
+	_register_meshes("stockroom",store)
+
+func _sync_ground_drops(yard: Yard) -> void:
+	var signature := hash(yard.ground_drops)
+	if signature!=last_drops:
+		last_drops = signature
+		for i in drop_nodes.size():
+			interact_meshes.erase("drop_%d" % i)
+			drop_nodes[i].hide()
+			drop_nodes[i].queue_free()
+		drop_nodes.clear()
+		for i in yard.ground_drops.size():
+			var item := yard.ground_drops[i]
+			var part := _part(item.part)
+			stage.add_child(part)
+			part.position=Vector3(item.at.x,.24,item.at.y)
+			part.rotation.y = float(i%11)*.4
+			part.scale=Vector3.ONE*.85
+			drop_nodes.append(part)
+			_register_meshes("drop_%d" % i,part)
+	for part in drop_nodes:
+		part.visible = yard.phase=="day" and not yard.indoors
 
 func _build_vendor() -> void:
 	vendor_body = Node3D.new()
@@ -1357,6 +1389,59 @@ var destination := Node3D.new()
 var wrecks: Array[Node3D] = []
 var eyes: Array[MeshInstance3D] = []
 var look_ahead := Vector2.ZERO
+var bridge_camera := -1
+var bridge_blend := 0.
+var bridge_following := false
+
+func begin_bridge_camera(index: int) -> void:
+	bridge_camera = index
+	bridge_blend = 0.
+	bridge_following = true
+
+func _clear_bridge_camera() -> void:
+	bridge_camera = -1
+	bridge_blend = 0.
+	bridge_following = false
+
+var freight_shot := -1
+var freight_blend := 0.
+var freight_hold := 0.
+var freight_shot_focus := Vector3.ZERO
+
+func start_freight_shot(index: int,yard: Yard) -> void:
+	if yard.reduced:
+		return
+	_clear_bridge_camera()
+	freight_shot = index
+	freight_blend = 0.
+	freight_hold = .32
+	freight_shot_focus = freight_view.repair_focus(index,0.)
+
+func _clear_freight_shot() -> void:
+	freight_shot = -1
+	freight_blend = 0.
+	freight_hold = 0.
+
+func _freight_pan(yard: Yard,dt: float,movement: Vector2) -> void:
+	if freight_shot<0:
+		return
+	if yard.phase!="day" or yard.indoors or yard.reduced:
+		_clear_freight_shot()
+		return
+	var moving_away := movement.length_squared()>.001 or yard.driving
+	var installing: bool = yard.freight.building==freight_shot
+	if moving_away:
+		freight_hold = -1.
+	elif installing and freight_hold>=0.:
+		var progress := 1.-float(yard.freight.build_left)/Yard.Freight.BUILD_SECONDS
+		freight_shot_focus = freight_view.repair_focus(freight_shot,clampf(progress,0.,1.))
+	elif freight_hold>=0.:
+		freight_shot_focus = freight_view.repair_focus(freight_shot,1.)
+		freight_hold -= dt
+	freight_blend = move_toward(freight_blend,1. if freight_hold>=0. else 0.,dt*(2.5 if freight_hold>=0. else 1.24))
+	if freight_hold<0. and freight_blend==0.:
+		_clear_freight_shot()
+
 var ride_pan := 0.
 var ride_yaw := 0.
 var ride_is_bike := false
@@ -1524,14 +1609,20 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	current_interaction_yard = yard
 	if not is_setup:
 		return
+	_sync_ground_drops(yard)
 	ticker += dt
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
-	var sleeping := yard.phase=="night"
-	env.background_mode = Environment.BG_COLOR if sleeping or yard.indoors else Environment.BG_SKY
+	var blackout := yard.blackout_left>0.
+	var sleeping := yard.phase=="night" and not blackout
+	env.background_mode = Environment.BG_SKY if yard.phase=="day" and not yard.indoors else Environment.BG_COLOR
+	if bridge_camera>=0 and (yard.phase=="night" or yard.indoors or yard.reduced):
+		_clear_bridge_camera()
+	freight_view.sync(yard,dt)
+	_freight_pan(yard,dt,movement)
 	var dreaming := sleeping and night_view.story>=0 and night_view.story<4.
 	worker.set_meta("action",yard.robot_action)
-	var on_bike := not sleeping and yard.driving and not yard.shovel.occupied and yard.active_machine()==null
-	worker.visible = (not sleeping or dreaming) and (not yard.driving or on_bike)
+	var on_bike := yard.phase=="day" and not yard.indoors and yard.driving and not yard.shovel.occupied and yard.active_machine()==null
+	worker.visible = blackout or ((not sleeping or dreaming) and (not yard.driving or on_bike))
 	worker.rotation.x = 0.
 	worker.rotation.z = 0.
 	boot_shadow.visible = not sleeping and not yard.driving
@@ -1545,7 +1636,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	withdraw_fx = maxf(0,withdraw_fx-dt)
 	flash = maxf(0,flash-dt)
 	worker.position = Vector3(yard.position.x,.03,yard.position.y)
-	if yard.indoors:
+	if yard.indoors and not sleeping:
 		worker.position = Cabin.ORIGIN+Vector3(yard.room_position.x,.062,yard.room_position.y)
 	elif cabin and cabin.visible and not dreaming:
 		cabin.hide()
@@ -1589,7 +1680,18 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if last_cargo != cargo_hash:
 		last_cargo = cargo_hash
 		_sync_cargo(yard)
+	if blackout:
+		var drain := 1.-yard.blackout_left/Yard.BLACKOUT_SECONDS
+		var slump := smoothstep(.33,.86,drain)
+		worker.position.y -= .16*slump
+		worker.rotation.x = .99*slump
+		for eye in eyes:
+			eye.visible = drain<.60 and (drain<.28 or int(drain*20.)%2==0)
+	else:
+		for eye in eyes:
+			eye.visible = true
 	if dreaming:
+		shift_atmosphere.suspend()
 		_room_view(yard)
 		worker.position = Cabin.ORIGIN+Vector3(-2.18,1.08,.87)
 		worker.rotation = Vector3(-PI*.5,0,0)
@@ -1598,7 +1700,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		cam.look_at(focus_cot,Vector3.UP)
 		cam.size = maxf(3.7,3.8*size.y/size.x)*(1. if yard.reduced else 1.06-night_view.story*.038)
 		return
-	if yard.indoors:
+	if yard.indoors and not sleeping:
+		shift_atmosphere.suspend()
 		camera_riding = false
 		ride_pan = 0.
 		_room_view(yard)
@@ -1611,17 +1714,20 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var deck_pitch := smoothstep(41.65,42.85,-yard.position.y) if yard.barge_state>0 and Shore.barge_lane(yard.position.x) else 0.0
 	var focus := Vector3(yard.position.x+look_ahead.x-.45,0,yard.position.y+look_ahead.y-lerpf(2.45,.36,deck_pitch))
 	var approach := 1.-smoothstep(1.25,3.8,yard.position.distance_to(Yard.ARMS_PORT))
-	if yard.driving:
+	if yard.driving or blackout:
 		approach = 0.
 	focus = focus.lerp(Vector3(Yard.ARMS_PORT.x,.85,Yard.ARMS_PORT.y+.56),approach)
 	var offset := Vector3(2.1,lerpf(12.4,16.0,deck_pitch),11.85).lerp(Vector3(2.6,5.25,8.35),approach)
-	var riding := not sleeping and yard.driving
+	island.sync(yard)
+	island.construction(self,yard,ticker)
+	var fov := (39.0 if wide else 46.0)+look_ahead.length()*2.2
+	var riding := yard.phase=="day" and yard.driving
 	var target_pan := 1. if riding else 0.
 	if riding and not camera_riding:
 		ride_is_bike = not yard.shovel.occupied and yard.active_machine()==null
 		ride_yaw = yard.car_heading
 	camera_riding = riding
-	ride_pan = target_pan if yard.reduced or jump else move_toward(ride_pan,target_pan,dt*2.35)
+	ride_pan = target_pan if yard.reduced or jump or yard.phase=="night" else move_toward(ride_pan,target_pan,dt*2.35)
 	var pan := smoothstep(0.,1.,ride_pan)
 	if pan>0.:
 		var low_offset := Vector3(1.7,8.7,9.25)
@@ -1637,7 +1743,31 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var heading := lerp_angle(atan2(offset.x,offset.z),atan2(low_offset.x,low_offset.z),pan)
 		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
 		focus = focus.lerp(ride_focus,pan)
-	cam.fov = (39.0 if wide else 46.0)+look_ahead.length()*2.2+pan*(12. if ride_is_bike else 3.)
+	fov += pan*(12. if ride_is_bike else 3.)
+	if blackout:
+		var lean := smoothstep(0.,.9,Yard.BLACKOUT_SECONDS-yard.blackout_left)
+		focus = focus.lerp(worker.position+Vector3.UP*.50,lean)
+		offset = offset.lerp(Vector3(2.9,5.6,7.3),lean*.58)
+		fov -= 4.*lean
+	if bridge_camera>=0:
+		# Use the actual gantry position after the build advances this frame.
+		# Moving the robot gives the player their ordinary framing back early.
+		bridge_following = bridge_following and yard.zone==bridge_camera and yard.construction>0. and not yard.driving and movement.length_squared()<.001
+		bridge_blend = move_toward(bridge_blend,1. if bridge_following else 0.,dt*(2.45 if bridge_following else 1.65))
+		var blend := smoothstep(0.,1.,bridge_blend)
+		var gantry: Node3D = island.cranes[bridge_camera]
+		focus = focus.lerp(gantry.global_position+Vector3.UP*1.02,blend)
+		# Keep the normal walking yaw so the sticks never rotate under the player.
+		offset = offset.lerp(Vector3(1.71,7.0,9.65),blend)
+		fov = lerpf(fov,45. if wide else 64.,blend)
+		if not bridge_following and bridge_blend==0.:
+			_clear_bridge_camera()
+	if freight_shot>=0:
+		var blend := smoothstep(0.,1.,freight_blend)
+		focus = focus.lerp(freight_shot_focus+Vector3.UP*.8,blend)
+		offset = offset.lerp(Vector3(2.1,10.6,11.85),blend)
+		fov = lerpf(fov,47. if wide else 58.,blend)
+	cam.fov = fov
 	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
@@ -1647,8 +1777,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var status := yard.hazard_state(i)
 		hazard_marks[i].visible = status!="off"
 		hazard_marks[i].material_override = _mat("#f55030" if status=="active" else ("#ffce42" if status=="warning" else "#686258"),status!="recovery")
-	island.sync(yard)
-	island.construction(self,yard,ticker)
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
 	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(310)
 	for i in range(site_visuals.size()):
@@ -1727,10 +1855,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var progress := yard.work_elapsed/yard.work_duration(selection) if selection==yard.focus_site and not yard.reduced else 1.0
 		aim.scale = Vector3.ONE*lerpf(.88,1.12,clampf(progress,0.0,1.0))
 	_update_machinery(yard,dt)
-	if ready_light:
-		ready_light.visible = true
-	if alarm_light:
-		alarm_light.visible = false
 	_update_safe(yard,dt)
 	_night(yard,dt)
 	night_view.update(yard,dt)
@@ -1794,13 +1918,37 @@ func _update_safe(yard: Yard,dt: float) -> void:
 		vault_leds[i].material_override = _mat("#fa9b7c",true) if robbed else (_mat("#bae6af",true) if i < lit else _mat("#394d44"))
 
 func _night(yard: Yard,dt: float) -> void:
-	var active: bool = yard.phase == "night"
-	sun.light_energy = lerpf(sun.light_energy,.33 if active else .94,minf(1,dt*5.0))
-	sun.light_color = sun.light_color.lerp(Color("#85afff") if active else Color("#ffe2b4"),minf(1,dt*5.0))
-	env.ambient_light_color = env.ambient_light_color.lerp(Color("#728dda") if active else Color("#a4caff"),minf(1,dt*5.0))
-	env.ambient_light_energy = lerpf(env.ambient_light_energy,.38 if active else .49,minf(1,dt*5.0))
+	var active := yard.phase=="night" and yard.blackout_left==0.
+	var time := yard.day_progress()
+	var biome := Yard.Road.region(yard.position)
+	# Dry intervals share the same readable time-of-day lighting.
+	if (yard.day+biome)%4==0 or yard.blackout_left>0.:
+		biome = -1
+	var sheltered_shot := freight_shot>=0 or bridge_camera>=0 or (yard.position.distance_to(Yard.ARMS_PORT)<2. and not active)
+	shift_atmosphere.sync(dt,time,active,yard.night_clock/Yard.Raids.LIMIT,biome,cam,yard.reduced,yard.fast_render,sheltered_shot)
+	if not sheltered_shot:
+		var height := sin(PI*time)
+		var heading := Vector3(lerpf(-24.,-59.,height),lerpf(-21.,-72.,time),-8.)
+		sun.rotation_degrees = sun.rotation_degrees.lerp(Vector3(-48.,-45.,-8.) if active else heading,1.-exp(-dt*3.4))
+	if env.background_mode==Environment.BG_SKY:
+		_tint_coast_sky()
 	lamp.visible = active
 	porch.visible = active
+
+
+func _tint_coast_sky() -> void:
+	# Keep the new horizon, but let main's daylight/weather palette tint it.
+	# Stepped tint avoids invalidating the sky radiance on every frame.
+	var sky_color := env.background_color
+	var tint := Color(snappedf(sky_color.r,.04),snappedf(sky_color.g,.04),snappedf(sky_color.b,.04))
+	var sky_material := env.sky.sky_material as ProceduralSkyMaterial
+	var horizon := Color("#c1d9d4").lerp(tint,.65)
+	if sky_material.sky_horizon_color.is_equal_approx(horizon):
+		return
+	sky_material.sky_horizon_color = horizon
+	sky_material.ground_horizon_color = horizon
+	sky_material.sky_top_color = Color("#5794bf").lerp(tint,.47)
+
 
 func _intake(port: int) -> Vector3:
 	match port:
@@ -1816,7 +1964,6 @@ func _throat(port: int) -> Vector3:
 
 func _update_machinery(yard: Yard,dt: float) -> void:
 	var busy := int(yard.batch_port) if yard.mass_pending > 0 else Yard.Port.NONE
-	var moving_press := busy == Yard.Port.MAIN and not yard.reduced
 	var sale_live := sale_marker > 0.0
 	# Keep a static acknowledgement in reduced motion; only regular motion breathes.
 	for key: int in indicators:
@@ -1833,23 +1980,7 @@ func _update_machinery(yard: Yard,dt: float) -> void:
 			economy_fx.remove_child(piece)
 			piece.queue_free()
 	cargo.scale = Vector3.ONE * (1.0 if yard.reduced else 1.0+.11*sin(withdraw_fx*PI/.20))
-	if moving_press:
-		processing_beat += dt
-		var cycle := fposmod(processing_beat,.66)/.66
-		# Approach rapidly, hold under pressure, then make a slower return stroke.
-		var compression := smoothstep(.16,.47,cycle)*(1.0-smoothstep(.57,.98,cycle))
-		if piston:
-			piston.position = piston_origin+Vector3(0,-.23*compression,0)
-		if drum:
-			drum.rotation.x += (4.6-.9*compression)*dt
-		if processing_beat >= next_compaction:
-			next_compaction += .66
-			_chips(_throat(Yard.Port.MAIN)+Vector3(0,-.04,.22),2,true)
-	else:
-		processing_beat = 0.0
-		next_compaction = .32
-		if piston:
-			piston.position = piston_origin if yard.reduced else piston.position.lerp(piston_origin,1.0-exp(-dt*12.0))
+	machine.sync(yard,dt)
 
 func _chips(origin: Vector3,count: int,hot := false) -> void:
 	for i in range(count):

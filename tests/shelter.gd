@@ -12,7 +12,8 @@ func _initialize() -> void:
 func exercise() -> void:
 	var game = load("res://main.tscn").instantiate()
 	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
-	game.save_path = "user://scrap-yard-cot-test.json"
+	var fixture_path := "user://scrap-yard-cot-%d.json" % int(Time.get_unix_time_from_system()*1000000.)
+	game.save_path = fixture_path
 	root.add_child(game)
 	await process_frame
 	var y = game.state
@@ -47,7 +48,27 @@ func exercise() -> void:
 	y.tick(42)
 	check(y.day==2 and y.energy==100 and y.phase=="day","Dawn restores energy")
 	check(not y.rest_if_ready(.5) and y.phase=="day","Standing beside the bed cannot start another night at dawn")
+	# A fresh battery and zero sales don't block an intentional cot interaction.
+	game.pause_reasons = 0
+	y.enter_cabin()
+	y.room_position = Vector2(-.95,0.)
+	y.energy = 76
+	y.day_mass = 0
+	y.bag[0] = 2
+	y.mass_pending = 2
+	check("cot" not in game._available_objects(),"Don't offer the cot while a sale is still pending")
+	y.mass_pending = 0
+	check("cot" in game._available_objects(),"The cot offers intentional rest with battery remaining and no sales")
+	game.world.update_yard(y,1./60.,-1,Vector2.ZERO)
+	var pillow: Vector3 = y.Cabin.ORIGIN+Vector3(-2.19,.78,-.95)
+	check(game.world.interaction_at(game.world.cam.unproject_position(pillow),game._available_objects())=="cot",
+		"Tapping the in-world pillow targets the cot")
+	game._start_action("cot")
+	check(y.phase=="night" and not y.passive_watch and y.bag[0]==2,
+		"Using the cot starts a normal night and retains unsold pieces")
 	game.queue_free()
 	await process_frame
+	for suffix in ["",".bak"]:
+		DirAccess.remove_absolute(fixture_path+suffix)
 	print("Shelter: entrance, first exhaustion guidance, no duplicate CTA, night/dawn: ", "PASS" if failures==0 else "FAIL")
 	quit(0 if failures==0 else 1)

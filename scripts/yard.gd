@@ -11,7 +11,12 @@ const INTAKE_HALF := Vector2(.64,.66)
 const STEP_INTAKE_RADIUS := .92
 const SERVICE := SCALE+Vector2(1.38,.05)
 const SHOP := Vector2(3.2,8.2)
+const STOCKROOM := Vector2(5.43,7.40)
+const DROP_LIMIT := 64
+const DROP_STACK_LIMIT := 150
 const GATE_POST_X := 2.3
+const Freight := preload("res://scripts/freight.gd")
+var freight := Freight.new()
 enum Port { NONE = -1, MAIN, RELAY, CRANE }
 enum Intro { PICK, SELL, BOOTS, DONE }
 const INTRO_GOAL := 500
@@ -32,11 +37,17 @@ const DRINK_ENERGY := 35
 const DISMANTLE_ENERGY := 6
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
-const VERSION := 5
+const VERSION := 6
 const ARMS_PORT := Vector2(12.1,12.0)
 const ARMS_PORT_PRICE := 900
 const CAR_HOME := Vector2(-8.9,7.15)
-const CAR_REPAIR_COST := 450
+const COST_VEHICLE_UPGRADE := 450
+const VEHICLE_REPAIR_PARTS := {
+	"car": {1:1,2:2},
+	"loader": {2:1,3:1},
+	"V03": {6:1,7:1},
+	"V04": {6:1,9:1},
+}
 const CAR_SPEED := 10.0
 const COIL_REPAIR_COST := 90
 const BARGE_REPAIR_COST := 350
@@ -77,7 +88,13 @@ const COST_BELT := [0,170,600]
 const COST_ZONE := [0,215,1450,7600]
 const COST_EFFICIENCY := [0,160,540]
 const BATTERY_CAPACITY := [100,140,200,280]
-const COST_BATTERY := [0,190,570,1450]
+const COST_BATTERY := [0,0,570,1450]
+# Three first upgrades have a material list instead of a coin price.
+const PART_UPGRADES := {
+	"battery": {1:4},
+	"grip": {5:1,2:2},
+	"press_intake": {6:1,8:1},
+}
 const COST_FENCE := [0,240,760]
 const COST_WORKER := [0,420,1100]
 const WORKER_KIT := 3
@@ -128,6 +145,7 @@ var sites: Array[Dictionary] = []
 var stock: Array[int] = []
 var bag: Array[int] = []
 var warehouse: Array[int] = []
+var ground_drops: Array[Dictionary] = []
 var orders: Array[int] = [0,0,0,0]
 var cash := 0
 var cash_claim := 0
@@ -343,7 +361,15 @@ func energy_percent() -> int:
 var efficiency := 0
 var day := 1
 var phase := "day"
+const DAY_LIMIT := 420.0
+const BLACKOUT_SECONDS := 1.65
+var day_clock := 0.0
 var night_clock := 0.0
+var passive_watch := false
+var blackout_left := 0.0
+
+func day_progress() -> float:
+	return clampf(day_clock/DAY_LIMIT,0.,1.)
 var car_repaired := false
 const Conveyor = preload("res://scripts/conveyor.gd")
 var conveyor := Conveyor.new()
@@ -480,8 +506,8 @@ func near(target: Vector2) -> bool:
 	return position.distance_to(target) <= REACH
 func close_quota() -> int:
 	return 20 + mini(21,day*3)
-func can_close() -> bool:
-	return not driving and phase == "day" and (energy <= 0 or day_mass >= close_quota()) and mass_pending == 0
+func can_close(voluntary := false) -> bool:
+	return not driving and phase == "day" and mass_pending == 0 and (voluntary or energy <= 0 or day_mass >= close_quota())
 func vault_capacity() -> int:
 	return VAULT_CAPACITY[zone]
 
@@ -535,6 +561,19 @@ func rewire() -> bool:
 		return false
 	cash -= COIL_REPAIR_COST
 	watch.towers[0] = 1
+	_emit("upgrade")
+	return true
+
+func can_mend_post(site: int) -> bool:
+	return phase=="day" and not indoors and near(SHOP) and watch.post_disabled(site) and cash>=watch.post_repair_cost(site)
+
+func mend_post(site: int) -> bool:
+	if not can_mend_post(site):
+		return false
+	var price := watch.post_repair_cost(site)
+	if not watch.restore_post(site):
+		return false
+	cash -= price
 	_emit("upgrade")
 	return true
 
@@ -596,16 +635,50 @@ func car_bounds() -> Rect2:
 func near_car() -> bool:
 	return phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65
 
-func can_repair_car() -> bool:
-	return near_car() and not car_repaired and intro_step==Intro.DONE and cash>=CAR_REPAIR_COST
+func can_repair_vehicle(id: String) -> bool:
+	if intro_step!=Intro.DONE or not VEHICLE_REPAIR_PARTS.has(id):
+		return false
+	match id:
+		"car":
+			if car_repaired or not near_car(): return false
+		"loader":
+			if shovel.repaired or not near_loader(): return false
+		"V03":
+			if boat.repaired or not boat.can_board(self): return false
+		"V04":
+			if digger.repaired or not digger.can_board(self): return false
+	var recipe: Dictionary = VEHICLE_REPAIR_PARTS[id]
+	for part: int in recipe:
+		if parts_available(part)<recipe[part]:
+			return false
+	return true
+
+func repair_vehicle(id: String) -> bool:
+	if not can_repair_vehicle(id):
+		return false
+	var recipe: Dictionary = VEHICLE_REPAIR_PARTS[id]
+	for part: int in recipe:
+		var required: int = recipe[part]
+		var from_storage := mini(warehouse[part],required)
+		warehouse[part] -= from_storage
+		bag[part] -= required-from_storage
+	match id:
+		"car":
+			car_repaired = true
+			_emit("car_repaired")
+		"loader":
+			shovel.repaired = true
+			_emit("upgrade")
+		"V03":
+			boat.repaired = true
+			_emit("machine")
+		"V04":
+			digger.repaired = true
+			_emit("machine")
+	return true
 
 func repair_car() -> bool:
-	if not can_repair_car():
-		return false
-	cash -= CAR_REPAIR_COST
-	car_repaired = true
-	_emit("car_repaired")
-	return true
+	return repair_vehicle("car")
 
 func near_loader() -> bool:
 	return zone>=1 and phase=="day" and not indoors and not driving and position.distance_to(shovel.at)<=2.6
@@ -614,18 +687,13 @@ func use_loader() -> bool:
 	if not near_loader() or intro_step!=Intro.DONE:
 		return false
 	if not shovel.repaired:
-		if cash<CAR_REPAIR_COST:
-			return false
-		cash -= CAR_REPAIR_COST
-		shovel.repaired = true
-		_emit("upgrade")
-	else:
-		driving = true
-		shovel.occupied = true
-		position = shovel.at
-		boost_left = 0.
-		reset_work()
-		_emit("loader_boarded")
+		return repair_vehicle("loader")
+	driving = true
+	shovel.occupied = true
+	position = shovel.at
+	boost_left = 0.
+	reset_work()
+	_emit("loader_boarded")
 	return true
 
 func board_car() -> bool:
@@ -651,6 +719,13 @@ func free_exit(origin: Vector2) -> Vector2:
 			for i in Wrecks.CENTERS.size():
 				if blocked(i) and Wrecks.bounds(i).grow(.4).has_point(at):
 					blocked_exit = true
+			for fence in fence_walls():
+				if fence.has_point(origin):
+					continue # An old save inside a fence can still get out.
+				for step in range(1,11):
+					if fence.has_point(origin.lerp(at,step/10.)):
+						blocked_exit = true
+						break
 			if not blocked_exit and land(origin.lerp(at,.5),false):
 				return at
 	return Vector2.INF
@@ -680,7 +755,33 @@ func parked_bounds(helper := false) -> Array[Rect2]:
 		obstacles.append(Rect2(digger.at-Vector2.ONE,Vector2.ONE*2.))
 	return obstacles
 
-func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
+var _fence_mask := -1
+var _fence_walls: Array[Rect2] = []
+
+func fence_walls() -> Array[Rect2]:
+	var mask := 1<<Raids.PORTS.size() if arms_port_day==0 else 0
+	for i in watch.panels.size():
+		if watch.panels[i]>0:
+			mask |= 1<<i
+	if _fence_mask==mask:
+		return _fence_walls
+	_fence_mask = mask
+	_fence_walls.clear()
+	for span in Raids.fence_spans():
+		var a:Vector2 = span[0]
+		var b:Vector2 = span[1]
+		var index:int = span[2]
+		if index==Raids.DOCK_SPAN and arms_port_day>0:
+			continue
+		if index>=0 and watch.panels[index]==0:
+			var end := (b-a).normalized()*Raids.TORN_END
+			_fence_walls.append(Rect2(a,end).grow(.19))
+			_fence_walls.append(Rect2(b-end,end).grow(.19))
+		else:
+			_fence_walls.append(Rect2(a,b-a).grow(.19))
+	return _fence_walls
+
+func _walk_axis(origin: Vector2, axis: int, step: float, barriers: Array[Rect2]) -> Vector2:
 	if is_zero_approx(step):
 		return origin
 	var next := origin
@@ -708,7 +809,7 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 		elif step < 0 and origin[axis]>=solid.end[axis] and next[axis]<solid.end[axis]:
 			next[axis] = solid.end[axis]
 		# When importing a save already inside a new footprint, let the player leave.
-	for wall in parked_bounds():
+	for wall in barriers:
 		if origin[cross]>wall.position[cross] and origin[cross]<wall.end[cross]:
 			if step>0 and origin[axis]<=wall.position[axis]:
 				next[axis] = minf(next[axis],wall.position[axis])
@@ -753,9 +854,12 @@ func walk(direction: Vector2,dt: float) -> void:
 		travel *= .75
 	var steps := maxi(1,ceili(travel.length()/.20))
 	var step := travel/float(steps)
+	var barriers := parked_bounds()
+	for wall in fence_walls():
+		barriers.append(wall.grow(.35) if driving else wall)
 	for i in range(steps):
 		for axis in 2:
-			var candidate := _walk_axis(position,axis,step[axis])
+			var candidate := _walk_axis(position,axis,step[axis],barriers)
 			if land(candidate,not driving):
 				position = candidate
 	if shovel.occupied:
@@ -909,11 +1013,22 @@ func tick(dt: float) -> void:
 		_worker_tick(minf(dt,.25))
 		if workers==2 and (second_focus!=WORKER_SUPPORT or worker_has_freight(true)):
 			_worker_tick(minf(dt,.25),true)
+	var press_was_busy := mass_pending>0
 	_tick_press(dt)
 	if phase=="day":
 		shovel.tick(self,dt)
 	conveyor.tick(self,dt)
+	if phase=="day":
+		freight.tick(self,dt,press_was_busy and mass_pending==0)
+	if phase == "day" and intro_step==Intro.DONE:
+		day_clock = minf(DAY_LIMIT,day_clock+dt)
+		if day_clock>=DAY_LIMIT:
+			_open_night(not at_bed())
+			return
 	if phase == "night":
+		if blackout_left>0.:
+			blackout_left = maxf(0.,blackout_left-dt)
+			return
 		night_clock = minf(Raids.LIMIT,night_clock+dt)
 		if watch.advance(self,night_clock):
 			cash -= watch.lost
@@ -926,7 +1041,10 @@ func tick(dt: float) -> void:
 			phase = "day"
 			day += 1
 			visit_time = 0.
-			night_clock = 0
+			night_clock = 0.
+			day_clock = 0.
+			passive_watch = false
+			blackout_left = 0.
 			day_mass = 0
 			energy = max_energy()
 			_restock_at_dawn()
@@ -952,6 +1070,7 @@ func _tick_press(dt: float) -> void:
 			mass_pending = 0
 			money_pending = 0
 			batch_port = Port.NONE
+			freight.active_origin = -1
 			if intro_step < Intro.BOOTS:
 				intro_step = Intro.BOOTS
 			_emit("sold",credited,origin)
@@ -1239,6 +1358,58 @@ func reset_work() -> void:
 	focus_site = -1
 	work_elapsed = 0
 
+func near_freight() -> int:
+	if phase!="day" or indoors or (driving and not shovel.occupied):
+		return -1
+	var reach := 2.45 if shovel.occupied else REACH
+	for i in Freight.STATIONS.size():
+		if (i==3 and not ridge_open) or (i<3 and zone<=i):
+			continue
+		if position.distance_to(Freight.STATIONS[i])<=reach:
+			return i
+	return -1
+
+func begin_freight_repair(index: int) -> bool:
+	if index<0 or near_freight()!=index or driving or intro_step!=Intro.DONE or freight.repaired(index) or freight.building>=0 or cash<Freight.COSTS[index]:
+		return false
+	cash -= Freight.COSTS[index]
+	freight.start_repair(index)
+	_emit("freight_started",index)
+	return true
+
+func freight_load() -> int:
+	return _mass(shovel.cargo) if shovel.occupied else kg()
+
+func dispatch_freight(index: int) -> bool:
+	if index<0 or near_freight()!=index or not freight.repaired(index) or freight.station_busy(index) or (shovel.occupied and shovel.dump_left>0.):
+		return false
+	var items: Array = shovel.cargo if shovel.occupied else bag
+	var mass := _mass(items)
+	if mass<=0:
+		return false
+	freight.dispatch(index,mass,_sale_amount(Port.MAIN,_value(items)))
+	items.fill(0)
+	_emit("freight_sent",mass,index)
+	return true
+
+func buy_press_upgrade() -> bool:
+	return buy("press_intake")
+
+func _accepts_feed(port: int) -> bool:
+	return freight.waiting.is_empty() and (mass_pending==0 or (port==Port.MAIN and freight.press_upgraded))
+
+func _feed_sack(port: int) -> int:
+	if not _accepts_feed(port):
+		return 0
+	var mass := kg()
+	var total := _sale_amount(port)
+	if mass_pending==0:
+		return _begin_feed(port,mass,total)
+	freight.waiting = {"mass":mass,"value":total}
+	bag.fill(0)
+	_emit("freight_waiting",mass)
+	return mass
+
 func unload_if_ready() -> int:
 	# Leave room beside the machine to open maintenance without selling repair stock.
 	if crane_repair_hold and not _crane_intake():
@@ -1247,20 +1418,19 @@ func unload_if_ready() -> int:
 
 func feed(radius := REACH) -> int:
 	var port := _port_at(radius)
-	if driving or phase != "day" or indoors or port == Port.NONE or mass_pending > 0:
+	if driving or phase != "day" or indoors or port == Port.NONE or kg()==0:
 		return 0
-	var mass := kg()
-	return 0 if mass==0 else _begin_feed(port,mass,_sale_amount(port))
+	return _feed_sack(port)
 
 # A direct touch on the machine can sell from the indicated interaction range.
 # Walking onto the intake retains the original narrower automatic trigger.
 func feed_touched(port: int) -> int:
-	if driving or phase!="day" or indoors or mass_pending>0 or kg()==0:
+	if driving or phase!="day" or indoors or kg()==0:
 		return 0
 	if port==Port.MAIN and near(SCALE) and not at_service():
-		return _begin_feed(port,kg(),_sale_amount(port))
+		return _feed_sack(port)
 	if port==Port.RELAY and relay_open() and near(COAST.RELAY):
-		return _begin_feed(port,kg(),_sale_amount(port))
+		return _feed_sack(port)
 	return 0
 
 func service_surplus_quote() -> Dictionary:
@@ -1281,6 +1451,7 @@ func feed_service_surplus() -> int:
 func _begin_feed(port: int,mass: int,value: int,keep_kit := false,from_bag := true) -> int:
 	if mass<=0:
 		return 0
+	freight.active_origin = -1
 	mass_pending = mass
 	batch_port = port
 	money_pending = value
@@ -1294,7 +1465,7 @@ func _begin_feed(port: int,mass: int,value: int,keep_kit := false,from_bag := tr
 	return mass
 
 func nearby_sale_quote() -> Dictionary:
-	if driving or phase!="day" or indoors or mass_pending>0 or kg()==0:
+	if driving or phase!="day" or indoors or kg()==0:
 		return {}
 	var port := Port.NONE
 	var radius_sq := 2.10*2.10
@@ -1304,7 +1475,7 @@ func nearby_sale_quote() -> Dictionary:
 		port = Port.RELAY
 	elif crane and position.distance_squared_to(COAST.CRANE)<=radius_sq:
 		port = Port.CRANE
-	if port==Port.NONE:
+	if port==Port.NONE or not _accepts_feed(port):
 		return {}
 	return {"port":port,"kg":kg(),"total":_sale_amount(port)}
 
@@ -1338,20 +1509,30 @@ func rest_if_ready(dt: float) -> bool:
 		return false
 	return close_shift()
 
-func close_shift() -> bool:
-	if not can_close() or not at_bed():
+func close_shift(voluntary := false) -> bool:
+	if not can_close(voluntary) or not at_bed() or (voluntary and not indoors):
 		return false
+	_open_night(false)
+	return true
+
+func _open_night(missed_bed: bool) -> void:
 	rest_seconds = 0
-	if indoors:
+	passive_watch = missed_bed
+	blackout_left = BLACKOUT_SECONDS if missed_bed and not reduced else 0.
+	if indoors and not missed_bed:
 		leave_cabin()
 	phase = "night"
-	night_clock = 0
+	night_clock = 0.
 	watch.begin(self)
+	if missed_bed:
+		energy = 0
+		watch.told = true
 	damaged = 0
 	boost_left = 0.
+	bike_speed = 0.
+	steering = 0.
 	reset_work()
 	_emit("closed",day)
-	return true
 
 func _take_repair_piece(i: int) -> void:
 	if warehouse[i]>0:
@@ -1364,6 +1545,7 @@ func repair(_mode := "quick") -> bool:
 
 func price(command: String) -> int:
 	match command:
+		"press_intake": return 0 if not freight.press_upgraded else -1
 		"tool": return COST_TOOL[tool+1] if tool < 3 else -1
 		"magnet": return COST_TOOL[magnet_level+1] if magnet_level < 3 else -1
 		"pack": return COST_PACK[pack+1] if pack < 3 else -1
@@ -1371,10 +1553,10 @@ func price(command: String) -> int:
 		"maul": return [125,440,1200][maul] if maul<3 else -1
 		"boost": return [190,620,1350][boost] if boost<3 else -1
 		"belt": return COST_BELT[belt+1] if belt < 2 else -1
-		"grip": return CAR_REPAIR_COST if not bike_grip else -1
-		"hold": return CAR_REPAIR_COST if not boat.upgraded else -1
-		"grab": return CAR_REPAIR_COST if not digger.upgraded else -1
-		"bucket": return CAR_REPAIR_COST if not shovel.upgraded else -1
+		"grip": return 0 if not bike_grip else -1
+		"hold": return COST_VEHICLE_UPGRADE if not boat.upgraded else -1
+		"grab": return COST_VEHICLE_UPGRADE if not digger.upgraded else -1
+		"bucket": return COST_VEHICLE_UPGRADE if not shovel.upgraded else -1
 		"zone": return COST_ZONE[zone+1] if zone < 3 else (COST_ZONE[3] if not ridge_open else -1)
 		"efficiency": return COST_EFFICIENCY[efficiency+1] if efficiency < 2 else -1
 		"battery": return COST_BATTERY[battery_tier+1] if battery_tier<3 else -1
@@ -1384,6 +1566,14 @@ func price(command: String) -> int:
 		"vending": return -1 if vending else VENDING_COST
 		_: return -1
 
+func parts_recipe(command: String) -> Dictionary:
+	if (command=="battery" and battery_tier>0) or (command=="grip" and bike_grip) or (command=="press_intake" and freight.press_upgraded):
+		return {}
+	return PART_UPGRADES.get(command,{})
+
+func parts_available(part: int) -> int:
+	return bag[part]+warehouse[part] if part>=0 and part<bag.size() else 0
+
 func requirement(command: String) -> String:
 	if intro_step < Intro.DONE and command != "boots":
 		return "Primero, las botas"
@@ -1392,6 +1582,8 @@ func requirement(command: String) -> String:
 	var p := price(command)
 	if p < 0:
 		return "Completado"
+	if command=="press_intake" and zone<1:
+		return "Abre primero el Vertedero"
 	if command=="grip" and (not has_cache(10) or not car_repaired):
 		return "Necesitas el plano y la moto reparada"
 	if command=="hold" and (not has_cache(9) or not boat.repaired):
@@ -1424,6 +1616,10 @@ func requirement(command: String) -> String:
 			return "Abre " + AREAS[workers+1]
 		if day < 2:
 			return "Completa la primera noche"
+	var recipe := parts_recipe(command)
+	for part: int in recipe:
+		if parts_available(part)<recipe[part]:
+			return "Faltan piezas"
 	if cash < p:
 		return "Faltan "+money(p-cash)
 	return ""
@@ -1435,8 +1631,18 @@ func buy(command: String) -> bool:
 		return false
 	if not near(SHOP):
 		return false
-	cash -= price(command)
+	var recipe := parts_recipe(command)
+	if recipe.is_empty():
+		cash -= price(command)
+	else:
+		# requirement() has checked all parts before either inventory is changed.
+		for part: int in recipe:
+			var required: int = recipe[part]
+			var from_storage := mini(warehouse[part],required)
+			warehouse[part] -= from_storage
+			bag[part] -= required-from_storage
 	match command:
+		"press_intake": freight.press_upgraded = true
 		"bucket": shovel.upgraded = true
 		"grip": bike_grip = true
 		"hold": boat.upgraded = true
@@ -1492,11 +1698,87 @@ func _can_use_warehouse() -> bool:
 func at_dispatch() -> bool:
 	return zone==3 and projects["dispatch"] and phase=="day" and energy>0 and near(COAST.DISPATCH)
 
-func can_move_warehouse_piece(_part: int, _into_storage: bool) -> bool:
-	return false
+func near_stockroom() -> bool:
+	return phase=="day" and not indoors and not driving and near(STOCKROOM)
 
-func move_warehouse_piece(_part: int, _into_storage: bool) -> bool:
-	return false
+func can_move_warehouse_piece(part: int, into_storage: bool) -> bool:
+	if not near_stockroom() or part<0 or part>=PARTS.size():
+		return false
+	var weight: int = PARTS[part][1]
+	return (bag[part]>0 and stored()+weight<=storage_capacity()) if into_storage else (warehouse[part]>0 and kg()+weight<=capacity())
+
+func move_warehouse_piece(part: int, into_storage: bool) -> bool:
+	if not can_move_warehouse_piece(part,into_storage):
+		return false
+	var amount := 1 if into_storage else -1
+	bag[part] -= amount
+	warehouse[part] += amount
+	_emit("inventory_moved",1,part)
+	return true
+
+func _drop_spot() -> Vector2:
+	# Leave the piece where it can be reached: never through a fence, stack or collision.
+	var walls := parked_bounds()
+	walls.append_array(fence_walls())
+	var base := heading if heading.length_squared()>.1 else Vector2.UP
+	for turn in [0,1,-1,2,-2,3,-3,4]:
+		var aim := base.rotated(turn*PI/4.).normalized()*.88
+		var point := position+aim
+		if not land(point,false) or not land(position+aim*.5,false):
+			continue
+		var along_x := _walk_axis(position,0,aim.x,walls)
+		var reached := _walk_axis(along_x,1,aim.y,walls)
+		if reached.distance_squared_to(point)<.0025:
+			return point
+	return Vector2.INF
+
+func drop_piece(part: int) -> bool:
+	if phase!="day" or indoors or driving or part<0 or part>=PARTS.size() or bag[part]<=0:
+		return false
+	var point := _drop_spot()
+	if not point.is_finite():
+		return false
+	for drop in ground_drops:
+		if drop.part==part and drop.count<DROP_STACK_LIMIT and Vector2(drop.at).distance_squared_to(point)<.25:
+			drop.count += 1
+			bag[part] -= 1
+			_emit("inventory_dropped",1,part)
+			return true
+	if ground_drops.size()>=DROP_LIMIT:
+		return false
+	bag[part] -= 1
+	ground_drops.append({"part":part,"count":1,"at":point})
+	_emit("inventory_dropped",1,part)
+	return true
+
+func nearby_drop_indices() -> Array[int]:
+	var result: Array[int] = []
+	if phase!="day" or indoors or driving:
+		return result
+	for i in ground_drops.size():
+		if position.distance_squared_to(ground_drops[i].at)<=REACH*REACH:
+			result.append(i)
+	return result
+
+func pickup_drop(index: int) -> bool:
+	if index not in nearby_drop_indices():
+		return false
+	var drop := ground_drops[index]
+	var part: int = drop.part
+	if kg()+int(PARTS[part][1])>capacity():
+		return false
+	bag[part] += 1
+	drop.count -= 1
+	if drop.count==0:
+		ground_drops.remove_at(index)
+	_emit("picked",int(PARTS[part][1]),part)
+	return true
+
+func _pack_drops() -> Array:
+	var result := []
+	for drop in ground_drops:
+		result.append([drop.part,drop.count,drop.at.x,drop.at.y])
+	return result
 
 func _stash_plan() -> Dictionary:
 	var plan := {}
@@ -1691,16 +1973,16 @@ func snapshot() -> Dictionary:
 		"island_layout":1,"ridge":ridge_open,"hazard_cycle":hazard_cycle,"exposure":last_exposure,
 		"construction":construction,"visit_time":visit_time,
 		"arms_port_day":arms_port_day,"vibration":vibration,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
-		"conveyor":conveyor.pack(),
+		"conveyor":conveyor.pack(),"freight":freight.pack(),
 		"V03":boat.pack(),"V04":digger.pack(),
 		"loader":shovel.pack(),
 		"bike_grip":bike_grip,"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied and active_machine()==null,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
-		"version":VERSION,"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
+		"version":VERSION,"storage_layout":1,"ground_drops":_pack_drops(),"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
 		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"magnet_level":magnet_level,"pack":pack,"boots":boots,"belt":belt,
-		"dog":dog,"watch":watch.pack(),"day":day,"phase":phase,"night":night_clock,"last_shift":last_shift.duplicate(),"integrity":integrity,"wear_kg":wear_kg,"elapsed":elapsed,
+		"dog":dog,"watch":watch.pack(),"day":day,"phase":phase,"night":night_clock,"day_clock":day_clock,"passive_watch":passive_watch,"blackout_left":blackout_left,"last_shift":last_shift.duplicate(),"integrity":integrity,"wear_kg":wear_kg,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"battery_tier":battery_tier,"efficiency":efficiency,"vending":vending,"workers":workers,
@@ -1799,6 +2081,15 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if data["night"] < 0 or data["night"] > Raids.LIMIT or data["process_left"] < 0 or data["elapsed"] < 0:
 		return false
+	var saved_day_clock: Variant = data.get("day_clock",0.)
+	var saved_passive: Variant = data.get("passive_watch",false)
+	var saved_blackout: Variant = data.get("blackout_left",0.)
+	if not _finite(saved_day_clock) or saved_day_clock<0. or saved_day_clock>DAY_LIMIT:
+		return false
+	if not saved_passive is bool or (saved_passive and data.phase!="night"):
+		return false
+	if not _finite(saved_blackout) or saved_blackout<0. or saved_blackout>BLACKOUT_SECONDS or (saved_blackout>0. and (not saved_passive or data.night>0.)):
+		return false
 	var grip: Variant = data.get("bike_grip",false)
 	if not grip is bool or (grip and (not saved_car or not (int(saved_salvage)&(1<<10)))):
 		return false
@@ -1809,6 +2100,20 @@ func restore(data: Dictionary) -> bool:
 			return false
 	var outdoor_at := Vector2(data.x,data.z)
 	var tier := 4 if ridge else int(data.zone)
+	var inventory_layout: Variant = data.get("storage_layout",0)
+	if not _int(inventory_layout,0,1):
+		return false
+	var saved_drops: Variant = data.get("ground_drops",[])
+	if not saved_drops is Array or saved_drops.size()>DROP_LIMIT or (inventory_layout==0 and not saved_drops.is_empty()):
+		return false
+	var restored_drops: Array[Dictionary] = []
+	for row in saved_drops:
+		if not row is Array or row.size()!=4 or not _int(row[0],0,PARTS.size()-1) or not _int(row[1],1,DROP_STACK_LIMIT) or not _finite(row[2]) or not _finite(row[3]):
+			return false
+		var point := Vector2(row[2],row[3])
+		if not Road.open(point,tier):
+			return false
+		restored_drops.append({"part":int(row[0]),"count":int(row[1]),"at":point})
 	var deck: bool = int(saved_barge)>0 and COAST.barge_lane(outdoor_at.x) and outdoor_at.y>=COAST.BARGE_END and outdoor_at.y<=-41.
 	var afloat: bool = saved_boat.occupied or (saved_boat.repaired and saved_boat.at.distance_to(Recovery.ISLAND)<2. and outdoor_at.distance_to(Recovery.ISLAND)<=.81)
 	if not (deck or afloat or Road.open(outdoor_at,tier)):
@@ -1933,6 +2238,10 @@ func restore(data: Dictionary) -> bool:
 	for entry: Array in [["cash_claim",0,1000000000],["wear_kg",0,17]]:
 		if not _int(data.get(entry[0],entry[1]),0,entry[2]):
 			return false
+	var saved_freight_network := Freight.new()
+	if data.has("freight") and not saved_freight_network.unpack(self,data.freight,tier,saved_port==Port.MAIN and data["mass_pending"]>0):
+		return false
+	freight = saved_freight_network
 	salvage = int(saved_salvage)
 	crane = saved_crane
 	barge_state = int(saved_barge)
@@ -1971,12 +2280,14 @@ func restore(data: Dictionary) -> bool:
 	stock.assign(data["stock"])
 	bag.assign(data["bag"])
 	warehouse.assign(data["warehouse"])
+	ground_drops = restored_drops
 	orders.assign(data["orders"])
 	cash = mini(int(data["cash"]),VAULT_CAPACITY[int(data["zone"])])
 	cash_claim = int(data.get("cash_claim",0))+int(data["cash"])-cash
-	# Refund the old warehouse at the normal catalogue value, once on migration.
-	cash_claim += _value(warehouse)
-	warehouse.fill(0)
+	# Only legacy shipments used warehouse as a transient balance to refund.
+	if inventory_layout==0:
+		cash_claim += _value(warehouse)
+		warehouse.fill(0)
 	intro_step = int(saved_intro)
 	zone = int(data["zone"])
 	tool = int(data["tool"])
@@ -1991,6 +2302,9 @@ func restore(data: Dictionary) -> bool:
 	day = int(data["day"])
 	phase = data["phase"]
 	night_clock = float(data["night"]) if data.has("watch") else 0.
+	day_clock = float(saved_day_clock)
+	passive_watch = saved_passive
+	blackout_left = float(saved_blackout) if not data.reduced else 0.
 	integrity = 100
 	wear_kg = 0
 	elapsed = float(data["elapsed"])
@@ -2031,7 +2345,7 @@ func restore(data: Dictionary) -> bool:
 	cleared = int(data.cleared) if _int(data.get("cleared"),0,(1<<Wrecks.CENTERS.size())-1) else 0
 	var room: Variant = data.get("cabin",[])
 	indoors = false
-	if not driving and phase=="day" and room is Array and room.size()==2 and _finite(room[0]) and _finite(room[1]):
+	if not driving and (phase=="day" or passive_watch) and room is Array and room.size()==2 and _finite(room[0]) and _finite(room[1]):
 		var saved_at := Vector2(room[0],room[1])
 		enter_cabin()
 		if Cabin.valid_position(saved_at):

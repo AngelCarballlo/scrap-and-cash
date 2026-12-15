@@ -2,6 +2,34 @@ extends RefCounted
 
 # Coordinates follow the south quay. The north is backed by the industrial seawall.
 const PORTS := [Vector2(-14.45,5),Vector2(-14.45,9),Vector2(-7,12.72),Vector2(0,12.72),Vector2(8,12.72),Vector2(14.45,9),Vector2(14.45,5)]
+const FENCE_HALF_SPAN := 1.2
+const TORN_END := .39
+const DOCK_SPAN := -2
+static var _spans: Array[Array] = []
+
+# Shared by the visible fence and movement. Non-negative IDs are repairable sections.
+static func fence_spans() -> Array[Array]:
+	if not _spans.is_empty():
+		return _spans
+	for i in PORTS.size():
+		var p:Vector2 = PORTS[i]
+		var along := Vector2.RIGHT if i in [2,3,4] else Vector2.DOWN
+		_spans.append([p-along*FENCE_HALF_SPAN,p+along*FENCE_HALF_SPAN,i])
+	for x:float in [-14.45,14.45]:
+		var previous := 3.2
+		for i:int in ([0,1] if x<0 else [6,5]):
+			var p:Vector2 = PORTS[i]
+			_spans.append([Vector2(x,previous),Vector2(x,p.y-FENCE_HALF_SPAN),-1])
+			previous = p.y+FENCE_HALF_SPAN
+		_spans.append([Vector2(x,previous),Vector2(x,12.72),-1])
+	var left := -14.45
+	for i in [2,3,4]:
+		var x:float = PORTS[i].x
+		_spans.append([Vector2(left,12.72),Vector2(x-FENCE_HALF_SPAN,12.72),-1])
+		left = x+FENCE_HALF_SPAN
+	_spans.append([Vector2(left,12.72),Vector2(14.45,12.72),DOCK_SPAN])
+	return _spans
+
 const NAMES := ["Oeste · naves","Oeste · barriles","Sur · caja","Sur · vías","Sur · tienda","Este · muelle","Este · camiones"]
 const PADS := [Vector2(-5.65,9.54),Vector2(-10.25,7.44),Vector2(-.96,10.96),Vector2(6.65,7.32),Vector2(11.9,6.45)]
 const SITES := ["Caja","Oeste","Vías","Tienda","Este"]
@@ -30,6 +58,11 @@ func upgrade_fence() -> void:
 	for i in panels.size():
 		panels[i] = ceili(float(panels[i])*fence_hp()/previous)
 var towers: Array[int] = [0,0,0,0,0]
+const POST_REPAIR_COST := [0,90,60,75]
+const SABOTAGE_SECONDS := 1.15
+var disabled_posts := 0
+var _dusk_disabled := 0
+var _sabotage_rules := true
 var initial: Array[int] = []
 var enemies: Array[Dictionary] = []
 var shots: Array[Dictionary] = []
@@ -177,9 +210,21 @@ func gaps() -> int:
 static func normal(i: int) -> Vector2:
 	return Vector2.DOWN if i in [2,3,4] else Vector2(signf(PORTS[i].x),0)
 
+func post_disabled(index: int) -> bool:
+	return index>=0 and index<towers.size() and (disabled_posts & (1<<index))!=0
+
+func post_repair_cost(index: int) -> int:
+	return POST_REPAIR_COST[towers[index]] if post_disabled(index) else 0
+
+func restore_post(index: int) -> bool:
+	if not post_disabled(index):
+		return false
+	disabled_posts &= ~(1<<index)
+	return true
+
 func pack() -> Dictionary:
 	# Restart the fixed-step simulation from dusk on load. Money changes only at dawn.
-	return {"fence_tier":fence_tier,"told":told,"taps":taps.duplicate(true),"arsenal":arsenal.duplicate(),"actions":actions.duplicate(true),"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),"posts":towers.duplicate()}
+	return {"fence_tier":fence_tier,"told":told,"taps":taps.duplicate(true),"arsenal":arsenal.duplicate(),"actions":actions.duplicate(true),"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),"posts":towers.duplicate(),"disabled_posts":_dusk_disabled if planned else disabled_posts,"sabotage_rules":_sabotage_rules}
 
 func unpack(data: Dictionary) -> bool:
 	var tier: Variant = data.get("fence_tier",0)
@@ -227,8 +272,18 @@ func unpack(data: Dictionary) -> bool:
 			if not (number is int or number is float) or not is_finite(number) or number<0 or number>1260:
 				return false
 		taps.append([int(hit[0]),int(hit[1])])
+	var disabled: Variant = data.get("disabled_posts",0)
+	if not (disabled is int or disabled is float) or not is_finite(disabled) or disabled<0 or disabled>=(1<<PADS.size()) or int(disabled)!=disabled:
+		return false
+	if not data.get("sabotage_rules",false) is bool:
+		return false
+	for i in PADS.size():
+		if (int(disabled)&(1<<i))!=0 and data.posts[i]==0:
+			return false
 	panels.assign(data.mesh)
 	towers.assign(data.posts)
+	disabled_posts = int(disabled)
+	_sabotage_rules = data.get("sabotage_rules",false)
 	return towers[0]<=1
 
 func _path(a: Vector2,b: Vector2) -> PackedVector2Array:
@@ -242,6 +297,10 @@ func begin(y) -> void:
 		panels[1] = 0
 		panels[4] = 0
 	initial = panels.duplicate()
+	_dusk_disabled = disabled_posts
+	# Old saves already in a raid replay under their original routing rules.
+	if y.night_clock<=0.:
+		_sabotage_rules = true
 	planned = true
 	replay_cursor = 0
 	action_cursor = 0
@@ -287,6 +346,7 @@ func begin(y) -> void:
 		var entry: Vector2 = PORTS[i]-normal(i)*.52
 		lanes.append(_path(entry,y.VAULT+Vector2(0,.91)))
 	var count := 5+mini(7,y.day-1+y.zone)
+	var assigned_sapper := false
 	for i in count:
 		var group := mini(2,floori(i*3./count))
 		var tough := i==count-1 or (group==2 and i%3==0)
@@ -301,6 +361,9 @@ func begin(y) -> void:
 		enemies.append({"spawn":1.+group*5.7+(i-ceili(group*count/3.))*(1.85 if y.day<=3 else .96),
 			"wave":group+1,"hp":hp,"max":hp,"big":tough,"kind":kind,"dash_clock":0.,"dash":0.,"shield":2 if kind=="shield" else 0,"panel":-1,"at":Vector2.ZERO,
 			"state":"waiting","next":0,"delay":0.,"flash":0.,"slow":0.,"speed":(1.95 if tough else 2.4) if y.day<=3 else (2.35 if tough else 3.2)})
+		if kind=="sapper" and _sabotage_rules and not assigned_sapper:
+			enemies.back().can_sabotage = true
+			assigned_sapper = true
 	if y.day%5==0:
 		var boss: int = (int(y.day/5)-1)%3
 		var life: int = 20+mini(30,y.day)
@@ -386,6 +449,50 @@ func _boss_ability(e: Dictionary) -> void:
 			e.dash = .55
 			combat_fx.append({"kind":"rally","a":e.at,"b":e.at,"end":time+.55})
 
+func _sabotage_route(e: Dictionary) -> void:
+	if not e.get("can_sabotage",false):
+		return
+	var best := INF
+	var at: Vector2 = e.at
+	for i in PADS.size():
+		if towers[i]==0 or post_disabled(i):
+			continue
+		var goal: Vector2 = PADS[i]
+		var path := _path(at,goal)
+		if path.is_empty() or path[-1].distance_squared_to(goal)>.42:
+			continue # A partial path must never count as a successful approach.
+		var score := 0.
+		var previous := at
+		for point in path:
+			score += previous.distance_to(point)
+			previous = point
+		if score>=best:
+			continue
+		best = score
+		e.sabotage_at = i
+		e.custom_path = path
+
+func _attempt_sabotage(e: Dictionary,goal: Vector2) -> void:
+	var site: int = e.sabotage_at
+	var at: Vector2 = PADS[site]
+	if e.at.distance_squared_to(at)>.42:
+		# A knockback can interrupt a windup; the raider must get back to the post.
+		e.erase("sabotage_until")
+		e.custom_path = _path(e.at,at)
+		e.next = 0
+		return
+	if not e.has("sabotage_until"):
+		e.sabotage_until = time+SABOTAGE_SECONDS
+		combat_fx.append({"kind":"jam","a":at,"b":at,"end":time+SABOTAGE_SECONDS})
+		return
+	if time<e.sabotage_until:
+		return
+	disabled_posts |= 1<<site
+	e.erase("sabotage_at")
+	e.erase("sabotage_until")
+	e.custom_path = _path(e.at,goal)
+	e.next = 0
+
 func _advance(e: Dictionary,y) -> void:
 	e.flash = maxf(0,e.flash-STEP)
 	e.slow = maxf(0,e.slow-STEP)
@@ -428,13 +535,16 @@ func _advance(e: Dictionary,y) -> void:
 		if at.distance_to(inside)<.07:
 			e.state = "inside"
 			entered += 1
+			_sabotage_route(e)
 	elif e.state=="inside":
-		var path := lanes[id]
+		var path: PackedVector2Array = e.get("custom_path",lanes[id])
 		if e.next<path.size():
 			var goal: Vector2 = path[e.next]
 			e.at = at.move_toward(goal,speed)
 			if e.at.distance_squared_to(goal)<.0001:
 				e.next += 1
+		elif e.has("sabotage_at"):
+			_attempt_sabotage(e,y.VAULT+Vector2(0,.91))
 		else:
 			e.state = "done"
 			lost += mini(maxi(0,y.cash-lost),26+4*y.day+(22 if e.big else 0)+(90 if e.has("boss") else 0))
@@ -444,7 +554,7 @@ func _defend(dog: bool) -> void:
 		var kind := towers[i]
 		cooldown[i] -= STEP
 		jammed[i] = maxf(0.,jammed[i]-STEP)
-		if kind==0 or cooldown[i]>0 or jammed[i]>0:
+		if kind==0 or cooldown[i]>0 or jammed[i]>0 or post_disabled(i):
 			continue
 		var closest := INF
 		var target := {}
@@ -522,6 +632,7 @@ func advance(y,clock: float) -> bool:
 		var settled := enemies.all(func(e): return e.state=="done" and time-float(e.get("death_time",-10.))>=.65)
 		if settled or time>=LIMIT-.001:
 			planned = false
+			_sabotage_rules = true
 			initial.clear()
 			taps.clear()
 			actions.clear()

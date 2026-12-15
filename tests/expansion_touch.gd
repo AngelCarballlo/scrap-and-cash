@@ -40,6 +40,24 @@ func tap(key: String,mouse := false) -> void:
 		return
 	check(false,"No tappable mesh for "+key)
 
+func repair_from_parts() -> void:
+	check(game.overlay_name=="vehicle_repair","Broken vehicle opens the piece recipe")
+	if game.overlay_name!="vehicle_repair":
+		return
+	var button := game.overlay.get_node_or_null("Card/RepairVehicle") as Button
+	check(button!=null and not button.disabled,"Repair confirm is available with pieces")
+	if button==null:
+		return
+	var cash: int = game.state.cash
+	for held in [true,false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = button.get_global_rect().get_center()
+		click.pressed = held
+		root.push_input(click,true)
+		await process_frame
+	check(game.overlay_name.is_empty() and game.state.cash==cash,"Repair uses no coins")
+
 func exercise() -> void:
 	root.size = Vector2i(390,844)
 	game = (load("res://main.tscn") as PackedScene).instantiate()
@@ -57,7 +75,10 @@ func exercise() -> void:
 	await tap("gate",true)
 	check(y.zone==1 and y.cash==785,"Mouse skips without second debit")
 	y.position = y.shovel.at+Vector2.RIGHT
+	y.bag[2] = 1
+	y.warehouse[3] = 1
 	await tap("loader")
+	await repair_from_parts()
 	await tap("loader",true)
 	check(y.shovel.occupied,"Mount loader")
 	await tap("loader")
@@ -65,14 +86,20 @@ func exercise() -> void:
 	y.zone = 3
 	y.cash = 3000
 	y.position = y.Recovery.PIER
+	y.bag[6] = 1
+	y.warehouse[7] = 1
 	await tap("V03")
+	await repair_from_parts()
 	await tap("V03")
 	check(y.boat.occupied,"Board boat")
 	await tap("V03")
 	check(not y.driving,"Leave boat")
 	y.ridge_open = true
 	y.position = y.digger.at+Vector2.LEFT
+	y.bag[6] = 1
+	y.warehouse[9] = 1
 	await tap("V04")
+	await repair_from_parts()
 	await tap("V04")
 	check(y.digger.occupied,"Board excavator")
 	await tap("V04")
