@@ -1,6 +1,12 @@
 extends RefCounted
 
 const HOME := Vector2(-39.,-5.)
+# One service battery per district, replenished at dawn.
+const CELLS := [Vector2(-17.,-2.6),Vector2(-41.,-.6),Vector2(35.,-6.6),Vector2(-11.,-29.6),Vector2(20.,-52.5)]
+const CELL_CHARGE := 40.
+const SCOOP_TIME := .14
+var charge := 100.
+var used_cells := 0
 var upgraded := false
 
 func capacity() -> int:
@@ -36,37 +42,83 @@ func move(input: Vector2,dt: float,y) -> Vector2:
 	var desired := input.limit_length()
 	var angle := angle_difference(heading,atan2(input.x,input.y)) if desired.length()>.01 else 0.
 	joint = move_toward(joint,clampf(angle,-.56,.56),dt*4.8)
-	var turn := (7.5-weight)*dt
+	var turn := lerpf(9.5,6.8,speed/6.)*dt
 	heading = wrapf(heading+clampf(angle,-turn,turn),-PI,PI)
-	var target := 5.85*desired.length()*maxf(.22,cos(angle))*traction*(1.-.19*weight)
-	speed = move_toward(speed,target,dt*(17.-3.*weight if target>speed else 38.))
+	var limit := 5.85 if charge>0. else 1.65
+	var target := limit*desired.length()*maxf(.12,cos(angle))*traction*(1.-.12*weight)
+	speed = move_toward(speed,target,dt*(20.-3.*weight if target>speed else 46.))
 	var forward := Vector2(sin(heading),cos(heading))
 	var travel := desired.normalized().lerp(forward,.22).normalized() if desired.length()>.01 else forward
 	return travel*speed*dt
 
+func cell_available(y,i: int) -> bool:
+	return repaired and y.phase=="day" and not y.indoors and not (used_cells & (1<<i)) and (y.ridge_open if i==4 else i<=y.zone)
+
+func travel_power(y,distance: float) -> void:
+	charge = maxf(0.,charge-distance*.24)
+	if charge>90.:
+		return
+	for i in CELLS.size():
+		if cell_available(y,i) and at.distance_squared_to(CELLS[i])<=1.55*1.55:
+			used_cells |= 1<<i
+			var previous := charge
+			charge = minf(100.,charge+CELL_CHARGE)
+			y._emit("loader_charged",roundi(charge-previous))
+			return
+
+func _inside_bucket(point: Vector2,front: Vector2) -> bool:
+	var delta := point-at
+	var depth := delta.dot(front)
+	return depth>=.15 and depth<=2.05 and absf(delta.cross(front))<=1.02
+
+func _load_piece(y,part: int) -> bool:
+	cargo[part] += 1
+	charge = maxf(0.,charge-1.5)
+	pickup_wait = SCOOP_TIME
+	y._emit("scooped",y.PARTS[part][1],part)
+	return true
+
 func scoop(y) -> bool:
-	if not occupied or dump_left>0. or pickup_wait>0. or speed<=0. or y.phase!="day":
+	if not occupied or charge<=0. or dump_left>0. or pickup_wait>0. or speed<=0. or y.phase!="day":
 		return false
 	var front := Vector2(sin(heading+joint),cos(heading+joint))
+	var room: int = capacity()-y._mass(cargo)
+	if room<=0:
+		return false
+	for i in y.ground_drops.size():
+		var drop: Dictionary = y.ground_drops[i]
+		if y.PARTS[drop.part][1]<=room and _inside_bucket(drop.at,front):
+			drop.count -= 1
+			if drop.count==0:
+				y.ground_drops.remove_at(i)
+			return _load_piece(y,drop.part)
 	for i in y.sites.size():
 		var site: Dictionary = y.sites[i]
 		var part: int = site.part
 		var item: Array = y.PARTS[part]
-		if y.stock[i]<=0 or site.zone>y.zone or item[3]>y.tool or item[1]+y._mass(cargo)>capacity():
+		if y.stock[i]<=0 or site.zone>y.zone or item[3]>y.tool or item[1]>room:
 			continue
-		var delta: Vector2 = y.piece_at(i)-at
-		if delta.dot(front)<.35 or delta.dot(front)>1.85 or absf(delta.cross(front))>.85:
-			continue
-		if not y.field.points.is_empty():
-			var slot: int = y.field.closest(i,at)
+		if y.field.points.is_empty():
+			if not _inside_bucket(site.at,front):
+				continue
+		else:
+			# A closer piece behind the axle must not hide a piece under the teeth.
+			y.field.sync(i,y.stock[i])
+			var slot := -1
+			var nearest := INF
+			for j in y.field.points[i].size():
+				if not (y.field.masks[i] & (1<<j)):
+					continue
+				var point: Vector2 = y.field.points[i][j]
+				var distance := point.distance_squared_to(at)
+				if distance<nearest and _inside_bucket(point,front):
+					nearest = distance
+					slot = j
 			if slot<0:
 				continue
 			y.field.masks[i] &= ~(1<<slot)
 		y.stock[i] -= 1
-		cargo[part] += 1
-		pickup_wait = .45
-		y._emit("scooped",item[1],part)
-		return true
+		return _load_piece(y,part)
 	return false
 
 func _can_dump_at(y,scale: Vector2) -> bool:
@@ -96,13 +148,19 @@ func tick(y,dt: float) -> void:
 		y._begin_feed(y.Port.MAIN,mass,value,false,false)
 
 func pack() -> Dictionary:
-	return {"upgraded":upgraded,"repaired":repaired,"occupied":occupied,"x":at.x,"z":at.y,"heading":heading,"cargo":cargo.duplicate(),"dump":dump_left,"wait":pickup_wait}
+	return {"charge":charge,"used_cells":used_cells,"upgraded":upgraded,"repaired":repaired,"occupied":occupied,"x":at.x,"z":at.y,"heading":heading,"cargo":cargo.duplicate(),"dump":dump_left,"wait":pickup_wait}
 
 func unpack(data: Variant,y,save: Dictionary) -> bool:
 	if not data is Dictionary or not data.get("repaired") is bool or not data.get("occupied") is bool:
 		return false
 	if not data.get("upgraded",false) is bool:
 		return false
+	if not y._finite(data.get("charge",100.)) or data.get("charge",100.)<0. or data.get("charge",100.)>100.:
+		return false
+	if not y._int(data.get("used_cells",0),0,(1<<CELLS.size())-1):
+		return false
+	charge = data.get("charge",100.)
+	used_cells = int(data.get("used_cells",0))
 	upgraded = data.get("upgraded",false)
 	if upgraded and (not data.repaired or not (int(save.get("salvage",0)) & (1<<8))):
 		return false

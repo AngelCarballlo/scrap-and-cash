@@ -74,7 +74,7 @@ const TOOL_LOAD := [0,2,4,8]
 # name, kilograms, cash, tool level, seconds; part indexes never change (saves).
 const PARTS := [
 	["Lata",1,4,0,.20], ["Cable",2,11,0,.32], ["Tubo",3,16,0,.44],
-	["Radiador",5,40,1,.62], ["Batería",4,32,1,.65], ["Llanta",6,45,1,.74],
+	["Radiador",5,40,1,.62], ["Filtro",4,32,1,.65], ["Llanta",6,45,1,.74],
 	["Motor",7,68,2,.80], ["Alternador",8,80,2,.89], ["Placa",5,55,2,.73],
 	["Compresor",10,107,3,.94], ["Bloque",12,131,3,1.05]
 ] + COAST.PARTS
@@ -86,7 +86,7 @@ const SITE_DATA := [
 ]
 const JOBS := [
 	[["Surtido de entrada",{0:3,1:1},43],["Canaleta limpia",{2:2,1:2},87],["Cable de taller",{1:4,0:4},100],["Cable de costa",{12:4,13:2},108]],
-	[["Banco de baterías",{4:3,3:1},185],["Juego de ruedas",{5:3,2:2},220],["Lote de radiadores",{3:3,4:2},285],["Bancada de taller",{15:3,16:3},230]],
+	[["Juego de filtros",{4:3,3:1},185],["Juego de ruedas",{5:3,2:2},220],["Lote de radiadores",{3:3,4:2},285],["Bancada de taller",{15:3,16:3},230]],
 	[["Motores del muelle",{6:3,8:2},380],["Carga de alternadores",{7:3,6:1},410],["Palé electrónico",{8:4,7:2},470],["Repuestos del faro",{17:3,18:3,19:1},425]],
 	[["Lote de compresores",{9:3,10:1},620],["Prensa nocturna",{10:3,7:2},710],["Rescate industrial",{9:3,10:2},785],["Rescate de cubierta",{20:2,21:2,22:2},990]]
 ]
@@ -873,6 +873,7 @@ func walk(direction: Vector2,dt: float) -> void:
 				position = candidate
 	if shovel.occupied:
 		shovel.at = position
+		shovel.travel_power(self,position.distance_to(old_position))
 		if position.is_equal_approx(old_position):
 			shovel.speed = 0.
 	elif driving:
@@ -2393,6 +2394,7 @@ func _value(items: Array) -> int:
 		sum += int(items[i])*int(PARTS[i][2])
 	return sum
 func _restock_at_dawn() -> void:
+	shovel.used_cells = 0
 	for i in range(stock.size()):
 		if sites[i]["zone"] <= zone:
 			var limit: int = sites[i]["limit"]

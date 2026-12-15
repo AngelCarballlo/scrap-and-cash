@@ -850,7 +850,10 @@ func _hud() -> void:
 		var machine := state.boat if state.boat.can_board(state) else state.digger
 		status_label.text = "Toca para subir" if machine.repaired else "Reparar barco" if machine.marine else "Reparar excavadora"
 	elif state.shovel.occupied:
-		status_label.text = "Pala · %d/%d kg · %s" % [state._mass(state.shovel.cargo),state.shovel.capacity(),"Toca la prensa" if state.shovel.can_dump(state) else "Toca para bajar"]
+		var hint := "Toca la prensa" if state.shovel.can_dump(state) else "Toca para bajar"
+		if state.shovel.charge<=0. and not state.shovel.can_dump(state):
+			hint = "Busca una batería"
+		status_label.text = "%d%% · %d/%d kg · %s" % [ceili(state.shovel.charge),state._mass(state.shovel.cargo),state.shovel.capacity(),hint]
 	elif state.zone>=2 and state.near(Yard.Conveyor.PANEL):
 		status_label.text = "Compra una cinta en Planta" if state.belt==0 else ("Detener cinta" if state.conveyor.enabled else "Activar cinta")
 	elif state.near_loader():
@@ -1378,6 +1381,10 @@ func _event() -> void:
 	world.event(state)
 	_save()
 	match state.state_event:
+		"loader_charged":
+			shift_notice = "Pala · +%d%% de batería" % state.event_value
+			shift_notice_time = 1.5
+			_play("upgrade")
 		"freight_started":
 			_play("freight_repair")
 		"freight_repaired":
@@ -1932,7 +1939,7 @@ func _buy(id: String) -> void:
 
 const VEHICLE_REPAIR_COPY := {
 	"car": ["Moto","Recorre el desguace más rápido. No recoge chatarra mientras conduces."],
-	"loader": ["Pala","Recoge y transporta chatarra pesada con el cucharón."],
+	"loader": ["Pala","Recoge chatarra al pasar. Las baterías verdes recargan la pala hasta un 40 % por unidad."],
 	"V03": ["Barco","Recupera piezas sumergidas y vuelve al embarcadero para descargar."],
 	"V04": ["Excavadora","Recupera las piezas encajadas en la cantera."],
 }

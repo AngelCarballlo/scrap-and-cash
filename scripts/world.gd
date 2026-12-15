@@ -28,7 +28,7 @@ const Shore := preload("res://scripts/coast.gd")
 const STONE := preload("res://assets/parts/stone.gdshader")
 const TIDE := preload("res://assets/parts/tide.gdshader")
 const PART_COLORS := ["#b9d4c8","#c47755","#d99b58","#749eaa","#dd784f","#414747","#b18b5d","#907ab4","#74ad91","#508e8c","#aab4ae"]
-const PART_MODELS := ["","coil","","fan","battery","","motor","shell","relay","",""]
+const PART_MODELS := ["","coil","","fan","","","motor","shell","relay","",""]
 const RUST := "#ce573b"
 const IRON := "#22354a"
 const OYSTER := "#ffe0a4"
@@ -53,6 +53,8 @@ var gate_zones: Array[Node3D] = []
 var power_panel: MeshInstance3D
 var belt_piece: MeshInstance3D
 var recovery_models := {}
+var loader_cells: Array[Node3D] = []
+var loader_gauge: MeshInstance3D
 var loader_hubs: Array[Node3D] = []
 var hydraulic: Array[Node3D] = []
 var last_loader := Vector2.INF
@@ -726,6 +728,24 @@ func _sync_recovery(yard: Yard) -> void:
 			parts[3][i].visible = model.visible and not machine.extracted & (1<<i)
 
 func _build_loader() -> void:
+	for point: Vector2 in Yard.Loader.CELLS:
+		var cell := Node3D.new()
+		stage.add_child(cell)
+		cell.position = Vector3(point.x,.08,point.y)
+		loader_cells.append(cell)
+		var body := _asset("battery")
+		cell.add_child(body)
+		body.position.y = -.63
+		_box(cell,Vector3(0,.02,0),Vector3(.88,.09,.67),"#285456")
+		for side in [-1,1]:
+			_box(cell,Vector3(side*.39,.23,0),Vector3(.07,.46,.63),"#65ffac").material_override = _mat("#65ffac",true)
+		var bolt := Sprite3D.new()
+		bolt.texture = preload("res://assets/ui/energy.svg")
+		bolt.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		bolt.pixel_size = .47/bolt.texture.get_width()
+		bolt.position.y = .96
+		bolt.modulate = Color("#84ffab")
+		cell.add_child(bolt)
 	stage.add_child(loader_root)
 	loader_root.name = "V02"
 	loader_root.add_child(loader_front)
@@ -742,8 +762,8 @@ func _build_loader() -> void:
 	_box(bucket,Vector3(0,.24,-.36),Vector3(1.72,.5,.1),"#6a747b")
 	_box(loader_root,Vector3(0,1.79,-.38),Vector3(1.08,.12,1.03),art.GOLD)
 	_box(loader_root,Vector3(0,1.86,-.38),Vector3(.58,.04,.48),art.STEEL)
-	for k in 4:
-		_box(loader_root,Vector3(0,1.89,-.53+k*.1),Vector3(.45,.032,.037),art.IRON)
+	_box(loader_root,Vector3(0,1.89,-.38),Vector3(.94,.05,.35),art.IRON)
+	loader_gauge = _box(loader_root,Vector3(0,1.93,-.38),Vector3(.84,.045,.23),art.TRIM)
 	for side in [-1,1]:
 		art.light(self,loader_root,Vector3(side*.37,1.91,.02),Vector3(.15,.14,.12),art.AMBER)
 		_box(bucket,Vector3(side*.83,.24,0),Vector3(.08,.47,.77),art.GOLD)
@@ -761,10 +781,19 @@ func _build_loader() -> void:
 	_register_meshes("loader",loader_root)
 
 func _sync_loader(yard: Yard) -> void:
+	for i in loader_cells.size():
+		var cell := loader_cells[i]
+		cell.visible = yard.shovel.cell_available(yard,i)
+		if cell.visible:
+			cell.position.y = .08 if yard.reduced else .1+.055*sin(ticker*2.7+i)
 	loader_root.visible = yard.zone>=1
 	if not loader_root.visible:
 		return
 	var machine := yard.shovel
+	loader_gauge.visible = machine.repaired
+	loader_gauge.scale.x = maxf(.025,machine.charge*.01)
+	loader_gauge.position.x = -.42*(1.-loader_gauge.scale.x)
+	loader_gauge.material_override = _mat("#ef553e" if machine.charge<=15. else ("#ffbd42" if machine.charge<=35. else "#65ffac"),true)
 	loader_root.position = Vector3(machine.at.x,.012*sin(ticker*23.) if machine.occupied and not yard.reduced else 0.,machine.at.y)
 	if last_loader.is_finite() and not yard.reduced:
 		for hub in loader_hubs:
@@ -773,12 +802,16 @@ func _sync_loader(yard: Yard) -> void:
 	loader_root.rotation.y = machine.heading
 	loader_front.rotation.y = machine.joint
 	var fill := yard._mass(machine.cargo)/float(machine.capacity())
+	var dump := 1.-machine.dump_left/machine.DUMP_SECONDS if machine.dump_left>0. and not yard.reduced else 0.
+	var lift := smoothstep(0.,.42,dump)*(1.-smoothstep(.72,1.,dump))
+	var tip := smoothstep(.33,.61,dump)*(1.-smoothstep(.68,.92,dump))
+	fill *= 1.-smoothstep(.5,.71,dump)
 	bucket_fill.visible = fill>0.
 	bucket_fill.scale.y = maxf(.01,fill)
 	bucket_fill.position.y = .06+.23*fill
-	var lift := 1.-machine.dump_left/machine.DUMP_SECONDS if machine.dump_left>0. and not yard.reduced else 0.
-	bucket.position = Vector3(0,.16+.35*fill+lift,1.42)
-	bucket.rotation.x = lift*1.3
+	var curl := 0. if yard.reduced or lift>0. else sin(PI*clampf(machine.pickup_wait/machine.SCOOP_TIME,0.,1.))
+	bucket.position = Vector3(0,.16+.35*fill+lift+.12*curl,1.42)
+	bucket.rotation.x = tip*1.3-.22*curl
 	for rod in hydraulic:
 		var rise := bucket.position.y-.36
 		rod.position.y=.61+rise*.5
@@ -1380,6 +1413,14 @@ func _part(i: int) -> Node3D:
 				var pipe := _cyl(root,Vector3(0,.18,0),.12,.74,"#ba8250")
 				pipe.rotation_degrees.z = 82
 				_cyl(root,Vector3(.26,.20,0),.13,.13,"#734e3d").rotation_degrees.z = 90
+			4:
+				_cyl(root,Vector3(0,.24,0),.23,.42,"#c18a57",12)
+				for k in 12:
+					var a := k*TAU/12.
+					_box(root,Vector3(sin(a)*.23,.24,cos(a)*.23),Vector3(.055,.37,.045),"#865136").rotation.y = a
+				for h in [.045,.45]:
+					_cyl(root,Vector3(0,h,0),.26,.075,"#697579",12)
+				_cyl(root,Vector3(0,.49,0),.11,.025,IRON,10)
 			5:
 				_cyl(root,Vector3(0,.135,0),.51,.27,"#354349",20)
 				_cyl(root,Vector3(0,.273,0),.35,.04,"#9fafa9",16)
