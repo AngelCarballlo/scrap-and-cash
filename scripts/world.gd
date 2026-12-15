@@ -1334,6 +1334,10 @@ var destination := Node3D.new()
 var wrecks: Array[Node3D] = []
 var eyes: Array[MeshInstance3D] = []
 var look_ahead := Vector2.ZERO
+var ride_pan := 0.
+var ride_yaw := 0.
+var ride_is_bike := false
+var camera_riding := false
 var gesture := 0.0
 var gesture_name := ""
 
@@ -1509,6 +1513,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		cam.size = maxf(3.7,3.8*size.y/size.x)*(1. if yard.reduced else 1.06-night_view.story*.038)
 		return
 	if yard.indoors:
+		camera_riding = false
+		ride_pan = 0.
 		_room_view(yard)
 		return
 	var wide := size.x>size.y
@@ -1523,7 +1529,29 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		approach = 0.
 	focus = focus.lerp(Vector3(Yard.ARMS_PORT.x,.85,Yard.ARMS_PORT.y+.56),approach)
 	var offset := Vector3(2.1,lerpf(12.4,16.0,deck_pitch),11.85).lerp(Vector3(2.6,5.25,8.35),approach)
-	cam.fov = (39.0 if wide else 46.0)+look_ahead.length()*2.2
+	var riding := not sleeping and yard.driving
+	var target_pan := 1. if riding else 0.
+	if riding and not camera_riding:
+		ride_is_bike = not yard.shovel.occupied and yard.active_machine()==null
+		ride_yaw = yard.car_heading
+	camera_riding = riding
+	ride_pan = target_pan if yard.reduced or jump else move_toward(ride_pan,target_pan,dt*2.35)
+	var pan := smoothstep(0.,1.,ride_pan)
+	if pan>0.:
+		var low_offset := Vector3(1.7,8.7,9.25)
+		var ride_focus := Vector3(yard.position.x,.65,yard.position.y)
+		if ride_is_bike:
+			# Catch up at rest. Rotating during screen-relative steering would change a held direction.
+			if riding and not yard.reduced and movement.length_squared()<.001:
+				ride_yaw = lerp_angle(ride_yaw,yard.car_heading,1.-exp(-dt*5.))
+			var forward := Vector3(sin(ride_yaw),0,cos(ride_yaw))
+			low_offset = -forward*8.15+Vector3(forward.z,0,-forward.x)*1.25+Vector3.UP*5.8
+			ride_focus += forward*1.35
+		var distance := lerpf(Vector2(offset.x,offset.z).length(),Vector2(low_offset.x,low_offset.z).length(),pan)
+		var heading := lerp_angle(atan2(offset.x,offset.z),atan2(low_offset.x,low_offset.z),pan)
+		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
+		focus = focus.lerp(ride_focus,pan)
+	cam.fov = (39.0 if wide else 46.0)+look_ahead.length()*2.2+pan*3.
 	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
