@@ -490,8 +490,8 @@ func near(target: Vector2) -> bool:
 	return position.distance_to(target) <= REACH
 func close_quota() -> int:
 	return 20 + mini(21,day*3)
-func can_close() -> bool:
-	return not driving and phase == "day" and (energy <= 0 or day_mass >= close_quota()) and mass_pending == 0
+func can_close(voluntary := false) -> bool:
+	return not driving and phase == "day" and mass_pending == 0 and (voluntary or energy <= 0 or day_mass >= close_quota())
 func vault_capacity() -> int:
 	return VAULT_CAPACITY[zone]
 
@@ -1464,8 +1464,8 @@ func rest_if_ready(dt: float) -> bool:
 		return false
 	return close_shift()
 
-func close_shift() -> bool:
-	if not can_close() or not at_bed():
+func close_shift(voluntary := false) -> bool:
+	if not can_close(voluntary) or not at_bed() or (voluntary and not indoors):
 		return false
 	_open_night(false)
 	return true

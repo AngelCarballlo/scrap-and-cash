@@ -90,9 +90,6 @@ var receipt_text := ""
 var shift_notice := ""
 var shift_notice_time := 0.0
 var freight_hint_pending := false
-var bag_gain: Label
-var bag_gain_kg := 0
-var bag_gain_time := 0.0
 const INTRO_PART := preload("res://assets/parts/thumbs/00.png")
 const BED_ART := preload("res://assets/ui/bed.svg")
 const BOOT_ART := preload("res://assets/ui/boots.svg")
@@ -236,9 +233,6 @@ func _build_hud() -> void:
 	move_child(intro_pointer,1)
 	gain_pill = _panel(top,Rect2(17,123,202,33),Color("#1c382cdb"),Color("#a9dfad66"),5)
 	receipt = _label(gain_pill,"",Rect2(12,0,184,36),17,Color("#d0f0b5"))
-	bag_gain = _label(self,"",Rect2(0,0,92,28),16,Color("#ffe6b4"),true,HORIZONTAL_ALIGNMENT_CENTER)
-	bag_gain.add_theme_constant_override("outline_size",5)
-	bag_gain.add_theme_color_override("font_outline_color",COLOR)
 	_night_hud()
 
 	gate_card = _panel(self,Rect2(18,560,354,78),Color("#192525e8"),Color("#a688567a"),5)
@@ -339,7 +333,6 @@ func _process(dt: float) -> void:
 		cash_visible = float(state.cash)
 	receipt_time = maxf(0,receipt_time-dt)
 	shift_notice_time = maxf(0,shift_notice_time-dt)
-	bag_gain_time = maxf(0,bag_gain_time-dt)
 	_hud()
 	if is_instance_valid(combat_canvas):
 		combat_canvas.queue_redraw()
@@ -753,14 +746,12 @@ func _hud() -> void:
 		status_panel.hide()
 		intro_card.hide()
 		gain_pill.hide()
-		bag_gain.hide()
 		gate_card.hide()
 		world.set_interaction_highlights([])
 		return
 	if night:
 		cash_label.text = Yard.money(maxi(0,state.cash-state.watch.lost))
 		cash_label.add_theme_color_override("font_color",ALARM if state.watch.lost>0 else Color("#fff0cf"))
-		bag_gain.hide()
 		intro_card.hide()
 		status_panel.hide()
 		gain_pill.hide()
@@ -832,11 +823,6 @@ func _hud() -> void:
 	gain_pill.position.y = intro_card.position.y+65 if intro_card.visible else (93 if status_panel.visible else 58)
 	gain_pill.modulate.a = 1.0 if state.reduced else minf(1,receipt_time/.28)
 	receipt.text = receipt_text
-	bag_gain.visible = bag_gain_time>0 and overlay_name==""
-	bag_gain.text = "+%d kg" % bag_gain_kg
-	var pickup_at: Vector2 = world.cam.unproject_position(world.worker.global_position+Vector3.UP*2.15)
-	bag_gain.position = world.position+pickup_at*world.size/Vector2(world.viewport.size)+Vector2(-46,-32-18*(1.0-bag_gain_time/.82))
-	bag_gain.modulate.a = 1.0 if state.reduced else minf(1,bag_gain_time/.22)
 	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else YELLOW)
 	boost_button.visible = not state.driving and state.boost>0 and state.phase=="day" and not state.indoors and state.energy>0
 	boost_button.disabled = state.boost_wait>0
@@ -879,7 +865,7 @@ func _hud_guide(night: bool) -> void:
 		intro_title.text = "Cabaña del desguace"
 		intro_line.text = "Cama a la izquierda  ·  Salida por abajo"
 		if state.at_bed():
-			intro_line.text = "Descansando…" if state.can_close() else ("Esperando a la prensa…" if state.mass_pending>0 else "Aún quedan %d kg para cerrar el turno." % maxi(0,state.close_quota()-state.day_mass))
+			intro_line.text = "Descansando…" if state.can_close() else ("Esperando a la prensa…" if state.mass_pending>0 else "Toca la cama para descansar.")
 		return
 	var tired := state.energy<=0 and not night
 	intro_card.visible = not night and (tired or state.intro_step<Yard.Intro.DONE) and overlay_name==""
@@ -969,7 +955,11 @@ func _update_intro_target() -> void:
 
 func _available_objects() -> Array[String]:
 	var result: Array[String] = []
-	if state.indoors or state.phase!="day" or overlay_name!="" or pause_reasons!=0:
+	if state.phase!="day" or overlay_name!="" or pause_reasons!=0:
+		return result
+	if state.indoors:
+		if state.at_bed() and state.can_close(true):
+			result.append("cot")
 		return result
 	for machine in [state.boat,state.digger]:
 		if machine.occupied:
@@ -1185,6 +1175,10 @@ func _start_action(target := "") -> void:
 		_flush_event()
 		return
 	match target:
+		"cot":
+			route.cancel()
+			if state.close_shift(true):
+				_flush_event()
 		"conveyor":
 			state.conveyor.toggle(state)
 			_flush_event()
@@ -1321,8 +1315,6 @@ func _event() -> void:
 			if recipe_part>=0 and state.event_part==recipe_part and state.bag[recipe_part]+state.warehouse[recipe_part]>=recipe_need:
 				recipe_part = -1
 				recipe_need = 0
-			bag_gain_kg = (bag_gain_kg if bag_gain_time>.08 else 0)+state.event_value
-			bag_gain_time = .82
 			_play("heavy_pick" if state.event_value>=4 else "pick")
 		"cache_opened":
 			receipt_text = "+"+Yard.money(state.event_value) if state.event_value>0 else "Cobro pendiente"
@@ -2144,7 +2136,7 @@ const HELP_SECTIONS := [
 	["day","Turno y descanso","Del día a la noche",[
 		["day","Reloj de sol y luna","El disco de arriba a la derecha avanza hacia la luna. Tiembla en los últimos tics del atardecer, salvo si usas movimiento reducido."],
 		["drink","Recarga extra","Desde el día 3, con el Taller abierto, puedes comprar una expendedora para recuperar energía sin dormir."],
-		["night","Vuelve a la cama","Si la noche te pilla fuera de la cama, el robot se apaga. Puedes ver la incursión, pero solo actúan tus defensas."],
+		["night","Vuelve a la cama","Toca la cama para descansar aunque te quede batería. Si te pilla la noche fuera, solo actúan tus defensas."],
 		["energy","Al amanecer","Si te apagaste, despiertas donde caíste, con tu carga. Recuperas toda la batería y puedes consultar lo ocurrido en la caja."]]],
 	["shield","Defensa nocturna","Protege el dinero",[
 		["hit","Ataca con el dedo","Desliza el dedo para cortar con la cuchilla. La batería nocturna se regenera. El puerto vende nuevas armas cada tres noches."],
