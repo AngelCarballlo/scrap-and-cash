@@ -1,5 +1,7 @@
+# Scrappyard
+
 <p align="center">
-  <img src="docs/preview/portada.png" width="100%" alt="Scrap &amp; Cash · Un desguace. Dos turnos. Un juego de Gherkin Games.">
+  <img src="docs/preview/11-isla.webp" width="100%" alt="La isla completa en Godot, con el desguace en la costa sur, la bahía al norte y la montaña al noreste">
 </p>
 
 <h2 align="center">De día haces caja. De noche la defiendes.</h2>
@@ -11,7 +13,7 @@
 
 <p align="center">
   <img src="docs/preview/11-patio.webp" width="32%" alt="El robot busca piezas entre las vías y la prensa del desguace">
-  <img src="docs/preview/primera-noche.png" width="32%" alt="El robot duerme en la cabaña al comienzo de la primera guardia">
+  <img src="docs/preview/11-cruce.webp" width="32%" alt="El cruce de caminos del desguace">
   <img src="docs/preview/11-guardia.webp" width="32%" alt="Guardia nocturna con el arsenal y la barra de jefe">
 </p>
 
@@ -37,14 +39,23 @@ Repara el embarcadero del desguace. Cada tres noches vuelve el contrabandista. E
   <img src="docs/preview/11-pala.webp" width="32%" alt="La pala en el vertedero">
 </p>
 
-### Al otro lado del puente
+### Seis cruces para explorar la isla
 
-Cruza el vertedero, recupera la central y busca cofres en el cementerio de barcos. El barco grúa recoge material sumergido. La excavadora trabaja en la montaña de hierro.
+Sal del desguace hacia el oeste para recuperar la pala del vertedero. Al este, la compuerta da paso a la central. La carretera del norte cruza la bahía hasta el cementerio de barcos y sube a la cantera. Cuando abras los pasos exteriores, podrás volver por el otro lado de la isla.
+
+La calzada queda libre de chatarra incluso con el imán al máximo. Para buscar piezas, sal al arcén y explora los alrededores. El mapa del menú señala la próxima obra.
+
+<p align="center">
+  <img src="docs/preview/11-carta.webp" width="24%" alt="Carta de la isla">
+  <img src="docs/preview/11-puente.gif" width="24%" alt="Cuatro fases del montaje del puente del oeste">
+  <img src="docs/preview/11-barco.webp" width="24%" alt="Grúa flotante en la bahía">
+  <img src="docs/preview/11-excavadora.webp" width="24%" alt="Excavadora junto al acceso de la montaña">
+</p>
 
 <details>
 <summary>Arte de Scrappyard · integración en Godot</summary>
 
-Las capturas de esta sección proceden de la escena jugable en Godot 4.8 a 390 × 844. La portada y la escena de descanso pertenecen a la versión anterior.
+Capturas del juego en Godot 4.8. La vista completa se tomó con una cámara ortográfica para enseñar las conexiones. El mapa del menú muestra la misma costa.
 
 Del vertedero a la montaña
 
@@ -53,6 +64,23 @@ Del vertedero a la montaña
   <img src="docs/preview/11-central.webp" width="24%" alt="Central y señal eléctrica">
   <img src="docs/preview/11-pecio.webp" width="24%" alt="Costado del pecio">
   <img src="docs/preview/11-montana.webp" width="24%" alt="Excavadora en la montaña">
+</p>
+
+Obras en la central, la bahía y la montaña
+
+<p align="center">
+  <img src="docs/preview/11-compuerta.webp" width="32%" alt="Compuerta de la central">
+  <img src="docs/preview/11-pasarela.webp" width="32%" alt="Pasarela al cementerio">
+  <img src="docs/preview/11-derrumbe.webp" width="32%" alt="Despeje de la montaña">
+</p>
+
+El puerto y la guardia
+
+<p align="center">
+  <img src="docs/preview/11-puerto.webp" width="24%" alt="Contrabandista en el muelle">
+  <img src="docs/preview/11-tajo.webp" width="24%" alt="Cuchilla de plasma">
+  <img src="docs/preview/11-rafaga.webp" width="24%" alt="Ráfaga nocturna">
+  <img src="docs/preview/11-impacto.webp" width="24%" alt="Impacto durante la defensa">
 </p>
 
 El visor del contrabandista
@@ -86,13 +114,13 @@ Los modelos de [Scrappyard](scripts/scrappyard.gd) usan las mallas biseladas y m
 | A01–A03 | La tienda instancia los modelos de guardia y conserva las luces de nivel. |
 | M01 | El glifo de precios y las dos caras de la moneda comparten cash.svg. |
 
-Para comprobar la escena, ejecuta `godot --headless -s tests/scrappyard.gd` después de importar el proyecto. Para generar la serie de capturas con pantalla disponible, ejecuta `godot --rendering-method gl_compatibility --resolution 390x844 -s tools/hud_preview.gd -- /tmp/hud-preview`. La salida incluye muestras de ocho fotogramas y memoria estática de Godot. Estas medidas dependen del equipo.
+Tras importar el proyecto, ejecuta `bash tools/test.sh` en Linux con Godot en el PATH. Para comprobar solo los recorridos y la regeneración de chatarra, usa `godot --headless --fixed-fps 60 -s tests/road.gd`. Para generar la serie de capturas con pantalla disponible, ejecuta `godot --rendering-method gl_compatibility --resolution 390x844 -s tools/hud_preview.gd -- /tmp/hud-preview`. La salida incluye muestras de ocho fotogramas y memoria estática de Godot. Estas medidas dependen del equipo.
 
 </details>
 
 ---
 
 <p align="center">
-  <strong>Scrap &amp; Cash</strong> &nbsp; · &nbsp; Incremental 3D y defensa de torres &nbsp; · &nbsp; Táctil y escritorio<br>
+  <strong>Scrappyard</strong> &nbsp; · &nbsp; Incremental 3D y defensa de torres &nbsp; · &nbsp; Táctil y escritorio<br>
   <sub>Abre el proyecto en Godot 4.8 y pulsa F5 para jugar. &nbsp; · &nbsp; <a href="assets/fonts/OFL.txt">Space Grotesk · SIL OFL</a></sub>
 </p>

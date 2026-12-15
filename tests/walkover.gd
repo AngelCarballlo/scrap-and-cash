@@ -36,9 +36,11 @@ func _initialize() -> void:
 	stronger.cash = 86
 	stronger.position = Yard.SHOP
 	check(stronger.buy("tool"),"Can buy first upgrade")
+	assert(stronger.pickup_radius()==y.pickup_radius())
+	stronger.magnet_level=1
 	stronger.position = at + Vector2(0,.96)
 	stronger.walk_and_collect(Vector2.UP,.03)
-	check(stronger.bag[1] == 2 and stronger.stock[1] == 4 and stronger.energy == 96,"The pry bar must reach further and pull two cables in one pass")
+	check(stronger.bag[1] == 2 and stronger.stock[1] == 4 and stronger.energy == 96,"The independent magnet must reach further and pull two cables in one pass")
 	check(stronger.capacity() > y.capacity(),"Tools also increase carrying capacity")
 	var heavy := Yard.new()
 	heavy.position = heavy.sites[4]["at"]
@@ -59,6 +61,7 @@ func _initialize() -> void:
 	check(locked.bag[4] == 0,"Reach must not pass a closed gate")
 	var peak := Yard.new()
 	peak.tool = 3
+	peak.magnet_level = 3
 	peak.position = peak.sites[0]["at"] + Vector2(0,1.61)
 	peak.walk_and_collect(Vector2.UP,.04)
 	check(peak.bag[0] == 4 and peak.capacity() == 16,"Max tool must clear four nearby pieces and carry double the starter load")

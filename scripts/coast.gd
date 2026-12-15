@@ -3,17 +3,17 @@ extends RefCounted
 const RIDGE := Rect2(4.,-57.,10.,15.35)
 const PASS := Vector2(8.,-41.65)
 const HAZARDS := [
-	["toxic",Vector2(7.5,-2.),1.3,1],
-	["electric",Vector2(-6.,-10.),1.2,2],
-	["steam",Vector2(8.,-12.),1.4,2],
-	["rockfall",Vector2(7.,-50.),1.65,3],
+	["toxic",Vector2(-45,-6.),1.3,1],
+	["electric",Vector2(41,-11.),1.2,2],
+	["steam",Vector2(53,-5.),1.4,2],
+	["rockfall",Vector2(31,-49.),1.65,3],
 ]
 const WIDTH := 14.2
 const SOUTH := 12.25
 const CRANE := Vector2(-4.3,-38.5)
-const CRANE_RETURN := Vector2(-.15,-10.65)
-const RELAY := Vector2(1.05,-9.6)
-const DISMANTLE := Vector2(-2.44,-9.6)
+const CRANE_RETURN := Vector2(39.,-8.5)
+const RELAY := Vector2(39.,-10.)
+const DISMANTLE := Vector2(35.5,-10.)
 const DISPATCH := Vector2(1.70,-23.65)
 const RELAY_COMPONENT := 2
 const BARGE_MOOR := Vector2(-3.1,-40.65)
@@ -29,17 +29,17 @@ static func barge_lane(x: float) -> bool:
 # Point, territory, payout. First four carry the parts for the crane.
 const CACHES := [
 	[Vector2(-10.7,5.9),0,48],
-	[Vector2(11.9,-1.7),1,145],
-	[Vector2(-11.8,-13.6),2,325],
+	[Vector2(-57,-6),1,145],
+	[Vector2(54.,-14.),2,325],
 	[Vector2(11.0,-34.0),3,615],
 	[Vector2(10.3,9.3),0,32],
-	[Vector2(-11.9,-3.1),1,90],
-	[Vector2(12.1,-15.1),2,228],
-	[Vector2(-11.8,-31.6),3,404],
+	[Vector2(-45.,7.),1,90],
+	[Vector2(49.,6.),2,228],
+	[Vector2(-44.,-40.),3,404],
 	[Vector2(12.,-55.),3,404],
 	[Vector2(-11.,-54.),3,228],
-	[Vector2(-7.,-14.),2,90],
-	[Vector2(5.,-55.),3,404],
+	[Vector2(37.,-17.),2,90],
+	[Vector2(48.,-56.),3,404],
 ]
 # Stable cache indexes double as permanent discovery flags in old and new saves.
 const CACHE_NAMES := ["Pieza de la grúa","Pieza de la grúa","Relé del muelle","Pieza de la grúa","Servomotor ligero","Núcleo magnético","Celda de guardia","Reactor auxiliar","Plano de pala","Plano naval","Plano de moto","Plano de pinza"]

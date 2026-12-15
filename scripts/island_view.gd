@@ -1,0 +1,358 @@
+extends RefCounted
+
+const Road = preload("res://scripts/road.gd")
+const Ground = preload("res://assets/parts/island.gdshader")
+const GOLD := "#ffb53d"
+const DARK := "#253540"
+const STEEL := "#567589"
+const STONE := ["#87553b","#556347","#486070","#97624a","#8e4432"]
+const TOP := ["#daa269","#91a04f","#849ba8","#cda274","#c27547"]
+var links: Array[Node3D] = []
+var road_mask: ImageTexture
+const ROAD_SIZE := Vector2i(1120,800)
+
+func _surface(parent: Node3D, builder: SurfaceTool, mat: Material):
+	var node := MeshInstance3D.new()
+	node.mesh = builder.commit()
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(node)
+
+func _land(w, id: int):
+	var poly := Road.contour(id)
+	var builder := SurfaceTool.new()
+	builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in Geometry2D.triangulate_polygon(poly):
+		builder.set_normal(Vector3.UP)
+		builder.add_vertex(Vector3(poly[i].x,0,poly[i].y))
+	var surface := ShaderMaterial.new()
+	surface.shader = Ground
+	surface.set_shader_parameter("district",id)
+	surface.set_shader_parameter("roads",road_mask)
+	_surface(w.stage,builder,surface)
+	for i in poly.size():
+		var a := poly[i-1]
+		var b := poly[i]
+		var mid := (a+b)*.5
+		var wall = w._box(w.stage,Vector3(mid.x,-.394,mid.y),Vector3(.19,.77,a.distance_to(b)+.05),STONE[id])
+		wall.rotation.y = atan2(b.x-a.x,b.y-a.y)
+		# Broken coastal shelves, below the walking plane.
+		for k in ceili(a.distance_to(b)/1.62):
+			var p := a.lerp(b,k*1.62/a.distance_to(b))
+			var sheltered := false
+			for r in Road.LINKS:
+				if r.grow(1.).has_point(p):
+					sheltered=true
+			if sheltered or (p.y>11. and absf(p.x)<15.) or (p.y<=-41. and p.x<0. and p.x> -15.):
+				continue
+			var h := .23+.19*absf(sin(i*7.+k))
+			var rock = w._cyl(w.stage,Vector3(p.x,-.41,p.y),1.04+h,h*1.77,TOP[id] if k%4==0 else STONE[id],7)
+			rock.rotation.y=i+k*.83
+
+# Bake the union into the terrain material. Junctions share one surface and
+# the road ends at the coast because only land triangles sample this texture.
+func _road_mask() -> ImageTexture:
+	var mask := Image.create(ROAD_SIZE.x,ROAD_SIZE.y,false,Image.FORMAT_RGBA8)
+	mask.fill(Color(1,0,0,0))
+	for route in Road.ROUTES:
+		var length := 0.
+		for i in range(1,route.size()):
+			var a: Vector2 = route[i-1]
+			var b: Vector2 = route[i]
+			var span := b-a
+			var low := (Vector2(minf(a.x,b.x),minf(a.y,b.y))+Vector2(70,76)-Vector2.ONE*2.2)*8.
+			var high := (Vector2(maxf(a.x,b.x),maxf(a.y,b.y))+Vector2(70,76)+Vector2.ONE*2.2)*8.
+			for z in range(maxi(0,floori(low.y)),mini(ROAD_SIZE.y,ceili(high.y))):
+				for x in range(maxi(0,floori(low.x)),mini(ROAD_SIZE.x,ceili(high.x))):
+					var p := Vector2(x,z)/8.-Vector2(70,76)
+					var along := clampf((p-a).dot(span)/span.length_squared(),0.,1.)
+					var d := p.distance_to(a+span*along)/2.2
+					var old := mask.get_pixel(x,z)
+					if d>=old.r:
+						continue
+					var lane := .5+.5*cos(TAU*(length+along*span.length())/3.2)
+					mask.set_pixel(x,z,Color(d,lane,0.,1.))
+			length+=span.length()
+	return ImageTexture.create_from_image(mask)
+
+func build(w):
+	road_mask = _road_mask()
+	_shallows(w)
+	_relief(w)
+	_watershed(w)
+	_landmarks(w)
+	for i in Road.SHAPES.size():
+		_land(w,i)
+	# The two outer crossings close the west and east circuits.
+	for i in [4,5]:
+		var rect: Rect2=Road.LINKS[i]
+		var root : Node3D = w.art.pivot(w.stage,"Causeway",Vector3(rect.get_center().x,0,rect.get_center().y))
+		links.append(root)
+		w._box(root,Vector3(0,-.29,0),Vector3(rect.size.x,.62,rect.size.y+.05),STONE[Road.TIERS[i]])
+		for s in [-1,1]:
+			w._box(root,Vector3(2.42*s,.45,0),Vector3(.14,.15,rect.size.y),TOP[Road.TIERS[i]])
+			w._box(root,Vector3(2.42*s,-.22,0),Vector3(.23,.36,rect.size.y),DARK)
+			for z in [-rect.size.y*.42,0.,rect.size.y*.42]:
+				w._box(root,Vector3(2.42*s,.18,z),Vector3(.17,.61,.19),STEEL)
+				w._cyl(root,Vector3(2.07*s,-.67,z),.32,1.12,STONE[Road.TIERS[i]],8)
+		for k in int(rect.size.y):
+			w._box(root,Vector3(0,.026,k+.5-rect.size.y*.5),Vector3(4.6,.035,.94),STEEL if i==4 else "#b68055")
+		w.batches.scenery(root,0)
+
+func sync(y):
+	links[0].visible=y.zone==3
+	links[1].visible=y.ridge_open
+
+var piers := {}
+var decks := {}
+var cranes := {}
+var rigs: Array[Node3D] = []
+var status_lights: Array[MeshInstance3D] = []
+
+func works(w):
+	for i in 4:
+		var p: Vector2 = Road.GATES[i]
+		var span: float = Road.LENGTH[i]
+		var site : Node3D = w.art.pivot(w.stage,"Works",Vector3(p.x,0,p.y))
+		site.rotation.y = [PI/2,-PI/2,0.,0.][i]
+		var barrier : Node3D = w.art.pivot(site,"Barrier",Vector3.ZERO)
+		w.gate_zones.append(barrier)
+		var rig : Node3D = w.art.pivot(site,"Builder",Vector3.ZERO)
+		rigs.append(rig)
+		var panel = w._box(barrier,Vector3(0,.64,0),Vector3(4.65,.37,.14),DARK)
+		for j in 11:
+			w._box(barrier,Vector3(j*.4-2,.64,.078),Vector3(.19,.36,.025),GOLD).rotation.z=-.42
+		for s in [-1,1]:
+			w._box(barrier,Vector3(2.12*s,.36,0),Vector3(.14,.72,.16),STEEL)
+			w._box(site,Vector3(2.66*s,.45,0),Vector3(.48,.98,.62),DARK)
+			var lens = w._cyl(site,Vector3(2.66*s,1.04,0),.18,.24,GOLD)
+			status_lights.append(lens)
+		w.register_interaction_mesh("gate_%d"%i,panel)
+		w._register_meshes("gate_%d"%i,barrier)
+		w._box(rig,Vector3.ZERO,Vector3(.78,.45,.63),GOLD)
+		w._box(rig,Vector3(0,.04,.32),Vector3(.56,.21,.08),DARK)
+		for s in [-1,1]:
+			w.art.light(w,rig,Vector3(s*.14,.06,.37),Vector3(.095,.12,.02))
+			w._box(rig,Vector3(s*.4,-.17,0),Vector3(.21,.24,.77),DARK)
+		if i in [0,2]:
+			var deck : Node3D = w.art.pivot(site,"Deck",Vector3.ZERO)
+			decks[i]=deck
+			piers[i]=[]
+			var crane: Node3D = w.art.pivot(site,"Gantry",Vector3.ZERO)
+			cranes[i]=crane
+			w._box(crane,Vector3(0,2.4,0),Vector3(5.85,.26,.38),GOLD)
+			w._box(crane,Vector3(0,2.16,0),Vector3(.58,.29,.62),STEEL)
+			w._box(crane,Vector3(0,1.56,0),Vector3(.06,1.02,.08),DARK)
+			w._box(crane,Vector3(0,1.02,0),Vector3(.64,.16,.34),GOLD)
+			for side in [-1,1]:
+				w._box(crane,Vector3(side*2.75,1.1,0),Vector3(.19,2.25,.25),STEEL)
+				w._box(crane,Vector3(side*2.74,.17,0),Vector3(.45,.32,1.),DARK)
+				w.art.light(w,crane,Vector3(side*2.74,2.57,0),Vector3(.16,.14,.16),GOLD)
+			for k in 9:
+				var plank : Node3D = w.art.pivot(deck,"Span",Vector3(0,0,-span*(k+.5)/9.))
+				var depth := span/9.
+				w._box(plank,Vector3(0,-.074,0),Vector3(5.23,.19,depth-.012),("#a66939" if k%2 else "#b98351") if i==0 else STEEL)
+				for s in [-1,1]:
+					w._box(plank,Vector3(2.16*s,.026,0),Vector3(.16,.024,depth-.036),DARK)
+					for offset in [-.24,.24]:
+						w._cyl(plank,Vector3(2.18*s,.054,offset),.065,.044,STEEL,6)
+					var brace = w._box(plank,Vector3(2.31*s,-.23,0),Vector3(.15,.16,depth*1.35),STEEL)
+					brace.rotation.x=.58*(-1. if k%2 else 1.)
+					w._box(plank,Vector3(2.48*s,.355,0),Vector3(.12,.69,.14),DARK)
+					w._box(plank,Vector3(2.48*s,.72,0),Vector3(.13,.12,depth),GOLD)
+				w.batches.scenery(plank,0)
+			for s in [-1,1]:
+				w._box(site,Vector3(2.13*s,-.30,-span*.5),Vector3(.34,.28,span),DARK).name="Girder"+str(s)
+				for k in [0.,.5,1.]:
+					var footing = w._cyl(site,Vector3(2.13*s,-.49,-span*k),.48,.78,STEEL,8)
+					piers[i].append(footing)
+					w._box(footing,Vector3(0,.35,0),Vector3(.92,.20,.63),DARK)
+		else:
+			w._box(site,Vector3(0,-.31,-span*.5),Vector3(5.3,.64,span),STONE[4 if i==3 else 2])
+			if i==1:
+				for s in [-1,1]:
+					w._box(site,Vector3(2.64*s,1.55,-.7),Vector3(.62,3.15,.88),STEEL)
+					for k in 4:
+						w._cyl(site,Vector3(2.64*s,3.25+k*.23,-.7),.30,.16,GOLD)
+				w._box(barrier,Vector3(0,1.1,-.7),Vector3(4.86,2.2,.35),STEEL)
+				for k in 5:
+					w._box(barrier,Vector3(0,.3+.37*k,-.47),Vector3(4.72,.092,.14),DARK)
+			else:
+				for k in 13:
+					var stone = w._cyl(barrier,Vector3(2.25*sin(k*2.7),.45+k*.055,-1.2-.89*cos(k)),.63+k*.039,1.35,STONE[4] if k%3 else TOP[4],6)
+					stone.rotation.z=sin(k*.86)*.81
+
+func construction(w,y,t):
+	for i in 4:
+		var gate: Node3D = w.gate_zones[i]
+		var finished: bool = y.zone>i or y.ridge_open
+		var working: bool = y.zone==i and y.construction>0. and not y.reduced
+		var amount: float = 1. if finished else (1.-y.construction/y.BUILD_SECONDS if working else 0.)
+		gate.visible = not finished
+		gate.position.y = -2.35*smoothstep(.57,1.,amount) if i in [1,3] else 0.
+		var rig := rigs[i]
+		rig.visible = working and i not in decks
+		if i in decks:
+			var crane: Node3D = cranes[i]
+			crane.visible=working
+			crane.position.z=-Road.LENGTH[i]*lerpf(.07,.94,smoothstep(.33,.9,amount))
+			for j in piers[i].size():
+				var footing: Node3D = piers[i][j]
+				var raised := smoothstep(.025+.031*j,.14+.031*j,amount)
+				footing.visible=raised>0.
+				footing.position.y=lerpf(-1.35,-.49,raised)
+			for plank: Node3D in decks[i].get_children():
+				var start := .34+plank.get_index()*.058
+				var placed := smoothstep(start,start+.145,amount)
+				plank.visible=placed>0.
+				plank.position.y=(1.-placed)*1.06
+				plank.rotation.x=(1.-placed)*.44
+		rig.position = Vector3(sin(t*4.)*1.35,.49+.05*sin(t*9.),-amount*Road.LENGTH[i] if i in [0,2] else .6)
+		for s in [-1,1]:
+			var lamp := status_lights[i*2+int(s>0)]
+			lamp.material_override = w._mat("#69ebd1" if finished else (GOLD if i==y.zone else "#b5432c"),true)
+			if i in [0,2]:
+				var beam := gate.get_parent().get_node("Girder"+str(s)) as Node3D
+				beam.scale.z = maxf(.07,smoothstep(.19,.42,amount))
+				beam.position.z = -.5*Road.LENGTH[i]*beam.scale.z
+
+# Rasterise just the narrow strip around each shore. The water reads a single
+# filtered distance per fragment, independent of the number of headlands.
+func _shallows(w):
+	var map := Image.create(560,400,false,Image.FORMAT_R8)
+	map.fill(Color.WHITE)
+	for id in 5+Road.BLUFFS.size():
+		var poly := Road.contour(id) if id<5 else Road.bluff(id-5)
+		for i in poly.size():
+			var a := (poly[i-1]+Vector2(70,76))*4.
+			var b := (poly[i]+Vector2(70,76))*4.
+			for x in range(int(minf(a.x,b.x))-16,int(maxf(a.x,b.x))+17):
+				for y in range(int(minf(a.y,b.y))-16,int(maxf(a.y,b.y))+17):
+					var p := Vector2(x,y)
+					var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p,a,b))*.0625
+					if d<map.get_pixel(x,y).r:
+						map.set_pixel(x,y,Color(d,0,0))
+	w.water.set_shader_parameter("shore",ImageTexture.create_from_image(map))
+
+func _relief(w):
+	var rng := RandomNumberGenerator.new()
+	rng.seed=74326
+	# Terraced iron outcrops and the low sea cliffs behind the shipyard.
+	for peak in [Vector3(10,4,-58),Vector3(23,6,-65),Vector3(32,9,-67),Vector3(41,7,-65),Vector3(50,5,-61),Vector3(56,6,-54),Vector3(54,4,-42),Vector3(32,4,-36),Vector3(-42,3,-43),Vector3(-20,3,-47),Vector3(-14,2,-10),Vector3(14,2,-11),Vector3(57,3,-17),Vector3(-56,2,-14)]:
+		var radius: float = minf(4.,peak.y*.48+1.)
+		var center := Vector3(peak.x,0,peak.z)
+		w._solid(center,Vector3(radius*1.52,0,radius*1.52))
+		for k in 5:
+			var band := w._cyl(w.stage,center+Vector3.UP*(k+.45)*peak.y*.2,radius*(1.-k*.146),peak.y*.23,["#784735","#ab5a39","#d68a4d","#984331","#e79e58"][k],7) as Node3D
+			band.mesh=band.mesh.duplicate()
+			band.mesh.top_radius*=.74
+			band.scale.z=.72+.21*absf(sin(peak.z))
+			band.rotation.y=peak.x+.13*k
+			center.x+=.13
+	for id in 5:
+		var poly := Road.contour(id)
+		for i in poly.size():
+			var p := poly[i].lerp(poly[i-1],.45)
+			var inward := (poly[i]-poly[i-1]).orthogonal().normalized()
+			if Road.region(p+inward)!=id:
+				inward = -inward
+			for j in 4:
+				var pos := p+inward*rng.randf_range(.8,3.8)+inward.orthogonal()*rng.randf_range(-2.,2.)
+				if Road.region(pos)!=id or Road.reserved(pos) or (id==0 and pos.y>9. and absf(pos.x)<15.) or (id==3 and pos.x>-15. and pos.x<0.):
+					continue
+				var base := Vector3(pos.x,0,pos.y)
+				var h := rng.randf_range(.65,1.8)
+				if id==1:
+					for n in 5:
+						w._box(w.stage,base+Vector3(.1*n,h*.24,.13*sin(n*3.)),Vector3(.065,h*.52,.06),"#c1aa49" if n%2 else "#69934c").rotation.z=.28*sin(n+pos.x)
+				elif id in [0,4] and j%2==0:
+					w._cyl(w.stage,base+Vector3.UP*h*.41,.105,h*.86,"#653927",6)
+					for n in 3:
+						w._cyl(w.stage,base+Vector3.UP*h*(.8+n*.26),h*(.53-n*.134),h*.36,["#25534b","#36745c","#659657"][n],7)
+				else:
+					var boulder = w._cyl(w.stage,base,.38*h,.44*h,STONE[id] if j%2 else TOP[id],6)
+					boulder.rotation.z=.43*sin(i+j)
+
+func _pine(w,base: Vector3,h: float):
+	w._cyl(w.stage,base+Vector3.UP*h*.34,.11*h,h*.68,"#604734",5)
+	for k in 2:
+		var crown = w._cyl(w.stage,base+Vector3.UP*h*(.74+.36*k),h*(.55-.17*k),h*.91,["#215c4a","#548644"][k],6)
+		crown.mesh=crown.mesh.duplicate()
+		crown.mesh.top_radius=.025
+		crown.rotation.y=base.x
+
+func _watershed(w):
+	var rng := RandomNumberGenerator.new()
+	rng.seed=1234
+	for id in Road.BLUFFS.size():
+		var ring := Road.bluff(id)
+		var builder := SurfaceTool.new()
+		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var bounds := Rect2(ring[0],Vector2.ZERO)
+		for p in ring:
+			bounds=bounds.expand(p)
+		for i in Geometry2D.triangulate_polygon(ring):
+			builder.set_normal(Vector3.UP)
+			builder.add_vertex(Vector3(ring[i].x,-.15,ring[i].y))
+		_surface(w.stage,builder,w._mat("#547341" if id!=3 else "#ac673e"))
+		for i in ring.size():
+			var a := ring[i-1]
+			var b := ring[i]
+			for k in ceili(a.distance_to(b)/1.55):
+				var pt := a.lerp(b,k*1.55/a.distance_to(b))
+				if Road.region(pt)<0:
+					w._cyl(w.stage,Vector3(pt.x,-.42,pt.y),1.32,.81,"#b58a54",7)
+		for k in 265:
+			var p := bounds.position+bounds.size*Vector2(rng.randf(),rng.randf())
+			if not Geometry2D.is_point_in_polygon(p,ring) or Road.region(p)>=0 or Road.reserved(p):
+				continue
+			var h := rng.randf_range(.8,2.7)
+			var pos := Vector3(p.x,-.16,p.y)
+			var rock = w._cyl(w.stage,pos,h*.89,h,["#657444","#718543","#3c6846","#a8633b","#758e4a"][id],7)
+			rock.mesh=rock.mesh.duplicate()
+			rock.mesh.top_radius*=.56
+			rock.rotation.y=h*2.
+			if k%3!=0:
+				_pine(w,pos+Vector3.UP*.48*h,h*.83)
+
+func _landmarks(w):
+	# A landmark on the shoulder of each district. Keep foundations off
+	# the reserved corridor and leave the main routes and caches accessible.
+	for id in 5:
+		var at: Vector2 = [Vector2(12.,5.8),Vector2(-55.,-3.),Vector2(55.,-1.),Vector2(-23.,-49.),Vector2(37.,-51.)][id]
+		if Road.region(at)!=id or Road.reserved(at):
+			continue
+		var base := Vector3(at.x,0,at.y)
+		match id:
+			0:
+				w._solid(base,Vector3(2.15,0,1.88))
+				w._box(w.stage,base+Vector3.UP*.13,Vector3(2.1,.26,1.9),DARK)
+				for k in 4:
+					w._cyl(w.stage,base+Vector3.UP*(.27+k*.26),.81,.22,"#35383a",12)
+			1:
+				w._cyl(w.stage,base+Vector3.DOWN*.045,1.63,.105,"#4f7839",14)
+				for k in 9:
+					var reed := base+Vector3(sin(k*2.39),.18,cos(k*2.39))*1.36
+					w._box(w.stage,reed,Vector3(.058,.49,.06),"#b9a761").rotation.z=.22*sin(k)
+			2:
+				w._solid(base,Vector3(2.38,0,1.43))
+				w._box(w.stage,base+Vector3.UP*.23,Vector3(2.48,.46,1.51),DARK)
+				for k in 3:
+					var post := base+Vector3((k-1)*.7,.0,0.)
+					w._cyl(w.stage,post+Vector3.UP*.78,.18,1.08,STEEL,8)
+					for h in [.49,.75,1.01,1.27]:
+						w._cyl(w.stage,post+Vector3.UP*h,.28,.11,"#7ab3b4",10)
+				w._box(w.stage,base+Vector3.UP*1.41,Vector3(1.84,.12,.17),GOLD)
+			3:
+				w._solid(base,Vector3(1.87,0,1.73))
+				w._cyl(w.stage,base+Vector3.UP*.46,.84,.92,"#ab6a49",9)
+				w._cyl(w.stage,base+Vector3.UP*1.06,.36,1.33,"#829c9e",9)
+				w.art.light(w,w.stage,base+Vector3.UP*1.84,Vector3(.34,.32,.34),GOLD)
+			4:
+				w._solid(base,Vector3(2.1,0,1.8))
+				for side in [-1,1]:
+					w._box(w.stage,base+Vector3(side*.87,1.32,0),Vector3(.23,2.7,.43),DARK)
+					w._box(w.stage,base+Vector3(side*.87,1.22,.13),Vector3(.13,2.5,.16),STEEL).rotation.x=.39*side
+				w._box(w.stage,base+Vector3.UP*2.67,Vector3(2.27,.28,.57),GOLD)
+				w._box(w.stage,base+Vector3.UP*1.12,Vector3(.07,2.86,.07),DARK)
+				w._box(w.stage,base+Vector3.UP*.31,Vector3(1.36,.41,.81),"#bd7f41")

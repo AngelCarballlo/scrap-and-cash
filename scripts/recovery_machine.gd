@@ -4,9 +4,9 @@ const WATER := Rect2(-14.,-56.,8.,13.)
 const ISLAND := Vector2(-11.,-54.)
 const PIER := Vector2(-9.,-41.)
 const CHANNEL := Rect2(-14.,-51.,8.,3.)
-const QUARRY := Rect2(4.5,-56.5,9.,13.5)
+const QUARRY := Rect2(5.5,-69.,55.,23.)
 const SUBMERGED := [Vector2(-12.,-46.),Vector2(-8.,-50.),Vector2(-9.,-53.)]
-const DEPOSITS := [Vector2(6.,-47.),Vector2(11.,-49.),Vector2(7.,-54.)]
+const DEPOSITS := [Vector2(16.,-50.),Vector2(29.,-62.),Vector2(48.,-47.)]
 const LIFT := ["lower","magnet","raise","release"]
 const DIG := ["reach","grip","dismantle","release"]
 var marine: bool
@@ -24,7 +24,7 @@ var remaining := 0.
 
 func _init(boat: bool) -> void:
 	marine = boat
-	at = Vector2(-9.,-43.) if boat else Vector2(9.,-44.)
+	at = Vector2(-9.,-43.) if boat else Vector2(12.,-47.)
 
 func id() -> String:
 	return "V03" if marine else "V04"
@@ -46,7 +46,7 @@ func state() -> String:
 	return (LIFT if marine else DIG)[clampi(int(4.-remaining*2.),0,3)]
 
 func at_base() -> bool:
-	return at.distance_to(Vector2(-9.,-43.) if marine else Vector2(9.,-44.))<=1.65
+	return at.distance_to(Vector2(-9.,-43.) if marine else Vector2(12.,-47.))<=1.65
 
 func can_board(y) -> bool:
 	if y.phase!="day" or y.driving or y.indoors or y.zone!=3:
@@ -70,7 +70,13 @@ func use(y) -> bool:
 			return true
 		if marine and not at_base() and at.distance_to(ISLAND)>=2.:
 			return false
-		y.position = (PIER if at_base() else ISLAND) if marine else (at+Vector2.RIGHT*1.25 if at.x<11. else at+Vector2.LEFT*1.25)
+		if marine:
+			y.position = PIER if at_base() else ISLAND
+		else:
+			var exit: Vector2 = y.free_exit(at)
+			if not exit.is_finite():
+				return false
+			y.position = exit
 		occupied = false
 		velocity = Vector2.ZERO
 		y.driving = false
@@ -117,15 +123,19 @@ func tick(y,input: Vector2,dt: float) -> void:
 		return
 	var desired := input.limit_length()
 	if desired.length()>.01:
-		heading = rotate_toward(heading,atan2(input.x,input.y),dt*(1.55 if marine else 2.4))
+		heading = rotate_toward(heading,atan2(input.x,input.y),dt*(6.4 if marine else 5.6))
 	var forward := Vector2(sin(heading),cos(heading))
-	var speed := (4.1 if marine else 2.25)/(1.+.18*cargo)
-	velocity = velocity.move_toward(forward*speed*maxf(0.,desired.dot(forward)),dt*(2. if marine else 6.))
-	var flow := Vector2.RIGHT*.72 if marine and CHANNEL.has_point(at) else Vector2.ZERO
+	var speed := (5.0 if marine else 3.65)/(1.+.08*cargo)
+	var travel := desired.normalized().lerp(forward,.19).normalized()
+	velocity = velocity.move_toward(travel*speed*desired.length(),dt*(15. if marine else 19.))
+	var flow := Vector2.RIGHT*.44*desired.length() if marine and CHANNEL.has_point(at) else Vector2.ZERO
 	var area := WATER if marine else QUARRY
 	var next := (at+(velocity+flow)*dt).clamp(area.position,area.end)
 	if marine and next.distance_to(ISLAND)<1.25:
 		next = ISLAND+(at-ISLAND).normalized()*1.25
+	if not marine and y.Road.region(next)!=4:
+		next = at
+	velocity = (next-at)/maxf(.001,dt)
 	at = next
 	y.position = at
 

@@ -16,7 +16,7 @@ func _initialize() -> void:
 	yard.position = muelle
 	yard.bag[0] = 4
 	check(yard.unload_if_ready()==0 and yard.kg()==4,"Unpowered dock must not take the player's haul")
-	yard.position = Vector2(-11.8,-13.6)
+	yard.position = Yard.COAST.CACHES[2][0]
 	check(yard.recover()==2 and yard.cash==325,"The component itself powers the rail station")
 	yard.position = muelle+Vector2(1.15,0)
 	check(yard.unload_if_ready()==0,"Walking past leaves the load available for contracts")
@@ -36,8 +36,8 @@ func _initialize() -> void:
 	yard.tick(5)
 	yard.phase = "night"
 	check(yard.unload_if_ready()==0 and yard.kg()==1,"Rail platform stays shut at night")
-	var before := Vector2(-1.8,-11.2).distance_to(yard.SCALE)
-	var after := Vector2(-1.8,-11.2).distance_to(muelle)
+	var before: float = Yard.COAST.DISMANTLE.distance_to(yard.SCALE)
+	var after: float = Yard.COAST.DISMANTLE.distance_to(muelle)
 	check(after < before*.20,"An example Muelle haul should remove most of the return leg")
 	print("Relay: discovery unlock, walk-on, bypass, shared throughput, save, payout. Route %.1f → %.1f units." % [before,after])
 	quit(1 if failures else 0)

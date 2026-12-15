@@ -87,7 +87,7 @@ func exercise() -> void:
 				else:
 					full.tick(.1) # The starter reserve prevents a completely empty yard.
 			prev += 1
-		go(full,Vector2(0,full.gate_z()+.62))
+		go(full,full.Road.GATES[full.zone]-full.Road.OUT[full.zone]*.62)
 		check(full.buy("zone") and full.zone == stage, "greedy route legitimately opens zone %d" % stage)
 		stage_times.append(full.elapsed)
 	check(crossed_five and stage_times.size() == 3 and stage_times[2] > 420.0, "final territory is still locked after a five minute optimized expedition")

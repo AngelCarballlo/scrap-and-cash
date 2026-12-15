@@ -24,10 +24,12 @@ func _initialize() -> void:
 	for e in y.watch.enemies:
 		check(e.panel in [1,4],"Existing gaps take priority")
 	y.position = y.SHOP
-	check(not y.rewire() and y.warehouse[2]==1,"Missing cable leaves tube intact")
-	y.warehouse[1] = 1
+	var funds := y.cash
+	y.cash=y.COIL_REPAIR_COST-1
+	check(not y.rewire() and y.cash==y.COIL_REPAIR_COST-1,"Insufficient cash leaves the coil broken")
+	y.cash=funds
 	check(y.rewire() and not y.rewire() and y.watch.towers[0]==1,"Repair once")
-	check(y.bag[1]==0 and y.warehouse[1]==0 and y.warehouse[2]==0,"Exact repair cost")
+	check(y.bag[1]==1 and y.warehouse[2]==1 and y.cash==funds-y.COIL_REPAIR_COST,"Exact repair cost")
 	check(y.buy("dog") and not y.buy("dog"),"Buy once")
 	for i in [1,4]:
 		y.bag[1] = 1

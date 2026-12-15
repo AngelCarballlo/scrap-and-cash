@@ -1,11 +1,11 @@
 extends RefCounted
 
-const HOME := Vector2(6.6,-1.7)
+const HOME := Vector2(-39.,-5.)
 var upgraded := false
 
 func capacity() -> int:
 	return 60 if upgraded else 48
-const MUD := Rect2(5.,-5.,6.,5.)
+const MUD := Rect2(-48.,-9.,11.,6.)
 const DUMP_SECONDS := 1.2
 var repaired := false
 var occupied := false
@@ -32,15 +32,17 @@ func move(input: Vector2,dt: float,y) -> Vector2:
 	if dump_left>0.:
 		return Vector2.ZERO
 	var weight: float = y._mass(cargo)/float(capacity())
-	var traction := .62 if MUD.has_point(at) else 1.
+	var traction := .84 if MUD.has_point(at) else 1.
 	var desired := input.limit_length()
 	var angle := angle_difference(heading,atan2(input.x,input.y)) if desired.length()>.01 else 0.
-	var reverse := absf(angle)>2.7
-	joint = move_toward(joint,0. if reverse else clampf(angle,-.61,.61),dt*1.6)
-	var target := (-2. if reverse else 5.2*maxf(.22,cos(angle)))*desired.length()
-	speed = move_toward(speed,target*traction/(1.+.55*weight),dt*traction*(4. if desired.is_zero_approx() else 2.6)/(1.+weight))
-	heading = wrapf(heading+joint*speed*dt*.61,-PI,PI)
-	return Vector2(sin(heading),cos(heading))*speed*dt
+	joint = move_toward(joint,clampf(angle,-.56,.56),dt*4.8)
+	var turn := (7.5-weight)*dt
+	heading = wrapf(heading+clampf(angle,-turn,turn),-PI,PI)
+	var target := 5.85*desired.length()*maxf(.22,cos(angle))*traction*(1.-.19*weight)
+	speed = move_toward(speed,target,dt*(17.-3.*weight if target>speed else 38.))
+	var forward := Vector2(sin(heading),cos(heading))
+	var travel := desired.normalized().lerp(forward,.22).normalized() if desired.length()>.01 else forward
+	return travel*speed*dt
 
 func scoop(y) -> bool:
 	if not occupied or dump_left>0. or pickup_wait>0. or speed<=0. or y.phase!="day":
@@ -110,10 +112,7 @@ func unpack(data: Variant,y,save: Dictionary) -> bool:
 			return false
 	if y._mass(data.cargo)>capacity() or data.dump<0 or data.dump>DUMP_SECONDS or data.wait<0 or data.wait>.45:
 		return false
-	var north := -42. if save.zone==3 else 3.-9.5*maxi(1,int(save.zone))
-	if save.get("ridge",false) and y.COAST.RIDGE.grow(.001).has_point(Vector2(data.x,data.z)):
-		north = y.COAST.RIDGE.position.y
-	if absf(data.x)>y.COAST.WIDTH or data.z<north or data.z>y.COAST.SOUTH:
+	if not y.Road.open(Vector2(data.x,data.z),4 if save.get("ridge",false) else maxi(1,int(save.zone))):
 		return false
 	if data.repaired and save.zone<1 or not data.repaired and (data.occupied or y._mass(data.cargo)>0):
 		return false

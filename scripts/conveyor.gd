@@ -1,7 +1,7 @@
 extends RefCounted
 
 signal flow_changed(state: String,part: int)
-const PANEL := Vector2(1.7,-8.1)
+const PANEL := Vector2(40.,-8.)
 const TRAVEL := 4.
 const SOURCES := [12,13,14,15,16,17]
 var enabled := false

@@ -1,9 +1,9 @@
-extends "res://tests/workshop_order_touch.gd"
+extends "res://tools/test_input.gd"
 
 func exercise()->void:
 	root.size=Vector2i(320,568)
 	game=(load("res://main.tscn") as PackedScene).instantiate()
-	game.save_path="user://scrap-render-proof.json"
+	game.save_path="user://scrap-render-%d.json"%Time.get_ticks_usec()
 	root.add_child(game)
 	await frames(4)
 	game.world.viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
@@ -27,9 +27,16 @@ func exercise()->void:
 	await frames(6)
 	check(game.world.viewport.size.x<original.x and game.world.viewport.size.y<original.y and game.world.viewport.msaa_3d==Viewport.MSAA_DISABLED,
 		"Only the yard's 3D surface becomes lighter")
-	check(game.world.size==game.size and game.top.size.x<=game.size.x,"No HUD or stick viewport scale change")
-	if await earn_boots() and await finish_order():
-		check(y.workshop_order_done and y.boots==1,"Actual movement, warehouse and press still work at half world resolution")
+	check(game.world.size==game.size and game.top.size.x<=game.size.x,"HUD retains its logical size")
+	var start: Vector2=y.position
+	touch(Vector2(170,410),5,true)
+	var drag := InputEventScreenDrag.new()
+	drag.index=5
+	drag.position=Vector2(220,410)
+	root.push_input(drag,true)
+	await frames(9)
+	touch(drag.position,5,false)
+	check(y.position.distance_to(start)>.12,"Drag still works at reduced resolution")
 	var snapshot:Dictionary=y.snapshot()
 	var old:Dictionary=snapshot.duplicate(true)
 	old.erase("fast_render")

@@ -23,29 +23,25 @@ func exercise() -> void:
 			printerr("HUD moved off its edge or center at ",profile)
 			quit(1)
 			return
-		game.state.warehouse[1] = 2
-		game.jobs()
+		game.chart()
 		var tile_group: Control = game.overlay.get_node("Card")
-		if tile_group.position != (profile-Vector2(390,844))*.5 or game.thumbs.values().has(null) or not game.thumbs.has(1):
-			printerr("Warehouse pictures did not lay out or load")
+		if tile_group.position != (profile-Vector2(390,844))*.5 or not tile_group.has_node("CoastChart"):
+			printerr("Chart pictures did not lay out or load")
 			quit(1)
 			return
 		var closer := tile_group.get_node_or_null("CloseModal") as Button
 		if not closer or closer.text != "×" or closer.position.y >= 164 or minf(closer.size.x,closer.size.y)<44:
-			printerr("Warehouse requires the shared 44-point top-right X")
+			printerr("Chart requires the shared 44-point top-right X")
 			quit(1)
 			return
 		game._close()
 	game.size = Vector2(1580,844)
 	await process_frame
-	if game.world.viewport.size != Vector2i(1580,844) or game.get("stick_track")==null:
-		printerr("Landscape must fill the display and provide actual separated controls")
+	if game.world.viewport.size != Vector2i(1580,844) or not game.get_global_rect().encloses(game.find_child("YardSettings",true,false).get_global_rect()):
+		printerr("Landscape must fill the display and keep settings accessible")
 		quit(1)
 		return
-	var origin: float = game.global_position.x
-	if game.stick_track.get_global_rect().get_center().x-origin>250 or game.action_panel.get_global_rect().get_center().x-origin<1330:
-		printerr("Landscape left/right controls must remain reachable by their respective thumbs")
-		quit(1)
-		return
-	print("Layout: edge-to-edge 3D at three aspect ratios, anchored HUD, visible warehouse parts PASS")
+	print("Layout and map PASS")
+	game.queue_free()
+	await process_frame
 	quit()
