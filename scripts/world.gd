@@ -87,6 +87,8 @@ var sprite_counts := PackedInt32Array()
 var menu_open := false
 var stations: Dictionary = {}
 var interact_meshes: Dictionary = {}
+var drop_nodes: Array[Node3D] = []
+var last_drops := -1
 var highlighted_meshes: Array[MeshInstance3D] = []
 var interaction_material: ShaderMaterial
 
@@ -314,6 +316,7 @@ func _build(yard: Yard) -> void:
 	_register_meshes("press",machine)
 	_pad(Yard.SCALE, "#87694b", "press",Yard.INTAKE_HALF*2.0)
 	_pad(Yard.SHOP, "#556e63", "shop")
+	_build_stockroom()
 	freight_view = FreightView.new()
 	stage.add_child(freight_view)
 	freight_view.setup(self)
@@ -915,6 +918,66 @@ func _room_view(yard: Yard) -> void:
 	cam.look_at(target,Vector3.UP)
 	snap_camera_next = true
 
+func _yard_sign(parent: Node3D,at: Vector3,title: String,width: float) -> void:
+	for side: int in [-1,1]:
+		var x := at.x+side*width*.36
+		_box(parent,Vector3(x,at.y*.50,at.z-.06),Vector3(.12,at.y,.13),"#344e47")
+		_box(parent,Vector3(x,.13,at.z-.06),Vector3(.23,.25,.23),"#776a54")
+	_box(parent,at,Vector3(width,.44,.17),"#b9a168")
+	_box(parent,at+Vector3(0,0,.088),Vector3(width-.085,.35,.048),"#283f3a")
+	_box(parent,at+Vector3(0,-.17,.12),Vector3(width-.11,.04,.034),"#dbad5a")
+	for side: int in [-1,1]:
+		for height: float in [-.116,.116]:
+			_cyl(parent,at+Vector3(side*(width*.5-.088),height,.121),.022,.032,"#c0ad7f",6).rotation.x=PI*.5
+	var label := Label3D.new()
+	label.text=title
+	label.font=preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
+	label.font_size=52
+	label.pixel_size=.005
+	label.modulate=Color("#fff2cf")
+	label.outline_size=0
+	label.position=at+Vector3(0,.01,.129)
+	parent.add_child(label)
+
+func _build_stockroom() -> void:
+	var shop_sign := Node3D.new()
+	stage.add_child(shop_sign)
+	_yard_sign(shop_sign,Vector3(Yard.SHOP.x,1.91,Yard.SHOP.y-.68),"TIENDA",1.64)
+	_register_meshes("shop",shop_sign)
+	var store := Node3D.new()
+	stage.add_child(store)
+	store.position = Vector3(Yard.STOCKROOM.x,0,Yard.STOCKROOM.y)
+	_solid(store.position+Vector3(0,0,-.16),Vector3(1.05,0,.60))
+	_box(store,Vector3(0,.40,-.16),Vector3(1.13,.77,.71),"#47675a")
+	_box(store,Vector3(0,.80,-.16),Vector3(1.23,.12,.79),"#baa274")
+	_box(store,Vector3(0,.14,.22),Vector3(1.02,.15,.065),"#2d4b44")
+	for side: int in [-1,1]:
+		_box(store,Vector3(side*.47,.42,.20),Vector3(.075,.69,.085),"#b99b62")
+		_box(store,Vector3(side*.19,.45,.21),Vector3(.11,.06,.085),"#d0bb95")
+	_yard_sign(store,Vector3(0,2.50,-.43),"ALMACÉN",1.77)
+	_register_meshes("stockroom",store)
+
+func _sync_ground_drops(yard: Yard) -> void:
+	var signature := hash(yard.ground_drops)
+	if signature!=last_drops:
+		last_drops = signature
+		for i in drop_nodes.size():
+			interact_meshes.erase("drop_%d" % i)
+			drop_nodes[i].hide()
+			drop_nodes[i].queue_free()
+		drop_nodes.clear()
+		for i in yard.ground_drops.size():
+			var item := yard.ground_drops[i]
+			var part := _part(item.part)
+			stage.add_child(part)
+			part.position=Vector3(item.at.x,.24,item.at.y)
+			part.rotation.y = float(i%11)*.4
+			part.scale=Vector3.ONE*.85
+			drop_nodes.append(part)
+			_register_meshes("drop_%d" % i,part)
+	for part in drop_nodes:
+		part.visible = yard.phase=="day" and not yard.indoors
+
 func _build_vendor() -> void:
 	vendor_body = Node3D.new()
 	vendor_body.position = Vector3(Yard.VEND.x,0,Yard.VEND.y)
@@ -1465,6 +1528,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	current_interaction_yard = yard
 	if not is_setup:
 		return
+	_sync_ground_drops(yard)
 	ticker += dt
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
 	var blackout := yard.blackout_left>0.

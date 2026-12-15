@@ -74,7 +74,9 @@ func _initialize() -> void:
 	y.bag[0]=8
 	check(y.dispatch_freight(1) and y.freight.jobs.size()==2, "Second biome can add its own cargo")
 	y.position=y.SHOP
-	check(y.buy_press_upgrade() and y.freight.press_upgraded and y.cash==700 and not y.buy_press_upgrade(), "The extra intake is a permanent purchase")
+	y.bag[6]=1
+	y.warehouse[8]=1
+	check(y.buy_press_upgrade() and y.freight.press_upgraded and y.cash==1350 and not y.buy_press_upgrade(), "The extra intake is a permanent parts-only purchase")
 	y.position=y.SCALE
 	y.bag[0]=7
 	check(y.feed_touched(y.Port.MAIN)==7 and y.mass_pending==7, "Existing feed still starts the main press immediately")
