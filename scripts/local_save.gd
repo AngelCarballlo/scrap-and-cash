@@ -13,7 +13,7 @@ static func read(path: String,state) -> bool:
 		var result := _read_browser_payload(window.GherkinSaveState,state)
 		# Never replace a cloud save that this version could not load.
 		_browser_write_blocked = result==BrowserRead.INCOMPATIBLE
-		if _browser_write_blocked and JavaScriptBridge.eval("typeof window.gherkinIncompatible === 'function'",true)==true:
+		if _browser_write_blocked and JavaScriptBridge.eval("typeof window.gherkinIncompatible",true)=="function":
 			window.gherkinIncompatible()
 		return result==BrowserRead.OK
 	for candidate in [path,path+".bak"]:
@@ -47,7 +47,7 @@ static func write(path: String,state) -> bool:
 	return _move(pending,path) == OK
 
 static func _browser_window() -> JavaScriptObject:
-	if not OS.has_feature("web") or JavaScriptBridge.eval("typeof window.gherkinSave === 'function'",true)!=true:
+	if not OS.has_feature("web") or JavaScriptBridge.eval("typeof window.gherkinSave",true)!="function":
 		return null
 	return JavaScriptBridge.get_interface("window")
 
