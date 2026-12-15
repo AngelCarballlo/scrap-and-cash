@@ -67,7 +67,6 @@ var cargo_button: Button
 var cargo_menu: Control
 var thumbs: Dictionary = {}
 var movement := Vector2.ZERO
-var held_drive_right := Vector2.ZERO
 var joystick_from := Vector2.ZERO
 var route := preload("res://scripts/route.gd").new()
 var dragged := false
@@ -268,18 +267,6 @@ func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
 	parent.add_child(img)
 	return img
 
-func _ground_input(direction: Vector2) -> Vector2:
-	state.reverse_input = false
-	if not state.driving or state.active_machine()!=null or direction.length_squared()<.001:
-		held_drive_right = Vector2.ZERO
-		return world.ground_direction(direction)
-	# Keep the gesture steady while the chase camera follows the turn or looks back.
-	if held_drive_right.is_zero_approx():
-		var heading := state.shovel.heading if state.shovel.occupied else state.car_heading
-		held_drive_right = Vector2(-cos(heading),sin(heading))
-	state.reverse_input = direction.normalized().y>.955
-	return (held_drive_right*direction.x-held_drive_right.orthogonal()*direction.y).limit_length()
-
 func _process(dt: float) -> void:
 	if first_frame or not is_instance_valid(world):
 		return
@@ -290,7 +277,7 @@ func _process(dt: float) -> void:
 	var current_dir := movement
 	if current_dir.length_squared() < .001:
 		current_dir = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
-	current_dir = _ground_input(current_dir)
+	current_dir = world.ground_direction(current_dir)
 	if overlay_name == "" and pause_reasons==0:
 		var step := minf(dt,.05)
 		if not current_dir.is_zero_approx():
@@ -1168,7 +1155,6 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 				return
 	route.cancel()
 	move_finger = finger
-	held_drive_right = Vector2.ZERO
 	joystick_from = at
 	dragged = false
 	pressed_object = _object_at(at)
@@ -1193,7 +1179,6 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 	var target := pressed_object
 	pressed_object = ""
 	move_finger = -2
-	held_drive_right = Vector2.ZERO
 	movement = Vector2.ZERO
 	get_viewport().set_input_as_handled()
 	if tapped:
@@ -1483,7 +1468,6 @@ func _notification(what: int) -> void:
 func _clear_touch() -> void:
 	route.cancel()
 	move_finger = -2
-	held_drive_right = Vector2.ZERO
 	pressed_object = ""
 	movement = Vector2.ZERO
 
