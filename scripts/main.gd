@@ -1584,8 +1584,7 @@ func shop(starter_boots_paid := false) -> void:
 			_shop_row(sheet,3,"battery","Batería N%d · %d u." % [mini(4,state.battery_tier+2),Yard.BATTERY_CAPACITY[mini(3,state.battery_tier+1)]],"Más capacidad de energía por turno.")
 			var intake := _button(sheet,"",Rect2(29,684,197,47),_buy.bind("press_intake"),false,13)
 			intake.name = "PressSecondIntake"
-			var intake_parts := _label(sheet,"",Rect2(39,734,312,29),13,MUTED)
-			intake_parts.name = "UpgradeMaterials_press_intake"
+			_upgrade_materials(sheet,"press_intake",Vector2(39,735))
 			_watch_shop_cash(func():
 				var why: String = state.requirement("press_intake")
 				if state.freight.press_upgraded:
@@ -1594,7 +1593,6 @@ func shop(starter_boots_paid := false) -> void:
 					intake.text = "Montar 2.ª entrada"
 				else:
 					intake.text = "2.ª entrada" if why=="Faltan piezas" else why
-				intake_parts.text = _upgrade_materials_text("press_intake")
 				intake.disabled = not why.is_empty()
 				intake.tooltip_text = why if intake.disabled else "Admite un segundo lote mientras trabaja la prensa"
 				_skin_button(intake,not intake.disabled)
@@ -1619,14 +1617,14 @@ func shop(starter_boots_paid := false) -> void:
 				var why := state.requirement(id)
 				_label(sheet,entry[2],Rect2(35,y,315,31),17)
 				var caption := "Busca el plano" if not state.has_cache(entry[0]) else why
-				var parts := _upgrade_materials_text(id)
-				if not parts.is_empty():
-					var label := _label(sheet,parts,Rect2(35,y+27,315,24),13,MUTED)
-					label.name = "UpgradeMaterials_"+id
+				var has_parts := _upgrade_materials(sheet,id,Vector2(35,y+31))
 				if why.is_empty():
-					caption = ("Montar" if not parts.is_empty() else "Instalar · "+Yard.money(state.price(id)))
-				var button_y := y+36 if parts.is_empty() else y+53
-				_button(sheet,caption,Rect2(29,button_y,332,49),_buy.bind(id),why.is_empty(),14).disabled = not why.is_empty()
+					caption = ("Montar" if has_parts else "Instalar · "+Yard.money(state.price(id)))
+				var action_rect := Rect2(150,y+36,211,49) if has_parts else Rect2(29,y+36,332,49)
+				var action := _button(sheet,caption,action_rect,_buy.bind(id),why.is_empty(),14)
+				if has_parts:
+					action.name = "UpgradeAction_"+id
+				action.disabled = not why.is_empty()
 		"projects":
 			for i in range(Project.IDS.size()):
 				_project_row(sheet,i,Project.IDS[i])
@@ -1772,12 +1770,36 @@ func _tool_progress(sheet: Control) -> void:
 		_label(panel,["","Palés","Rejas","Motores"][level],Rect2(8,23,95,20),13)
 	_label(sheet,"Cada nivel abre también los pasos anteriores.",Rect2(30,766,330,25),13,MUTED,false)
 
-func _upgrade_materials_text(id: String) -> String:
-	var counts := PackedStringArray()
+func _upgrade_materials(parent: Control, id: String, at: Vector2) -> bool:
 	var recipe := state.parts_recipe(id)
+	if recipe.is_empty():
+		return false
+	var row := Control.new()
+	row.name = "UpgradeMaterials_"+id
+	row.position = at
+	row.size = Vector2(recipe.size()*55-7,50)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+	var index := 0
 	for part: int in recipe:
-		counts.append("%s %d/%d" % [Yard.PARTS[part][0],state.parts_available(part),recipe[part]])
-	return "  ·  ".join(counts)
+		var required: int = recipe[part]
+		var tile := _panel(row,Rect2(55*index,0,48,50),SHEET,LINE,7)
+		tile.name = "Part%02d"%part
+		if not thumbs.has(part):
+			thumbs[part] = load("res://assets/parts/thumbs/%02d.png"%part)
+		_icon(tile,thumbs[part],Rect2(8,2,32,31)).name = "Piece"
+		var count := _label(tile,"",Rect2(0,33,48,16),13,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+		count.name = "Count"
+		_watch_shop_cash(func():
+			var available := state.parts_available(part)
+			var ready := available>=required
+			count.text = "%d/%d"%[available,required]
+			count.add_theme_color_override("font_color",YELLOW if ready else INK)
+			tile.accessibility_name = "%s: %d disponibles de %d necesarios" % [Yard.PARTS[part][0],available,required]
+			tile.add_theme_stylebox_override("panel",_look(Color("#33473a") if ready else SHEET,YELLOW if ready else LINE,7))
+		)
+		index += 1
+	return true
 
 func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> void:
 	var y := 251+i*107
@@ -1796,21 +1818,22 @@ func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> vo
 			var edge := tint if slot<=ranks[id] else LINE
 			_panel(sheet,Rect2(299+slot*17,y+14,13,7),edge if filled else COLOR,edge,2)
 	_label(sheet,copy,Rect2(69,y+5,235,27),16)
-	var details := _label(sheet,desc,Rect2(40,y+31,309,23),13,MUTED,false)
-	if not state.parts_recipe(id).is_empty():
-		details.name = "UpgradeMaterials_"+id
+	var has_parts := _upgrade_materials(sheet,id,Vector2(39,y+38))
+	if not has_parts:
+		_label(sheet,desc,Rect2(40,y+31,309,23),13,MUTED,false)
 	var worker_price: Label
 	if id=="worker":
 		worker_price = _label(sheet,"",Rect2(247,y+6,91,27),15,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 		worker_price.name = "WorkerPrice"
-	var b := _button(sheet,"",Rect2(39,y+57,311,35),_buy.bind(id),false,14)
+	var action_rect := Rect2(103,y+43,247,44) if has_parts else Rect2(39,y+57,311,35)
+	var b := _button(sheet,"",action_rect,_buy.bind(id),false,14)
+	if has_parts:
+		b.name = "UpgradeAction_"+id
 	_watch_shop_cash(func():
 		var why: String = state.requirement(id)
 		var price: int = state.price(id)
-		var parts := _upgrade_materials_text(id)
-		details.text = desc if parts.is_empty() else parts
 		if why.is_empty():
-			b.text = "Montar" if not parts.is_empty() else "Comprar  %s" % Yard.money(price)
+			b.text = "Montar" if has_parts else "Comprar  %s" % Yard.money(price)
 		else:
 			b.text = why
 		b.disabled = not why.is_empty()
