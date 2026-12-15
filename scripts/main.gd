@@ -137,6 +137,7 @@ func _ready() -> void:
 	add_child(world)
 	world.setup(state)
 	add_child(audio)
+	add_child(engine)
 	add_child(score)
 	_build_hud()
 	resized.connect(_fit)
@@ -337,7 +338,41 @@ func _process(dt: float) -> void:
 	_fit_all_text()
 	_update_intro_target()
 	if DisplayServer.get_name()!="headless":
+		_engine_sound()
 		score.advance(_music_cue(),minf(dt,.1),pause_reasons==0 and not state.music_muted)
+
+var engine := AudioStreamPlayer.new()
+var motor_kind := -1
+
+func _engine_sound():
+	if state.muted or not state.driving or pause_reasons!=0 or overlay_name!="" or state.phase!="day":
+		if engine.playing:
+			engine.stop()
+		return
+	var kind := 1 if state.shovel.occupied else (2 if state.boat.occupied else (3 if state.digger.occupied else 0))
+	if kind!=motor_kind:
+		motor_kind=kind
+		var loop := AudioStreamWAV.new()
+		loop.mix_rate=16000
+		loop.format=AudioStreamWAV.FORMAT_16_BITS
+		loop.loop_mode=AudioStreamWAV.LOOP_FORWARD
+		loop.loop_end=4000
+		var pcm := PackedByteArray()
+		pcm.resize(loop.loop_end*2)
+		for i in loop.loop_end:
+			var phase := TAU*i/loop.loop_end
+			var pulse: float = phase*[23,14,18,11][kind]
+			var tone := sin(pulse)+.35*sin(2.*pulse)+.16*sin(phase*47.)
+			pcm.encode_s16(i*2,int(10500.*tone*(.78+.22*sin(phase*(kind+2)))))
+		loop.data=pcm
+		engine.stream=loop
+	var speed := absf(state.shovel.speed if kind==1 else state.bike_speed)
+	if kind>=2:
+		speed=state.active_machine().velocity.length()
+	engine.pitch_scale=.88+minf(.86,speed*.112)
+	engine.volume_db=-24.+minf(speed,6.)
+	if not engine.playing:
+		engine.play()
 
 func _music_cue() -> int:
 	return 4 if state.phase=="night" else state.area_at(state.position)
@@ -545,9 +580,17 @@ func _draw_combat() -> void:
 		var alpha := clampf((float(effect.end)-state.watch.time)/.15,0.,1.)
 		match effect.kind:
 			"blade":
+				if not state.reduced:
+					var arc := (b-a).orthogonal().normalized()*minf(21.,a.distance_to(b)*.2)
+					for i in 9:
+						var u := i/8.
+						var tip := a.lerp(b,u)
+						combat_canvas.draw_line(tip,tip+arc*sin(u*PI)*alpha,Color(.25,.91,.89,alpha*.67),3.,true)
 				combat_canvas.draw_line(a,b,Color(.25,.94,.87,alpha*.45),12.,true)
 				combat_canvas.draw_line(a,b,Color(.84,1.,.95,alpha),3.,true)
 			"gun":
+				combat_canvas.draw_circle(b,3.+4.*alpha,Color(1.,.56,.14,alpha*.58))
+				combat_canvas.draw_circle(b,2.4,Color(1.,.97,.78,alpha))
 				combat_canvas.draw_line(a,b,Color(1.,.81,.32,alpha),2.,true)
 			"warning":
 				var remaining := clampf((float(effect.end)-state.watch.time)/.55,0.,1.)
@@ -758,7 +801,7 @@ func _hud_gate() -> void:
 	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
 	if not gate_card.visible:
 		return
-	var edge: Vector2 = world.cam.unproject_position(Vector3(Yard.Road.GATES[state.zone].x,.5,state.gate_z()))
+	var edge: Vector2 = _combat_screen(Yard.Road.GATES[state.zone])
 	var left := clampf(edge.x-177,18,maxf(18,size.x-372))
 	var top_y := clampf(edge.y-98,top.position.y+215*top.scale.y,maxf(top.position.y+215*top.scale.y,size.y-110))
 	gate_card.position = Vector2(left,top_y)

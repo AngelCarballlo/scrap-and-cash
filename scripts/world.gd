@@ -54,6 +54,10 @@ var gate_zones: Array[Node3D] = []
 var power_panel: MeshInstance3D
 var belt_piece: MeshInstance3D
 var recovery_models := {}
+var loader_hubs: Array[Node3D] = []
+var hydraulic: Array[Node3D] = []
+var last_loader := Vector2.INF
+var seat_time := 0.
 var loader_root := Node3D.new()
 var loader_front := Node3D.new()
 var bucket := Node3D.new()
@@ -571,6 +575,13 @@ func _build_recovery(yard: Yard) -> void:
 		var hook := _box(pivot,Vector3(0,.92,1.52),Vector3(.3,.52,.33),"#515458")
 		hook.name = "Grab"
 		art.fleet(self,model,pivot,hook,machine.marine)
+		_box(pivot,Vector3(0,1.1,1.52),Vector3(.045,.5,.045),art.IRON).name="Cable"
+		for k in 3:
+			_box(model,Vector3(.35*(k-1),.68,-.72),Vector3(.31,.28,.36),art.LEATHER).name="Cargo%d"%k
+		for side in [-1,1]:
+			var wake := _box(model,Vector3(side*.84,.12,-.87),Vector3(.095,.023,1.54),"#a2f6ec")
+			wake.name="Wake"+str(side)
+			wake.rotation.y=-side*.33
 		_register_meshes(machine.id(),model)
 		var nodes: Array[Node3D] = []
 		for i in machine.sources().size():
@@ -608,6 +619,17 @@ func _sync_recovery(yard: Yard) -> void:
 		model.rotation.y = machine.heading
 		parts[1].rotation.y = machine.turret
 		parts[2].position.y = .92 if yard.reduced else .92-.68*sin(machine.remaining*PI*.5)
+		var cord := parts[1].get_node("Cable") as Node3D
+		cord.position.y=(1.34+parts[2].position.y)*.5
+		cord.scale.y=(1.34-parts[2].position.y)*2.
+		for k in 3:
+			model.get_node("Cargo%d"%k).visible=k<machine.cargo
+		for side in [-1,1]:
+			model.get_node("Wake"+str(side)).visible=machine.marine and not yard.reduced and machine.velocity.length()>.65
+		if machine.occupied and not yard.reduced:
+			model.rotation.z=sin(ticker*(3. if machine.marine else 24.))*(.034 if machine.marine else .01)
+		else:
+			model.rotation.z=0.
 		model.set_meta("state",machine.state())
 		for i in parts[3].size():
 			parts[3][i].visible = model.visible and not machine.extracted & (1<<i)
@@ -624,7 +646,7 @@ func _build_loader() -> void:
 	for side in [-1,1]:
 		for z in [-.67,.66]:
 			_cyl(loader_front if z>0 else loader_root,Vector3(side*.65,.39,z),.39,.33,"#242b32",12).rotation.z = PI*.5
-		_box(loader_front,Vector3(side*.42,.61,.72),Vector3(.15,.23,1.42),"#d39338")
+		hydraulic.append(_box(loader_front,Vector3(side*.42,.61,.72),Vector3(.15,.23,1.42),"#d39338"))
 	_box(bucket,Vector3.ZERO,Vector3(1.72,.12,.76),"#6a747b")
 	_box(bucket,Vector3(0,.24,-.36),Vector3(1.72,.5,.1),"#6a747b")
 	_box(loader_root,Vector3(0,1.79,-.38),Vector3(1.08,.12,1.03),art.GOLD)
@@ -638,7 +660,10 @@ func _build_loader() -> void:
 		_box(loader_root,Vector3(side*.43,1.34,.04),Vector3(.067,.81,.079),art.GOLD)
 		_box(loader_root,Vector3(side*.46,1.4,-.37),Vector3(.037,.47,.54),"#6297a7")
 		for z in [-.67,.66]:
-			_cyl(loader_front if z>0 else loader_root,Vector3(side*.824,.39,z),.217,.04,art.GOLD,10).rotation.z=PI/2
+			var hub := _cyl(loader_front if z>0 else loader_root,Vector3(side*.824,.39,z),.217,.04,art.GOLD,10)
+			hub.rotation.z=PI/2
+			loader_hubs.append(hub)
+			_box(hub,Vector3(0,-side*.027,0),Vector3(.32,.026,.076),art.IRON)
 	for i in 7:
 		_box(bucket,Vector3((i-3)*.255,0,.42),Vector3(.135,.095,.19),art.TRIM)
 	bucket_fill = _box(bucket,Vector3(0,.27,0),Vector3(1.52,.46,.58),"#aa6944")
@@ -650,6 +675,10 @@ func _sync_loader(yard: Yard) -> void:
 		return
 	var machine := yard.shovel
 	loader_root.position = Vector3(machine.at.x,.012*sin(ticker*23.) if machine.occupied and not yard.reduced else 0.,machine.at.y)
+	if last_loader.is_finite() and not yard.reduced:
+		for hub in loader_hubs:
+			hub.rotate_object_local(Vector3.UP,-last_loader.distance_to(machine.at)/.39)
+	last_loader=machine.at
 	loader_root.rotation.y = machine.heading
 	loader_front.rotation.y = machine.joint
 	var fill := yard._mass(machine.cargo)/float(machine.capacity())
@@ -659,6 +688,11 @@ func _sync_loader(yard: Yard) -> void:
 	var lift := 1.-machine.dump_left/machine.DUMP_SECONDS if machine.dump_left>0. and not yard.reduced else 0.
 	bucket.position = Vector3(0,.16+.35*fill+lift,1.42)
 	bucket.rotation.x = lift*1.3
+	for rod in hydraulic:
+		var rise := bucket.position.y-.36
+		rod.position.y=.61+rise*.5
+		rod.rotation.x=-atan2(rise,1.42)
+		rod.scale.z=Vector2(1.42,rise).length()/1.42
 	bucket.set_meta("state",machine.bucket(yard))
 
 func _van(at: Vector3,_usable := true) -> void:
@@ -732,6 +766,9 @@ func _update_van(yard: Yard,dt: float) -> void:
 	van_broken.visible = not yard.car_repaired
 	van_lights.visible = yard.car_repaired
 	van_driver.visible = yard.driving and yard.active_machine()==null and not yard.shovel.occupied
+	seat_time = minf(.24,seat_time+dt) if van_driver.visible else 0.
+	var mount := 1. if yard.reduced else smoothstep(0.,.24,seat_time)
+	van_driver.position=Vector3(.43*(1.-mount),.24*sin(mount*PI),0.)
 	van_body.material_override = _mat("#ed612b" if yard.car_repaired else "#8a7563")
 
 func _container(at: Vector3,length: float,col: String) -> void:

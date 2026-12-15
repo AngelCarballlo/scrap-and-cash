@@ -48,6 +48,11 @@ func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	draw_string(font,Vector2(15,28),"N",0,-1,14,Paper)
 	draw_colored_polygon(PackedVector2Array([Vector2(20,33),Vector2(13,54),Vector2(20,49),Vector2(27,54)]),Paper)
+	for id in Road.BLUFFS.size():
+		var ridge := PackedVector2Array()
+		for p in Road.bluff(id):
+			ridge.append(xy(p))
+		draw_colored_polygon(ridge,Color("#507c59"))
 	for id in 5:
 		var coast := PackedVector2Array()
 		for p in Road.contour(id):

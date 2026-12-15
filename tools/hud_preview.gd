@@ -240,6 +240,10 @@ func exercise() -> void:
 	await capture("Z03-central")
 	game.state.position = Vector2(-34,-37)
 	await capture("Z04-pecio")
+	for location in [Vector2(-49,-6),Vector2(26,-57),Vector2(1.8,-3),Vector2(-39,-28),Vector2(44,-29)]:
+		game.state.position=location
+		game.world.snap_camera_next=true
+		await capture("ruta%d"%int(location.x))
 	game.state.position = game.state.Road.GATES[0]+Vector2.RIGHT
 	game.state.zone = 0
 	game.state.ridge_open = false
@@ -251,6 +255,14 @@ func exercise() -> void:
 		game.world.snap_camera_next = true
 		game.world.update_yard(game.state,.016,-1,Vector2.ZERO)
 		await capture("puente-%d"%step)
+	for gate in [1,2,3]:
+		game.state.zone=gate
+		game.state.position=game.state.Road.GATES[gate]-game.state.Road.OUT[gate]*1.3
+		game.state.construction=1.5
+		game.world.snap_camera_next=true
+		game.world.update_yard(game.state,.016,-1,Vector2.ZERO)
+		await capture("obra%d"%gate)
+	game.state.construction=0.
 	root.size = Vector2i(600,960)
 	game.set_process(true)
 	game.state.position = game.state.HOME

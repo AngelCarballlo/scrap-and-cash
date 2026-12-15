@@ -79,6 +79,7 @@ func _lane(w, line: Array, layer: int):
 func build(w):
 	_shallows(w)
 	_relief(w)
+	_watershed(w)
 	road_material.shader = Asphalt
 	for i in Road.SHAPES.size():
 		_land(w,i)
@@ -183,8 +184,8 @@ func construction(w,y,t):
 func _shallows(w):
 	var map := Image.create(560,400,false,Image.FORMAT_R8)
 	map.fill(Color.WHITE)
-	for id in 5:
-		var poly := Road.contour(id)
+	for id in 5+Road.BLUFFS.size():
+		var poly := Road.contour(id) if id<5 else Road.bluff(id-5)
 		for i in poly.size():
 			var a := (poly[i-1]+Vector2(70,76))*4.
 			var b := (poly[i]+Vector2(70,76))*4.
@@ -206,6 +207,9 @@ func _relief(w):
 		w._solid(center,Vector3(radius*1.52,0,radius*1.52))
 		for k in 5:
 			var band := w._cyl(w.stage,center+Vector3.UP*(k+.45)*peak.y*.2,radius*(1.-k*.146),peak.y*.23,["#784735","#ab5a39","#d68a4d","#984331","#e79e58"][k],7) as Node3D
+			band.mesh=band.mesh.duplicate()
+			band.mesh.top_radius*=.74
+			band.scale.z=.72+.21*absf(sin(peak.z))
 			band.rotation.y=peak.x+.13*k
 			center.x+=.13
 	for id in 5:
@@ -231,3 +235,45 @@ func _relief(w):
 				else:
 					var boulder = w._cyl(w.stage,base,.38*h,.44*h,STONE[id] if j%2 else TOP[id],6)
 					boulder.rotation.z=.43*sin(i+j)
+
+func _pine(w,base: Vector3,h: float):
+	w._cyl(w.stage,base+Vector3.UP*h*.34,.11*h,h*.68,"#604734",5)
+	for k in 2:
+		var crown = w._cyl(w.stage,base+Vector3.UP*h*(.74+.36*k),h*(.55-.17*k),h*.91,["#215c4a","#548644"][k],6)
+		crown.mesh=crown.mesh.duplicate()
+		crown.mesh.top_radius=.025
+		crown.rotation.y=base.x
+
+func _watershed(w):
+	var rng := RandomNumberGenerator.new()
+	rng.seed=1234
+	for id in Road.BLUFFS.size():
+		var ring := Road.bluff(id)
+		var builder := SurfaceTool.new()
+		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var bounds := Rect2(ring[0],Vector2.ZERO)
+		for p in ring:
+			bounds=bounds.expand(p)
+		for i in Geometry2D.triangulate_polygon(ring):
+			builder.set_normal(Vector3.UP)
+			builder.add_vertex(Vector3(ring[i].x,-.15,ring[i].y))
+		_surface(w.stage,builder,w._mat("#547341" if id!=3 else "#ac673e"))
+		for i in ring.size():
+			var a := ring[i-1]
+			var b := ring[i]
+			for k in ceili(a.distance_to(b)/1.55):
+				var pt := a.lerp(b,k*1.55/a.distance_to(b))
+				if Road.region(pt)<0:
+					w._cyl(w.stage,Vector3(pt.x,-.42,pt.y),1.32,.81,"#b58a54",7)
+		for k in 265:
+			var p := bounds.position+bounds.size*Vector2(rng.randf(),rng.randf())
+			if not Geometry2D.is_point_in_polygon(p,ring) or Road.region(p)>=0 or Road.reserved(p):
+				continue
+			var h := rng.randf_range(.8,2.7)
+			var pos := Vector3(p.x,-.16,p.y)
+			var rock = w._cyl(w.stage,pos,h*.89,h,["#657444","#718543","#3c6846","#a8633b","#758e4a"][id],7)
+			rock.mesh=rock.mesh.duplicate()
+			rock.mesh.top_radius*=.56
+			rock.rotation.y=h*2.
+			if k%3!=0:
+				_pine(w,pos+Vector3.UP*.48*h,h*.83)

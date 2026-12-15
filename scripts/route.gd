@@ -62,6 +62,11 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 			_wall(grid,rect)
 		if destination.y>2.65 and absf(destination.x)<.85:
 			destination = Vector2(0,2.8)
+	elif mounted and y.boat.occupied:
+		grid.fill_solid_region(grid.region,true)
+		_open_rect(grid,Yard.Recovery.WATER)
+		_wall(grid,Rect2(Yard.Recovery.ISLAND-Vector2.ONE*1.3,Vector2.ONE*2.6))
+		destination=destination.clamp(Yard.Recovery.WATER.position,Yard.Recovery.WATER.end)
 	else:
 		# Fill horizontal spans instead of testing every cell against every coastline.
 		grid.fill_solid_region(grid.region,true)
@@ -82,6 +87,11 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 				_wall(grid,Yard.Wrecks.bounds(i).grow(.58 if mounted else .18))
 		for bounds in y.parked_bounds(helper):
 			_wall(grid,bounds)
+		if mounted and y.digger.occupied:
+			var quarry := Yard.Recovery.QUARRY
+			destination=destination.clamp(quarry.position,quarry.end)
+			_wall(grid,Rect2(-66.,quarry.end.y+.15,132.,65.))
+			_wall(grid,Rect2(-66.,-72.,quarry.position.x+66.,90.))
 	var source := _nearest(grid,start)
 	var goal := _nearest(grid,destination)
 	path = grid.get_point_path(source,goal,true)
@@ -104,7 +114,7 @@ func steer(y: Yard, dt: float) -> Vector2:
 		cancel()
 		return Vector2.ZERO
 	if y.driving:
-		var look := mini(cursor+1,path.size()-1)
+		var look := cursor
 		return ((path[look]-here)/.68).limit_length()
 	var step := (3.15 if y.indoors else y.speed())*dt
 	return ((path[cursor]-here)/maxf(step,.001)).limit_length()

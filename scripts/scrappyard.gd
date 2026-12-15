@@ -86,6 +86,10 @@ func merchant(w,boat):
 func react(y,t):
 	for id in faces:
 		faces[id].visible = id==y.visor
+	var ashore := 1. if y.reduced else (1.-smoothstep(0.,.77,y.night_clock) if y.phase=="night" else smoothstep(2.,3.,y.visit_time))
+	var captain := head.get_parent() as Node3D
+	captain.position = Vector3(.99*ashore,.04+.18*absf(sin(ashore*PI*4.)),lerpf(2.9,-.78,ashore))
+	captain.rotation.y = .12*sin(ashore*TAU) if ashore<1. else (-.22 if y.visor=="angry" else 0.)
 	head.rotation.x = -.35
 	head.rotation.z = 0. if y.reduced else (.21 if y.visor=="unsure" else .035*sin(t*2))
 	arm.rotation.x = 0. if y.reduced else (-2.32+.24*sin(t*9) if y.visit_time<3. or y.visor=="happy" else -.12)
@@ -137,12 +141,15 @@ func fleet(w,model,turret,grab,marine):
 func districts(w):
 	var base = w.stage
 	for side in [-1,1]:
-		for i in 8:
-			var at := Vector3(-46+side*9.5,-.14,-3.-i*.98)
+		var bank_x: float = -55.5 if side<0 else -35.6
+		w._solid(Vector3(bank_x,0,-8.),Vector3(1.95,0,6.1))
+		for i in 6:
+			var at := Vector3(bank_x,-.14,-5.5-i*.98)
 			w._cyl(base,at,1.24,.5,"#587c56",9)
 			w._box(base,at+Vector3.UP*.38,Vector3(1.9,1.19,1.32),"#9e563e" if i%2 else STEEL).rotation.z = sin(i)*.67
 		for z in [-17.,1.]:
 			var x: float = 46.+side*5.8
+			w._solid(Vector3(x,0,z),Vector3(3.2,0,3.2))
 			w._cyl(base,Vector3(x,2.13,z),1.85,4.6,"#ab9581",16)
 			for h in [1.,3.8,4.51]:
 				w._cyl(base,Vector3(x,h,z),1.94,.18,IRON)
@@ -150,9 +157,10 @@ func districts(w):
 			fans.append(fan)
 			for k in 3:
 				w._box(fan,Vector3.ZERO,Vector3(3.46,.08,.23),TRIM).rotation.y=k*PI/3
-		var wreck := pivot(base,"Wreck",Vector3(-28+side*9,.01,-40))
+		var wreck := pivot(base,"Wreck",Vector3(-28+side*10,.01,-41.8))
 		wreck.rotation.z = .24*side
-		wreck.rotation.y = side*.84
+		wreck.rotation.y = side*1.26
+		w._solid(wreck.position,Vector3(7.5,0,3.25))
 		w._box(wreck,Vector3.ZERO,Vector3(3.1,2.4,8.),"#a74934")
 		w._box(wreck,Vector3(0,1.2,0),Vector3(3.2,.25,8.),STEEL)
 		w._box(wreck,Vector3(0,2.18,-2),Vector3(2.54,1.83,3.8),"#cab498")
@@ -318,6 +326,11 @@ func portrait(sheet: Control):
 	view.add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.cull_mask = PORTRAIT_LAYER
+	var fill := DirectionalLight3D.new()
+	fill.light_cull_mask=PORTRAIT_LAYER
+	fill.light_energy=1.6
+	fill.rotation_degrees=Vector3(-32.,24.,0.)
+	view.add_child(fill)
 	camera.size = 1.53
 	var target := head.global_position-Vector3.UP*.21
 	camera.global_position = target+Vector3(.32,.44,1.66)
