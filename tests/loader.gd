@@ -13,6 +13,8 @@ func _initialize() -> void:
 	y.cash = 1000
 	y.position = y.shovel.at
 	y.bag[0] = 1
+	y.bag[2] = 1
+	y.warehouse[3] = 1
 	check(y.use_loader() and y.use_loader() and y.shovel.occupied,"Repair then occupy")
 	var stock: int = y.stock[0]
 	y.position = y.sites[0].at+Vector2.UP

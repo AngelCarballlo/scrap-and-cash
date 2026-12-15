@@ -58,7 +58,9 @@ func _initialize() -> void:
 	car.cash=600
 	car.position=Yard.CAR_HOME+Vector2(1.7,0)
 	check(not car.board_car(),"Broken motorcycle cannot be driven")
-	check(car.repair_car() and car.cash==150,"Vehicle repair costs money only")
+	car.bag[1] = 1
+	car.warehouse[2] = 2
+	check(car.repair_car() and car.cash==600,"Vehicle repair costs pieces only")
 	check(car.board_car() and car.driving,"Board repaired motorcycle")
 	var old_at := car.position
 	var energy_before := car.energy
