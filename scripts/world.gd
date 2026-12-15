@@ -1444,6 +1444,7 @@ func _freight_pan(yard: Yard,dt: float,movement: Vector2) -> void:
 
 var ride_pan := 0.
 var ride_yaw := 0.
+var ride_yaw_following := false
 var ride_is_bike := false
 var camera_riding := false
 var gesture := 0.0
@@ -1587,6 +1588,19 @@ func _hold_handlebars() -> void:
 		_point_arm(elbow,hand.position,goal)
 		hand.global_basis = van_chassis.global_basis*1.08
 
+func _update_ride_yaw(nose: float,dt: float,snap: bool,reduced: bool) -> void:
+	if snap:
+		ride_yaw = nose
+		ride_yaw_following = false
+		return
+	var error := absf(angle_difference(ride_yaw,nose))
+	# Separate start and stop angles avoid repeated re-centering on small turns.
+	ride_yaw_following = error > deg_to_rad(2.6 if ride_yaw_following else 12.)
+	if not ride_yaw_following:
+		return
+	var rate := lerpf(8.5,16.,smoothstep(.22,.80,error))
+	ride_yaw = nose if reduced else lerp_angle(ride_yaw,nose,1.-exp(-dt*rate))
+
 func _overhead(yard: Yard) -> void:
 	var portrait := size.y>size.x
 	var target := Vector3(0,0,8.35)
@@ -1724,6 +1738,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var target_pan := 1. if riding else 0.
 	if riding and not camera_riding:
 		ride_is_bike = not yard.shovel.occupied and yard.active_machine()==null
+		ride_yaw = drive_van.rotation.y
+		ride_yaw_following = false
 	camera_riding = riding
 	ride_pan = target_pan if yard.reduced or jump or yard.phase=="night" else move_toward(ride_pan,target_pan,dt*2.35)
 	var pan := smoothstep(0.,1.,ride_pan)
@@ -1732,7 +1748,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var ride_focus := Vector3(yard.position.x,.65,yard.position.y)
 		if ride_is_bike:
 			if riding:
-				ride_yaw = drive_van.rotation.y
+				_update_ride_yaw(drive_van.rotation.y,dt,jump,yard.reduced)
 			var forward := Vector3(sin(ride_yaw),0,cos(ride_yaw))
 			low_offset = -forward*7.4+Vector3.UP*2.35
 			ride_focus += forward*3.0+Vector3.UP*.41

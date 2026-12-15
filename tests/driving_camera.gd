@@ -38,10 +38,28 @@ func exercise() -> void:
 	check(down_angle>12. and down_angle<w.cam.fov*.5-5.,"Rider has road depth and horizon inside the frame")
 	var rider := w.cam.unproject_position(Vector3(y.position.x,1.15,y.position.y))
 	check(rider.y/float(w.viewport.size.y)>.62 and rider.y/float(w.viewport.size.y)<.9,"Rider sits below center with visible road ahead: %f" % (rider.y/float(w.viewport.size.y)))
-	for heading in [PI*.5, PI*.92, -PI*.92, -PI*.33]:
-		y.car_heading = heading
+	var original_heading := camera_yaw(w)
+	for n in 18:
+		y.car_heading = deg_to_rad(8.)*sin(n*.74)
 		w.update_yard(y,1./60.,-1,Vector2.RIGHT)
-		check(bike_camera_tracks(w,y),"While steering, camera is aligned with the visible bike on the same frame")
+		check(absf(angle_difference(original_heading,camera_yaw(w)))<.009,"Small corrections leave the camera bearing still")
+	y.car_heading = PI*.5
+	w.update_yard(y,1./60.,-1,Vector2.RIGHT)
+	var first_step := absf(angle_difference(original_heading,camera_yaw(w)))
+	check(first_step<.2,"A big turn starts without a camera snap")
+	settle(w,y,Vector2.RIGHT)
+	check(bike_camera_tracks(w,y),"A sustained turn settles close behind the bike while the input is still held")
+	var settled := camera_yaw(w)
+	for n in 18:
+		y.car_heading = PI*.5+deg_to_rad(5.)*sin(n*.53)
+		w.update_yard(y,1./60.,-1,Vector2.RIGHT)
+		check(absf(angle_difference(settled,camera_yaw(w)))<.009,"The camera stops tracking after it catches up, without chasing tiny corrections")
+	y.car_heading = PI*.98
+	settle(w,y,Vector2.RIGHT)
+	var before_wrap := camera_yaw(w)
+	y.car_heading = -PI*.98
+	settle(w,y,Vector2.RIGHT)
+	check(absf(angle_difference(before_wrap,camera_yaw(w)))<.012,"Small changes across the signed-angle boundary don't start an orbit")
 	check(y.exit_car(),"Dismount with a free exit")
 	var before_exit := w.cam.position
 	w.update_yard(y,1./60.,-1,Vector2.ZERO)
@@ -90,11 +108,15 @@ func exercise() -> void:
 	quit(int(failures>0))
 
 
+func camera_yaw(w: World) -> float:
+	var rear := w.cam.global_basis.z
+	return atan2(-rear.x,-rear.z)
+
 func bike_camera_tracks(w: World,y: Yard) -> bool:
 	var bike := Vector2(w.drive_van.global_basis.z.x,w.drive_van.global_basis.z.z).normalized()
 	var view := -Vector2(w.cam.global_basis.z.x,w.cam.global_basis.z.z).normalized()
 	var rear := Vector2(y.position.x-w.cam.position.x,y.position.y-w.cam.position.z).normalized()
-	return bike.dot(view)>.999 and bike.dot(rear)>.999
+	return bike.dot(view)>cos(deg_to_rad(6.)) and bike.dot(rear)>cos(deg_to_rad(6.))
 
 func check_held_touch() -> void:
 	root.size = Vector2i(390,844)
@@ -124,21 +146,23 @@ func check_held_touch() -> void:
 	drag.index = 3
 	drag.position = start+stick
 	game._input(drag)
-	var aligned := true
-	for i in 32:
+	var direction_after_mount := camera_yaw(w)
+	var max_step := 0.
+	for i in 45:
+		var old := camera_yaw(w)
 		game._process(1./60.)
-		aligned = aligned and bike_camera_tracks(w,y)
+		max_step = maxf(max_step,absf(angle_difference(old,camera_yaw(w))))
 	check(game.move_finger==3 and game.dragged,"The player still holds the same touch")
-	check(aligned,"No camera lag or input-driven orbit during the real held touch")
+	check(absf(angle_difference(direction_after_mount,camera_yaw(w)))>.6 and max_step<.24
+		and bike_camera_tracks(w,y),"The camera follows the large real turn smoothly before release")
 	check(Vector2(sin(y.car_heading),cos(y.car_heading)).dot(expected)>.97,"A stationary finger neither changes its world target nor drives in circles")
 	# Redirect the existing finger without lifting it, as in an arcade turn.
 	var stick_two := Vector2(-32.,-25.)
 	drag.position = start+stick_two
 	game._input(drag)
-	for i in 37:
+	for i in 55:
 		game._process(1./60.)
-		aligned = aligned and bike_camera_tracks(w,y)
-	check(aligned and game.move_finger==3,"Camera stays aligned while redirecting the same finger")
+	check(bike_camera_tracks(w,y) and game.move_finger==3,"Camera catches up while redirecting the same finger")
 	touch.pressed = false
 	touch.position = drag.position
 	game._input(touch)
