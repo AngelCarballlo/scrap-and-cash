@@ -249,9 +249,9 @@ func exercise() -> void:
 	game.state.ridge_open = false
 	game.state.reduced = false
 	game.set_process(false)
-	for step in 4:
-		game.state.construction = 3.-step
-		game.state.zone = 1 if step==3 else 0
+	for step in 6:
+		game.state.construction = 3.-step*.6
+		game.state.zone = 1 if step==5 else 0
 		game.world.snap_camera_next = true
 		game.world.update_yard(game.state,.016,-1,Vector2.ZERO)
 		await capture("puente-%d"%step)

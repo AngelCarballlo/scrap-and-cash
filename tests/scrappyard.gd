@@ -19,8 +19,9 @@ func run():
 			assert(w.art.faces[key].visible==(key==id))
 	y.construction=1.5
 	w.update_yard(y,.016,-1,Vector2.ZERO)
-	assert(w.art.bridge[0].get_child(4).visible)
-	assert(not w.art.bridge[0].get_child(5).visible)
+	assert(w.island.decks[0].get_child(2).visible)
+	assert(w.island.cranes[0].visible and w.island.decks[0].get_child(2).position.y>0.)
+	assert(not w.island.decks[0].get_child(4).visible)
 	y.construction=0.
 	y.reduced=true
 	w.update_yard(y,.016,-1,Vector2.ZERO)
@@ -31,8 +32,8 @@ func run():
 		y.zone=zone
 		w.update_yard(y,.016,-1,Vector2.ZERO)
 		assert(w.loader_root.visible==(zone>0))
-		assert(w.art.bridge[0].get_child(8).visible==(zone>0))
-		assert(w.art.bridge[1].get_child(8).visible==(zone>2))
+		assert(w.island.decks[0].get_child(8).visible==(zone>0))
+		assert(w.island.decks[2].get_child(8).visible==(zone>2))
 	assert(w.island.links[0].visible)
 	assert(not w.island.links[1].visible)
 	y.ridge_open=true

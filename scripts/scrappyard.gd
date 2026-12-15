@@ -14,7 +14,6 @@ const AMBER := "#ffad29"
 var head: Node3D
 var arm: Node3D
 var faces := {}
-var bridge: Array[Node3D] = []
 var fans: Array[Node3D] = []
 var tools: Array[Node3D] = []
 var recoil := 0.
@@ -178,13 +177,6 @@ func districts(w):
 func animate(y,t):
 	for fan in fans:
 		fan.rotation.y = 0. if y.reduced else t*1.7
-	for i in bridge.size():
-		var gate := i*2
-		var amount := 1. if y.zone>gate else 0.
-		if y.zone==gate and y.construction>0. and not y.reduced:
-			amount = 1.-y.construction/y.BUILD_SECONDS
-		for plank in bridge[i].get_children():
-			plank.visible = amount*9>=plank.get_index()
 
 func coin(w,p):
 	w._cyl(p,Vector3.ZERO,.121,.046,"#e49913",12).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

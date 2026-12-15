@@ -2,14 +2,14 @@ extends RefCounted
 
 const Road = preload("res://scripts/road.gd")
 const Ground = preload("res://assets/parts/island.gdshader")
-const Asphalt = preload("res://assets/parts/road.gdshader")
 const GOLD := "#ffb53d"
 const DARK := "#253540"
 const STEEL := "#567589"
 const STONE := ["#87553b","#556347","#486070","#97624a","#8e4432"]
 const TOP := ["#daa269","#91a04f","#849ba8","#cda274","#c27547"]
 var links: Array[Node3D] = []
-var road_material := ShaderMaterial.new()
+var road_mask: ImageTexture
+const ROAD_SIZE := Vector2i(1120,800)
 
 func _surface(parent: Node3D, builder: SurfaceTool, mat: Material):
 	var node := MeshInstance3D.new()
@@ -28,6 +28,7 @@ func _land(w, id: int):
 	var surface := ShaderMaterial.new()
 	surface.shader = Ground
 	surface.set_shader_parameter("district",id)
+	surface.set_shader_parameter("roads",road_mask)
 	_surface(w.stage,builder,surface)
 	for i in poly.size():
 		var a := poly[i-1]
@@ -48,43 +49,40 @@ func _land(w, id: int):
 			var rock = w._cyl(w.stage,Vector3(p.x,-.41,p.y),1.04+h,h*1.77,TOP[id] if k%4==0 else STONE[id],7)
 			rock.rotation.y=i+k*.83
 
-func _lane(w, line: Array, layer: int):
-	var builder := SurfaceTool.new()
-	builder.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var length := 0.
-	for i in line.size():
-		var a: Vector2 = line[maxi(0,i-1)]
-		var p: Vector2 = line[i]
-		var b: Vector2 = line[mini(i+1,line.size()-1)]
-		var tangent := ((p-a).normalized()+(b-p).normalized()).normalized()
-		var lateral := tangent.orthogonal()*Road.WIDTH*.5/maxf(.75,tangent.dot((b-a).normalized()))
-		if i>0:
-			length+=p.distance_to(a)
-		for s in [-1,1]:
-			var q: Vector2 = p+lateral*s
-			builder.set_normal(Vector3.UP)
-			builder.set_uv(Vector2(.5+.5*s,length))
-			builder.add_vertex(Vector3(q.x,.011+.002*layer,q.y))
-		if i==0:
-			continue
-		var over_water := false
-		for rect in Road.LINKS:
-			if rect.has_point((p+a)*.5):
-				over_water=true
-		if not over_water:
-			for corner in [0,1,2,2,1,3]:
-				builder.add_index((i-1)*2+corner)
-	_surface(w.stage,builder,road_material)
+# Bake the union into the terrain material. Junctions share one surface and
+# the road ends at the coast because only land triangles sample this texture.
+func _road_mask() -> ImageTexture:
+	var mask := Image.create(ROAD_SIZE.x,ROAD_SIZE.y,false,Image.FORMAT_RGBA8)
+	mask.fill(Color(1,0,0,0))
+	for route in Road.ROUTES:
+		var length := 0.
+		for i in range(1,route.size()):
+			var a: Vector2 = route[i-1]
+			var b: Vector2 = route[i]
+			var span := b-a
+			var low := (Vector2(minf(a.x,b.x),minf(a.y,b.y))+Vector2(70,76)-Vector2.ONE*2.2)*8.
+			var high := (Vector2(maxf(a.x,b.x),maxf(a.y,b.y))+Vector2(70,76)+Vector2.ONE*2.2)*8.
+			for z in range(maxi(0,floori(low.y)),mini(ROAD_SIZE.y,ceili(high.y))):
+				for x in range(maxi(0,floori(low.x)),mini(ROAD_SIZE.x,ceili(high.x))):
+					var p := Vector2(x,z)/8.-Vector2(70,76)
+					var along := clampf((p-a).dot(span)/span.length_squared(),0.,1.)
+					var d := p.distance_to(a+span*along)/2.2
+					var old := mask.get_pixel(x,z)
+					if d>=old.r:
+						continue
+					var lane := .5+.5*cos(TAU*(length+along*span.length())/3.2)
+					mask.set_pixel(x,z,Color(d,lane,0.,1.))
+			length+=span.length()
+	return ImageTexture.create_from_image(mask)
 
 func build(w):
+	road_mask = _road_mask()
 	_shallows(w)
 	_relief(w)
 	_watershed(w)
-	road_material.shader = Asphalt
+	_landmarks(w)
 	for i in Road.SHAPES.size():
 		_land(w,i)
-	for i in Road.ROUTES.size():
-		_lane(w,Road.ROUTES[i],i)
 	# The two outer crossings close the west and east circuits.
 	for i in [4,5]:
 		var rect: Rect2=Road.LINKS[i]
@@ -92,7 +90,11 @@ func build(w):
 		links.append(root)
 		w._box(root,Vector3(0,-.29,0),Vector3(rect.size.x,.62,rect.size.y+.05),STONE[Road.TIERS[i]])
 		for s in [-1,1]:
-			w._box(root,Vector3(2.42*s,.1,0),Vector3(.16,.22,rect.size.y),TOP[Road.TIERS[i]])
+			w._box(root,Vector3(2.42*s,.45,0),Vector3(.14,.15,rect.size.y),TOP[Road.TIERS[i]])
+			w._box(root,Vector3(2.42*s,-.22,0),Vector3(.23,.36,rect.size.y),DARK)
+			for z in [-rect.size.y*.42,0.,rect.size.y*.42]:
+				w._box(root,Vector3(2.42*s,.18,z),Vector3(.17,.61,.19),STEEL)
+				w._cyl(root,Vector3(2.07*s,-.67,z),.32,1.12,STONE[Road.TIERS[i]],8)
 		for k in int(rect.size.y):
 			w._box(root,Vector3(0,.026,k+.5-rect.size.y*.5),Vector3(4.6,.035,.94),STEEL if i==4 else "#b68055")
 		w.batches.scenery(root,0)
@@ -101,6 +103,9 @@ func sync(y):
 	links[0].visible=y.zone==3
 	links[1].visible=y.ridge_open
 
+var piers := {}
+var decks := {}
+var cranes := {}
 var rigs: Array[Node3D] = []
 var status_lights: Array[MeshInstance3D] = []
 
@@ -131,20 +136,37 @@ func works(w):
 			w._box(rig,Vector3(s*.4,-.17,0),Vector3(.21,.24,.77),DARK)
 		if i in [0,2]:
 			var deck : Node3D = w.art.pivot(site,"Deck",Vector3.ZERO)
-			w.art.bridge.append(deck)
+			decks[i]=deck
+			piers[i]=[]
+			var crane: Node3D = w.art.pivot(site,"Gantry",Vector3.ZERO)
+			cranes[i]=crane
+			w._box(crane,Vector3(0,2.4,0),Vector3(5.85,.26,.38),GOLD)
+			w._box(crane,Vector3(0,2.16,0),Vector3(.58,.29,.62),STEEL)
+			w._box(crane,Vector3(0,1.56,0),Vector3(.06,1.02,.08),DARK)
+			w._box(crane,Vector3(0,1.02,0),Vector3(.64,.16,.34),GOLD)
+			for side in [-1,1]:
+				w._box(crane,Vector3(side*2.75,1.1,0),Vector3(.19,2.25,.25),STEEL)
+				w._box(crane,Vector3(side*2.74,.17,0),Vector3(.45,.32,1.),DARK)
+				w.art.light(w,crane,Vector3(side*2.74,2.57,0),Vector3(.16,.14,.16),GOLD)
 			for k in 9:
 				var plank : Node3D = w.art.pivot(deck,"Span",Vector3(0,0,-span*(k+.5)/9.))
 				var depth := span/9.
 				w._box(plank,Vector3(0,-.074,0),Vector3(5.23,.19,depth-.012),("#a66939" if k%2 else "#b98351") if i==0 else STEEL)
 				for s in [-1,1]:
-					w._box(plank,Vector3(1.43*s,.035,0),Vector3(.28,.023,depth-.01),GOLD if k%2 else DARK)
+					w._box(plank,Vector3(2.16*s,.026,0),Vector3(.16,.024,depth-.036),DARK)
+					for offset in [-.24,.24]:
+						w._cyl(plank,Vector3(2.18*s,.054,offset),.065,.044,STEEL,6)
+					var brace = w._box(plank,Vector3(2.31*s,-.23,0),Vector3(.15,.16,depth*1.35),STEEL)
+					brace.rotation.x=.58*(-1. if k%2 else 1.)
 					w._box(plank,Vector3(2.48*s,.355,0),Vector3(.12,.69,.14),DARK)
 					w._box(plank,Vector3(2.48*s,.72,0),Vector3(.13,.12,depth),GOLD)
 				w.batches.scenery(plank,0)
 			for s in [-1,1]:
 				w._box(site,Vector3(2.13*s,-.30,-span*.5),Vector3(.34,.28,span),DARK).name="Girder"+str(s)
 				for k in [0.,.5,1.]:
-					w._cyl(site,Vector3(2.13*s,-.49,-span*k),.37,.79,STEEL,8)
+					var footing = w._cyl(site,Vector3(2.13*s,-.49,-span*k),.48,.78,STEEL,8)
+					piers[i].append(footing)
+					w._box(footing,Vector3(0,.35,0),Vector3(.92,.20,.63),DARK)
 		else:
 			w._box(site,Vector3(0,-.31,-span*.5),Vector3(5.3,.64,span),STONE[4 if i==3 else 2])
 			if i==1:
@@ -169,14 +191,29 @@ func construction(w,y,t):
 		gate.visible = not finished
 		gate.position.y = -2.35*smoothstep(.57,1.,amount) if i in [1,3] else 0.
 		var rig := rigs[i]
-		rig.visible = working
+		rig.visible = working and i not in decks
+		if i in decks:
+			var crane: Node3D = cranes[i]
+			crane.visible=working
+			crane.position.z=-Road.LENGTH[i]*lerpf(.07,.94,smoothstep(.33,.9,amount))
+			for j in piers[i].size():
+				var footing: Node3D = piers[i][j]
+				var raised := smoothstep(.025+.031*j,.14+.031*j,amount)
+				footing.visible=raised>0.
+				footing.position.y=lerpf(-1.35,-.49,raised)
+			for plank: Node3D in decks[i].get_children():
+				var start := .34+plank.get_index()*.058
+				var placed := smoothstep(start,start+.145,amount)
+				plank.visible=placed>0.
+				plank.position.y=(1.-placed)*1.06
+				plank.rotation.x=(1.-placed)*.44
 		rig.position = Vector3(sin(t*4.)*1.35,.49+.05*sin(t*9.),-amount*Road.LENGTH[i] if i in [0,2] else .6)
 		for s in [-1,1]:
 			var lamp := status_lights[i*2+int(s>0)]
 			lamp.material_override = w._mat("#69ebd1" if finished else (GOLD if i==y.zone else "#b5432c"),true)
 			if i in [0,2]:
 				var beam := gate.get_parent().get_node("Girder"+str(s)) as Node3D
-				beam.scale.z = clampf(amount*3.,.115,1.)
+				beam.scale.z = maxf(.07,smoothstep(.19,.42,amount))
 				beam.position.z = -.5*Road.LENGTH[i]*beam.scale.z
 
 # Rasterise just the narrow strip around each shore. The water reads a single
@@ -277,3 +314,45 @@ func _watershed(w):
 			rock.rotation.y=h*2.
 			if k%3!=0:
 				_pine(w,pos+Vector3.UP*.48*h,h*.83)
+
+func _landmarks(w):
+	# A landmark on the shoulder of each district. Keep foundations off
+	# the reserved corridor and leave the main routes and caches accessible.
+	for id in 5:
+		var at: Vector2 = [Vector2(12.,5.8),Vector2(-55.,-3.),Vector2(55.,-1.),Vector2(-23.,-49.),Vector2(37.,-51.)][id]
+		if Road.region(at)!=id or Road.reserved(at):
+			continue
+		var base := Vector3(at.x,0,at.y)
+		match id:
+			0:
+				w._solid(base,Vector3(2.15,0,1.88))
+				w._box(w.stage,base+Vector3.UP*.13,Vector3(2.1,.26,1.9),DARK)
+				for k in 4:
+					w._cyl(w.stage,base+Vector3.UP*(.27+k*.26),.81,.22,"#35383a",12)
+			1:
+				w._cyl(w.stage,base+Vector3.DOWN*.045,1.63,.105,"#4f7839",14)
+				for k in 9:
+					var reed := base+Vector3(sin(k*2.39),.18,cos(k*2.39))*1.36
+					w._box(w.stage,reed,Vector3(.058,.49,.06),"#b9a761").rotation.z=.22*sin(k)
+			2:
+				w._solid(base,Vector3(2.38,0,1.43))
+				w._box(w.stage,base+Vector3.UP*.23,Vector3(2.48,.46,1.51),DARK)
+				for k in 3:
+					var post := base+Vector3((k-1)*.7,.0,0.)
+					w._cyl(w.stage,post+Vector3.UP*.78,.18,1.08,STEEL,8)
+					for h in [.49,.75,1.01,1.27]:
+						w._cyl(w.stage,post+Vector3.UP*h,.28,.11,"#7ab3b4",10)
+				w._box(w.stage,base+Vector3.UP*1.41,Vector3(1.84,.12,.17),GOLD)
+			3:
+				w._solid(base,Vector3(1.87,0,1.73))
+				w._cyl(w.stage,base+Vector3.UP*.46,.84,.92,"#ab6a49",9)
+				w._cyl(w.stage,base+Vector3.UP*1.06,.36,1.33,"#829c9e",9)
+				w.art.light(w,w.stage,base+Vector3.UP*1.84,Vector3(.34,.32,.34),GOLD)
+			4:
+				w._solid(base,Vector3(2.1,0,1.8))
+				for side in [-1,1]:
+					w._box(w.stage,base+Vector3(side*.87,1.32,0),Vector3(.23,2.7,.43),DARK)
+					w._box(w.stage,base+Vector3(side*.87,1.22,.13),Vector3(.13,2.5,.16),STEEL).rotation.x=.39*side
+				w._box(w.stage,base+Vector3.UP*2.67,Vector3(2.27,.28,.57),GOLD)
+				w._box(w.stage,base+Vector3.UP*1.12,Vector3(.07,2.86,.07),DARK)
+				w._box(w.stage,base+Vector3.UP*.31,Vector3(1.36,.41,.81),"#bd7f41")
