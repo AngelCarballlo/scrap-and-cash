@@ -1,11 +1,11 @@
 extends RefCounted
 
-const HOME := Vector2(6.6,-1.7)
+const HOME := Vector2(-39.,-5.)
 var upgraded := false
 
 func capacity() -> int:
 	return 60 if upgraded else 48
-const MUD := Rect2(5.,-5.,6.,5.)
+const MUD := Rect2(-48.,-9.,11.,6.)
 const DUMP_SECONDS := 1.2
 var repaired := false
 var occupied := false
@@ -112,10 +112,7 @@ func unpack(data: Variant,y,save: Dictionary) -> bool:
 			return false
 	if y._mass(data.cargo)>capacity() or data.dump<0 or data.dump>DUMP_SECONDS or data.wait<0 or data.wait>.45:
 		return false
-	var north := -42. if save.zone==3 else 3.-9.5*maxi(1,int(save.zone))
-	if save.get("ridge",false) and y.COAST.RIDGE.grow(.001).has_point(Vector2(data.x,data.z)):
-		north = y.COAST.RIDGE.position.y
-	if absf(data.x)>y.COAST.WIDTH or data.z<north or data.z>y.COAST.SOUTH:
+	if not y.Road.open(Vector2(data.x,data.z),4 if save.get("ridge",false) else maxi(1,int(save.zone))):
 		return false
 	if data.repaired and save.zone<1 or not data.repaired and (data.occupied or y._mass(data.cargo)>0):
 		return false

@@ -50,7 +50,7 @@ func exercise() -> void:
 	y.intro_step = Yard.Intro.DONE
 	y.tool = 3
 	y.mass_total = 600
-	y.position = Vector2(0,3.8)
+	y.position = Yard.Road.GATES[0]+Vector2.RIGHT*.8
 	y.cash = 1000
 	await tap("gate")
 	check(y.construction>0. and y.zone==0,"Touch begins work")

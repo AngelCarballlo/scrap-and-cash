@@ -19,17 +19,19 @@ func _initialize() -> void:
 	y.day = 4
 	y.tool = 3
 	for i in 3:
-		y.position = Vector2(0,y.gate_z()+.45)
+		var entrance: Vector2 = Yard.Road.GATES[i]
+		var axis: Vector2 = Yard.Road.OUT[i]
+		y.position = entrance-axis*.45
 		y.cash = y.price("zone")+10
 		check(y.begin_work() and y.cash==10,"Single debit")
 		for stage in 3:
 			y = reload_yard(y)
-			y.walk(Vector2.UP,.2)
-			check(y.zone==i and y.position.y>y.gate_z() and not y.begin_work(),"Locked during construction")
+			y.walk(axis,.2)
+			check(y.zone==i and (y.position-entrance).dot(axis)<=0. and not y.begin_work(),"Locked during construction")
 			y.advance_work(3. if stage==2 else 1.)
 		check(y.zone==i+1 and y.cash==10 and not y.advance_work(3.),"Skip exactly once")
-		y.walk(Vector2.UP,.2)
-		check(y.position.y<3.-9.5*i,"Open after completion")
+		y.walk(axis,.2)
+		check((y.position-entrance).dot(axis)>0.,"Open after completion")
 	y.cash = 10000
 	y.position = Yard.ARMS_PORT
 	check(y.repair_arms_port(),"Repair")

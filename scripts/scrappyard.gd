@@ -136,44 +136,29 @@ func fleet(w,model,turret,grab,marine):
 
 func districts(w):
 	var base = w.stage
-	for gate in [3.04,-15.96]:
-		var deck := pivot(base,"Bridge",Vector3(0,0,gate))
-		bridge.append(deck)
-		for k in 9:
-			var plank := pivot(deck,"Plank",Vector3(0,0,-k*.32))
-			w._box(plank,Vector3(0,.064,0),Vector3(3.35,.105,.305),STEEL if k%2 else TRIM)
-			for s in [-1,1]:
-				w._box(plank,Vector3(1.48*s,.126,0),Vector3(.32,.026,.26),GOLD if k%2 else IRON)
-	for s in [-1,1]:
-		for i in 5:
-			var drift := Vector3(9+s*4.86,.19,-45.5-2.6*i)
-			w._cyl(base,drift,.85,.67,"#80544b",7)
-			w._cyl(base,drift+Vector3(.12,.49,0),.64,.48,"#b76b42",6)
-		var x: float = 15.96*s
+	for side in [-1,1]:
 		for i in 8:
-			w._cyl(base,Vector3(x+.64*cos(i),-.27,2.-i),1.24,.5,"#587c56",9)
-			w._box(base,Vector3(x,.26,2.-i),Vector3(1.9,1.19,1.32),"#9e563e" if i%2 else STEEL).rotation.z = sin(i)*.67
-		for z in [-9.,-13.]:
-			w._cyl(base,Vector3(x,1.74,z),1.42,4.6,"#ab9581",16)
-			for h in [1.,3.8,4.1]:
-				w._cyl(base,Vector3(x,h,z),1.51,.18,IRON)
-			var fan := pivot(base,"Rotor",Vector3(x,4.19,z))
+			var at := Vector3(-46+side*9.5,-.14,-3.-i*.98)
+			w._cyl(base,at,1.24,.5,"#587c56",9)
+			w._box(base,at+Vector3.UP*.38,Vector3(1.9,1.19,1.32),"#9e563e" if i%2 else STEEL).rotation.z = sin(i)*.67
+		for z in [-17.,1.]:
+			var x: float = 46.+side*5.8
+			w._cyl(base,Vector3(x,2.13,z),1.85,4.6,"#ab9581",16)
+			for h in [1.,3.8,4.51]:
+				w._cyl(base,Vector3(x,h,z),1.94,.18,IRON)
+			var fan := pivot(base,"Rotor",Vector3(x,4.63,z))
 			fans.append(fan)
 			for k in 3:
-				w._box(fan,Vector3.ZERO,Vector3(2.62,.08,.23),TRIM).rotation.y=k*PI/3
-		var wreck := pivot(base,"Wreck",Vector3(16.45*s,.01,-29))
-		wreck.rotation.z = .24*s
-		w._box(wreck,Vector3.ZERO,Vector3(3.1,2.4,13.),"#a74934")
-		w._box(wreck,Vector3(0,1.2,0),Vector3(3.2,.25,13.),STEEL)
+				w._box(fan,Vector3.ZERO,Vector3(3.46,.08,.23),TRIM).rotation.y=k*PI/3
+		var wreck := pivot(base,"Wreck",Vector3(-28+side*9,.01,-40))
+		wreck.rotation.z = .24*side
+		wreck.rotation.y = side*.84
+		w._box(wreck,Vector3.ZERO,Vector3(3.1,2.4,8.),"#a74934")
+		w._box(wreck,Vector3(0,1.2,0),Vector3(3.2,.25,8.),STEEL)
 		w._box(wreck,Vector3(0,2.18,-2),Vector3(2.54,1.83,3.8),"#cab498")
 		w._cyl(wreck,Vector3(0,3.76,-3),.52,1.9,IRON)
-		for k in 7:
-			w._cyl(wreck,Vector3(-1.57*s,.6,k*1.6-5),.23,.09,IRON).rotation.z=PI/2
-		for k in 9:
-			var height := 1.5+absf(sin(k*1.7))*3.
-			w._cyl(base,Vector3(9+s*6.96,height*.5-.6,-44-k*1.52),1.63,height,"#915740" if k%2 else "#655569",7)
-	for k in 6:
-		w._box(base,Vector3(9,.08,-43.1-k*.42),Vector3(3,.16,.37),LEATHER)
+		for k in 6:
+			w._cyl(wreck,Vector3(-1.57*side,.6,k*1.3-3),.23,.09,IRON).rotation.z=PI/2
 	for i in w.hazard_marks.size():
 		var marker = w.hazard_marks[i]
 		var radius: float = marker.mesh.top_radius
@@ -278,7 +263,7 @@ func preview(row: Control,index: int,level: int):
 var emitters: Array[CPUParticles3D] = []
 
 func atmosphere(w):
-	var origins := [Vector3(-2.8,1.55,7),Vector3(7.5,.12,-2),Vector3(8,.12,-12),Vector3(-14.65,-.42,-29),Vector3(7,.09,-50)]
+	var origins := [Vector3(-2.8,1.55,7),Vector3(-45,.12,-6),Vector3(53,.12,-5),Vector3(-14.65,-.42,-42),Vector3(31,.09,-49)]
 	var colors := ["#e6c6a9","#b8ea58","#daf7ff","#8ff2ff","#fab977"]
 	for i in origins.size():
 		var puff := CPUParticles3D.new()

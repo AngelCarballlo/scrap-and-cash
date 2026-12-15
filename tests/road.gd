@@ -45,7 +45,7 @@ func run():
 		y.car_position=y.CAR_HOME
 		y.shovel.at=y.shovel.HOME
 		y.shovel.occupied=mode==2
-		for road in [Road.PIER,Road.SPINE]:
+		for road in [Road.WEST,Road.EAST,Road.COVE,Road.PIER,Road.SPINE]:
 			y.position=road[0]
 			var back: Array=road.duplicate()
 			back.reverse()

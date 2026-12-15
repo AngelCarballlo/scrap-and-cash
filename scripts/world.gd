@@ -15,7 +15,7 @@ func _contact(parent: Node3D, at: Vector3, span: Vector2) -> MeshInstance3D:
 	patch.material_override = contact_ink
 	patch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(patch,false,Node.INTERNAL_MODE_BACK)
-	patch.position = at
+	patch.position = at+Vector3.UP*.021
 	return patch
 
 
@@ -106,6 +106,7 @@ var crate_open: Array[float] = []
 var crate_contents: Array[Node3D] = []
 var west_cache_approach: Node3D
 var batches := preload("res://scripts/yard_batches.gd").new()
+var island := preload("res://scripts/island_view.gd").new()
 var art := preload("res://scripts/scrappyard.gd").new()
 var mats: Dictionary = {}
 var box_shapes: Dictionary = {}
@@ -274,18 +275,14 @@ func _solid(at: Vector3,dims: Vector3,unlock: StringName = &"") -> void:
 
 func _build(yard: Yard) -> void:
 	collision_yard = yard
-	for bank in Yard.Road.channel_banks():
-		yard.add_solid(bank)
-	current_interaction_yard = yard
 	var first_static := stage.get_child_count()
 	_terrain()
 	batches.scenery(stage,first_static)
-	_box(stage,Vector3(9,-.31,-49.95),Vector3(10,.62,14.1),"#92654a")
 	for h in Shore.HAZARDS:
 		var mark := _cyl(stage,Vector3(h[1].x,.06,h[1].y),h[2],.06,"#eab152",18)
 		mark.name = h[0]
 		hazard_marks.append(mark)
-	_box(stage,Vector3(8,.022,-2.5),Vector3(6,.03,5),"#70543b")
+
 	first_static = stage.get_child_count()
 	art.districts(self)
 	batches.scenery(stage,first_static)
@@ -303,26 +300,7 @@ func _build(yard: Yard) -> void:
 	_register_meshes("drink",vendor_body)
 	_build_vault()
 	_register_meshes("safe",vault_body)
-	for i in range(3):
-		var z := 3.04-9.5*i
-		var barrier := Node3D.new()
-		stage.add_child(barrier)
-		gate_zones.append(barrier)
-		barrier.position.z = z-.11
-		for x: float in [-13.7,-9.6,-5.5,-1.4,2.7,6.8,10.9,14.4]:
-			_box(barrier,Vector3(x,.49,0),Vector3(.17,1.08,.24),IRON)
-			_box(barrier,Vector3(x,1.03,0),Vector3(.17,.13,.24),ORANGE)
-		for y: float in [.29,.74]:
-			_box(barrier,Vector3(0,y,0),Vector3(28.4,.11,.14),IRON)
-		for i_ in range(18):
-			_box(barrier,Vector3(-13.7+1.6*i_,.77,.079),Vector3(.24,.12,.021),ORANGE)
-		var latch := _box(barrier,Vector3(0,.66,.15),Vector3(2.6,.38,.14),"#a66d3f")
-		register_interaction_mesh("gate_%d" % i,latch)
-		# Painted frames remain after opening; a gate reads as a place, not a lane.
-		for x: float in [-Yard.GATE_POST_X,Yard.GATE_POST_X]:
-			_solid(Vector3(x,0,z),Vector3(.28,0,.35))
-			_box(stage,Vector3(x,.69,z),Vector3(.28,1.39,.35),SAGE)
-			_box(stage,Vector3(x,1.43,z),Vector3(.31,.1,.38),ORANGE)
+	island.works(self)
 	machine = CRUSHER.instantiate() as Node3D
 	stage.add_child(machine)
 	machine.position = Vector3(-2.82,0,6.96)
@@ -353,9 +331,6 @@ func _build(yard: Yard) -> void:
 	site_visuals.resize(yard.sites.size())
 	sprite_counts.resize(yard.sites.size())
 	sprite_counts.fill(-1)
-	var rock := _box(stage,Vector3(9,.59,-41.85),Vector3(10,1.3,.5),"#97674a")
-	gate_zones.append(rock)
-	register_interaction_mesh("gate_3",rock)
 	for i in Shore.CACHES.size():
 		var entry: Array = Shore.CACHES[i]
 		var at: Vector2 = entry[0]
@@ -430,23 +405,11 @@ func _make_site(i: int,yard: Yard) -> Node3D:
 	return holder
 
 func _terrain() -> void:
-	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(86,.14,90),IRON)
+	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(250,.14,212),IRON)
 	water.shader = TIDE
 	sea.material_override = water
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_box(stage,Vector3(0,-.33,-15.0),Vector3(29,.62,55),IRON)
-	# Adjacent slabs share an edge, never a coplanar surface.
-	var boundaries := [13.20,3.04,-6.46,-15.96,-29.4,-43.0]
-	for i in range(5):
-		var south: float = boundaries[i]
-		var north: float = boundaries[i+1]
-		var pave := _box(stage,Vector3(0,-.12,(south+north)*.5),Vector3(29.1,.24,south-north),IRON)
-		var concrete := ShaderMaterial.new()
-		concrete.shader = STONE
-		concrete.set_shader_parameter("base",[Color("#ac9071"),Color("#736543"),Color("#546e83"),Color("#777f95"),Color("#628388")][i])
-		concrete.set_shader_parameter("wetness",[.42,.34,.62,.56,.64][i])
-		pave.material_override = concrete
-		pave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	island.build(self)
 	# Quay coping, rubber fenders and paired mooring bitts.
 	for i in range(-7,8):
 		var x := i*1.92
@@ -457,37 +420,6 @@ func _terrain() -> void:
 			for offset: float in [-.16,.16]:
 				_cyl(stage,Vector3(x+offset,.19,13.01),.092,.23,IRON,10)
 				_cyl(stage,Vector3(x+offset,.32,13.01),.124,.07,"#ffb341",10)
-	for z in range(-41,13):
-		# Ballast and worn sleepers, with steel rails continuous across the map.
-		_box(stage,Vector3(.07,.013,z+.2),Vector3(1.76,.045,.18),"#603d34" if z%3==0 else "#935739")
-		for x: float in [-.55,.65]:
-			_box(stage,Vector3(x,.055,z+.2),Vector3(.23,.042,.15),IRON)
-		if z%4==0:
-			for side in [-1,1]:
-				_box(stage,Vector3(side*14.48,.10,z),Vector3(.24,.37,4.0),"#4c5853")
-	for x: float in [-.55,.65]:
-		_box(stage,Vector3(x,.051,-14.5),Vector3(.076,.097,54.0),"#293343")
-		_box(stage,Vector3(x,.104,-14.5),Vector3(.066,.015,54.0),"#e8e4d6")
-	for z: float in [7.6,-1.2,-11.2,-22.0,-32.0]:
-		for i in range(7):
-			var x := 2.4+1.72*i
-			_box(stage,Vector3(x,.014,z),Vector3(.90,.024,.044),"#ffc04b")
-			_box(stage,Vector3(-x,.014,z),Vector3(.90,.024,.044),"#ffc04b")
-	for i in range(28):
-		var z := -43.0+i*2.04
-		var side := -1 if i%3!=1 else 1
-		var x := 15.18*side+(sin(float(i))*1.12)
-		_boulder(Vector3(x,-.37,z),.38+(i%6)*.31,["#3c4947","#515c56","#6f6f5f"][i%3])
-		if i%2==0:
-			_solid(Vector3(-14.11,0,z),Vector3(.26,0,.26))
-			_cyl(stage,Vector3(-14.11,.22,z),.13,.53,"#384947",9)
-			_cyl(stage,Vector3(-14.11,.52,z),.14,.11,"#aaa083",9)
-	for i in range(24):
-		var x := (5.3+fmod(i*1.39,8.4))*(-1 if i%2==0 else 1)
-		var z := 11.4-fmod(i*11.83,52.4)
-		_puddle(Vector3(x,.011,z),.38+(i%6)*.15)
-		if i%2==0:
-			_tuft(Vector3(x+.35,.014,z+.2),i)
 	quay_line(Vector3(0,-.35,13.07),28.3)
 
 func quay_line(at: Vector3,width: float) -> void:
@@ -517,20 +449,13 @@ func _landmarks() -> void:
 	for x: float in [-12.1,10.25]:
 		for i in range(3):
 			_barrel(Vector3(x+i*.46,0,11.38),i%2==0)
-	for p: Vector3 in [Vector3(-12.2,0,-.82),Vector3(11.1,0,-5.25)]:
+	for p: Vector3 in [Vector3(-15,0,-4),Vector3(11,0,2),Vector3(-47,0,6),Vector3(54,0,-8),Vector3(36,0,3)]:
 		_container(p,2.82,RUST)
-	# Retain the collision footprint from #10, with a recessed service bed.
-	var bay := Vector3(6.7,0,-.70)
-	_solid(bay,Vector3(1.38,0,2.82))
-	_box(stage,bay+Vector3.UP*.036,Vector3(1.38,.072,2.82),IRON)
-	for i in 8:
-		_box(stage,bay+Vector3(0,.081,i*.34-1.19),Vector3(1.24,.024,.18),art.TRIM)
-	_shed(Vector3(-7.3,0,-1.7),Vector3(3.2,2.15,2.9),"#74786a")
-	_box(stage,Vector3(-8.3,1.8,-1.55),Vector3(.22,3.42,.24),IRON)
-	_box(stage,Vector3(-8.3,3.50,-1.55),Vector3(.37,.16,.37),RUST)
+	_shed(Vector3(-7.3,0,-6.7),Vector3(3.2,2.15,2.9),"#74786a")
+	_shed(Vector3(38.,0,-14.),Vector3(4.,2.85,3.),"#446d86")
 	for i in range(3):
-		_container(Vector3(11.7,0,-19.2+i*2.93),2.6,SAGE if i==0 else RUST)
-	_deck(Vector3(-12.2,0,-16.3),7.2)
+		_container(Vector3(-24,0,-50+i*2.93),2.6,SAGE if i==0 else RUST)
+	_deck(Vector3(-12.2,0,-40.3),7.2)
 	# Drydock hull: ribs are repeated structural pieces, not set dressing pellets.
 	for i in range(9):
 		var z := -34.5+.96*i
@@ -724,7 +649,7 @@ func _sync_loader(yard: Yard) -> void:
 	if not loader_root.visible:
 		return
 	var machine := yard.shovel
-	loader_root.position = Vector3(machine.at.x,0,machine.at.y)
+	loader_root.position = Vector3(machine.at.x,.012*sin(ticker*23.) if machine.occupied and not yard.reduced else 0.,machine.at.y)
 	loader_root.rotation.y = machine.heading
 	loader_front.rotation.y = machine.joint
 	var fill := yard._mass(machine.cargo)/float(machine.capacity())
@@ -801,7 +726,7 @@ func _update_van(yard: Yard,dt: float) -> void:
 	for steer in van_steering:
 		steer.rotation.y = clampf(turn*1.1,-.48,.48) if yard.driving and not yard.reduced else 0.
 	var moving := yard.driving and yard.active_machine()==null and not yard.shovel.occupied and not yard.reduced
-	van_chassis.position.y = .022*sin(van_travel*2.0)*clampf(van_velocity/5.,0.,1.) if moving else 0.
+	van_chassis.position.y = .014*sin(ticker*31.)+.022*sin(van_travel*2.0)*clampf(van_velocity/5.,0.,1.) if moving else 0.
 	van_chassis.rotation.z = lerpf(van_chassis.rotation.z,clampf(-turn*speed*.08,-.39,.39) if moving else 0.,minf(1.,dt*9.))
 	van_chassis.rotation.x = lerpf(van_chassis.rotation.x,-.035*clampf((speed-van_velocity)/3.,-1.,1.) if moving else 0.,minf(1.,dt*9.))
 	van_broken.visible = not yard.car_repaired
@@ -1479,6 +1404,7 @@ func _overhead(yard: Yard) -> void:
 	snap_camera_next = true
 
 func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
+	current_interaction_yard = yard
 	if not is_setup:
 		return
 	ticker += dt
@@ -1571,9 +1497,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var status := yard.hazard_state(i)
 		hazard_marks[i].visible = status!="off"
 		hazard_marks[i].material_override = _mat("#f55030" if status=="active" else ("#ffce42" if status=="warning" else "#686258"),status!="recovery")
-	for i in range(gate_zones.size()):
-		gate_zones[i].visible = yard.zone <= i and not yard.ridge_open
-		gate_zones[i].position.y = (.59 if i==3 else 0.)+(yard.construction/Yard.BUILD_SECONDS-1. if yard.zone==i and yard.construction>0. and not yard.reduced else 0.)
+	island.sync(yard)
+	island.construction(self,yard,ticker)
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
 	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(310)
 	for i in range(site_visuals.size()):

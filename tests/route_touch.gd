@@ -5,7 +5,7 @@ func tap_floor(target: Vector2) -> void:
 	var at: Vector2 = pixel*game.world.size/Vector2(game.world.viewport.size)
 	touch(at,6,true)
 	touch(at,6,false)
-	await frames(110)
+	await frames(160)
 
 func exercise() -> void:
 	root.size = Vector2i(390,844)

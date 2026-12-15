@@ -119,7 +119,7 @@ func exercise() -> void:
 	for mesh in game.world.interact_meshes["car"]:
 		assert(mesh.material_overlay==null,"Occupied motorcycle must not be highlighted")
 	game.state.exit_car()
-	game.state.position=Vector2(0,3.04)
+	game.state.position=game.state.Road.GATES[0]+Vector2.RIGHT
 	await capture("20-transicion-zona")
 	game.state.phase = "day"
 	game.state.day = 4
@@ -236,11 +236,11 @@ func exercise() -> void:
 	assert(game.state.digger.use(game.state) and game.state.digger.use(game.state))
 	await capture("38-excavadora")
 	game.state.digger.use(game.state)
-	game.state.position = Vector2(-7,-11)
+	game.state.position = Vector2(41,-9)
 	await capture("Z03-central")
-	game.state.position = Vector2(-11,-28)
+	game.state.position = Vector2(-34,-37)
 	await capture("Z04-pecio")
-	game.state.position = Vector2(0,4)
+	game.state.position = game.state.Road.GATES[0]+Vector2.RIGHT
 	game.state.zone = 0
 	game.state.ridge_open = false
 	game.state.reduced = false
@@ -256,6 +256,25 @@ func exercise() -> void:
 	game.state.position = game.state.HOME
 	game.state.dog = true
 	await capture("Z01-600x960")
+	game.set_process(false)
+	game.state.zone=3
+	game.state.ridge_open=true
+	var w = game.world
+	w.update_yard(game.state,.016,-1,Vector2.ZERO)
+	game.chart()
+	await capture("carta")
+	w.stretch=false
+	w.viewport.size=Vector2i(1350,1040)
+	w.viewport.scaling_3d_scale=1.
+	w.viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	w.cam.projection=Camera3D.PROJECTION_ORTHOGONAL
+	w.cam.size=109.
+	w.cam.far=300.
+	var island_center := Vector3(0,0,-27)
+	w.cam.position=island_center+Vector3(0,118,66)
+	w.cam.look_at(island_center)
+	await settle(4)
+	w.viewport.get_texture().get_image().save_png(out.path_join("isla.png"))
 	game.queue_free()
 	await settle(2)
 	quit()

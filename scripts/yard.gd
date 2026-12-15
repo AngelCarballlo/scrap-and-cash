@@ -45,7 +45,7 @@ const WORKSHOP_ORDER := {1:2,2:1}
 const WORKSHOP_REWARD := 75
 const JIG_PRICE := 75
 const JIG_PARTS := {0:3,1:2}
-const AREAS := ["Entrada","Taller","Muelle","Dársena"]
+const AREAS := ["Desguace","Vertedero","Central","Cementerio"]
 const TOOLS := ["Sin palanca","Palanca N1","Palanca N2","Palanca N3"]
 const MAGNETS := ["Sin imán","Imán N1","Imán N2","Imán N3"]
 const PACKS := [8,13,21,30]
@@ -432,7 +432,7 @@ func _init() -> void:
 		var d: Array = catalog[i]
 		@warning_ignore("integer_division")
 		var tier: int = d[4] if d.size()>4 else i/6
-		sites.append({"part":d[0],"at":Vector2(d[1],d[2]),"limit":d[3],"zone":tier})
+		sites.append({"part":d[0],"at":Road.anchor(Vector2(d[1],d[2]),tier,i),"limit":d[3],"zone":tier})
 		stock.append(d[3])
 
 func begin_intro() -> void:
@@ -463,15 +463,19 @@ func repair_batch_time(gain: int) -> float:
 
 
 func gate_z() -> float:
-	return -42.0 if zone == 3 else 3.0 - 9.5*zone
-func at_gate() -> bool:
-	if zone==3:
-		return not ridge_open and position.distance_to(COAST.PASS)<=1.6
-	return zone < 3 and absf(position.x)<=GATE_POST_X-.35 and position.y >= gate_z() and position.y <= gate_z()+1.48
+	return Road.GATES[zone].y
 
+func at_gate() -> bool:
+	return not ridge_open and position.distance_to(Road.GATES[zone])<=1.95
 
 func area_at(at: Vector2) -> int:
-	return clampi(ceili((3.0-at.y)/9.5),0,3)
+	return clampi(Road.region(at),0,3)
+
+func land(at: Vector2, deck_allowed := true) -> bool:
+	if deck_allowed and barge_state>0 and COAST.barge_lane(at.x) and at.y>=COAST.BARGE_END and at.y<=-41.:
+		return true
+	return Road.open(at,4 if ridge_open else zone)
+
 func near(target: Vector2) -> bool:
 	return position.distance_to(target) <= REACH
 func close_quota() -> int:
@@ -634,33 +638,37 @@ func board_car() -> bool:
 	_emit("car_boarded")
 	return true
 
+func free_exit(origin: Vector2) -> Vector2:
+	for radius in [1.78,2.1,2.45]:
+		for direction in [0,4,2,6,1,5,3,7]:
+			var at: Vector2 = origin+Vector2.RIGHT.rotated(direction*PI/4)*radius
+			if not land(at,false) or parked_bounds().any(func(rect: Rect2): return rect.has_point(at)):
+				continue
+			var blocked_exit := false
+			for i in solids.size():
+				if (solid_unlocks[i].is_empty() or bool(get(solid_unlocks[i]))) and solids[i].grow(.2).has_point(at):
+					blocked_exit = true
+			for i in Wrecks.CENTERS.size():
+				if blocked(i) and Wrecks.bounds(i).grow(.4).has_point(at):
+					blocked_exit = true
+			if not blocked_exit and land(origin.lerp(at,.5),false):
+				return at
+	return Vector2.INF
+
 func exit_car() -> bool:
 	if not driving or shovel.dump_left>0. or active_machine()!=null:
 		return false
-	for direction in [0,4,2,6,1,5,3,7]:
-		var offset := Vector2.RIGHT.rotated(direction*PI/4)*1.78
-		var at := position+offset
-		if parked_bounds().any(func(rect: Rect2): return rect.has_point(at)):
-			continue
-		if absf(at.x)>COAST.WIDTH-.3 or (at.y<gate_z()+.45 and not (ridge_open and COAST.RIDGE.grow(-.2).has_point(at))) or at.y>COAST.SOUTH-.3:
-			continue
-		var blocked_exit := false
-		for i in solids.size():
-			if (solid_unlocks[i].is_empty() or bool(get(solid_unlocks[i]))) and solids[i].grow(.2).has_point(at):
-				blocked_exit = true
-		for i in Wrecks.CENTERS.size():
-			if blocked(i) and Wrecks.bounds(i).grow(.4).has_point(at):
-				blocked_exit = true
-		if not blocked_exit:
-			driving = false
-			shovel.occupied = false
-			shovel.speed = 0.
-			bike_speed = 0.
-			position = at
-			reset_work()
-			_emit("car_exited")
-			return true
-	return false
+	var at := free_exit(position)
+	if not at.is_finite():
+		return false
+	driving = false
+	shovel.occupied = false
+	shovel.speed = 0.
+	bike_speed = 0.
+	position = at
+	reset_work()
+	_emit("car_exited")
+	return true
 
 func parked_bounds(helper := false) -> Array[Rect2]:
 	var obstacles: Array[Rect2] = []
@@ -745,21 +753,11 @@ func walk(direction: Vector2,dt: float) -> void:
 		travel *= .75
 	var steps := maxi(1,ceili(travel.length()/.20))
 	var step := travel/float(steps)
-	var mainland := gate_z()+.35
 	for i in range(steps):
-		var on_ridge := ridge_open and position.y<mainland and position.x>=COAST.RIDGE.position.x
-		var on_deck := barge_state>0 and COAST.barge_lane(position.x) and position.y<mainland
-		position = _walk_axis(position,0,step.x)
-		position = _walk_axis(position,1,step.y)
-		position.x = clampf(position.x,-COAST.WIDTH,COAST.WIDTH)
-		if on_ridge and position.y<mainland:
-			position.x = clampf(position.x,COAST.RIDGE.position.x,COAST.RIDGE.end.x)
-		if on_deck and position.y<mainland:
-			position.x = clampf(position.x,COAST.BARGE_MOOR.x-COAST.BARGE_HALF_WIDTH,COAST.BARGE_MOOR.x+COAST.BARGE_HALF_WIDTH)
-		var lower: float = COAST.BARGE_END if not driving and barge_state>0 and COAST.barge_lane(position.x) else mainland
-		if ridge_open and position.x>=COAST.RIDGE.position.x and position.x<=COAST.RIDGE.end.x:
-			lower = COAST.RIDGE.position.y
-		position.y = clampf(position.y,lower+(.5 if driving else 0.),COAST.SOUTH-(.5 if driving else 0.))
+		for axis in 2:
+			var candidate := _walk_axis(position,axis,step[axis])
+			if land(candidate,not driving):
+				position = candidate
 	if shovel.occupied:
 		shovel.at = position
 		if position.is_equal_approx(old_position):
@@ -1690,7 +1688,7 @@ func snapshot() -> Dictionary:
 	for i in field.points.size():
 		field.sync(i,stock[i])
 	return {
-		"ridge":ridge_open,"hazard_cycle":hazard_cycle,"exposure":last_exposure,
+		"island_layout":1,"ridge":ridge_open,"hazard_cycle":hazard_cycle,"exposure":last_exposure,
 		"construction":construction,"visit_time":visit_time,
 		"arms_port_day":arms_port_day,"vibration":vibration,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
 		"conveyor":conveyor.pack(),
@@ -1712,6 +1710,24 @@ func snapshot() -> Dictionary:
 func restore(data: Dictionary) -> bool:
 	if not _int(data.get("version"),1,VERSION) or data.get("phase") not in ["day","night"]:
 		return false
+	if not data.has("island_layout") and _int(data.get("zone"),0,3):
+		data = data.duplicate(true)
+		# Old saves keep inventory, payments, slot masks and all vehicle jobs.
+		for id in ["loader","V04"]:
+			if not data.get(id) is Dictionary or not _finite(data[id].get("x")) or not _finite(data[id].get("z")):
+				continue
+			var v: Dictionary = data[id]
+			var pos := Vector2(v.x,v.z)
+			if id=="loader" and (not v.get("repaired",false) or not Road.open(pos,4 if data.get("ridge",false) else int(data.zone))):
+				pos = Loader.HOME
+			if id=="V04":
+				var slot: int = int(v.get("target",-1))
+				pos = Recovery.DEPOSITS[slot]+Vector2.DOWN if slot>=0 and slot<3 else Vector2(12,-47)
+			v.x=pos.x
+			v.z=pos.y
+			if v.get("occupied",false):
+				data.x=pos.x
+				data.z=pos.y
 	var old: bool = data["version"] == 1
 	if old:
 		data = data.duplicate(true)
@@ -1740,7 +1756,7 @@ func restore(data: Dictionary) -> bool:
 	var saved_car_heading: Variant = data.get("car_heading",-.28)
 	if not saved_car is bool or not saved_driving is bool or (saved_driving and (not saved_car or data["phase"]!="day")):
 		return false
-	if not _finite(saved_car_x) or not _finite(saved_car_z) or not _finite(saved_car_heading) or absf(saved_car_x)>COAST.WIDTH or (saved_car_z< -42.0 and not (ridge and COAST.RIDGE.grow(.001).has_point(Vector2(saved_car_x,saved_car_z)))) or saved_car_z>COAST.SOUTH:
+	if not _finite(saved_car_x) or not _finite(saved_car_z) or not _finite(saved_car_heading) or absf(saved_car_x)>66. or absf(saved_car_z)>72.:
 		return false
 	var saved_intro: Variant = data.get("intro_step",Intro.DONE)
 	if not _int(saved_intro,Intro.PICK,Intro.DONE):
@@ -1792,14 +1808,20 @@ func restore(data: Dictionary) -> bool:
 		if data.has(machine.id()) and not machine.unpack(self,data[machine.id()],data):
 			return false
 	var outdoor_at := Vector2(data.x,data.z)
-	var legal_deck: bool = data["zone"]==3 and int(saved_barge)>0 and COAST.barge_lane(float(data["x"]))
-	var lower: float = COAST.BARGE_END if legal_deck else (-42.0 if data["zone"]==3 else 3.0-9.5*int(data["zone"]))
-	if saved_boat.occupied or (saved_boat.repaired and saved_boat.at.distance_to(Recovery.ISLAND)<2. and outdoor_at.distance_to(Recovery.ISLAND)<=.81):
-		lower = Recovery.WATER.position.y
-	if ridge and COAST.RIDGE.grow(.001).has_point(Vector2(data.x,data.z)):
-		lower = COAST.RIDGE.position.y
-	if absf(data["x"])>COAST.WIDTH or data["z"]<lower or data["z"]>COAST.SOUTH:
-		return false
+	var tier := 4 if ridge else int(data.zone)
+	var deck: bool = int(saved_barge)>0 and COAST.barge_lane(outdoor_at.x) and outdoor_at.y>=COAST.BARGE_END and outdoor_at.y<=-41.
+	var afloat: bool = saved_boat.occupied or (saved_boat.repaired and saved_boat.at.distance_to(Recovery.ISLAND)<2. and outdoor_at.distance_to(Recovery.ISLAND)<=.81)
+	if not (deck or afloat or Road.open(outdoor_at,tier)):
+		if data.has("island_layout") or absf(outdoor_at.x)>14.2 or outdoor_at.y< -57. or outdoor_at.y>12.25:
+			return false
+		data=data.duplicate(true)
+		data.x=HOME.x
+		data.z=HOME.y
+	if not Road.open(Vector2(saved_car_x,saved_car_z),tier):
+		if data.has("island_layout"):
+			return false
+		saved_car_x=CAR_HOME.x
+		saved_car_z=CAR_HOME.y
 	if saved_crane and (data["zone"] != 3 or data["tool"] != 3):
 		return false
 	if _mass(data["bag"]) > PACKS[int(data["pack"])]+TOOL_LOAD[int(data["tool"])] or _mass(data["warehouse"]) > 34+14*int(data["pack"]):

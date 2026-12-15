@@ -14,7 +14,7 @@ func _initialize() -> void:
 	y.cash = 10000
 	y.position = Yard.COAST.PASS
 	y.walk(Vector2.UP,.25)
-	check(y.position.y>=-41.66 and y.begin_work(),"Ridge locked")
+	check(y.position.y>=-42. and y.begin_work(),"Ridge locked")
 	var fresh := Yard.new()
 	check(fresh.restore(y.snapshot()) and fresh.advance_work(3.) and fresh.ridge_open,"Resume landslide")
 	check(not fresh.begin_work() and fresh.cash==2400,"Single payment")

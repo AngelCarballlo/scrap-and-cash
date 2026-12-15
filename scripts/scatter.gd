@@ -24,11 +24,7 @@ func build(yard) -> void:
 					break
 				var spread := rng.randf_range(.2,2.4 if attempt<25 else (4.2 if attempt<64 else 9.))
 				var p := center+drift+Vector2.RIGHT.rotated(rng.randf()*TAU)*spread
-				if absf(p.x)>13.75 or p.y>11.94 or p.y< -41.46 or yard.area_at(p)!=site.zone:
-					continue
-				if site.zone<3 and p.y<3.6-9.5*site.zone:
-					continue
-				if site.zone>0 and p.y>2.56-9.5*(site.zone-1):
+				if yard.Road.region(p)!=site.zone:
 					continue
 				if not clear_of_props(p,yard):
 					continue
@@ -55,20 +51,20 @@ func build(yard) -> void:
 func _fallback(center: Vector2,zone: int,yard,occupied: Array[Vector2]) -> Vector2:
 	var best := Vector2.INF
 	var nearest := INF
-	var north := -41. if zone==3 else 3.6-9.5*zone
-	var south := 11.9 if zone==0 else 2.56-9.5*(zone-1)
-	for row in range(ceili(north*2),floori(south*2)+1):
-		for col in range(-27,28):
-			var p := Vector2(col,row)*.5
+	yard.Road.contour(zone)
+	var bounds: Rect2 = yard.Road.bounds[zone]
+	for row in range(ceili(bounds.position.y),floori(bounds.end.y)+1):
+		for col in range(ceili(bounds.position.x),floori(bounds.end.x)+1):
+			var p := Vector2(col,row)
 			var d := center.distance_squared_to(p)
-			if d<nearest and clear_of_props(p,yard) and not occupied.has(p):
+			if d<nearest and yard.Road.region(p)==zone and clear_of_props(p,yard) and not occupied.has(p):
 				best = p
 				nearest = d
 	assert(best.is_finite())
 	return best
 
 func clear_of_props(p: Vector2,yard) -> bool:
-	if yard.Road.reserved(p):
+	if yard.Road.reserved(p) or not Geometry2D.is_point_in_polygon(p,yard.Road.contour(yard.area_at(p))):
 		return false
 	for i in yard.Wrecks.CENTERS.size():
 		if yard.Wrecks.bounds(i).grow(.36).has_point(p):

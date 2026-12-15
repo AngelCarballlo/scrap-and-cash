@@ -15,7 +15,7 @@ func _initialize() -> void:
 	check(y.recover()==4 and y.speed()>old_speed,"Opening grants the servo")
 	var paid: int = y.cash
 	check(y.recover()==-1 and y.cash==paid,"No double reward")
-	y.position = Vector2(-11.9,-3.1)
+	y.position = Yard.COAST.CACHES[5][0]
 	check(y.recover()==-1,"Locked chest cannot pay")
 	y.zone = 1
 	var old_radius := y.pickup_radius()
@@ -24,9 +24,9 @@ func _initialize() -> void:
 	check(clone.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and clone.has_cache(4) and clone.has_cache(5),"Permanent rewards persist")
 	check(clone.recover()==-1,"Reload cannot pay twice")
 	y.zone=3
-	y.position=Vector2(12.1,-15.1)
+	y.position=Yard.COAST.CACHES[6][0]
 	check(y.recover()==6,"Night cell")
-	y.position=Vector2(-11.8,-31.6)
+	y.position=Yard.COAST.CACHES[7][0]
 	check(y.recover()==7,"Weapon reactor")
 	y.phase="night"
 	y.watch.begin(y)

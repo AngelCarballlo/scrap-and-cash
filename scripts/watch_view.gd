@@ -11,8 +11,6 @@ var towers := []
 var agents := []
 var effects := {}
 var dock_fence: Node3D
-var rear_gate: Node3D
-var crossings: Array[Node3D] = []
 var night_only := Node3D.new()
 var clock := 0.
 var actor
@@ -129,7 +127,7 @@ func build(world) -> void:
 		var along := Vector2.RIGHT if i in [2,3,4] else Vector2.DOWN
 		_span(p-along*1.2,p+along*1.2,i)
 	for x in [-14.45,14.45]:
-		var previous := -42.6
+		var previous := 3.2
 		for k in ([0,1] if x<0 else [6,5]):
 			var p: Vector2 = Raid.PORTS[k]
 			if is_equal_approx(p.x,x):
@@ -143,12 +141,6 @@ func build(world) -> void:
 		left = x+1.2
 	_span(Vector2(left,12.72),Vector2(14.45,12.72))
 	dock_fence = get_child(-1)
-	for span in [[-14.45,-10.6],[-10.6,-7.4],[-7.4,-4.1],[-2.1,6.6],[6.6,11.4],[11.4,14.45]]:
-		_span(Vector2(span[0],-42.6),Vector2(span[1],-42.6))
-		if span[0] in [-10.6,6.6]:
-			crossings.append(get_child(-1))
-	_span(Vector2(-4.1,-42.6),Vector2(-2.1,-42.6))
-	rear_gate = get_child(-1)
 	for p: Vector2 in Raid.PADS:
 		var pad := Node3D.new()
 		add_child(pad)
@@ -448,9 +440,6 @@ func update(y,dt: float) -> void:
 				armor.mesh = _reinforced(variants[2],watch.fence_tier)
 	night_only.visible = active
 	dock_fence.visible = active or y.arms_port_day==0
-	rear_gate.visible = y.barge_state==0
-	crossings[0].visible = active or y.zone<3
-	crossings[1].visible = active or not y.ridge_open
 	for key in effects.keys():
 		if not active or key<watch.time or y.reduced:
 			effects[key].queue_free()

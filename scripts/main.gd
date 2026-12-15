@@ -758,7 +758,7 @@ func _hud_gate() -> void:
 	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
 	if not gate_card.visible:
 		return
-	var edge: Vector2 = world.cam.unproject_position(Vector3(Shore.PASS.x if state.zone==3 else 0.,.5,state.gate_z()))
+	var edge: Vector2 = world.cam.unproject_position(Vector3(Yard.Road.GATES[state.zone].x,.5,state.gate_z()))
 	var left := clampf(edge.x-177,18,maxf(18,size.x-372))
 	var top_y := clampf(edge.y-98,top.position.y+215*top.scale.y,maxf(top.position.y+215*top.scale.y,size.y-110))
 	gate_card.position = Vector2(left,top_y)
@@ -1790,7 +1790,7 @@ func chart(part := -1, recipe := "") -> void:
 	elif part<0:
 		part = recipe_part
 	var focused := part>=0
-	var title: String = Yard.PARTS[part][0] if focused else "Dársena"
+	var title: String = Yard.PARTS[part][0] if focused else "Mapa de la isla"
 	var sheet := _sheet("chart",title,"")
 	if from_recipe:
 		var close := sheet.get_node("CloseModal") as Button
