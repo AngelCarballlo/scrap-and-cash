@@ -72,7 +72,13 @@ var loot_nodes: Array[Node3D] = []
 var van_chassis: Node3D
 var van_wheels: Array[Node3D] = []
 var van_steering: Array[Node3D] = []
-var van_driver: Node3D
+var van_seat: Node3D
+var bike_seated := false
+var handlebars: Node3D
+var bike_grips: Array[Node3D] = []
+var riding_arms: Array[Node3D] = []
+var riding_elbows: Array[Node3D] = []
+var riding_hands: Array[Node3D] = []
 var van_travel := 0.0
 var van_velocity := 0.0
 var van_last := Vector2.INF
@@ -164,6 +170,14 @@ func setup(yard: Yard) -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#526967")
+	var coast_sky := ProceduralSkyMaterial.new()
+	coast_sky.sky_top_color = Color("#5794bf")
+	coast_sky.sky_horizon_color = Color("#c1d9d4")
+	coast_sky.ground_horizon_color = coast_sky.sky_horizon_color
+	coast_sky.ground_bottom_color = Color("#607982")
+	env.sky = Sky.new()
+	env.sky.sky_material = coast_sky
+	env.sky.radiance_size = Sky.RADIANCE_SIZE_32
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#a4caff")
 	env.ambient_light_energy = .6
@@ -217,6 +231,7 @@ func setup(yard: Yard) -> void:
 	boot_shadow = _contact(stage,Vector3.ZERO,Vector2(1.04,.74))
 	worker.scale = Vector3.ONE*1.08
 	_salvager()
+	_register_meshes("bike_rider",worker)
 	mover = worker.find_child("AnimationPlayer",true,false) as AnimationPlayer
 	_setup_anim(mover)
 	socket = worker.find_child("carry_socket",true,false) as Node3D
@@ -706,7 +721,6 @@ func _van(at: Vector3,_usable := true) -> void:
 		if z>0:
 			fork.name = "Handlebar"
 			van_steering.append(fork)
-			_box(fork,Vector3(0,.8,0),Vector3(.82,.07,.07),"#293946")
 			for side in [-1,1]:
 				_box(fork,Vector3(side*.14,.4,0),Vector3(.05,.81,.05),"#adb3b6")
 		for side in [-1,1]:
@@ -721,16 +735,18 @@ func _van(at: Vector3,_usable := true) -> void:
 	van_lights.rotation.x=PI/2
 	van_lights.material_override=_mat("#ffdf84",true)
 	van_broken = _box(van_chassis,Vector3(0,.88,.25),Vector3(.25,.12,.17),"#b35432")
-	van_driver = Node3D.new()
-	van_driver.name = "Rider"
-	van_chassis.add_child(van_driver)
-	_box(van_driver,Vector3(0,1.18,-.07),Vector3(.42,.52,.33),art.STEEL)
-	_box(van_driver,Vector3(0,1.6,.01),Vector3(.49,.37,.44),art.GOLD)
-	_box(van_driver,Vector3(0,1.6,.24),Vector3(.38,.17,.04),"#17334a")
-	for side in [-1,1]:
-		art.light(self,van_driver,Vector3(side*.083,1.6,.27),Vector3(.076,.076,.02))
-		_box(van_driver,Vector3(side*.25,.74,0),Vector3(.15,.55,.21),"#293946")
-		_box(van_driver,Vector3(side*.25,1.21,.31),Vector3(.13,.13,.65),"#293946")
+	handlebars = Node3D.new()
+	van_chassis.add_child(handlebars)
+	handlebars.position = Vector3(0,1.12,.63)
+	_box(handlebars,Vector3(0,.081,-.13),Vector3(.068,.063,.31),art.IRON).rotation.x=.56
+	_box(handlebars,Vector3(0,.168,-.270),Vector3(.75,.061,.064),art.IRON)
+	for side: float in [-1,1]:
+		var grip := _box(handlebars,Vector3(side*.397,.168,-.270),Vector3(.15,.077,.081),"#293946")
+		bike_grips.append(grip)
+		_box(van_chassis,Vector3(side*.247,.56,.11),Vector3(.26,.059,.13),art.IRON)
+	van_seat = Node3D.new()
+	van_chassis.add_child(van_seat)
+	# Foot origin of C02, with hips just above the seat and boots by the pegs.
 	_register_meshes("car",drive_van)
 
 func _update_van(yard: Yard,dt: float) -> void:
@@ -748,16 +764,17 @@ func _update_van(yard: Yard,dt: float) -> void:
 		wheel.rotation.x = van_travel
 	for steer in van_steering:
 		steer.rotation.y = clampf(turn*1.1,-.48,.48) if yard.driving and not yard.reduced else 0.
+	handlebars.rotation.y = van_steering[0].rotation.y*.42
 	var moving := yard.driving and yard.active_machine()==null and not yard.shovel.occupied and not yard.reduced
 	van_chassis.position.y = .014*sin(ticker*31.)+.022*sin(van_travel*2.0)*clampf(van_velocity/5.,0.,1.) if moving else 0.
 	van_chassis.rotation.z = lerpf(van_chassis.rotation.z,clampf(-turn*speed*.08,-.39,.39) if moving else 0.,minf(1.,dt*9.))
 	van_chassis.rotation.x = lerpf(van_chassis.rotation.x,-.035*clampf((speed-van_velocity)/3.,-1.,1.) if moving else 0.,minf(1.,dt*9.))
 	van_broken.visible = not yard.car_repaired
 	van_lights.visible = yard.car_repaired
-	van_driver.visible = yard.driving and yard.active_machine()==null and not yard.shovel.occupied and yard.blackout_left==0.
-	seat_time = minf(.24,seat_time+dt) if van_driver.visible else 0.
+	var mounted := yard.phase=="day" and not yard.indoors and yard.driving and yard.active_machine()==null and not yard.shovel.occupied
+	seat_time = minf(.24,seat_time+dt) if mounted else 0.
 	var mount := 1. if yard.reduced else smoothstep(0.,.24,seat_time)
-	van_driver.position=Vector3(.43*(1.-mount),.24*sin(mount*PI),0.)
+	van_seat.position = Vector3(.43*(1.-mount),.29+.24*sin(mount*PI),-.032)
 	van_body.material_override = _mat("#ed612b" if yard.car_repaired else "#8a7563")
 
 func _container(at: Vector3,length: float,col: String) -> void:
@@ -1144,7 +1161,10 @@ func interaction_at(pixel: Vector2,keys: Array[String]) -> String:
 	var nearest := INF
 	var result := ""
 	for key in keys:
-		for mesh: MeshInstance3D in interact_meshes.get(_interaction_key(key),[]):
+		var meshes: Array = interact_meshes.get(_interaction_key(key),[])
+		if key=="car" and bike_seated:
+			meshes = meshes+interact_meshes["bike_rider"]
+		for mesh: MeshInstance3D in meshes:
 			if not mesh.is_visible_in_tree() or mesh.mesh==null:
 				continue
 			var inv := mesh.global_transform.affine_inverse()
@@ -1359,6 +1379,9 @@ var helmet_charge: MeshInstance3D
 var load_lights: Array[MeshInstance3D] = []
 var load_side_lights: Array[MeshInstance3D] = []
 var last_charge := -1
+var charge_capacity := -1
+var pack_ribs: Array[MeshInstance3D] = []
+var boot_ribs: Array[MeshInstance3D] = []
 var last_load := -1
 var load_capacity := -1
 var jets: Array[MeshInstance3D] = []
@@ -1419,6 +1442,10 @@ func _freight_pan(yard: Yard,dt: float,movement: Vector2) -> void:
 	if freight_hold<0. and freight_blend==0.:
 		_clear_freight_shot()
 
+var ride_pan := 0.
+var ride_yaw := 0.
+var ride_is_bike := false
+var camera_riding := false
 var gesture := 0.0
 var gesture_name := ""
 
@@ -1435,10 +1462,10 @@ func _salvager() -> void:
 				continue
 			match base.resource_name:
 				"uniform","bib": node.set_surface_override_material(i,_mat("#235679"))
-				"gloves","boots","leather": node.set_surface_override_material(i,_mat("#ffb737"))
+				"gloves","boots","leather": node.set_surface_override_material(i,_mat("#ef6332"))
 				"seams","boot_sole": node.set_surface_override_material(i,_mat("#14253b"))
 	# Salvage helmet, inset glass, twin lamps and an asymmetric radio mast.
-	var shell := art.GOLD
+	var shell := "#ff7823"
 	var dark := "#132039"
 	_box(head,Vector3(0,.17,0),Vector3(.66,.53,.55),shell)
 	_box(head,Vector3(0,.146,.204),Vector3(.62,.425,.26),dark)
@@ -1453,7 +1480,7 @@ func _salvager() -> void:
 	helmet_charge.material_override = _mat("#8cf58a",true)
 
 	for side: float in [-1,1]:
-		var eye := _box(head,Vector3(side*.115,.157,.359),Vector3(.115,.115,.024),dark)
+		var eye := _box(head,Vector3(side*.115,.157,.359),Vector3(.062,.144,.024),dark)
 		eye.material_override = _mat("#82ffef",true)
 		eyes.append(eye)
 		_cyl(head,Vector3(side*.34,.13,-.028),.145,.096,dark).rotation.z = PI*.5
@@ -1472,6 +1499,19 @@ func _salvager() -> void:
 	_box(torso,Vector3(0,.34,-.325),Vector3(.40,.035,.18),"#29383a")
 	for i in range(5):
 		load_side_lights.append(_box(torso,Vector3((i-2)*.072,.365,-.325),Vector3(.054,.025,.125),"#46514d"))
+
+	# Small add-on plates for real equipment tiers; the original silhouette stays intact.
+	for i in range(Yard.PACKS.size()-1):
+		var rib := _box(torso,Vector3(0,.039+i*.029,-.395),Vector3(.30,.017,.024),"#d59d57")
+		pack_ribs.append(rib)
+	for side in ["L","R"]:
+		riding_arms.append(worker.find_child("Shoulder_"+side,true,false) as Node3D)
+		riding_elbows.append(worker.find_child("Elbow_"+side,true,false) as Node3D)
+		riding_hands.append(worker.find_child("Hand_"+side,true,false) as Node3D)
+		var foot := worker.find_child("Foot_"+side,true,false) as Node3D
+		for i in range(3):
+			var rib := _box(foot,Vector3((-.104 if side=="L" else .104),-.045,.052+i*.045),Vector3(.017,.041,.025),"#78cfd1")
+			boot_ribs.append(rib)
 
 	for side in [-1,1]:
 		var jet := _cyl(torso,Vector3(.14*side,.15,-.72),.076,.64,dark,8)
@@ -1506,6 +1546,47 @@ func _setup_anim(player: AnimationPlayer) -> void:
 	if player.has_animation("idle"):
 		player.play("idle")
 
+func _sit_on_bike() -> void:
+	mover.play("idle")
+	mover.seek(0.,true)
+	mover.pause()
+	var pose := {"Body":Vector3(15,0,0),"Head":Vector3(-12,0,0)}
+	for side in ["L","R"]:
+		var sign_ := -1. if side=="L" else 1.
+		pose["Hip_"+side] = Vector3(-68,0,sign_*18)
+		pose["Knee_"+side] = Vector3(110,0,0)
+		pose["Foot_"+side] = Vector3(-42,0,0)
+	for joint: String in pose:
+		var pivot := worker.find_child(joint,true,false) as Node3D
+		pivot.rotation_degrees = pose[joint]
+
+func _point_arm(joint: Node3D,tip: Vector3,end: Vector3) -> void:
+	# The rigid limb points down its local Y axis, with a small lateral joint offset.
+	var base := joint.global_basis.orthonormalized()
+	var aim := Quaternion(base*tip.normalized(),(end-joint.global_position).normalized())
+	joint.global_basis = Basis(aim)*base*1.08
+
+func _hold_handlebars() -> void:
+	for i in 2:
+		var arm := riding_arms[i]
+		var elbow := riding_elbows[i]
+		var hand := riding_hands[i]
+		arm.rotation = Vector3.ZERO
+		elbow.rotation = Vector3.ZERO
+		var shoulder := arm.global_position
+		var goal := bike_grips[i].global_position+van_chassis.global_basis.y*.038
+		var reach := goal-shoulder
+		var direction := reach.normalized()
+		var upper := elbow.position.length()*1.08
+		var lower := hand.position.length()*1.08
+		var distance := minf(reach.length(),upper+lower-.001)
+		var along := (upper*upper-lower*lower+distance*distance)/(2.*distance)
+		var pole := van_chassis.global_basis*Vector3(-.6 if i==0 else .6,-1.,0.)
+		var out := (pole-direction*pole.dot(direction)).normalized()
+		_point_arm(arm,elbow.position,shoulder+direction*along+out*sqrt(maxf(0.,upper*upper-along*along)))
+		_point_arm(elbow,hand.position,goal)
+		hand.global_basis = van_chassis.global_basis*1.08
+
 func _overhead(yard: Yard) -> void:
 	var portrait := size.y>size.x
 	var target := Vector3(0,0,8.35)
@@ -1533,14 +1614,17 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
 	var blackout := yard.blackout_left>0.
 	var sleeping := yard.phase=="night" and not blackout
+	env.background_mode = Environment.BG_SKY if yard.phase=="day" and not yard.indoors else Environment.BG_COLOR
 	if bridge_camera>=0 and (yard.phase=="night" or yard.indoors or yard.reduced):
 		_clear_bridge_camera()
 	freight_view.sync(yard,dt)
 	_freight_pan(yard,dt,movement)
 	var dreaming := sleeping and night_view.story>=0 and night_view.story<4.
 	worker.set_meta("action",yard.robot_action)
-	worker.visible = blackout or ((not sleeping or dreaming) and not yard.driving)
+	var on_bike := yard.phase=="day" and not yard.indoors and yard.driving and not yard.shovel.occupied and yard.active_machine()==null
+	worker.visible = blackout or ((not sleeping or dreaming) and (not yard.driving or on_bike))
 	worker.rotation.x = 0.
+	worker.rotation.z = 0.
 	boot_shadow.visible = not sleeping and not yard.driving
 	_update_van(yard,dt)
 	_sync_loader(yard)
@@ -1575,7 +1659,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	for eye in eyes:
 		eye.scale.y = .12 if dreaming or (not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105) else 1.0
 	gesture = maxf(0,gesture-dt)
-	if mover:
+	if mover and on_bike and not bike_seated:
+		_sit_on_bike()
+	elif mover and not on_bike:
+		if bike_seated:
+			anim = ""
 		var travel_pose := ("carry" if shifted else "carry_idle") if yard.kg()!=0 else ("walk" if shifted else "idle")
 		var action := travel_pose
 		if gesture>0.0 and not shifted and not yard.reduced:
@@ -1586,6 +1674,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		if action != anim and mover.has_animation(action):
 			anim = action
 			mover.play(action,.14)
+	bike_seated = on_bike
+	cargo.visible = not on_bike # On the bike, the load is in the backpack, not in the hands.
 	var cargo_hash := hash(yard.bag)
 	if last_cargo != cargo_hash:
 		last_cargo = cargo_hash
@@ -1612,6 +1702,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		return
 	if yard.indoors and not sleeping:
 		shift_atmosphere.suspend()
+		camera_riding = false
+		ride_pan = 0.
 		_room_view(yard)
 		return
 	var wide := size.x>size.y
@@ -1629,6 +1721,29 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	island.sync(yard)
 	island.construction(self,yard,ticker)
 	var fov := (39.0 if wide else 46.0)+look_ahead.length()*2.2
+	var riding := yard.phase=="day" and yard.driving
+	var target_pan := 1. if riding else 0.
+	if riding and not camera_riding:
+		ride_is_bike = not yard.shovel.occupied and yard.active_machine()==null
+		ride_yaw = yard.car_heading
+	camera_riding = riding
+	ride_pan = target_pan if yard.reduced or jump or yard.phase=="night" else move_toward(ride_pan,target_pan,dt*2.35)
+	var pan := smoothstep(0.,1.,ride_pan)
+	if pan>0.:
+		var low_offset := Vector3(1.7,8.7,9.25)
+		var ride_focus := Vector3(yard.position.x,.65,yard.position.y)
+		if ride_is_bike:
+			# Catch up at rest. Rotating during screen-relative steering would change a held direction.
+			if riding and movement.length_squared()<.001:
+				ride_yaw = yard.car_heading if yard.reduced else lerp_angle(ride_yaw,yard.car_heading,1.-exp(-dt*5.))
+			var forward := Vector3(sin(ride_yaw),0,cos(ride_yaw))
+			low_offset = -forward*7.4+Vector3(forward.z,0,-forward.x)*.88+Vector3.UP*2.35
+			ride_focus += forward*3.0+Vector3.UP*.41
+		var distance := lerpf(Vector2(offset.x,offset.z).length(),Vector2(low_offset.x,low_offset.z).length(),pan)
+		var heading := lerp_angle(atan2(offset.x,offset.z),atan2(low_offset.x,low_offset.z),pan)
+		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
+		focus = focus.lerp(ride_focus,pan)
+	fov += pan*(12. if ride_is_bike else 3.)
 	if blackout:
 		var lean := smoothstep(0.,.9,Yard.BLACKOUT_SECONDS-yard.blackout_left)
 		focus = focus.lerp(worker.position+Vector3.UP*.50,lean)
@@ -1744,11 +1859,15 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	_night(yard,dt)
 	night_view.update(yard,dt)
 	_yard_people(yard,dt,shifted)
+	if bike_seated:
+		worker.global_transform = van_seat.global_transform.scaled_local(Vector3.ONE*1.08)
+		_hold_handlebars()
 
 func _update_robot_instruments(yard: Yard) -> void:
-	if last_charge!=yard.energy:
+	if last_charge!=yard.energy or charge_capacity!=yard.max_energy():
 		last_charge = yard.energy
-		var amount := clampf(float(yard.energy)/yard.max_energy(),0,1)
+		charge_capacity = yard.max_energy()
+		var amount := clampf(float(yard.energy)/charge_capacity,0,1)
 		helmet_charge.visible = amount>0
 		helmet_charge.scale.x = maxf(.001,amount)
 		helmet_charge.position.x = -.245*(1.0-amount)
@@ -1767,6 +1886,11 @@ func _update_robot_instruments(yard: Yard) -> void:
 			var material := _mat(color,true) if i<count else _mat("#46514d")
 			load_lights[i].material_override = material
 			load_side_lights[i].material_override = material
+
+	for i in pack_ribs.size():
+		pack_ribs[i].visible = i<yard.pack
+	for i in boot_ribs.size():
+		boot_ribs[i].visible = i%3<yard.boots
 
 func _sync_cargo(yard: Yard) -> void:
 	for child in cargo.get_children():
@@ -1806,8 +1930,24 @@ func _night(yard: Yard,dt: float) -> void:
 		var height := sin(PI*time)
 		var heading := Vector3(lerpf(-24.,-59.,height),lerpf(-21.,-72.,time),-8.)
 		sun.rotation_degrees = sun.rotation_degrees.lerp(Vector3(-48.,-45.,-8.) if active else heading,1.-exp(-dt*3.4))
+	if env.background_mode==Environment.BG_SKY:
+		_tint_coast_sky()
 	lamp.visible = active
 	porch.visible = active
+
+
+func _tint_coast_sky() -> void:
+	# Keep the new horizon, but let main's daylight/weather palette tint it.
+	# Stepped tint avoids invalidating the sky radiance on every frame.
+	var sky_color := env.background_color
+	var tint := Color(snappedf(sky_color.r,.04),snappedf(sky_color.g,.04),snappedf(sky_color.b,.04))
+	var sky_material := env.sky.sky_material as ProceduralSkyMaterial
+	var horizon := Color("#c1d9d4").lerp(tint,.65)
+	if sky_material.sky_horizon_color.is_equal_approx(horizon):
+		return
+	sky_material.sky_horizon_color = horizon
+	sky_material.ground_horizon_color = horizon
+	sky_material.sky_top_color = Color("#5794bf").lerp(tint,.47)
 
 
 func _intake(port: int) -> Vector3:

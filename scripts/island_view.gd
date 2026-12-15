@@ -2,6 +2,7 @@ extends RefCounted
 
 const Road = preload("res://scripts/road.gd")
 const Ground = preload("res://assets/parts/island.gdshader")
+const Landscape := preload("res://scripts/landscape.gd")
 const GOLD := "#ffb53d"
 const DARK := "#253540"
 const STEEL := "#567589"
@@ -80,6 +81,7 @@ func build(w):
 	_shallows(w)
 	_relief(w)
 	_watershed(w)
+	Landscape.verge(w.stage,w.collision_yard)
 	_landmarks(w)
 	for i in Road.SHAPES.size():
 		_land(w,i)
@@ -237,18 +239,26 @@ func _shallows(w):
 func _relief(w):
 	var rng := RandomNumberGenerator.new()
 	rng.seed=74326
-	# Terraced iron outcrops and the low sea cliffs behind the shipyard.
+	# Connected rock skirts and caps instead of stacked cylinder terraces.
+	var shale := StandardMaterial3D.new()
+	shale.vertex_color_use_as_albedo = true
+	shale.vertex_color_is_srgb = true
+	shale.roughness = .92
+	var cliffs := SurfaceTool.new()
+	cliffs.begin(Mesh.PRIMITIVE_TRIANGLES)
+	cliffs.set_smooth_group(-1)
 	for peak in [Vector3(10,4,-58),Vector3(23,6,-65),Vector3(32,9,-67),Vector3(41,7,-65),Vector3(50,5,-61),Vector3(56,6,-54),Vector3(54,4,-42),Vector3(32,4,-36),Vector3(-42,3,-43),Vector3(-20,3,-47),Vector3(-14,2,-10),Vector3(14,2,-11),Vector3(57,3,-17),Vector3(-56,2,-14)]:
 		var radius: float = minf(4.,peak.y*.48+1.)
 		var center := Vector3(peak.x,0,peak.z)
 		w._solid(center,Vector3(radius*1.52,0,radius*1.52))
-		for k in 5:
-			var band := w._cyl(w.stage,center+Vector3.UP*(k+.45)*peak.y*.2,radius*(1.-k*.146),peak.y*.23,["#784735","#ab5a39","#d68a4d","#984331","#e79e58"][k],7) as Node3D
-			band.mesh=band.mesh.duplicate()
-			band.mesh.top_radius*=.74
-			band.scale.z=.72+.21*absf(sin(peak.z))
-			band.rotation.y=peak.x+.13*k
-			center.x+=.13
+		var district := maxi(0,Road.region(Vector2(peak.x,peak.z)))
+		_outcrop(cliffs,peak,radius,Color(STONE[district]),Color(TOP[district]))
+	cliffs.generate_normals()
+	var terrain_relief := Node3D.new()
+	terrain_relief.name = "TerrainRelief"
+	w.stage.add_child(terrain_relief)
+	_surface(terrain_relief,cliffs,shale)
+	terrain_relief.get_child(0).name = "Cliffs"
 	for id in 5:
 		var poly := Road.contour(id)
 		for i in poly.size():
@@ -273,47 +283,120 @@ func _relief(w):
 					var boulder = w._cyl(w.stage,base,.38*h,.44*h,STONE[id] if j%2 else TOP[id],6)
 					boulder.rotation.z=.43*sin(i+j)
 
-func _pine(w,base: Vector3,h: float):
-	w._cyl(w.stage,base+Vector3.UP*h*.34,.11*h,h*.68,"#604734",5)
-	for k in 2:
-		var crown = w._cyl(w.stage,base+Vector3.UP*h*(.74+.36*k),h*(.55-.17*k),h*.91,["#215c4a","#548644"][k],6)
-		crown.mesh=crown.mesh.duplicate()
-		crown.mesh.top_radius=.025
-		crown.rotation.y=base.x
+func _outcrop(mesh: SurfaceTool, peak: Vector3, radius: float, stone: Color, cap: Color) -> void:
+	const SIDES := 9
+	var rings: Array[PackedVector3Array] = []
+	for level in 5:
+		var ring := PackedVector3Array()
+		for i in SIDES:
+			var angle := TAU*i/SIDES+.18*sin(peak.x)
+			var spread: float = radius*[1.28,.75,.70,.54,.32][level]*(.94+.08*sin(i*2.16+peak.z))
+			var height: float = peak.y*[0.,.16,.47,.77,1.][level]
+			var ridge := height*(.94+.11*sin(i*1.82+peak.x)+.05*cos(i*2.73+level))
+			ring.append(Vector3(peak.x+cos(angle)*spread+.13*level,ridge-.10,peak.z+sin(angle)*spread*.82))
+		rings.append(ring)
+	for level in 4:
+		for i in SIDES:
+			var j := (i+1)%SIDES
+			var tint := stone.lerp(cap,[.18,.43,.31,.64][level]).darkened(.10+.08*sin(i*1.65+peak.x))
+			for point in [rings[level][i],rings[level+1][j],rings[level+1][i],rings[level][i],rings[level][j],rings[level+1][j]]:
+				mesh.set_color(tint)
+				mesh.add_vertex(point)
+	for i in SIDES:
+		mesh.set_color(cap.lerp(stone,.18+.07*sin(i)))
+		mesh.add_vertex(Vector3(peak.x+.52,peak.y*.99,peak.z))
+		mesh.add_vertex(rings[4][i])
+		mesh.add_vertex(rings[4][(i+1)%SIDES])
+
+# Make continuous hills behind the route. No elevation is added inside the playable island.
+func _bank_height(p: Vector2,ring: PackedVector2Array,id: int) -> float:
+	var edge := 6.0
+	for i in ring.size():
+		var closest := Geometry2D.get_closest_point_to_segment(p,ring[i-1],ring[i])
+		edge = minf(edge,p.distance_to(closest))
+	if edge<.2 or Road.reserved(p):
+		return -.14
+	for offset: Vector2 in [Vector2.ZERO,Vector2(2.6,0),Vector2(-2.6,0),Vector2(0,2.6),Vector2(0,-2.6)]:
+		if Road.region(p+offset)>=0:
+			return -.14
+	var fold := .58+.25*sin(p.x*.22+p.y*.09+id)+.17*cos(p.y*.34-p.x*.06)
+	return -.14+smoothstep(.2,5.4,edge)*(1.02+fold*3.25)
+
+func _bank_vertex(mesh: SurfaceTool,p: Vector2,cache: Dictionary,ring: PackedVector2Array,id: int) -> void:
+	var key := Vector2i(roundi(p.x*1000),roundi(p.y*1000))
+	if not cache.has(key):
+		cache[key] = _bank_height(p,ring,id)
+	var height: float = cache[key]
+	var patch := .5+.5*sin(p.x*.49+.2*sin(p.y*.8))*cos(p.y*.37);
+	var earth := Color("#a58560" if id!=3 else "#ac805e")
+	var meadow := Color(["#719550","#6b9044","#68934d","#948a58","#819b55"][id])
+	var grass := smoothstep(.08,1.31,height+(patch-.45)*.34)
+	mesh.set_color(earth.lerp(meadow,grass).lightened((patch-.55)*.17))
+	mesh.add_vertex(Vector3(p.x,height,p.y))
+
+func _wood(w,base: Vector3,h: float,sphere: SphereMesh,leaf: bool) -> void:
+	w._cyl(w.stage,base+Vector3.UP*h*.39,.105*h,h*.83,"#644933",6)
+	if not leaf:
+		for k in 2:
+			var crown = w._cyl(w.stage,base+Vector3.UP*h*(.73+.32*k),h*(.52-.16*k),h*.89,["#3a674b","#658646"][k],7)
+			crown.mesh=crown.mesh.duplicate()
+			crown.mesh.top_radius=.025
+		return
+	for k in 3:
+		var crown := MeshInstance3D.new()
+		var angle := k*TAU/3.+base.x*.31
+		crown.position = base+Vector3(cos(angle)*.26,.98+.11*sin(angle),sin(angle)*.26)*h
+		crown.scale = Vector3(.66,.53,.64)*h
+		crown.rotation.y = angle
+		crown.mesh = sphere
+		crown.material_override = w._mat(["#376441","#507846","#729651"][k])
+		w.stage.add_child(crown)
 
 func _watershed(w):
+	const STEPS := 8
 	var rng := RandomNumberGenerator.new()
 	rng.seed=1234
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	mesh.set_smooth_group(-1)
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 8
+	sphere.rings = 4
 	for id in Road.BLUFFS.size():
 		var ring := Road.bluff(id)
-		var builder := SurfaceTool.new()
-		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var triangles := Geometry2D.triangulate_polygon(ring)
+		var cache := {}
+		for t in range(0,triangles.size(),3):
+			var a := ring[triangles[t]]
+			var u := (ring[triangles[t+1]]-a)/STEPS
+			var v := (ring[triangles[t+2]]-a)/STEPS
+			for i in STEPS:
+				for j in STEPS-i:
+					var point := a+u*i+v*j
+					for point_ in [point,point+u,point+v]:
+						_bank_vertex(mesh,point_,cache,ring,id)
+					if i+j<STEPS-1:
+						for point_ in [point+u,point+u+v,point+v]:
+							_bank_vertex(mesh,point_,cache,ring,id)
 		var bounds := Rect2(ring[0],Vector2.ZERO)
-		for p in ring:
-			bounds=bounds.expand(p)
-		for i in Geometry2D.triangulate_polygon(ring):
-			builder.set_normal(Vector3.UP)
-			builder.add_vertex(Vector3(ring[i].x,-.15,ring[i].y))
-		_surface(w.stage,builder,w._mat("#547341" if id!=3 else "#ac673e"))
-		for i in ring.size():
-			var a := ring[i-1]
-			var b := ring[i]
-			for k in ceili(a.distance_to(b)/1.55):
-				var pt := a.lerp(b,k*1.55/a.distance_to(b))
-				if Road.region(pt)<0:
-					w._cyl(w.stage,Vector3(pt.x,-.42,pt.y),1.32,.81,"#b58a54",7)
-		for k in 265:
+		for point in ring:
+			bounds = bounds.expand(point)
+		var grove: Array[Vector2] = []
+		for k in 166:
 			var p := bounds.position+bounds.size*Vector2(rng.randf(),rng.randf())
-			if not Geometry2D.is_point_in_polygon(p,ring) or Road.region(p)>=0 or Road.reserved(p):
+			if not Geometry2D.is_point_in_polygon(p,ring):
 				continue
-			var h := rng.randf_range(.8,2.7)
-			var pos := Vector3(p.x,-.16,p.y)
-			var rock = w._cyl(w.stage,pos,h*.89,h,["#657444","#718543","#3c6846","#a8633b","#758e4a"][id],7)
-			rock.mesh=rock.mesh.duplicate()
-			rock.mesh.top_radius*=.56
-			rock.rotation.y=h*2.
-			if k%3!=0:
-				_pine(w,pos+Vector3.UP*.48*h,h*.83)
+			var height := _bank_height(p,ring,id)
+			if height<.05 or grove.any(func(at: Vector2): return at.distance_squared_to(p)<2.2):
+				continue
+			grove.append(p)
+			var base := Vector3(p.x,height-.24,p.y)
+			var plant_height := rng.randf_range(1.05,2.46)
+			_wood(w,base,plant_height,sphere,k%4!=0 and id!=3)
+	mesh.generate_normals()
+	var relief: Node3D = w.stage.get_node("TerrainRelief")
+	_surface(relief,mesh,Landscape._color_mesh())
+	relief.get_child(-1).name = "Watershed"
 
 func _landmarks(w):
 	# A landmark on the shoulder of each district. Keep foundations off
