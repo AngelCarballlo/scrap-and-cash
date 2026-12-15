@@ -2394,6 +2394,7 @@ func _value(items: Array) -> int:
 		sum += int(items[i])*int(PARTS[i][2])
 	return sum
 func _restock_at_dawn() -> void:
+	shovel.charge = 100.
 	shovel.used_cells = 0
 	for i in range(stock.size()):
 		if sites[i]["zone"] <= zone:
