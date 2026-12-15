@@ -22,7 +22,8 @@ func _contact(parent: Node3D, at: Vector3, span: Vector2) -> MeshInstance3D:
 const Yard := preload("res://scripts/yard.gd")
 const ASSETS := "res://assets/parts/"
 const WORKER := preload("res://assets/worker/worker.glb")
-const CRUSHER := preload("res://assets/parts/yard-crusher.glb")
+const Press := preload("res://scripts/production_press.gd")
+const FreightView := preload("res://scripts/freight_view.gd")
 const Shore := preload("res://scripts/coast.gd")
 const STONE := preload("res://assets/parts/stone.gdshader")
 const TIDE := preload("res://assets/parts/tide.gdshader")
@@ -43,12 +44,9 @@ var worker: Node3D
 var mover: AnimationPlayer
 var socket: Node3D
 var cargo: Node3D
-var machine: Node3D
+var machine: Press
+var freight_view: FreightView
 var service_jig: Node3D
-var piston: Node3D
-var drum: Node3D
-var ready_light: Node3D
-var alarm_light: Node3D
 var hazard_marks: Array[MeshInstance3D] = []
 var gate_zones: Array[Node3D] = []
 var power_panel: MeshInstance3D
@@ -125,13 +123,10 @@ var indicators: Dictionary = {}
 var withdraw_fx := 0.0
 var sale_marker := 0.0
 var sale_port := Yard.Port.NONE
-var processing_beat := 0.0
-var next_compaction := .46
 var last_known_piece := 0
 var anim := ""
 var ticker := 0.0
 var is_setup := false
-var piston_origin := Vector3.ZERO
 var flash := 0.0
 var fx: Node3D
 var generation := -1
@@ -304,32 +299,21 @@ func _build(yard: Yard) -> void:
 	_build_vault()
 	_register_meshes("safe",vault_body)
 	island.works(self)
-	machine = CRUSHER.instantiate() as Node3D
+	machine = Press.new()
 	stage.add_child(machine)
 	machine.position = Vector3(-2.82,0,6.96)
-	machine.scale = Vector3.ONE*1.10
-	machine.rotation.y = 0.12
-	_repaint_press(machine)
-	# Recessed cooling grille and enamel hazard band on the pressure head.
-	_box(machine,Vector3(.32,1.56,-.39),Vector3(1.13,.035,.61),IRON)
-	for i in range(7):
-		_box(machine,Vector3(.32+(i-3)*.14,1.6,-.39),Vector3(.064,.058,.49),"#6996a3")
-	_box(machine,Vector3(0,1.56,.19),Vector3(2.15,.028,.22),IRON)
-	for i in range(10):
-		_box(machine,Vector3((i-4.5)*.206,1.58,.19),Vector3(.097,.024,.22),"#ffb536").rotation.y = -.45
+	machine.rotation.y = .12
+	machine.build()
 	_contact(stage,machine.position+Vector3(0,.011,0),Vector2(4.3,3.6))
-	# The rear body is solid; leave the front conveyor approach and plate walkable.
+	# Keep the approach clear for both the robot and a loaded shovel.
 	_solid(machine.position+Vector3(0,0,-.37),Vector3(2.40,0,1.04))
-	piston = machine.find_child("compression_piston",true,false) as Node3D
-	drum = machine.find_child("feed_drum",true,false) as Node3D
-	ready_light = machine.find_child("status_good",true,false) as Node3D
-	alarm_light = machine.find_child("status_alarm",true,false) as Node3D
-	if piston:
-		piston_origin = piston.position
 	# Gold intake and teal service mat are distinct, with a walkable seam between them.
 	_register_meshes("press",machine)
 	_pad(Yard.SCALE, "#87694b", "press",Yard.INTAKE_HALF*2.0)
 	_pad(Yard.SHOP, "#556e63", "shop")
+	freight_view = FreightView.new()
+	stage.add_child(freight_view)
+	freight_view.setup(self)
 	# The roster keeps its original indexes; a site's meshes are made when it can enter frame.
 	site_visuals.resize(yard.sites.size())
 	sprite_counts.resize(yard.sites.size())
@@ -841,24 +825,6 @@ func _build_barge() -> void:
 	_box(barge_spares,Vector3(0,.54,0),Vector3(.87,.10,.69),OYSTER)
 	_box(barge_spares,Vector3(0,.36,.33),Vector3(.16,.12,.038),"#e0b172")
 
-func _repaint_press(root: Node) -> void:
-	if root is MeshInstance3D:
-		var model := root as MeshInstance3D
-		for i in range(model.mesh.get_surface_count()):
-			var mat := model.get_active_material(i) as StandardMaterial3D
-			if mat == null or mat.emission_enabled:
-				continue
-			var c := mat.albedo_color
-			var replacement := mat.duplicate() as StandardMaterial3D
-			if c.g > c.r*1.13 and c.g > c.b*1.04:
-				replacement.albedo_color = Color("#217c87") if c.g>.35 else Color("#173345")
-			elif c.r > c.b*1.7 and c.g > c.b*1.3:
-				replacement.albedo_color = Color(ORANGE)
-			replacement.roughness = .84
-			model.set_surface_override_material(i,replacement)
-	for child in root.get_children():
-		_repaint_press(child)
-
 func _build_relay() -> void:
 	var p := Vector3(Shore.RELAY.x,0,Shore.RELAY.y)
 	var badge := _pad(Shore.RELAY,"#5d7164","feed",Vector2(1.92,1.29),"#ffda82","relay")
@@ -1348,6 +1314,45 @@ func _clear_bridge_camera() -> void:
 	bridge_blend = 0.
 	bridge_following = false
 
+var freight_shot := -1
+var freight_blend := 0.
+var freight_hold := 0.
+var freight_shot_focus := Vector3.ZERO
+
+func start_freight_shot(index: int,yard: Yard) -> void:
+	if yard.reduced:
+		return
+	_clear_bridge_camera()
+	freight_shot = index
+	freight_blend = 0.
+	freight_hold = .32
+	freight_shot_focus = freight_view.repair_focus(index,0.)
+
+func _clear_freight_shot() -> void:
+	freight_shot = -1
+	freight_blend = 0.
+	freight_hold = 0.
+
+func _freight_pan(yard: Yard,dt: float,movement: Vector2) -> void:
+	if freight_shot<0:
+		return
+	if yard.phase!="day" or yard.indoors or yard.reduced:
+		_clear_freight_shot()
+		return
+	var moving_away := movement.length_squared()>.001 or yard.driving
+	var installing: bool = yard.freight.building==freight_shot
+	if moving_away:
+		freight_hold = -1.
+	elif installing and freight_hold>=0.:
+		var progress := 1.-float(yard.freight.build_left)/Yard.Freight.BUILD_SECONDS
+		freight_shot_focus = freight_view.repair_focus(freight_shot,clampf(progress,0.,1.))
+	elif freight_hold>=0.:
+		freight_shot_focus = freight_view.repair_focus(freight_shot,1.)
+		freight_hold -= dt
+	freight_blend = move_toward(freight_blend,1. if freight_hold>=0. else 0.,dt*(2.5 if freight_hold>=0. else 1.24))
+	if freight_hold<0. and freight_blend==0.:
+		_clear_freight_shot()
+
 var gesture := 0.0
 var gesture_name := ""
 
@@ -1462,6 +1467,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var sleeping := yard.phase=="night"
 	if bridge_camera>=0 and (sleeping or yard.indoors or yard.reduced):
 		_clear_bridge_camera()
+	freight_view.sync(yard,dt)
+	_freight_pan(yard,dt,movement)
 	var dreaming := sleeping and night_view.story>=0 and night_view.story<4.
 	worker.set_meta("action",yard.robot_action)
 	worker.visible = (not sleeping or dreaming) and not yard.driving
@@ -1555,6 +1562,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		fov = lerpf(fov,45. if wide else 64.,blend)
 		if not bridge_following and bridge_blend==0.:
 			_clear_bridge_camera()
+	if freight_shot>=0:
+		var blend := smoothstep(0.,1.,freight_blend)
+		focus = focus.lerp(freight_shot_focus+Vector3.UP*.8,blend)
+		offset = offset.lerp(Vector3(2.1,10.6,11.85),blend)
+		fov = lerpf(fov,47. if wide else 58.,blend)
 	cam.fov = fov
 	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
 	snap_camera_next = false
@@ -1643,10 +1655,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var progress := yard.work_elapsed/yard.work_duration(selection) if selection==yard.focus_site and not yard.reduced else 1.0
 		aim.scale = Vector3.ONE*lerpf(.88,1.12,clampf(progress,0.0,1.0))
 	_update_machinery(yard,dt)
-	if ready_light:
-		ready_light.visible = true
-	if alarm_light:
-		alarm_light.visible = false
 	_update_safe(yard,dt)
 	_night(yard,dt)
 	night_view.update(yard,dt)
@@ -1723,7 +1731,6 @@ func _throat(port: int) -> Vector3:
 
 func _update_machinery(yard: Yard,dt: float) -> void:
 	var busy := int(yard.batch_port) if yard.mass_pending > 0 else Yard.Port.NONE
-	var moving_press := busy == Yard.Port.MAIN and not yard.reduced
 	var sale_live := sale_marker > 0.0
 	# Keep a static acknowledgement in reduced motion; only regular motion breathes.
 	for key: int in indicators:
@@ -1740,23 +1747,7 @@ func _update_machinery(yard: Yard,dt: float) -> void:
 			economy_fx.remove_child(piece)
 			piece.queue_free()
 	cargo.scale = Vector3.ONE * (1.0 if yard.reduced else 1.0+.11*sin(withdraw_fx*PI/.20))
-	if moving_press:
-		processing_beat += dt
-		var cycle := fposmod(processing_beat,.66)/.66
-		# Approach rapidly, hold under pressure, then make a slower return stroke.
-		var compression := smoothstep(.16,.47,cycle)*(1.0-smoothstep(.57,.98,cycle))
-		if piston:
-			piston.position = piston_origin+Vector3(0,-.23*compression,0)
-		if drum:
-			drum.rotation.x += (4.6-.9*compression)*dt
-		if processing_beat >= next_compaction:
-			next_compaction += .66
-			_chips(_throat(Yard.Port.MAIN)+Vector3(0,-.04,.22),2,true)
-	else:
-		processing_beat = 0.0
-		next_compaction = .32
-		if piston:
-			piston.position = piston_origin if yard.reduced else piston.position.lerp(piston_origin,1.0-exp(-dt*12.0))
+	machine.sync(yard,dt)
 
 func _chips(origin: Vector3,count: int,hot := false) -> void:
 	for i in range(count):
