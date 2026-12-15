@@ -1612,6 +1612,8 @@ func _freight_pan(yard: Yard,dt: float,movement: Vector2) -> void:
 
 var ride_pan := 0.
 var ride_yaw := 0.
+var ride_arc := 0.
+var ride_speed := 0.
 var ride_is_bike := false
 var camera_riding := false
 var gesture := 0.0
@@ -1894,6 +1896,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if riding and not camera_riding:
 		ride_is_bike = not yard.shovel.occupied and yard.active_machine()==null
 		ride_yaw = yard.car_heading
+		ride_speed = 0.
+		ride_arc = angle_difference(atan2(offset.x,offset.z),ride_yaw+PI)
 	camera_riding = riding
 	ride_pan = target_pan if yard.reduced or jump or yard.phase=="night" else move_toward(ride_pan,target_pan,dt*2.35)
 	var pan := smoothstep(0.,1.,ride_pan)
@@ -1901,17 +1905,26 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var low_offset := Vector3(1.7,8.7,9.25)
 		var ride_focus := Vector3(yard.position.x,.65,yard.position.y)
 		if ride_is_bike:
-			# Catch up at rest. Rotating during screen-relative steering would change a held direction.
-			if riding and movement.length_squared()<.001:
-				ride_yaw = yard.car_heading if yard.reduced else lerp_angle(ride_yaw,yard.car_heading,1.-exp(-dt*5.))
+			if riding:
+				ride_yaw = _follow_bike(ride_yaw,yard.car_heading,dt,jump or yard.reduced)
+				var speed := smoothstep(0.,Yard.CAR_SPEED,absf(yard.bike_speed))
+				ride_speed = 0. if yard.reduced else lerpf(ride_speed,speed,1.-exp(-dt*3.))
 			var forward := Vector3(sin(ride_yaw),0,cos(ride_yaw))
-			low_offset = -forward*7.4+Vector3(forward.z,0,-forward.x)*.88+Vector3.UP*2.35
-			ride_focus += forward*3.0+Vector3.UP*.41
+			low_offset = -forward*(7.6+ride_speed*.9)+Vector3.UP*(3.85+ride_speed*.45)
+			ride_focus += forward*(2.15+ride_speed*.85)+Vector3.UP*.25
 		var distance := lerpf(Vector2(offset.x,offset.z).length(),Vector2(low_offset.x,low_offset.z).length(),pan)
 		var heading := lerp_angle(atan2(offset.x,offset.z),atan2(low_offset.x,low_offset.z),pan)
+		if ride_is_bike:
+			# Keep the same side of the orbit when crossing +/- PI mid-mount.
+			var start := atan2(offset.x,offset.z)
+			if pan>=1.:
+				ride_arc = angle_difference(start,ride_yaw+PI)
+			else:
+				ride_arc += angle_difference(start+ride_arc,ride_yaw+PI)
+			heading = start+ride_arc*pan
 		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
 		focus = focus.lerp(ride_focus,pan)
-	fov += pan*(12. if ride_is_bike else 3.)
+	fov = lerpf(fov,54. if wide else 64.,pan) if ride_is_bike else fov+pan*3.
 	if blackout:
 		var lean := smoothstep(0.,.9,Yard.BLACKOUT_SECONDS-yard.blackout_left)
 		focus = focus.lerp(worker.position+Vector3.UP*.50,lean)
@@ -1936,7 +1949,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		offset = offset.lerp(Vector3(2.1,10.6,11.85),blend)
 		fov = lerpf(fov,47. if wide else 58.,blend)
 	cam.fov = fov
-	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
+	# Yaw is already damped. A second world-space lag pushes the rider sideways.
+	var follow := 1. if jump or yard.reduced else 1.-exp(-dt*10.)
+	if ride_is_bike:
+		follow = lerpf(follow,1.,pan)
+	cam.position = cam.position.lerp(focus+offset,follow)
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
 	if sleeping:
@@ -2440,6 +2457,12 @@ func _freight_pose(route: PackedVector2Array,t: float) -> Array[Vector2]:
 			return [route[i-1]+step.limit_length(left),step]
 		left -= step.length()
 	return [route[0],Vector2.ZERO]
+
+func _follow_bike(yaw: float,target: float,dt: float,snap: bool) -> float:
+	if snap:
+		return target
+	var delta := angle_difference(yaw,target)
+	return wrapf(yaw+clampf(delta*(1.-exp(-dt*10.)),-4.*dt,4.*dt),-PI,PI)
 
 func ground_direction(screen_direction: Vector2) -> Vector2:
 	var right := Vector2(cam.global_transform.basis.x.x,cam.global_transform.basis.x.z).normalized()
