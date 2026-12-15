@@ -110,7 +110,7 @@ func tick(y,input: Vector2,dt: float) -> void:
 	if not occupied or y.phase!="day":
 		return
 	if target>=0:
-		remaining = maxf(0.,remaining-dt)
+		remaining = maxf(0.,remaining-dt*(1.15 if y.has_cache(9 if marine else 11) else 1.))
 		if remaining==0.:
 			extracted |= 1<<target
 			cargo += 1
