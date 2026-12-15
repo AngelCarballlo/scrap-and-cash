@@ -11,6 +11,27 @@ func check(ok: bool, why: String) -> void:
 		failures += 1
 		printerr(why)
 
+func check_icon_recipe(card: Control, id: String, expected: Dictionary, action_name: String) -> void:
+	var row := card.get_node_or_null("UpgradeMaterials_"+id) as Control
+	var action := card.get_node_or_null(action_name) as Control
+	check(row!=null and action!=null, "Recipe "+id+" has its own icon row and action")
+	if row==null or action==null:
+		return
+	check(row.get_child_count()==expected.size(), "One tile for every required part")
+	check(not row.get_global_rect().intersects(action.get_global_rect()), "Portrait icon row does not overlap its action")
+	check((card.get_node("ModalPanel") as Control).get_global_rect().encloses(row.get_global_rect()), "Portrait icon row stays inside the shop panel")
+	for part: int in expected:
+		var tile := row.get_node_or_null("Part%02d"%part) as Control
+		check(tile!=null, "Recipe "+id+" identifies part %d"%part)
+		if tile==null:
+			continue
+		var icon := tile.get_node("Piece") as TextureRect
+		var count := tile.get_node("Count") as Label
+		check(icon.texture!=null and icon.texture.resource_path.ends_with("/%02d.png"%part), "Actual gameplay thumbnail for part %d"%part)
+		check(count.text==expected[part] and icon.position.y+icon.size.y<=count.position.y, "Count alone appears below the piece thumbnail")
+		check(tile.accessibility_name.contains(Yard.PARTS[part][0]), "Screen readers retain each piece name")
+		check(tile.mouse_filter==Control.MOUSE_FILTER_IGNORE, "Recipe tile does not intercept any touch")
+
 func exercise() -> void:
 	var y := Yard.new()
 	if not y.has_method("parts_recipe"):
@@ -74,13 +95,13 @@ func exercise() -> void:
 	game.shop_tab="plant"
 	game.shop()
 	var card: Control=game.overlay.get_node("Card")
-	check(card.get_node("UpgradeMaterials_battery").text.contains("Cable 3/4"),"Battery UI displays total material count and requirement")
-	check(card.get_node("UpgradeMaterials_press_intake").text.contains("Motor 0/1"),"Second intake displays motor required, not cash")
+	check_icon_recipe(card, "battery", {1:"3/4"}, "UpgradeAction_battery")
+	check_icon_recipe(card, "press_intake", {6:"0/1",8:"0/1"}, "PressSecondIntake")
 	check(not card.get_node("PressSecondIntake").text.contains("●") and card.get_node("PressSecondIntake").disabled,"Parts-only press cannot be purchased empty")
 	game.shop_tab="plans"
 	game.shop()
 	card=game.overlay.get_node("Card")
-	check(card.get_node("UpgradeMaterials_grip").text.contains("Llanta 0/1") and card.get_node("UpgradeMaterials_grip").text.contains("Tubo 0/2"),"Blueprint pane shows both actual recipes")
+	check_icon_recipe(card, "grip", {5:"0/1",2:"0/2"}, "UpgradeAction_grip")
 	game.queue_free()
 	await process_frame
 	print("Part upgrades: ", "PASS" if failures==0 else "FAIL")

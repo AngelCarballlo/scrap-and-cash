@@ -54,21 +54,29 @@ func exercise() -> void:
 	var menu=game.cargo_menu
 	check(is_instance_valid(menu) and menu.dual and menu.lanes.size()==2,"Tapping the cabinet opens both grouped inventories")
 	if not is_instance_valid(menu): quit(1);return
-	var first: Dictionary=menu.rows[0]
-	var start: Vector2=first.grip.get_global_rect().get_center()
+	check(menu.lists[0] is GridContainer and menu.lists[1] is GridContainer,"Both inventories are grids")
+	check(menu.slots.size()==4 and menu.slots[0].part==1 and menu.slots[1].part==1 and menu.slots[2].part==1,
+		"Three identical cables are three individual slots, not a row with a quantity")
+	check(menu.slots[0].control.find_children("*","TextureRect",true,false).size()==1
+		and menu.slots[0].control.find_children("*","Label",true,false).is_empty(),
+		"An occupied slot displays exactly one icon, with no item text")
+	check(menu.gauges[0].get_global_rect().end.y < menu.slots[0].control.get_global_rect().position.y,
+		"The weight bar stays above the first slot without overlap")
+	var first: Dictionary=menu.slots[0]
+	var start: Vector2=first.control.get_global_rect().get_center()
 	var dest: Vector2=menu.lanes[1].get_global_rect().get_center()
 	touch(start,true)
 	drag(dest)
 	touch(dest,false)
 	await frames()
 	check(y.bag[1]==2 and y.warehouse[1]==1,"A real screen drag puts one piece in storage")
-	var from_storage: Dictionary=menu.rows[1]
-	var at: Vector2=from_storage.row.get_global_rect().get_center()
+	var from_storage: Dictionary=menu.slots[2]
+	var at: Vector2=from_storage.control.get_global_rect().get_center()
 	tap(at)
 	await frames()
 	check(y.bag[0]==1 and y.warehouse[0]==0,"A real screen tap takes one piece out")
 	var held: int=y.bag[1]
-	var dual_grip: Vector2=menu.rows[0].grip.get_global_rect().get_center()
+	var dual_grip: Vector2=menu.slots[0].control.get_global_rect().get_center()
 	var outside: Vector2=Vector2(195,menu.lanes[0].get_global_rect().end.y+25)
 	touch(dual_grip,true)
 	drag(outside)
@@ -81,11 +89,11 @@ func exercise() -> void:
 	await frames()
 	menu=game.cargo_menu
 	check(not menu.dual and menu.lanes.size()==1,"The bottom icon opens a backpack alone")
-	at=menu.rows[0].row.get_global_rect().get_center()
+	at=menu.slots[0].control.get_global_rect().get_center()
 	tap(at)
 	await frames()
 	check(y.bag[0]==1 and y.ground_drops.is_empty(),"A tap in the backpack never drops a piece")
-	start=menu.rows[0].grip.get_global_rect().get_center()
+	start=menu.slots[0].control.get_global_rect().get_center()
 	dest=Vector2(menu.lanes[0].get_global_rect().get_center().x,menu.lanes[0].get_global_rect().end.y+25)
 	touch(start,true)
 	drag(dest)
