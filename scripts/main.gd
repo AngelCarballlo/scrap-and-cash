@@ -2369,6 +2369,8 @@ func _track_text(control: Control,box: Vector2,n: int) -> void:
 	fitted_text.append(control)
 	_fit_text(control)
 
+const SHOP_COIN_INSET := 12.0
+
 func _shop_coin(button: Button) -> bool:
 	if overlay_name not in ["shop","arms_port"] or not is_instance_valid(overlay) or not overlay.is_ancestor_of(button):
 		return false
@@ -2386,7 +2388,18 @@ func _shop_coin(button: Button) -> bool:
 	elif button.has_meta("shop_coin_text") and button.text!=button.get_meta("shop_coin_text"):
 		button.remove_meta("shop_coin_text")
 		button.icon = null
-	return button.has_meta("shop_coin_text")
+	var coin := button.has_meta("shop_coin_text")
+	for state_ in ["normal","hover","pressed","disabled"]:
+		var style := button.get_theme_stylebox(state_) as StyleBoxFlat
+		if style == null or not button.has_theme_stylebox_override(state_):
+			continue
+		if coin and style.content_margin_left != SHOP_COIN_INSET:
+			style.content_margin_left = SHOP_COIN_INSET
+			style.content_margin_right = SHOP_COIN_INSET
+		elif not coin and style.content_margin_left == SHOP_COIN_INSET:
+			style.content_margin_left = -1.
+			style.content_margin_right = -1.
+	return coin
 
 func _shop_money_label(label: Label, font_size: int) -> void:
 	if overlay_name not in ["shop","arms_port"] or not is_instance_valid(overlay) or not overlay.is_ancestor_of(label):
@@ -2439,7 +2452,7 @@ func _fit_text(control: Control) -> void:
 		return
 	control.set_meta("fit_key",key)
 	var font := control.get_theme_font("font")
-	var width := maxf(1.,box.x-(14. if control is Button else 4.)-outline*2.-(22. if coin else 0.))
+	var width := maxf(1.,box.x-(14. if control is Button else 4.)-outline*2.-(22.+2.*(SHOP_COIN_INSET-1.) if coin else 0.))
 	var height := maxf(1.,box.y-(8. if control is Button else 2.)-outline)
 	var n := font_size
 	while n>9:

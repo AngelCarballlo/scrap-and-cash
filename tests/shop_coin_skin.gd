@@ -43,6 +43,10 @@ func exercise() -> void:
 	expect(button!=null,"First equipment price present")
 	if button:
 		expect(button.icon!=null and not button.text.contains("●"),"Price uses a real independent coin icon")
+		for style in ["normal","hover","pressed","disabled"]:
+			expect(button.get_theme_stylebox(style).content_margin_left>=12.,
+				"The coin has a left inset in every purchase state: %s"%style)
+
 		expect(button.get_theme_color("icon_normal_color")==Color.WHITE and button.get_theme_color("font_color")!=Color.WHITE,"Strong price ink cannot tint icon")
 		expect(button.get_theme_color("icon_disabled_color")==Color.WHITE and button.get_theme_color("icon_pressed_color")==Color.WHITE,"Coin art is untinted in other states")
 		y.cash = 58
@@ -53,6 +57,7 @@ func exercise() -> void:
 		button.text = "Completado"
 		game._fit_text(button)
 		expect(button.icon==null,"Non-money state removes icon on the same button")
+		expect(button.get_theme_stylebox("normal").content_margin_left<12.,"A plain button does not keep the coin inset")
 		y.cash = 500
 		for update: Callable in game.shop_cash_refresh:
 			update.call()
