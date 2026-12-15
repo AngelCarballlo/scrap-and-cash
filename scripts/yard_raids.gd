@@ -2,6 +2,34 @@ extends RefCounted
 
 # Coordinates follow the south quay. The north is backed by the industrial seawall.
 const PORTS := [Vector2(-14.45,5),Vector2(-14.45,9),Vector2(-7,12.72),Vector2(0,12.72),Vector2(8,12.72),Vector2(14.45,9),Vector2(14.45,5)]
+const FENCE_HALF_SPAN := 1.2
+const TORN_END := .39
+const DOCK_SPAN := -2
+static var _spans: Array[Array] = []
+
+# Shared by the visible fence and movement. Non-negative IDs are repairable sections.
+static func fence_spans() -> Array[Array]:
+	if not _spans.is_empty():
+		return _spans
+	for i in PORTS.size():
+		var p:Vector2 = PORTS[i]
+		var along := Vector2.RIGHT if i in [2,3,4] else Vector2.DOWN
+		_spans.append([p-along*FENCE_HALF_SPAN,p+along*FENCE_HALF_SPAN,i])
+	for x:float in [-14.45,14.45]:
+		var previous := 3.2
+		for i:int in ([0,1] if x<0 else [6,5]):
+			var p:Vector2 = PORTS[i]
+			_spans.append([Vector2(x,previous),Vector2(x,p.y-FENCE_HALF_SPAN),-1])
+			previous = p.y+FENCE_HALF_SPAN
+		_spans.append([Vector2(x,previous),Vector2(x,12.72),-1])
+	var left := -14.45
+	for i in [2,3,4]:
+		var x:float = PORTS[i].x
+		_spans.append([Vector2(left,12.72),Vector2(x-FENCE_HALF_SPAN,12.72),-1])
+		left = x+FENCE_HALF_SPAN
+	_spans.append([Vector2(left,12.72),Vector2(14.45,12.72),DOCK_SPAN])
+	return _spans
+
 const NAMES := ["Oeste · naves","Oeste · barriles","Sur · caja","Sur · vías","Sur · tienda","Este · muelle","Este · camiones"]
 const PADS := [Vector2(-5.65,9.54),Vector2(-10.25,7.44),Vector2(-.96,10.96),Vector2(6.65,7.32),Vector2(11.9,6.45)]
 const SITES := ["Caja","Oeste","Vías","Tienda","Este"]

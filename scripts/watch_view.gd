@@ -99,9 +99,9 @@ func _span(a: Vector2,b: Vector2,index := -1) -> void:
 	for side in [-1,1]:
 		var strip := Node3D.new()
 		tear.add_child(strip)
-		strip.position = Vector3(side*(length*.5-.19),.018,0)
+		strip.position = Vector3(side*((length-Raid.TORN_END)*.5),.018,0)
 		strip.rotation.z = side*.16
-		_wire(strip,.39)
+		_wire(strip,Raid.TORN_END)
 	var marker = w._box(root,Vector3(-length*.5,1.78,0),Vector3(.22,.19,.22),"#ee8864")
 	var bar = w._combat_bar("#ff9767",true)
 	bar.position = root.position+Vector3.UP*2.15
@@ -122,25 +122,10 @@ func build(world) -> void:
 	w = world
 	w.stage.add_child(self)
 	add_child(night_only)
-	for i in Raid.PORTS.size():
-		var p: Vector2 = Raid.PORTS[i]
-		var along := Vector2.RIGHT if i in [2,3,4] else Vector2.DOWN
-		_span(p-along*1.2,p+along*1.2,i)
-	for x in [-14.45,14.45]:
-		var previous := 3.2
-		for k in ([0,1] if x<0 else [6,5]):
-			var p: Vector2 = Raid.PORTS[k]
-			if is_equal_approx(p.x,x):
-				_span(Vector2(x,previous),Vector2(x,p.y-1.2))
-				previous = p.y+1.2
-		_span(Vector2(x,previous),Vector2(x,12.72))
-	var left := -14.45
-	for i in [2,3,4]:
-		var x: float = Raid.PORTS[i].x
-		_span(Vector2(left,12.72),Vector2(x-1.2,12.72))
-		left = x+1.2
-	_span(Vector2(left,12.72),Vector2(14.45,12.72))
-	dock_fence = get_child(-1)
+	for span in Raid.fence_spans():
+		_span(span[0],span[1],span[2])
+		if span[2]==Raid.DOCK_SPAN:
+			dock_fence = get_child(-1)
 	for p: Vector2 in Raid.PADS:
 		var pad := Node3D.new()
 		add_child(pad)

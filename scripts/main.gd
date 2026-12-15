@@ -814,9 +814,13 @@ func _hud_gate() -> void:
 	gate_hint.text = ("Reparar compuerta y subestación" if state.zone==1 else "Toca para construir") if requirement.is_empty() else requirement
 
 func _unlock_gate() -> void:
-	if state.advance_work(Yard.BUILD_SECONDS) or state.begin_work():
-		_flush_event()
-		_hud_gate()
+	if not state.advance_work(Yard.BUILD_SECONDS):
+		if not state.begin_work():
+			return
+		if not state.reduced and state.zone in [0,2]:
+			world.begin_bridge_camera(state.zone)
+	_flush_event()
+	_hud_gate()
 
 func _hud_guide(night: bool) -> void:
 	if state.indoors:

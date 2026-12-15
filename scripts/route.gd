@@ -82,6 +82,8 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 			var key := y.solid_unlocks[i]
 			if key.is_empty() or y.get(key):
 				_wall(grid,y.solids[i].grow(.42) if mounted else y.solids[i])
+		for wall in y.fence_walls():
+			_wall(grid,wall.grow(.35) if mounted else wall)
 		for i in Yard.Wrecks.CENTERS.size():
 			if y.blocked(i):
 				_wall(grid,Yard.Wrecks.bounds(i).grow(.58 if mounted else .18))

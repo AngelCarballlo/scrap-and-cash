@@ -651,6 +651,13 @@ func free_exit(origin: Vector2) -> Vector2:
 			for i in Wrecks.CENTERS.size():
 				if blocked(i) and Wrecks.bounds(i).grow(.4).has_point(at):
 					blocked_exit = true
+			for fence in fence_walls():
+				if fence.has_point(origin):
+					continue # An old save inside a fence can still get out.
+				for step in range(1,11):
+					if fence.has_point(origin.lerp(at,step/10.)):
+						blocked_exit = true
+						break
 			if not blocked_exit and land(origin.lerp(at,.5),false):
 				return at
 	return Vector2.INF
@@ -680,7 +687,33 @@ func parked_bounds(helper := false) -> Array[Rect2]:
 		obstacles.append(Rect2(digger.at-Vector2.ONE,Vector2.ONE*2.))
 	return obstacles
 
-func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
+var _fence_mask := -1
+var _fence_walls: Array[Rect2] = []
+
+func fence_walls() -> Array[Rect2]:
+	var mask := 1<<Raids.PORTS.size() if arms_port_day==0 else 0
+	for i in watch.panels.size():
+		if watch.panels[i]>0:
+			mask |= 1<<i
+	if _fence_mask==mask:
+		return _fence_walls
+	_fence_mask = mask
+	_fence_walls.clear()
+	for span in Raids.fence_spans():
+		var a:Vector2 = span[0]
+		var b:Vector2 = span[1]
+		var index:int = span[2]
+		if index==Raids.DOCK_SPAN and arms_port_day>0:
+			continue
+		if index>=0 and watch.panels[index]==0:
+			var end := (b-a).normalized()*Raids.TORN_END
+			_fence_walls.append(Rect2(a,end).grow(.19))
+			_fence_walls.append(Rect2(b-end,end).grow(.19))
+		else:
+			_fence_walls.append(Rect2(a,b-a).grow(.19))
+	return _fence_walls
+
+func _walk_axis(origin: Vector2, axis: int, step: float, barriers: Array[Rect2]) -> Vector2:
 	if is_zero_approx(step):
 		return origin
 	var next := origin
@@ -708,7 +741,7 @@ func _walk_axis(origin: Vector2, axis: int, step: float) -> Vector2:
 		elif step < 0 and origin[axis]>=solid.end[axis] and next[axis]<solid.end[axis]:
 			next[axis] = solid.end[axis]
 		# When importing a save already inside a new footprint, let the player leave.
-	for wall in parked_bounds():
+	for wall in barriers:
 		if origin[cross]>wall.position[cross] and origin[cross]<wall.end[cross]:
 			if step>0 and origin[axis]<=wall.position[axis]:
 				next[axis] = minf(next[axis],wall.position[axis])
@@ -753,9 +786,12 @@ func walk(direction: Vector2,dt: float) -> void:
 		travel *= .75
 	var steps := maxi(1,ceili(travel.length()/.20))
 	var step := travel/float(steps)
+	var barriers := parked_bounds()
+	for wall in fence_walls():
+		barriers.append(wall.grow(.35) if driving else wall)
 	for i in range(steps):
 		for axis in 2:
-			var candidate := _walk_axis(position,axis,step[axis])
+			var candidate := _walk_axis(position,axis,step[axis],barriers)
 			if land(candidate,not driving):
 				position = candidate
 	if shovel.occupied:

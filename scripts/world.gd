@@ -1334,6 +1334,20 @@ var destination := Node3D.new()
 var wrecks: Array[Node3D] = []
 var eyes: Array[MeshInstance3D] = []
 var look_ahead := Vector2.ZERO
+var bridge_camera := -1
+var bridge_blend := 0.
+var bridge_following := false
+
+func begin_bridge_camera(index: int) -> void:
+	bridge_camera = index
+	bridge_blend = 0.
+	bridge_following = true
+
+func _clear_bridge_camera() -> void:
+	bridge_camera = -1
+	bridge_blend = 0.
+	bridge_following = false
+
 var gesture := 0.0
 var gesture_name := ""
 
@@ -1446,6 +1460,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	ticker += dt
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
 	var sleeping := yard.phase=="night"
+	if bridge_camera>=0 and (sleeping or yard.indoors or yard.reduced):
+		_clear_bridge_camera()
 	var dreaming := sleeping and night_view.story>=0 and night_view.story<4.
 	worker.set_meta("action",yard.robot_action)
 	worker.visible = (not sleeping or dreaming) and not yard.driving
@@ -1523,7 +1539,23 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		approach = 0.
 	focus = focus.lerp(Vector3(Yard.ARMS_PORT.x,.85,Yard.ARMS_PORT.y+.56),approach)
 	var offset := Vector3(2.1,lerpf(12.4,16.0,deck_pitch),11.85).lerp(Vector3(2.6,5.25,8.35),approach)
-	cam.fov = (39.0 if wide else 46.0)+look_ahead.length()*2.2
+	island.sync(yard)
+	island.construction(self,yard,ticker)
+	var fov := (39.0 if wide else 46.0)+look_ahead.length()*2.2
+	if bridge_camera>=0:
+		# Use the actual gantry position after the build advances this frame.
+		# Moving the robot gives the player their ordinary framing back early.
+		bridge_following = bridge_following and yard.zone==bridge_camera and yard.construction>0. and not yard.driving and movement.length_squared()<.001
+		bridge_blend = move_toward(bridge_blend,1. if bridge_following else 0.,dt*(2.45 if bridge_following else 1.65))
+		var blend := smoothstep(0.,1.,bridge_blend)
+		var gantry: Node3D = island.cranes[bridge_camera]
+		focus = focus.lerp(gantry.global_position+Vector3.UP*1.02,blend)
+		# Keep the normal walking yaw so the sticks never rotate under the player.
+		offset = offset.lerp(Vector3(1.71,7.0,9.65),blend)
+		fov = lerpf(fov,45. if wide else 64.,blend)
+		if not bridge_following and bridge_blend==0.:
+			_clear_bridge_camera()
+	cam.fov = fov
 	cam.position = focus+offset if jump or yard.reduced else cam.position.lerp(focus+offset,1.0-exp(-dt*10.0))
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
@@ -1533,8 +1565,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var status := yard.hazard_state(i)
 		hazard_marks[i].visible = status!="off"
 		hazard_marks[i].material_override = _mat("#f55030" if status=="active" else ("#ffce42" if status=="warning" else "#686258"),status!="recovery")
-	island.sync(yard)
-	island.construction(self,yard,ticker)
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
 	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(310)
 	for i in range(site_visuals.size()):
