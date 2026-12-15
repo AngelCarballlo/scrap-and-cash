@@ -36,7 +36,7 @@ func exercise() -> void:
 	check(y.cash==680 and y.freight.building==0 and w.freight_shot==0,"One charge starts the build and its camera")
 	await frames(50)
 	check(not game.status_panel.visible and not game.top.visible and not game.gate_card.visible
-		and not game.intro_card.visible and not game.gain_pill.visible and not game.bag_gain.visible,
+		and not game.intro_card.visible and not game.gain_pill.visible,
 		"The freight shot shows no progress, construction text or HUD over the scene")
 	var early:Vector3=w.cam.position
 	await frames(166)

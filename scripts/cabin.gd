@@ -130,8 +130,10 @@ func _window_and_cot() -> void:
 		box(-2.18,.76,z,1.31,.066,.08,STEEL)
 	box(-2.18,.32,-.13,1.41,.2,2.49,WOOD)
 	box(-2.18,.51,-.13,1.37,.24,2.4,"#beaa7e")
-	box(-2.19,.71,-.95,1.04,.22,.56,CREAM).rotation.y = -.1
-	box(-2.18,.67,.23,1.47,.16,1.59,GREEN)
+	var pillow := box(-2.19,.71,-.95,1.04,.22,.56,CREAM)
+	pillow.rotation.y = -.1
+	world.register_interaction_mesh("cot",pillow)
+	world.register_interaction_mesh("cot",box(-2.18,.67,.23,1.47,.16,1.59,GREEN))
 	box(-2.18,.78,-.46,1.51,.115,.26,"#6e9a80")
 	for x in [-2.72,-2.55,-1.86,-1.69]:
 		box(x,.757,.34,.055,.014,1.27,CREAM)
