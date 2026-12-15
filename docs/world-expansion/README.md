@@ -37,3 +37,18 @@ La pala cargadora es el primer gran premio: se conduce, recoge material por el f
 3. Vertedero inundado vivo y pala cargadora funcional.
 4. Central eléctrica, cementerio y montaña, cada uno con su vehículo o sistema, peligros y rutas.
 5. Auditoría de economía, controles, FPS y arte. Capturas reales de Godot. No aprobar arte final por aprobar mecánicas.
+
+## La Mandíbula y la red de tolvas
+
+La prensa original del Desguace recibe tanto las ventas directas como los lotes enviados desde otros biomas. La mejora **Segunda entrada**, en Planta, permite dejar un lote local en espera mientras se procesa otro. No añade una prensa paralela.
+
+| Estación | Transporte | Reparación única |
+|---|---|---:|
+| Vertedero | Teleférico | 320 |
+| Central | Carro eléctrico | 650 |
+| Cementerio | Carro eléctrico | 1.100 |
+| Montaña | Teleférico | 1.800 |
+
+Al reparar una estación, el dron instala la conexión hasta la prensa. La cámara lo sigue y vuelve al robot; se puede salir del plano moviéndose y el modo de movimiento reducido lo omite. La primera obra muestra cinco segundos de ayuda. Después no se vuelve a cobrar por enviar y el lote tiene el mismo valor que en la prensa principal. El saco y el cucharón de la pala pueden descargar. Las reparaciones, los lotes en viaje y la cola se conservan al continuar una partida compatible.
+
+Los sonidos de la Mandíbula son cortos y separados por fase, con dos golpes alternos y sin bucle de fondo. Los transportes tienen señales distintas de salida para cable y carro.

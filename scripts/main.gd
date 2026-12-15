@@ -18,6 +18,7 @@ const LINE := Color("#52635d")
 const YELLOW := Color("#ffc253")
 const DARK := Color("#172335")
 const ALARM := Color("#ff9a76")
+const FREIGHT_HINT := "Ya puedes enviar chatarra desde aquí."
 const GLYPHS := {
 	"sound":preload("res://assets/ui/pause-sound.svg"),"music":preload("res://assets/ui/pause-music.svg"),
 	"maul":preload("res://assets/ui/maul.svg"),
@@ -86,6 +87,7 @@ var receipt_time := 0.0
 var receipt_text := ""
 var shift_notice := ""
 var shift_notice_time := 0.0
+var freight_hint_pending := false
 var bag_gain: Label
 var bag_gain_kg := 0
 var bag_gain_time := 0.0
@@ -715,10 +717,11 @@ func _show_watch() -> void:
 
 func _hud() -> void:
 	var night := state.phase=="night"
-	top.visible = true
+	var freight_cinematic: bool = not night and world.freight_shot>=0 and overlay_name==""
+	top.visible = not freight_cinematic
 	top.get_node("YardSettings").visible = not _story_open()
-	bottom.visible = not night
-	narrator.visible = _story_open()
+	bottom.visible = not night and not freight_cinematic
+	narrator.visible = not freight_cinematic and _story_open()
 	skip.visible = narrator.visible
 	narrator.position = Vector2((size.x-358)*.5,bottom.position.y+660)
 	skip.position = Vector2(size.x-115,maxf(18.,top.position.y))
@@ -737,13 +740,38 @@ func _hud() -> void:
 		gate_card.hide()
 		_show_watch()
 		return
+	if freight_cinematic:
+		status_panel.hide()
+		intro_card.hide()
+		gain_pill.hide()
+		bag_gain.hide()
+		gate_card.hide()
+		world.set_interaction_highlights([])
+		return
+	if freight_hint_pending and overlay_name=="" and not state.indoors:
+		freight_hint_pending = false
+		shift_notice = FREIGHT_HINT
+		shift_notice_time = 5.
 	cash_label.text = Yard.money(roundi(cash_visible))
 	var quote: Dictionary = state.nearby_sale_quote() if overlay_name=="" else {}
 	var barge_full := state.near_barge_spares() and state.capacity()-state.kg()<Shore.BARGE_SPARES_KG
+	var near_toll: int = state.near_freight()
 	var crane_hold: bool = overlay_name=="" and state.crane_repair_hold
-	status_panel.visible = overlay_name=="" and (crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0 or state.near_car() or state.near_loader() or (state.zone>=2 and state.near(Yard.Conveyor.PANEL)) or state.driving or state.boat.can_board(state) or state.digger.can_board(state))
+	status_panel.visible = overlay_name=="" and (near_toll>=0 or crane_hold or shift_notice_time>0 or barge_full or (not quote.is_empty() and state.near(Yard.SCALE)) or (state.near(Yard.SCALE) and state.mass_pending>0) or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0 or state.near_car() or state.near_loader() or (state.zone>=2 and state.near(Yard.Conveyor.PANEL)) or state.driving or state.boat.can_board(state) or state.digger.can_board(state))
+	status_panel.modulate.a = minf(1.,shift_notice_time/.45) if shift_notice_time>0 and shift_notice==FREIGHT_HINT and not state.reduced else 1.
 	if shift_notice_time>0:
 		status_label.text = shift_notice
+	elif near_toll>=0:
+		if state.freight.building==near_toll:
+			status_panel.hide()
+		elif not state.freight.repaired(near_toll):
+			status_label.text = ("Reparar el carro" if near_toll in [1,2] else "Reparar el teleférico")+" · "+Yard.money(Yard.Freight.COSTS[near_toll])
+		else:
+			var load_kg: int = state.freight_load()
+			if state.freight.station_busy(near_toll):
+				status_label.text = "Lote en camino a la prensa"
+			else:
+				status_label.text = "Enviar %d kg a la prensa" % load_kg if load_kg>0 else "Tolva lista · Sin carga"
 	elif state.mass_pending>0:
 		status_label.text = "%d kg  →  %s  ·  %d s" % [state.mass_pending,Yard.money(state.money_pending),maxi(1,ceili(state.process_left))]
 	elif crane_hold:
@@ -797,7 +825,7 @@ func _hud() -> void:
 	world.set_interaction_highlights(_available_objects())
 
 func _hud_gate() -> void:
-	gate_card.visible = overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
+	gate_card.visible = world.freight_shot<0 and overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
 	if not gate_card.visible:
 		return
 	var edge: Vector2 = _combat_screen(Yard.Road.GATES[state.zone])
@@ -932,6 +960,9 @@ func _available_objects() -> Array[String]:
 			return result
 		if machine.can_board(state):
 			result.append(machine.id())
+	var near_toll: int = state.near_freight()
+	if near_toll>=0:
+		result.append("freight_%d" % near_toll)
 	if state.shovel.occupied:
 		if state.shovel.dump_left<=0.:
 			if state.shovel.can_dump(state):
@@ -1121,6 +1152,9 @@ func _start_action(target := "") -> void:
 		target = _context()
 	if target not in _available_objects():
 		return
+	if target.begins_with("freight_"):
+		_use_freight(int(target.get_slice("_",1)))
+		return
 	if target.begins_with("V03") or target.begins_with("V04"):
 		route.cancel()
 		var machine := state.boat if target.begins_with("V03") else state.digger
@@ -1219,6 +1253,19 @@ func _repair_arms_port() -> void:
 		_flush_event()
 		arms_port_menu()
 
+func _use_freight(index: int) -> void:
+	route.cancel()
+	if state.freight.repaired(index):
+		if not state.dispatch_freight(index):
+			return
+	elif state.begin_freight_repair(index):
+		world.start_freight_shot(index,state)
+	elif state.freight.building<0 and state.cash<Yard.Freight.COSTS[index]:
+		shift_notice = "Faltan "+Yard.money(Yard.Freight.COSTS[index]-state.cash)
+		shift_notice_time = 2.
+		return
+	_flush_event()
+
 func _buy_arm(kind: int,level: int) -> void:
 	if state.buy_weapon(kind,level):
 		_flush_event()
@@ -1232,6 +1279,20 @@ func _event() -> void:
 	world.event(state)
 	_save()
 	match state.state_event:
+		"freight_started":
+			_play("freight_repair")
+		"freight_repaired":
+			_play("upgrade")
+			if state.event_part==1:
+				freight_hint_pending = true
+		"freight_sent":
+			receipt_text = "%d kg · En camino" % state.event_value
+			receipt_time = 2.6
+			_play("freight_cart" if state.event_part in [1,2] else "freight_cable")
+		"freight_waiting":
+			receipt_text = "Lote en la segunda entrada"
+			receipt_time = 2.2
+
 		"cleared":
 			receipt_text = "Paso abierto"
 			receipt_time = 1.35
@@ -1314,7 +1375,7 @@ func _play(key: String) -> void:
 	if not sounds.has(key):
 		sounds[key] = load("res://assets/foley/"+key+".wav")
 	audio.stream = sounds[key]
-	audio.volume_db = -5.0 if key in ["weigh_sale","warning","dog_alert"] else -9.0
+	audio.volume_db = -16.0 if key.begins_with("freight_") else (-5.0 if key in ["weigh_sale","warning","dog_alert"] else -9.0)
 	audio.play()
 	mute_debounce = .08
 
@@ -1453,7 +1514,18 @@ func shop(starter_boots_paid := false) -> void:
 			_shop_row(sheet,2,"efficiency","Correas eficientes","Usa menos energía con las mismas piezas.")
 			_shop_row(sheet,0,"belt","Cinta de la prensa","Procesa más rápido y mejora el valor.")
 			_shop_row(sheet,3,"battery","Batería N%d · %d u." % [mini(4,state.battery_tier+2),Yard.BATTERY_CAPACITY[mini(3,state.battery_tier+1)]],"Más capacidad de energía por turno.")
-			_button(sheet,"Encargos del taller",Rect2(29,684,332,45),jobs)
+			var intake := _button(sheet,"",Rect2(29,684,197,47),_buy.bind("press_intake"),false,13)
+			intake.tooltip_text = "Admite un segundo lote mientras trabaja la prensa"
+			intake.name = "PressSecondIntake"
+			_watch_shop_cash(func():
+				var price: int = state.price("press_intake")
+				var why: String = state.requirement("press_intake")
+				intake.text = "2.ª entrada · Instalada" if state.freight.press_upgraded else ("2.ª entrada  "+Yard.money(price))
+				intake.disabled = not why.is_empty()
+				intake.tooltip_text = why if intake.disabled else "Admite un segundo lote mientras trabaja la prensa"
+				_skin_button(intake,not intake.disabled)
+			)
+			_button(sheet,"Encargos",Rect2(235,684,126,47),jobs,false,14)
 		"yard":
 			_panel(sheet,Rect2(28,251,334,100),SHEET,LINE,9)
 			_icon(sheet,GLYPHS.paw,Rect2(41,267,32,32)).modulate = YELLOW

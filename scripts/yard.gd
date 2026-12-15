@@ -12,6 +12,8 @@ const STEP_INTAKE_RADIUS := .92
 const SERVICE := SCALE+Vector2(1.38,.05)
 const SHOP := Vector2(3.2,8.2)
 const GATE_POST_X := 2.3
+const Freight := preload("res://scripts/freight.gd")
+var freight := Freight.new()
 enum Port { NONE = -1, MAIN, RELAY, CRANE }
 enum Intro { PICK, SELL, BOOTS, DONE }
 const INTRO_GOAL := 500
@@ -945,10 +947,13 @@ func tick(dt: float) -> void:
 		_worker_tick(minf(dt,.25))
 		if workers==2 and (second_focus!=WORKER_SUPPORT or worker_has_freight(true)):
 			_worker_tick(minf(dt,.25),true)
+	var press_was_busy := mass_pending>0
 	_tick_press(dt)
 	if phase=="day":
 		shovel.tick(self,dt)
 	conveyor.tick(self,dt)
+	if phase=="day":
+		freight.tick(self,dt,press_was_busy and mass_pending==0)
 	if phase == "night":
 		night_clock = minf(Raids.LIMIT,night_clock+dt)
 		if watch.advance(self,night_clock):
@@ -988,6 +993,7 @@ func _tick_press(dt: float) -> void:
 			mass_pending = 0
 			money_pending = 0
 			batch_port = Port.NONE
+			freight.active_origin = -1
 			if intro_step < Intro.BOOTS:
 				intro_step = Intro.BOOTS
 			_emit("sold",credited,origin)
@@ -1275,6 +1281,58 @@ func reset_work() -> void:
 	focus_site = -1
 	work_elapsed = 0
 
+func near_freight() -> int:
+	if phase!="day" or indoors or (driving and not shovel.occupied):
+		return -1
+	var reach := 2.45 if shovel.occupied else REACH
+	for i in Freight.STATIONS.size():
+		if (i==3 and not ridge_open) or (i<3 and zone<=i):
+			continue
+		if position.distance_to(Freight.STATIONS[i])<=reach:
+			return i
+	return -1
+
+func begin_freight_repair(index: int) -> bool:
+	if index<0 or near_freight()!=index or driving or intro_step!=Intro.DONE or freight.repaired(index) or freight.building>=0 or cash<Freight.COSTS[index]:
+		return false
+	cash -= Freight.COSTS[index]
+	freight.start_repair(index)
+	_emit("freight_started",index)
+	return true
+
+func freight_load() -> int:
+	return _mass(shovel.cargo) if shovel.occupied else kg()
+
+func dispatch_freight(index: int) -> bool:
+	if index<0 or near_freight()!=index or not freight.repaired(index) or freight.station_busy(index) or (shovel.occupied and shovel.dump_left>0.):
+		return false
+	var items: Array = shovel.cargo if shovel.occupied else bag
+	var mass := _mass(items)
+	if mass<=0:
+		return false
+	freight.dispatch(index,mass,_sale_amount(Port.MAIN,_value(items)))
+	items.fill(0)
+	_emit("freight_sent",mass,index)
+	return true
+
+func buy_press_upgrade() -> bool:
+	return buy("press_intake")
+
+func _accepts_feed(port: int) -> bool:
+	return freight.waiting.is_empty() and (mass_pending==0 or (port==Port.MAIN and freight.press_upgraded))
+
+func _feed_sack(port: int) -> int:
+	if not _accepts_feed(port):
+		return 0
+	var mass := kg()
+	var total := _sale_amount(port)
+	if mass_pending==0:
+		return _begin_feed(port,mass,total)
+	freight.waiting = {"mass":mass,"value":total}
+	bag.fill(0)
+	_emit("freight_waiting",mass)
+	return mass
+
 func unload_if_ready() -> int:
 	# Leave room beside the machine to open maintenance without selling repair stock.
 	if crane_repair_hold and not _crane_intake():
@@ -1283,20 +1341,19 @@ func unload_if_ready() -> int:
 
 func feed(radius := REACH) -> int:
 	var port := _port_at(radius)
-	if driving or phase != "day" or indoors or port == Port.NONE or mass_pending > 0:
+	if driving or phase != "day" or indoors or port == Port.NONE or kg()==0:
 		return 0
-	var mass := kg()
-	return 0 if mass==0 else _begin_feed(port,mass,_sale_amount(port))
+	return _feed_sack(port)
 
 # A direct touch on the machine can sell from the indicated interaction range.
 # Walking onto the intake retains the original narrower automatic trigger.
 func feed_touched(port: int) -> int:
-	if driving or phase!="day" or indoors or mass_pending>0 or kg()==0:
+	if driving or phase!="day" or indoors or kg()==0:
 		return 0
 	if port==Port.MAIN and near(SCALE) and not at_service():
-		return _begin_feed(port,kg(),_sale_amount(port))
+		return _feed_sack(port)
 	if port==Port.RELAY and relay_open() and near(COAST.RELAY):
-		return _begin_feed(port,kg(),_sale_amount(port))
+		return _feed_sack(port)
 	return 0
 
 func service_surplus_quote() -> Dictionary:
@@ -1317,6 +1374,7 @@ func feed_service_surplus() -> int:
 func _begin_feed(port: int,mass: int,value: int,keep_kit := false,from_bag := true) -> int:
 	if mass<=0:
 		return 0
+	freight.active_origin = -1
 	mass_pending = mass
 	batch_port = port
 	money_pending = value
@@ -1330,7 +1388,7 @@ func _begin_feed(port: int,mass: int,value: int,keep_kit := false,from_bag := tr
 	return mass
 
 func nearby_sale_quote() -> Dictionary:
-	if driving or phase!="day" or indoors or mass_pending>0 or kg()==0:
+	if driving or phase!="day" or indoors or kg()==0:
 		return {}
 	var port := Port.NONE
 	var radius_sq := 2.10*2.10
@@ -1340,7 +1398,7 @@ func nearby_sale_quote() -> Dictionary:
 		port = Port.RELAY
 	elif crane and position.distance_squared_to(COAST.CRANE)<=radius_sq:
 		port = Port.CRANE
-	if port==Port.NONE:
+	if port==Port.NONE or not _accepts_feed(port):
 		return {}
 	return {"port":port,"kg":kg(),"total":_sale_amount(port)}
 
@@ -1400,6 +1458,7 @@ func repair(_mode := "quick") -> bool:
 
 func price(command: String) -> int:
 	match command:
+		"press_intake": return Freight.PRESS_UPGRADE_COST if not freight.press_upgraded else -1
 		"tool": return COST_TOOL[tool+1] if tool < 3 else -1
 		"magnet": return COST_TOOL[magnet_level+1] if magnet_level < 3 else -1
 		"pack": return COST_PACK[pack+1] if pack < 3 else -1
@@ -1428,6 +1487,8 @@ func requirement(command: String) -> String:
 	var p := price(command)
 	if p < 0:
 		return "Completado"
+	if command=="press_intake" and zone<1:
+		return "Abre primero el Vertedero"
 	if command=="grip" and (not has_cache(10) or not car_repaired):
 		return "Necesitas el plano y la moto reparada"
 	if command=="hold" and (not has_cache(9) or not boat.repaired):
@@ -1473,6 +1534,7 @@ func buy(command: String) -> bool:
 		return false
 	cash -= price(command)
 	match command:
+		"press_intake": freight.press_upgraded = true
 		"bucket": shovel.upgraded = true
 		"grip": bike_grip = true
 		"hold": boat.upgraded = true
@@ -1727,7 +1789,7 @@ func snapshot() -> Dictionary:
 		"island_layout":1,"ridge":ridge_open,"hazard_cycle":hazard_cycle,"exposure":last_exposure,
 		"construction":construction,"visit_time":visit_time,
 		"arms_port_day":arms_port_day,"vibration":vibration,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
-		"conveyor":conveyor.pack(),
+		"conveyor":conveyor.pack(),"freight":freight.pack(),
 		"V03":boat.pack(),"V04":digger.pack(),
 		"loader":shovel.pack(),
 		"bike_grip":bike_grip,"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied and active_machine()==null,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
@@ -1969,6 +2031,10 @@ func restore(data: Dictionary) -> bool:
 	for entry: Array in [["cash_claim",0,1000000000],["wear_kg",0,17]]:
 		if not _int(data.get(entry[0],entry[1]),0,entry[2]):
 			return false
+	var saved_freight_network := Freight.new()
+	if data.has("freight") and not saved_freight_network.unpack(self,data.freight,tier,saved_port==Port.MAIN and data["mass_pending"]>0):
+		return false
+	freight = saved_freight_network
 	salvage = int(saved_salvage)
 	crane = saved_crane
 	barge_state = int(saved_barge)
