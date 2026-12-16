@@ -27,6 +27,7 @@ func check_icon_recipe(card: Control, id: String, expected: Dictionary, action_n
 			continue
 		var icon := tile.get_node("Piece") as TextureRect
 		var count := tile.get_node("Count") as Label
+		check(icon.size.x>=60 and icon.size.y>=60,"The upgrade portrait is at least 60 logical pixels per side")
 		check(icon.texture!=null and icon.texture.resource_path.ends_with("/%02d.png"%part), "Actual gameplay thumbnail for part %d"%part)
 		check(count.text==expected[part] and icon.position.y+icon.size.y<=count.position.y, "Count alone appears below the piece thumbnail")
 		check(tile.accessibility_name.contains(Yard.PARTS[part][0]), "Screen readers retain each piece name")

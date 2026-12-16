@@ -1,6 +1,7 @@
 extends Control
 
 const Yard := preload("res://scripts/yard.gd")
+const PartArt := preload("res://scripts/part_art.gd")
 const Shore := preload("res://scripts/coast.gd")
 const Score := preload("res://scripts/coast_score.gd")
 const Raids := preload("res://scripts/yard_raids.gd")
@@ -68,7 +69,6 @@ var shift_dial := ShiftDial.new()
 var bottom: Control
 var cargo_button: Button
 var cargo_menu: Control
-var thumbs: Dictionary = {}
 var movement := Vector2.ZERO
 var joystick_from := Vector2.ZERO
 var route := preload("res://scripts/route.gd").new()
@@ -106,7 +106,7 @@ var merchant_line := 0
 var shift_notice := ""
 var shift_notice_time := 0.0
 var freight_hint_pending := false
-const INTRO_PART := preload("res://assets/parts/thumbs/00.png")
+const INTRO_PART := preload(PartArt.PATH % 0)
 const BED_ART := preload("res://assets/ui/bed.svg")
 const BOOT_ART := preload("res://assets/ui/boots.svg")
 var score := Score.new()
@@ -1924,34 +1924,28 @@ func _civic_menu(id: String) -> void:
 		for i in 2:
 			var item := "collector_%d" % (i+1)
 			if state.workers>i:
-				var orders := _button(sheet,"Robot %d · Órdenes y mejoras" % (i+1),Rect2(31,280+i*133,326,50),_crew_menu.bind(i==1),true,15)
+				var orders := _button(sheet,"Robot %d · Órdenes y mejoras" % (i+1),Rect2(31,280+i*244,326,50),_crew_menu.bind(i==1),true,15)
 				orders.name = "CivicCrew%d" % (i+1)
 			else:
-				_civic_recipe(sheet,item,261+132*i,"Construir",id)
+				_civic_recipe(sheet,item,261+244*i,"Construir",id)
 	else:
 		_label(sheet,"Lista para usar",Rect2(31,280,326,43),21,YELLOW)
 
 func _civic_recipe(sheet: Control,id: String,y: float,action: String,station: String) -> void:
-	var row := _panel(sheet,Rect2(29,y,334,124),SHEET,LINE,9)
-	_label(row,Yard.Civic.title(id),Rect2(11,5,309,29),18)
-	if station=="foundry" and id!="foundry":
+	var compact := station=="foundry" and id!="foundry"
+	var row := _panel(sheet,Rect2(29,y,334,124 if compact else 226),SHEET,LINE,9)
+	_label(row,Yard.Civic.title(id),Rect2(11,2,140 if compact else 309,27),17)
+	if compact:
 		var role := {"tower":"Oeste · un intruso","mortar":"Oeste · frena grupos","coil":"Rampa · anfibios","flak":"Este · voladores"}
-		_label(row,role[id],Rect2(11,63,309,22),13,MUTED)
-	var needs: Dictionary = state.civic.recipe(id)
-	var first: Dictionary = {}
-	var second: Dictionary = {}
-	for part: int in needs:
-		if first.size()<3:
-			first[part] = needs[part]
-		else:
-			second[part] = needs[part]
-	_materials(row,first,Vector2(11,38),24)
-	_materials(row,second,Vector2(11,64),24)
+		_label(row,role[id],Rect2(151,2,172,27),13,MUTED,false,HORIZONTAL_ALIGNMENT_RIGHT)
+	var materials := Rect2(11,29,312,52) if compact else Rect2(11,34,312,124)
+	_materials(row,state.civic.recipe(id),materials)
 	var ready: bool = state.civic.can_build(state,id)
 	var done: bool = state.civic.has(id)
 	var locked := {"mortar":"Explora el Vertedero","coil":"Construye la rampa","flak":"Explora la Central eléctrica","collector_1":"Abre otra zona","collector_2":"Abre una tercera zona"}
 	var copy: String = "Terminado" if done else (locked.get(id,action) if not state.civic._unlocked(state,id) else action)
-	var button := _button(row,copy,Rect2(11,88,309,31),_build_civic.bind(id,station),ready,14)
+	var action_rect := Rect2(11,85,312,35) if compact else Rect2(11,168,312,47)
+	var button := _button(row,copy,action_rect,_build_civic.bind(id,station),ready,14)
 	button.name = "CivicBuild_"+id
 	button.disabled = not ready
 
@@ -2103,9 +2097,10 @@ func shop(starter_boots_paid := false) -> void:
 			_shop_row(sheet,2,"efficiency","Correas eficientes","Usa menos energía con las mismas piezas.")
 			_shop_row(sheet,0,"belt","Cinta de la prensa","Procesa más rápido y mejora el valor.")
 			_shop_row(sheet,3,"battery","Batería N%d · %d u." % [mini(4,state.battery_tier+2),Yard.BATTERY_CAPACITY[mini(3,state.battery_tier+1)]],"Más capacidad de energía por turno.")
-			var intake := _button(sheet,"",Rect2(29,684,197,47),_buy.bind("press_intake"),false,13)
+			var needs_parts := _upgrade_materials(sheet,"press_intake",Vector2(35,685))
+			var intake_rect := Rect2(202,684,153,44) if needs_parts else Rect2(29,684,197,47)
+			var intake := _button(sheet,"",intake_rect,_buy.bind("press_intake"),false,13)
 			intake.name = "PressSecondIntake"
-			_upgrade_materials(sheet,"press_intake",Vector2(39,735))
 			_watch_shop_cash(func():
 				var why: String = state.requirement("press_intake")
 				if state.freight.press_upgraded:
@@ -2113,12 +2108,12 @@ func shop(starter_boots_paid := false) -> void:
 				elif why.is_empty():
 					intake.text = "Montar 2.ª entrada"
 				else:
-					intake.text = "2.ª entrada" if why=="Faltan piezas" else why
+					intake.text = "2.ª entrada" if why=="Faltan piezas" else ("Abre el Vertedero" if why=="Abre primero el Vertedero" else why)
 				intake.disabled = not why.is_empty()
 				intake.tooltip_text = why if intake.disabled else "Admite un segundo lote mientras trabaja la prensa"
 				_skin_button(intake,not intake.disabled)
 			)
-			_button(sheet,"Encargos",Rect2(235,684,126,47),jobs,false,14)
+			_button(sheet,"Encargos",Rect2(202,735,153,44) if needs_parts else Rect2(235,684,126,47),jobs,false,14)
 		"yard":
 			_panel(sheet,Rect2(28,251,334,100),SHEET,LINE,9)
 			_icon(sheet,GLYPHS.paw,Rect2(41,267,32,32)).modulate = YELLOW
@@ -2138,14 +2133,16 @@ func shop(starter_boots_paid := false) -> void:
 			for i in 4:
 				var entry: Array = [[10,"grip","Moto · agarre en barro"],[8,"bucket","Pala · cucharón de 60 kg"],[9,"hold","Barco · bodega de 3 piezas"],[11,"grab","Excavadora · carga de 3 piezas"]][i]
 				var id: String = entry[1]
-				var y := 250+113*i
+				var y := 250+128*i
 				var why := state.requirement(id)
 				_label(sheet,entry[2],Rect2(35,y,315,31),17)
 				var caption := "Busca el plano" if not state.has_cache(entry[0]) else why
 				var has_parts := _upgrade_materials(sheet,id,Vector2(35,y+31))
 				if why.is_empty():
 					caption = ("Montar" if has_parts else "Instalar · "+Yard.money(state.price(id)))
-				var action_rect := Rect2(150,y+36,211,49) if has_parts else Rect2(29,y+36,332,49)
+				if has_parts and state.has_cache(entry[0]) and not state.car_repaired:
+					caption = "Repara la moto"
+				var action_rect := Rect2(202,y+49,153,54) if has_parts else Rect2(29,y+36,332,49)
 				var action := _button(sheet,caption,action_rect,_buy.bind(id),why.is_empty(),14)
 				if has_parts:
 					action.name = "UpgradeAction_"+id
@@ -2284,20 +2281,18 @@ func _crew_order_row(sheet: Control, second := false) -> void:
 	var area := state.worker_zone(second)
 	var title := "Robot %d · %s" % [2 if second else 1,"Sin orden" if area<0 else CREW_AREAS[area]]
 	_label(row,title,Rect2(12,6,303,31),18)
-	_label(row,_crew_part_name(part),Rect2(12,48,150,38),14,MUTED)
+	if part<0:
+		_label(row,"Todo",Rect2(12,48,150,38),14,MUTED)
+	else:
+		_part_icon(row,part,Rect2(12,39,54,54))
 	var open := _button(row,"Órdenes y mejoras",Rect2(159,47,163,43),_crew_menu.bind(second),true,14)
 	open.name = "CrewOrder%d" % (2 if second else 1)
 
 func _crew_part_name(part: int) -> String:
 	return "Todo" if part<0 else Yard.PARTS[part][0]
 
-func _crew_part_icon(parent: Control,part: int,rect: Rect2) -> void:
-	if part<0:
-		_icon(parent,GLYPHS["bag"],rect)
-		return
-	if not thumbs.has(part):
-		thumbs[part] = load("res://assets/parts/thumbs/%02d.png" % part)
-	_icon(parent,thumbs[part],rect)
+func _part_icon(parent: Control,part: int,rect: Rect2) -> void:
+	_icon(parent,GLYPHS["bag"] if part<0 else PartArt.icon(part),rect).accessibility_name = _crew_part_name(part)
 
 func _crew_menu(second := false) -> void:
 	if state.workers<(2 if second else 1):
@@ -2315,8 +2310,8 @@ func _crew_menu(second := false) -> void:
 	material.name = "CrewMaterial"
 	material.disabled = zone<0
 	material.accessibility_name = "Recogida: "+_crew_part_name(part)
-	_crew_part_icon(material,part,Rect2(12,8,33,33))
-	_label(material,"Elige un bioma primero" if zone<0 else "Recogida · "+_crew_part_name(part),Rect2(52,1,224,47),17)
+	_part_icon(material,part,Rect2(7,3,43,43))
+	_label(material,"Elige un bioma primero" if zone<0 else ("Recogida · Todo" if part<0 else "Cambiar pieza"),Rect2(56,1,222,47),17)
 	_icon(material,GLYPHS["arrow"],Rect2(282,16,19,19))
 	if zone>=0:
 		_label(sheet,"Destino: "+("almacén" if part>=0 else ("Mandíbula" if zone==0 else "tolva del bioma")),Rect2(34,377,318,15),11,MUTED)
@@ -2328,13 +2323,13 @@ func _crew_menu(second := false) -> void:
 		var level := state.worker_upgrade_level(id,second)
 		var info: Array = CREW_UPGRADES[id]
 		var row := _panel(sheet,Rect2(31,y,327,76),SHEET,LINE,8)
-		_icon(row,GLYPHS[info[1]],Rect2(8,7,23,23)).modulate = YELLOW
-		_label(row,"%s · Nv. %d" % [info[0],level],Rect2(40,1,144,36),16)
+		_icon(row,GLYPHS[info[1]],Rect2(8,5,21,21)).modulate = YELLOW
+		_label(row,"%s · Nv. %d" % [info[0],level],Rect2(34,1,121,29),14)
 		var can := state.can_upgrade_worker(id,second)
-		var b := _button(row,"Máximo" if recipe.is_empty() else (("Ve a Robótica" if state.civic.enabled else "En tienda") if not at_workbench else "Mejorar"),Rect2(197,4,123,33),_crew_upgrade.bind(id,second),can,14)
+		var b := _button(row,"Máximo" if recipe.is_empty() else (("Ve a Robótica" if state.civic.enabled else "En tienda") if not at_workbench else "Mejorar"),Rect2(8,31,143,39),_crew_upgrade.bind(id,second),can,14)
 		b.name = "CrewUpgrade_"+id
 		b.disabled = not can
-		_materials(row,recipe,Vector2(7,40),31)
+		_materials(row,recipe,Rect2(158,4,161,68))
 		y += 85.
 	if at_workbench and state.civic.enabled:
 		_button(sheet,"Volver a Robótica",Rect2(32,743,324,42),_civic_menu.bind("robotics"),false,15)
@@ -2364,10 +2359,8 @@ func _crew_parts_menu(second: bool) -> void:
 		cell += 1
 		choice.name = "CrewPart%d" % part
 		choice.disabled = not available
-		choice.tooltip_text = _crew_part_name(part)
 		choice.accessibility_name = _crew_part_name(part)
-		_crew_part_icon(choice,part,Rect2(9,8,41,38))
-		_label(choice,_crew_part_name(part),Rect2(3,47,53,18),10,(DARK if part==active else (INK if available else MUTED)),true,HORIZONTAL_ALIGNMENT_CENTER)
+		_part_icon(choice,part,Rect2(3,7,53,53))
 	_button(sheet,"Volver",Rect2(32,743,324,42),_crew_menu.bind(second),false,15)
 
 func _crew_assign(zone: int,part: int,second: bool) -> void:
@@ -2407,28 +2400,10 @@ func _upgrade_materials(parent: Control, id: String, at: Vector2) -> bool:
 	var row := Control.new()
 	row.name = "UpgradeMaterials_"+id
 	row.position = at
-	row.size = Vector2(recipe.size()*55-7,50)
+	row.size = Vector2(recipe.size()*82-6,92)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(row)
-	var index := 0
-	for part: int in recipe:
-		var required: int = recipe[part]
-		var tile := _panel(row,Rect2(55*index,0,48,50),SHEET,LINE,7)
-		tile.name = "Part%02d"%part
-		if not thumbs.has(part):
-			thumbs[part] = load("res://assets/parts/thumbs/%02d.png"%part)
-		_icon(tile,thumbs[part],Rect2(8,2,32,31)).name = "Piece"
-		var count := _label(tile,"",Rect2(0,33,48,16),13,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
-		count.name = "Count"
-		_watch_shop_cash(func():
-			var available := state.parts_available(part)
-			var ready := available>=required
-			count.text = "%d/%d"%[available,required]
-			count.add_theme_color_override("font_color",YELLOW if ready else INK)
-			tile.accessibility_name = "%s: %d disponibles de %d necesarios" % [Yard.PARTS[part][0],available,required]
-			tile.add_theme_stylebox_override("panel",_look(Color("#33473a") if ready else SHEET,YELLOW if ready else LINE,7))
-		)
-		index += 1
+	_materials(row,recipe,Rect2(Vector2.ZERO,row.size),false,"",true)
 	return true
 
 func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> void:
@@ -2438,7 +2413,9 @@ func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> vo
 	var level := mini(3,int(ranks.get(id,0))+1)
 	var symbol: String = {"tool":"prybar","magnet":"magnet","maul":"maul","jump_boots":"boots","pack":"bag","boots":"boots","efficiency":"energy","battery":"energy","worker":"helmet","dog":"paw","belt":"press","vending":"drink"}.get(id,"deter")
 	var tint := Color(Yard.Wrecks.COLORS[level]) if id in ranks else Color("#81e2d4")
-	var mark := _icon(sheet,GLYPHS[symbol],Rect2(39,y+7,22,22))
+	var has_parts := _upgrade_materials(sheet,id,Vector2(35,y+4))
+	var indent := 83 if has_parts else 0
+	var mark := _icon(sheet,GLYPHS[symbol],Rect2(39+indent,y+7,22,22))
 	mark.modulate = Color.WHITE if id=="boots" else tint
 	if id in ranks:
 		if id=="tool" and state.tool==0:
@@ -2447,15 +2424,14 @@ func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> vo
 			var filled: bool = slot<ranks[id]
 			var edge := tint if slot<=ranks[id] else LINE
 			_panel(sheet,Rect2(299+slot*17,y+14,13,7),edge if filled else COLOR,edge,2)
-	_label(sheet,copy,Rect2(69,y+5,235,27),16)
-	var has_parts := _upgrade_materials(sheet,id,Vector2(39,y+38))
+	_label(sheet,copy,Rect2(69+indent,y+5,230-indent,27),16)
 	if not has_parts:
 		_label(sheet,desc,Rect2(40,y+31,309,23),13,MUTED,false)
 	var worker_price: Label
 	if id=="worker":
 		worker_price = _label(sheet,"",Rect2(247,y+6,91,27),15,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 		worker_price.name = "WorkerPrice"
-	var action_rect := Rect2(103,y+43,247,44) if has_parts else Rect2(39,y+57,311,35)
+	var action_rect := Rect2(120,y+43,230,44) if has_parts else Rect2(39,y+57,311,35)
 	var b := _button(sheet,"",action_rect,_buy.bind(id),false,14)
 	if has_parts:
 		b.name = "UpgradeAction_"+id
@@ -2484,7 +2460,7 @@ func _project_row(sheet: Control,i: int,id: String) -> void:
 	var effect := _label(sheet,"",Rect2(40,y+30,305,31),11,MUTED,false)
 	effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	effect.text = Project.description(id)
-	_materials(sheet,Project.needs(id),Vector2(40,y+61),37,false,false,id)
+	_materials(sheet,Project.needs(id),Rect2(40,y+61,309,37),false,id)
 	var b := _button(sheet,"Instalar "+Yard.money(Project.price(id)) if not state.projects[id] else "Instalado",Rect2(40,y+102,309,33),_install.bind(id),false,13)
 	_watch_shop_cash(func():
 		b.disabled = not Project.can_install(id,state)
@@ -2527,10 +2503,10 @@ func vehicle_repair_menu(id: String) -> void:
 	var recipe: Dictionary = Yard.VEHICLE_REPAIR_PARTS[id]
 	var sheet := _sheet("vehicle_repair",copy[0],"Reparación con piezas")
 	_help_text(sheet,copy[1],Rect2(31,225,330,74),17)
-	_materials(sheet,recipe,Vector2(31,319),68)
+	_materials(sheet,recipe,Rect2(31,312,328,154))
 	var ready := state.can_repair_vehicle(id)
 	var caption := ("Primero, las botas" if state.intro_step<Yard.Intro.DONE else "Faltan piezas") if not ready else "Reparar"
-	var button := _button(sheet,caption,Rect2(31,410,328,56),_repair_vehicle.bind(id),ready,18)
+	var button := _button(sheet,caption,Rect2(31,490,328,56),_repair_vehicle.bind(id),ready,18)
 	button.name = "RepairVehicle"
 	button.disabled = not ready
 
@@ -2542,19 +2518,19 @@ func _repair_vehicle(id: String) -> void:
 
 func dismantle_menu() -> void:
 	var motor: Array = Yard.PARTS[6]
-	var title := "Motor · %s valor base · %d de energía" % [Yard.money(motor[2]),Yard.DISMANTLE_ENERGY]
+	var title := "%s valor base · %d de energía" % [Yard.money(motor[2]),Yard.DISMANTLE_ENERGY]
 	var sheet := _sheet("dismantle","Banco de despiece",title)
-	_icon(sheet,preload("res://assets/parts/thumbs/06.png"),Rect2(45,236,64,64))
-	_icon(sheet,preload("res://assets/parts/thumbs/01.png"),Rect2(219,244,45,45))
-	_icon(sheet,preload("res://assets/parts/thumbs/02.png"),Rect2(277,244,45,45))
-	_label(sheet,"→",Rect2(158,240,40,52),23,YELLOW)
-	_label(sheet,"Motor · %d kg" % motor[1],Rect2(39,305,147,34),16,INK)
+	_part_icon(sheet,6,Rect2(34,215,106,106))
+	_label(sheet,"→",Rect2(143,240,34,52),24,YELLOW)
+	_part_icon(sheet,1,Rect2(179,224,87,87))
+	_part_icon(sheet,2,Rect2(271,224,87,87))
+	_label(sheet,"%d kg" % motor[1],Rect2(34,320,106,30),16,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	var retained := int(Yard.PARTS[1][1])+int(Yard.PARTS[2][1])
-	_label(sheet,"Cable + tubo · %d kg" % retained,Rect2(196,305,173,34),15,INK)
+	_label(sheet,"%d kg" % retained,Rect2(179,320,179,30),16,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
 	_label(sheet,"Las piezas quedan en tu saco.",Rect2(31,362,322,27),15,MUTED,false)
-	_label(sheet,"No puedes recuperar el motor.",Rect2(31,396,322,27),15,MUTED,false)
+	_label(sheet,"No se puede deshacer.",Rect2(31,396,322,27),15,MUTED,false)
 	var allowed: bool = state.can_dismantle_motor()
-	var copy := "Desmontar motor" if allowed else ("Lleva un motor" if state.bag[6]==0 else "Necesitas %d de energía" % Yard.DISMANTLE_ENERGY)
+	var copy := "Desmontar" if allowed else ("Falta la pieza en tu saco" if state.bag[6]==0 else "Necesitas %d de energía" % Yard.DISMANTLE_ENERGY)
 	var button := _button(sheet,copy,Rect2(30,462,330,53),_dismantle_motor,allowed,17)
 	button.disabled = not allowed
 
@@ -2614,9 +2590,9 @@ func jobs() -> void:
 		return
 	if state.workshop_order_open():
 		_label(sheet,"Pedido del taller",Rect2(30,240,330,35),22)
-		_materials(sheet,Yard.WORKSHOP_ORDER,Vector2(30,293),48,false,true)
+		_materials(sheet,Yard.WORKSHOP_ORDER,Rect2(30,293,330,138),true)
 		var ready := state.can_deliver_workshop_order()
-		_button(sheet,"Entregar · %s" % Yard.money(Yard.WORKSHOP_REWARD),Rect2(30,373,330,48),_deliver_workshop_order,ready).disabled = not ready
+		_button(sheet,"Entregar · %s" % Yard.money(Yard.WORKSHOP_REWARD),Rect2(30,455,330,48),_deliver_workshop_order,ready).disabled = not ready
 	else:
 		_label(sheet,"Encargos completados.",Rect2(30,250,330,35),18)
 
@@ -2633,10 +2609,12 @@ func moor_menu() -> void:
 	var sheet := _sheet("moor","Amarre",Yard.money(Yard.BARGE_REPAIR_COST))
 	_icon(sheet,GLYPHS["crane"],Rect2(34,220,53,53))
 	_label(sheet,"Barcaza de recambios",Rect2(105,220,245,29),19)
-	_label(sheet,"1 placa + 1 compresor · 15 kg",Rect2(105,253,245,28),14,MUTED)
+	_label(sheet,"Carga · %d kg" % Shore.BARGE_SPARES_KG,Rect2(105,253,245,28),14,MUTED)
+	_part_icon(sheet,8,Rect2(65,292,110,110))
+	_part_icon(sheet,9,Rect2(215,292,110,110))
 	var available := state.can_moor_barge()
 	var button := _button(sheet,"Amarrar · %s" % Yard.money(Yard.BARGE_REPAIR_COST) if available else "Faltan %s" % Yard.money(maxi(0,Yard.BARGE_REPAIR_COST-state.cash)),
-		Rect2(30,320,330,48),_moor_barge,available,15)
+		Rect2(30,427,330,48),_moor_barge,available,15)
 	button.disabled = not available
 
 func _moor_barge() -> void:
@@ -2680,13 +2658,14 @@ func chart(part := -1, recipe := "") -> void:
 	elif part<0:
 		part = recipe_part
 	var focused := part>=0
-	var title: String = Yard.PARTS[part][0] if focused else "Mapa de la isla"
+	var title := "Localizar pieza" if focused else "Mapa de la isla"
 	var sheet := _sheet("chart",title,"")
 	if from_recipe:
 		var close := sheet.get_node("CloseModal") as Button
 		close.pressed.disconnect(_close)
 		close.pressed.connect(shop)
 	if focused:
+		_part_icon(sheet,part,Rect2(172,157,48,48))
 		if not from_recipe:
 			var general := _button(sheet,"",Rect2(32,157,49,42),_general_chart)
 			general.name = "GeneralChart"
@@ -2749,30 +2728,44 @@ func _general_chart() -> void:
 	recipe_need = 0
 	chart()
 
-func _materials(parent: Control, needs: Dictionary, at: Vector2, height: int, alternatives := false, workshop := false, project := "") -> void:
-	var wide := height >= 60
-	var width := 116 if wide else 87
+# Keep the portrait clear: the quantity goes below it, or to the right on a short row.
+func _materials(parent: Control,needs: Dictionary,rect: Rect2,workshop := false,project := "",live := false) -> void:
+	if needs.is_empty():
+		return
+	var width := floorf((rect.size.x+6.)/needs.size())-6.
+	var height := rect.size.y
+	var compact := height<68.
+	var edge := minf(width-6.,height-(6. if compact else 23.))
+	var icon_rect := Rect2(3,3,edge,edge) if compact else Rect2((width-edge)*.5,2,edge,edge)
+	var count_rect := Rect2(edge+3,0,width-edge-6,height) if compact else Rect2(0,height-21,width,19)
+	var bounds := Rect2(rect.position,Vector2(width,height))
 	for part: int in needs:
 		var required: int = needs[part]
-		var available: int = state.workshop_order_stock(part) if workshop else state.bag[part]+(0 if alternatives else state.warehouse[part])
-		var owned := mini(required,available)
-		var rect := Rect2(at,Vector2(width,height))
 		var tile: Control
 		if project.is_empty():
-			tile = _panel(parent,rect,Color("#33473a"),YELLOW if owned>=required else LINE,8)
+			tile = _panel(parent,bounds,SHEET,LINE,7)
+			tile.name = "Part%02d"%part
 		else:
-			var search := _button(parent,"",rect,chart.bind(part,project))
-			search.name = "ProjectMap_%s_%02d" % [project,part]
-			search.accessibility_name = "%s: %d de %d. Ver en el plano." % [Yard.PARTS[part][0],owned,required]
-			search.tooltip_text = "Ver %s en el plano" % Yard.PARTS[part][0]
-			search.add_theme_stylebox_override("normal",_look(Color("#33473a"),YELLOW if owned>=required else LINE,8))
-			_icon(search,GLYPHS["chart"],Rect2(width-17,(height-11)*.5,11,11))
-			tile = search
-		if not thumbs.has(part):
-			thumbs[part] = load("res://assets/parts/thumbs/%02d.png" % part)
-		_icon(tile,thumbs[part],Rect2(4,1,height-2,height-2))
-		_label(tile,"%d/%d" % [owned,required],Rect2(height-2,0,width-height-(13 if not project.is_empty() else 0),height),16 if wide else 12,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
-		at.x += width+8
+			tile = _button(parent,"",bounds,chart.bind(part,project))
+			tile.name = "ProjectMap_%s_%02d" % [project,part]
+			tile.tooltip_text = "Ver en el plano"
+		_icon(tile,PartArt.icon(part),icon_rect).name = "Piece"
+		var count := _label(tile,"",count_rect,16 if height>=85 else 14,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+		count.name = "Count"
+		var refresh := func():
+			var available := state.workshop_order_stock(part) if workshop else state.parts_available(part)
+			var ready := available>=required
+			count.text = "%d/%d"%[available if live else mini(available,required),required]
+			count.add_theme_color_override("font_color",YELLOW if ready else INK)
+			tile.accessibility_name = "%s: %d disponibles de %d necesarios" % [Yard.PARTS[part][0],available,required]
+			if not project.is_empty():
+				tile.accessibility_name += ". Ver en el plano."
+			tile.add_theme_stylebox_override("panel" if project.is_empty() else "normal",_look(Color("#33473a") if ready else SHEET,YELLOW if ready else LINE,7))
+		if live:
+			_watch_shop_cash(refresh)
+		else:
+			refresh.call()
+		bounds.position.x += width+6.
 
 func _cartoon_label(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var label := _label(parent,copy,rect,n,tint,true,align)
@@ -3020,7 +3013,7 @@ func _track_text(control: Control,box: Vector2,n: int) -> void:
 const SHOP_COIN_INSET := 12.0
 
 func _shop_coin(button: Button) -> bool:
-	if overlay_name not in ["shop","arms_port"] or not is_instance_valid(overlay) or not overlay.is_ancestor_of(button):
+	if overlay_name not in ["shop","arms_port","jobs","moor"] or not is_instance_valid(overlay) or not overlay.is_ancestor_of(button):
 		return false
 	if "●" in button.text:
 		# A font glyph inherits the ink color (dark on a gold purchase button).

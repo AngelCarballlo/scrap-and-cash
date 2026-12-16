@@ -2,12 +2,21 @@ extends SceneTree
 # Original thumbnails rendered from the very same models as the yard.
 const World = preload("res://scripts/world.gd")
 
-# Ortho span / target height. Keep small recipe components legible even
-# in the 34 px inventory cells, without enlarging their in-world meshes.
-const FRAMES := {
-	12:Vector2(.76,.18),13:Vector2(.61,.24),19:Vector2(.75,.25),
-	20:Vector2(1.13,.24),22:Vector2(.84,.12),23:Vector2(1.16,.39),24:Vector2(1.16,.39),
-}
+const PartArt := preload("res://scripts/part_art.gd")
+const SIDE := 128
+const INK := 112 # Leave 8px clear even on the long edge.
+
+func portrait(picture: Image) -> Image:
+	var box := picture.get_used_rect()
+	var edge := maxi(box.size.x,box.size.y)
+	if edge < 14 or not Rect2i(Vector2i.ZERO,picture.get_size()).grow(-1).encloses(box):
+		return null
+	var model := picture.get_region(box)
+	var ratio := float(INK) / edge
+	model.resize(roundi(box.size.x*ratio),roundi(box.size.y*ratio),Image.INTERPOLATE_CUBIC)
+	var result := Image.create(SIDE,SIDE,false,model.get_format())
+	result.blit_rect(model,Rect2i(Vector2i.ZERO,model.get_size()),(result.get_size()-model.get_size())/2)
+	return result
 
 func _initialize() -> void:
 	render.call_deferred()
@@ -23,7 +32,7 @@ func render() -> void:
 		if id not in before and loose.get_parent()==null:
 			maker.add_child(loose)
 	var photo := SubViewport.new()
-	photo.size = Vector2i(128,128)
+	photo.size = Vector2i(512,512)
 	photo.own_world_3d = true
 	photo.transparent_bg = true
 	photo.msaa_3d = Viewport.MSAA_4X
@@ -42,22 +51,21 @@ func render() -> void:
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	photo.add_child(cam)
-	cam.position = Vector3(1.7,1.55,2.4)
+	cam.position = Vector3(1.7,1.95,2.4)
+	cam.size = 2.0
+	cam.look_at(Vector3(0,.32,0))
 	cam.current = true
 	for i in range(World.Yard.PARTS.size()):
 		var part: Node3D = maker._part(i)
-		var frame: Vector2 = FRAMES.get(i,Vector2(1.5,.27))
-		cam.size = frame.x
-		cam.look_at(Vector3(0,frame.y,0))
 		photo.add_child(part)
 		part.rotation_degrees.y = -14
 		await process_frame
 		await RenderingServer.frame_post_draw
 		await process_frame
 		await RenderingServer.frame_post_draw
-		var filename := ProjectSettings.globalize_path("res://assets/parts/thumbs/%02d.png" % i)
-		var picture := photo.get_texture().get_image()
-		if picture.get_used_rect().size.x < 14 or picture.save_png(filename) != OK:
+		var filename := ProjectSettings.globalize_path(PartArt.PATH % i)
+		var picture := portrait(photo.get_texture().get_image())
+		if picture == null or picture.save_png(filename) != OK:
 			printerr("No usable thumbnail for part ",i)
 			quit(1)
 			return

@@ -1,4 +1,5 @@
 extends Control
+const PartArt := preload("res://scripts/part_art.gd")
 const Road = preload("res://scripts/road.gd")
 const Shore := preload("res://scripts/coast.gd")
 const Feed := preload("res://assets/ui/feed.svg")
@@ -127,7 +128,7 @@ func _draw() -> void:
 		var rhomb := PackedVector2Array([pos+Vector2(0,-3),pos+Vector2(3,0),pos+Vector2(0,3),pos+Vector2(-3,0)])
 		draw_colored_polygon(rhomb,Color("#92c9a7") if found else Rust)
 	if focus_part>=0:
-		var part_icon: Texture2D = load("res://assets/parts/thumbs/%02d.png" % focus_part)
+		var part_icon := PartArt.icon(focus_part)
 		var nearest := closest_pile()
 		for point in pile_points():
 			var pin := xy(point)
@@ -136,7 +137,8 @@ func _draw() -> void:
 				draw_circle(pin,radius+2.7,Color("#f8dda0"))
 			draw_circle(pin,radius,Dark)
 			draw_arc(pin,radius,0,TAU,32,Paper,1.35,true)
-			draw_texture_rect(part_icon,Rect2(pin-Vector2(9,9),Vector2(18,18)),false)
+			var inset := Vector2.ONE*(radius-1.5)
+			draw_texture_rect(part_icon,Rect2(pin-inset,inset*2.),false)
 	if yard.zone==3 and focus_part<0:
 		draw_texture_rect(Crane,Rect2(xy(Shore.CRANE)-Vector2(7,7),Vector2(14,14)),false)
 		if shows_dispatch():

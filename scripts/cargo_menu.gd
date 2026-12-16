@@ -1,4 +1,5 @@
 extends Control
+const PartArt := preload("res://scripts/part_art.gd")
 
 # One pointer owns the drag. In a long grid quick vertical swipes scroll;
 # a short hold lets touch users drag in any direction.
@@ -51,9 +52,9 @@ func build(owner,paired: bool) -> void:
 	hint.name = "CargoHint"
 	note = game._label(self,"",Rect2(33,704,326,43),14,Color("#dce4d9"),false,HORIZONTAL_ALIGNMENT_CENTER)
 	note.name = "CargoFeedback"
-	ghost = game._panel(self,Rect2(0,0,49,49),Color("#9c7139"),Color("#ffe4a3"),8)
+	ghost = game._panel(self,Rect2(0,0,62,62),Color("#9c7139"),Color("#ffe4a3"),8)
 	ghost.z_index = 8
-	ghost_icon = game._icon(ghost,null,Rect2(4,4,41,41))
+	ghost_icon = game._icon(ghost,null,Rect2(2,2,58,58))
 	ghost.hide()
 	_refresh()
 
@@ -77,11 +78,11 @@ func _refresh() -> void:
 			var count: int = items[part]
 			if count==0:
 				continue
-			var art: Texture2D = load("res://assets/parts/thumbs/%02d.png" % part)
+			var art := PartArt.icon(part)
 			for unit in count:
 				var slot: Panel = _cell(grid,cell,true)
 				slot.accessibility_name = y.PARTS[part][0]
-				game._icon(slot,art,Rect2(5,5,cell-10,cell-10))
+				game._icon(slot,art,Rect2(2,2,cell-4,cell-4))
 				slots.append({"lane":i,"part":part,"control":slot,"art":art})
 		var filled := grid.get_child_count()
 		var count_to_show := maxi(grid.columns*(7 if dual else 6),ceili(float(filled)/grid.columns)*grid.columns)
@@ -104,7 +105,7 @@ func _slot_at(at: Vector2) -> Dictionary:
 
 func _ghost(at: Vector2) -> void:
 	ghost_icon.texture = selected.art
-	ghost.position = get_global_transform().affine_inverse()*at+Vector2(12.,-56.)
+	ghost.position = get_global_transform().affine_inverse()*at+Vector2(12.,-69.)
 	ghost.show()
 
 func route_event(event: InputEvent) -> bool:

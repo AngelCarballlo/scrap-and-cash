@@ -9,6 +9,7 @@ const HINTS := {
 	19:["Central","Patio eléctrico"],22:["Cementerio","Astillero"],20:["Cementerio","Astillero"],
 }
 var stage: int
+var art: int
 var parts: Array
 var filled := [-1,-1,-1,-1] # Index in slots, never an item ID.
 var sockets: Array[Button] = []
@@ -27,18 +28,18 @@ func build(owner,paired: bool) -> void:
 	var target:=mini(3,stage+1)
 	var complete:=stage==3
 	meter=game._panel(self,Rect2(29,201,332,82),Color("#203630"),Color("#7fa58b"),9)
-	var art: int=[23,24,20][target-1]
-	game._crew_part_icon(meter,art,Rect2(8,6,70,70))
+	art=[23,24,20][target-1]
+	game._part_icon(meter,art,Rect2(8,6,70,70))
 	game._label(meter,"N%d · %s"%[target,NAMES[target-1]],Rect2(87,7,237,30),19,game.YELLOW)
 	game._label(meter,"+1 energía cada %d kg · %d al día"%[unit.STEP_KG[target],unit.LIMIT[target]],Rect2(87,38,235,30),15)
 	bench=game._panel(self,Rect2(199,293,162,188),Color("#26383b"),Color("#577171"),9)
 	game._label(bench,"Montaje",Rect2(12,4,91,31),17,game.YELLOW)
 	game._label(bench,"",Rect2(100,4,48,31),16,game.INK,true,HORIZONTAL_ALIGNMENT_RIGHT).name="Count"
 	for i in parts.size():
-		var socket: Button=game._button(bench,"",Rect2(14+69*(i%2),39+69*floori(i/2.),64,64),_tap_socket.bind(i))
+		var socket: Button=game._button(bench,"",Rect2(10+74*(i%2),38+73*floori(i/2.),68,68),_tap_socket.bind(i))
 		socket.name="Socket%d"%i
 		socket.accessibility_name=game.state.PARTS[parts[i]][0]
-		game._crew_part_icon(socket,parts[i],Rect2(3,3,58,58))
+		game._part_icon(socket,parts[i],Rect2(2,2,64,64))
 		sockets.append(socket)
 	clue=game._panel(self,Rect2(199,489,162,188),game.SHEET,game.LINE,9)
 	game._icon(clue,null,Rect2(46,8,70,63)).name="Part"
@@ -125,17 +126,17 @@ func _update(focus: int=-1) -> void:
 	for i in sockets.size():
 		var placed:bool=complete or filled[i]>=0
 		var cell:=sockets[i]
-		cell.get_child(0).modulate=Color.WHITE if placed else Color("#a5c1c6b0")
+		cell.get_child(0).modulate=Color.WHITE if placed else Color("#d0dbdc8c")
 		cell.add_theme_stylebox_override("normal",game._look(Color("#285345") if placed else Color("#122729"),Color("#81dfb5") if placed else Color("#627978"),8))
 	bench.get_node("Count").text="%d/4"%(4 if complete else 4-filled.count(-1))
 	if ready:
 		tracked=-1
-		clue.get_node("Part").texture=game.thumbs[23]
+		clue.get_node("Part").texture=PartArt.icon(art)
 		clue.get_node("Area").text="Instalada" if complete else "Todo listo"
 		clue.get_node("Place").text="Hoy: %d / %d"%[y.dynamo.returned,y.dynamo.LIMIT[3]] if complete else "Solo piezas"
 	else:
 		tracked=parts[focus if focus>=0 else filled.find(-1)]
-		clue.get_node("Part").texture=game.thumbs[tracked]
+		clue.get_node("Part").texture=PartArt.icon(tracked)
 		clue.get_node("Area").text=HINTS[tracked][0]
 		clue.get_node("Place").text=HINTS[tracked][1]
 		var map:=clue.get_node("Map") as Button
