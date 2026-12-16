@@ -1,6 +1,7 @@
 extends Node3D
 const Raid = preload("res://scripts/yard_raids.gd")
 const Firefly = preload("res://scripts/firefly.gd")
+const BossRig = preload("res://scripts/boss_rig.gd")
 const WIRE = preload("res://assets/parts/wire.gdshader")
 var w
 var panels := []
@@ -270,9 +271,9 @@ func _agent(big: bool,kind := "runner") -> Array:
 	model.name = "Raider_"+kind
 	if kind=="firefly":
 		return Firefly.build(self,model)
-	var boss := kind.begins_with("boss_")
-	var archetype: String = {"boss_hammer":"brute","boss_spider":"dasher","boss_king":"shield"}.get(kind,kind)
-	var color: String = {"runner":"#bd634c","brute":"#905773","dasher":"#d4a449","sapper":"#729363","shield":"#577f9f","amphibian":"#4d8c92","skimmer":"#785fa1"}.get(archetype,"#bd634c")
+	if kind.begins_with("boss_"):
+		return BossRig.new().build(self,model,kind)
+	var color: String = {"runner":"#bd634c","brute":"#905773","dasher":"#d4a449","sapper":"#729363","shield":"#577f9f","amphibian":"#4d8c92","skimmer":"#785fa1"}.get(kind,"#bd634c")
 	var dark := "#253044"
 	var steel := "#667c83"
 	var edge := "#d4b28b"
@@ -311,7 +312,7 @@ func _agent(big: bool,kind := "runner") -> Array:
 		w._box(leg,Vector3(0,-.59,.08),Vector3(.32,.23,.43),dark)
 	var equipment := _joint(body,Vector3(0,.20,-.26))
 	var shield: Node3D = null
-	match archetype:
+	match kind:
 		"runner":
 			w._box(equipment,Vector3(0,0,0),Vector3(.34,.36,.22),"#82533e")
 			w._box(arms[1],Vector3(0,-.50,.24),Vector3(.075,.52,.08),"#8b9b9b").rotation.x = .55
@@ -356,32 +357,6 @@ func _agent(big: bool,kind := "runner") -> Array:
 			w._box(shield,Vector3(-.08,0,.12),Vector3(.46,.61,.07),color)
 			w._box(shield,Vector3(-.08,.06,.17),Vector3(.09,.47,.045),edge)
 			w._box(shield,Vector3(-.08,.06,.18),Vector3(.34,.09,.045),edge)
-	if boss:
-		model.scale = Vector3.ONE*1.91
-		w._box(head,Vector3(0,.52,0),Vector3(.76,.13,.56),"#e4ad55")
-		if kind=="boss_hammer":
-			w._box(arms[1],Vector3(0,-.45,.42),Vector3(.15,.83,.15),"#ad8e64")
-			w._box(arms[1],Vector3(0,-.80,.42),Vector3(.70,.34,.38),"#586671")
-		elif kind=="boss_spider":
-			for limb in arms+legs:
-				limb.hide()
-			head.position=Vector3(0,.14,.29)
-			var lens = w._cyl(head,Vector3(0,.2,.44),.13,.09,"#ff331c")
-			lens.rotation.x=PI/2
-			lens.material_override=w._mat("#ff331c",true)
-			for side in [-1,1]:
-				for j in 4:
-					var hip := _joint(body,Vector3(side*.28,.14,(j-1.5)*.24))
-					hip.add_to_group("spider_leg")
-					hip.rotation.y=side*(j-1.5)*.48
-					w._box(hip,Vector3(side*.34,.19,0),Vector3(.84,.15,.18),steel).rotation.z=side*.51
-					w._box(hip,Vector3(side*.84,-.16,0),Vector3(.16,1.13,.15),dark).rotation.z=side*.34
-					w._cyl(hip,Vector3(side*.65,.35,0),.14,.21,color,8).rotation.x=PI/2
-		else:
-			if shield:
-				shield.scale = Vector3(1.48,1.32,1.)
-			for i in 5:
-				w._box(head,Vector3((i-2)*.154,.66,0),Vector3(.105,.32 if i%2==0 else .19,.13),"#ffc052")
 	var halo := Node3D.new()
 	night_only.add_child(halo)
 	w._torus(halo,Vector3.ZERO,.45,.51,color)
@@ -392,9 +367,11 @@ func _agent(big: bool,kind := "runner") -> Array:
 	bar.hide()
 	return [model,{"body":body,"head":head,"arms":arms,"legs":legs,"shield":shield,"kind":kind},halo,bar]
 
-func _pose_agent(a: Array,t: float,action: String,reduced: bool,flash := 0.0) -> void:
-	var model: Node3D = a[0]
-	var rig: Dictionary = a[1]
+func _pose_agent(a: Array,t: float,action: String,reduced: bool,flash := 0.0,unit := {}) -> void:
+	var rig = a[1]
+	if rig is BossRig:
+		rig.pose(t,action,reduced,unit)
+		return
 	var body: Node3D = rig.body
 	var head: Node3D = rig.head
 	var arms: Array = rig.arms
@@ -419,12 +396,7 @@ func _pose_agent(a: Array,t: float,action: String,reduced: bool,flash := 0.0) ->
 		elif action=="pry":
 			arm.rotation.x = -.95-.28*sin(t*11.) if not reduced else -.95
 		arm.rotation.z = side*.06
-	if rig.kind=="boss_spider":
-		body.position.y = .56
-		for child in body.get_children():
-			if child.is_in_group("spider_leg"):
-				child.rotation.x = .31*swing*(1 if child.get_index()%2 else -1) if walking else 0.
-	if rig.kind in ["shield","boss_king"]:
+	if rig.kind=="shield":
 		arms[0].rotation.x = -.78
 	if flash>0 and not reduced:
 		body.position.y += .035
@@ -432,7 +404,7 @@ func _pose_agent(a: Array,t: float,action: String,reduced: bool,flash := 0.0) ->
 
 func _death_fx(a: Array,e: Dictionary,y,elapsed: float) -> void:
 	var model: Node3D = a[0]
-	var rig: Dictionary = a[1]
+	var rig = a[1]
 	var body: Node3D = rig.body
 	var style: String = e.get("death","defense")
 	if not model.has_meta("death_started"):
@@ -462,7 +434,9 @@ func _death_fx(a: Array,e: Dictionary,y,elapsed: float) -> void:
 	var f := clampf(elapsed/.50,0.,1.)
 	if y.reduced:
 		f = 1.
-	if style=="blade":
+	if rig is BossRig:
+		rig.collapse(f)
+	elif style=="blade":
 		model.rotation.x = 0.
 		body.position.y = .72+.28*sin(f*PI)
 		body.position.x = .55*f
@@ -633,25 +607,24 @@ func update(y,dt: float) -> void:
 			continue
 		model.rotation.x = 0.
 		var action := "idle" if e.get("stun",0.)>0. else ("strike" if (e.state=="breach" or e.has("sabotage_until")) else ("dash" if e.get("dash",0.)>0 else "walk"))
-		_pose_agent(a,clock+i*.39,action,y.reduced,e.flash)
+		_pose_agent(a,clock+i*.39,action,y.reduced,e.flash,e)
 		if e.kind=="firefly":
 			Firefly.pose(a[1],e,Raid.FIREFLY_WINDUP,y.reduced)
 		if e.kind=="skimmer" and not y.reduced:
 			model.position.y += .10*sin(clock*8.+i)
-		if e.get("slam_pending",false):
-			var rig: Dictionary = a[1]
-			rig.arms[1].rotation.x = -2.35
 		if e.get("stun",0.)>0. and not y.reduced:
 			model.rotation.z = .12*sin(clock*18.)
 		else:
 			model.rotation.z = 0.
-		if e.kind=="boss_spider" and e.state=="cross" and not y.reduced:
-			model.position.y = .04+.65*sin(clampf((e.at.distance_to(watch.raid_ports[e.panel])+.05)/.60,0.,1.)*PI)
+		if e.has("boss"):
+			a[1].gate_pose(e,watch,y.reduced)
 		if a[1].shield!=null:
 			a[1].shield.visible = e.get("shield",0)>0
 		a[2].position = point+Vector3.UP*.1
 		a[2].scale = Vector3.ONE*(1.65 if e.get("dash",0.)>0 else (1.4 if e.flash>0 else 1.))
 		a[3].position = point+Vector3.UP*(3.25 if e.has("boss") else 2.)+w.cam.basis.y*.39
+		if e.has("boss"):
+			a[3].position += w.cam.basis.y*.97
 		if e.kind=="firefly":
 			a[3].position += w.cam.basis.y*.93
 		a[3].pixel_size = maxf(.017,w.cam.size/w.size.y*.61)

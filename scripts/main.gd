@@ -826,17 +826,36 @@ func _show_watch() -> void:
 		wave_fills[i].size.x = 75.*float(resolved)/maxi(1,total)
 		wave_fills[i].color = Color("#8ec99b") if resolved==total else YELLOW
 		wave_bars[i].modulate = Color.WHITE if i==w.wave-1 else Color("#b4c2c7")
+	# In portrait the eastern crossing is directly under the old second
+	# card. Fold the live meter into the title slot, not the playable lane.
 	boss_panel.hide()
 	if not _story_open():
 		for enemy in w.enemies:
 			if enemy.has("boss") and enemy.state not in ["waiting","done"]:
-				boss_panel.position = night_top.position+Vector2(44,81)*hud_scale
 				boss_panel.show()
 				boss_name.text = Raids.BOSS_NAMES[enemy.boss]
 				boss_life.text = "%d/%d" % [enemy.hp,enemy.max]
 				boss_meter.size.x = 250.*clampf(float(enemy.hp)/enemy.max,0.,1.)
 				break
-	night_dog.visible = not state.passive_watch or state.day%5==0
+	var compact := boss_panel.visible and size.y>size.x
+	night_title.visible = not compact
+	boss_panel.self_modulate.a = 0. if compact else 1.
+	boss_panel.position = night_top.position+Vector2(44,0 if compact else 81)*hud_scale
+	if compact:
+		boss_name.text = "Noche %d · %s"%[state.day,boss_name.text]
+	# Leave room for the visible hammer on approach, not just its aim point.
+	# Move the wave row and its icons together; the header must not grow
+	# back across the playing field when a Firefly starts charging.
+	for i in 3:
+		wave_bars[i].position.y = 41. if compact else 45.
+		wave_bars[i].size.y = 8. if compact else 10.
+		wave_fills[i].size.y = wave_bars[i].size.y
+	for glyph: String in ["NightStart","NightFinish"]:
+		var icon := night_top.get_node(glyph) as TextureRect
+		icon.position.y = 35. if compact else 38.
+		icon.size = Vector2.ONE*(18. if compact else 24.)
+	night_dog.visible = not compact and (not state.passive_watch or state.day%5==0)
+	night_top.size.y = 54. if compact else 76.
 	night_dog.text = Raids.BOSS_NAMES[(int(state.day/5)-1)%3]+" · última oleada" if state.day%5==0 else ("Desliza para cortar" if selected_arm==0 else ("Mantén para disparar" if selected_arm==1 else "Toca el suelo para lanzar"))
 	if w.aurora_online and not state.passive_watch:
 		var surge := w.charging_firefly()
@@ -854,7 +873,8 @@ func _show_watch() -> void:
 			night_dog.text = "Luciérnaga · toca el núcleo para invertir" if selected_arm==0 else "Luciérnaga · elige Cuchilla y toca el núcleo"
 		elif selected_arm==0 and (state.day%5!=0 or w.wave==1):
 			night_dog.text = "Toca para enlazar · desliza para cortar"
-	night_stats.text = "%d frenados   ·   %d brechas   ·   −%s" % [w.stopped,w.gaps(),Yard.money(w.lost)]
+	night_stats.text = night_dog.text if compact and w.charging_firefly() and not state.passive_watch else (
+		"%d frenados   ·   %d brechas   ·   −%s" % [w.stopped,w.gaps(),Yard.money(w.lost)])
 	if w.barks!=last_bark:
 		last_bark = w.barks
 		_play("dog_alert")
