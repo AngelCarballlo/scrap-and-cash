@@ -19,6 +19,7 @@ func exercise() -> void:
 	await frames(4)
 	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	var y = game.state
+	y.central_awake = true # The cabin fixture takes place after the first sale.
 	y.position = Yard.REST_EXIT
 	await steer(Vector2.UP,10)
 	check(y.indoors and game.world.cabin.visible and y.phase=="day","Walk through the door without sleeping")

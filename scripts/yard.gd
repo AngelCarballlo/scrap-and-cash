@@ -160,6 +160,8 @@ var orders: Array[int] = [0,0,0,0]
 var cash := 0
 var cash_claim := 0
 var intro_step: int = Intro.DONE
+# begin_intro() opts a fresh campaign into the first-sale awakening.
+var central_awake := true
 var zone := 0
 var tool := 0
 var magnet_level := 0
@@ -496,6 +498,7 @@ func _init() -> void:
 
 func begin_intro() -> void:
 	intro_step = Intro.PICK
+	central_awake = false
 
 func kg() -> int:
 	return _mass(bag)
@@ -1142,6 +1145,8 @@ func _tick_press(dt: float) -> void:
 			freight.active_origin = -1
 			if intro_step < Intro.BOOTS:
 				intro_step = Intro.BOOTS
+			if origin==Port.MAIN and credited>0:
+				central_awake = true
 			_emit("sold",credited,origin)
 
 func can_assign_worker(part: int, second := false) -> bool:
@@ -2066,7 +2071,7 @@ func snapshot() -> Dictionary:
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
 		"version":VERSION,"storage_layout":1,"ground_drops":_pack_drops(),"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
-		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"zone":zone,"tool":tool,"magnet_level":magnet_level,"pack":pack,"boots":boots,"belt":belt,
+		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"central_awake":central_awake,"zone":zone,"tool":tool,"magnet_level":magnet_level,"pack":pack,"boots":boots,"belt":belt,
 		"dog":dog,"watch":watch.pack(),"day":day,"phase":phase,"night":night_clock,"day_clock":day_clock,"passive_watch":passive_watch,"blackout_left":blackout_left,"last_shift":last_shift.duplicate(),"integrity":integrity,"wear_kg":wear_kg,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
@@ -2125,6 +2130,9 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var saved_intro: Variant = data.get("intro_step",Intro.DONE)
 	if not _int(saved_intro,Intro.PICK,Intro.DONE):
+		return false
+	var saved_central: Variant = data.get("central_awake",saved_intro>=Intro.BOOTS or (data.get("phase")=="night" and _finite(data.get("night")) and data.night>0.))
+	if not saved_central is bool:
 		return false
 	var saved_salvage: Variant = data.get("salvage",0)
 	var saved_crane: Variant = data.get("crane",false)
@@ -2374,6 +2382,7 @@ func restore(data: Dictionary) -> bool:
 		cash_claim += _value(warehouse)
 		warehouse.fill(0)
 	intro_step = int(saved_intro)
+	central_awake = saved_central
 	zone = int(data["zone"])
 	tool = int(data["tool"])
 	magnet_level = int(data.get("magnet_level",tool))

@@ -304,7 +304,7 @@ func _path(a: Vector2,b: Vector2) -> PackedVector2Array:
 
 func begin(y) -> void:
 	# The opening story creates these breaches; they are also applied when skipped.
-	if y.day==1 and not told:
+	if y.central_awake and y.day==1 and not told:
 		panels[1] = 0
 		panels[4] = 0
 	initial = panels.duplicate()
@@ -343,6 +343,8 @@ func begin(y) -> void:
 	lanes.clear()
 	cooldown.resize(PADS.size())
 	cooldown.fill(0.)
+	if not y.central_awake:
+		return
 	grid.region = Rect2i(-56,14,113,36)
 	grid.cell_size = Vector2.ONE*.25
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
@@ -618,6 +620,8 @@ func _defend(dog: bool) -> void:
 func advance(y,clock: float) -> bool:
 	if not planned:
 		begin(y)
+	if not y.central_awake:
+		return true
 	while time+STEP<=clock+.00001:
 		time += STEP
 		while not shots.is_empty() and shots[0].end<time:

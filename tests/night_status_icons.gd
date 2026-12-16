@@ -15,6 +15,7 @@ func run() -> void:
 	var game = (load("res://main.tscn") as PackedScene).instantiate()
 	game.save_path = "user://night-status-icons-%d.json" % Time.get_ticks_usec()
 	root.add_child(game)
+	game.state.central_awake = true # These checks exercise the watch after the first sale.
 	game.state.phase = "night"
 	game.state.day = 4
 	for i in 4:

@@ -4,7 +4,9 @@ const HOME := Vector2(46.,3.8)
 # One service battery per district, replenished at dawn.
 const CELLS := [Vector2(-17.,-2.6),Vector2(-41.,-.6),Vector2(35.,-6.6),Vector2(-11.,-29.6),Vector2(20.,-52.5)]
 const CELL_CHARGE := 40.
-const SCOOP_TIME := .14
+const SCOOP_TIME := .24
+const SCOOP_LIMIT := 8
+const VISIBLE_DROP_PIECES := 5
 var charge := 100.
 var used_cells := 0
 var upgraded := false
@@ -22,6 +24,7 @@ var speed := 0.
 var cargo: Array[int] = []
 var dump_left := 0.
 var pickup_wait := 0.
+var scoop_visuals: Array[Dictionary] = []
 
 func _init(parts: int) -> void:
 	cargo.resize(parts)
@@ -66,17 +69,22 @@ func travel_power(y,distance: float) -> void:
 			y._emit("loader_charged",roundi(charge-previous))
 			return
 
+static func drop_point(at_: Vector2,index: int) -> Vector2:
+	if index==0:
+		return at_
+	var angle := index*2.39996
+	return at_+Vector2(cos(angle),sin(angle))*(.21+.047*index)
+
 func _inside_bucket(point: Vector2,front: Vector2) -> bool:
 	var delta := point-at
 	var depth := delta.dot(front)
 	return depth>=.15 and depth<=2.05 and absf(delta.cross(front))<=1.02
 
-func _load_piece(y,part: int) -> bool:
+func _load_piece(y,part: int,point: Vector2,site := -1,slot := -1) -> int:
+	scoop_visuals.append({"part":part,"index":cargo[part],"point":point,"site":site,"slot":slot})
 	cargo[part] += 1
 	charge = maxf(0.,charge-1.5*(.85 if y.has_cache(8) else 1.))
-	pickup_wait = SCOOP_TIME
-	y._emit("scooped",y.PARTS[part][1],part)
-	return true
+	return y.PARTS[part][1]
 
 func scoop(y) -> bool:
 	if not occupied or charge<=0. or dump_left>0. or pickup_wait>0. or speed<=0. or y.phase!="day":
@@ -85,41 +93,62 @@ func scoop(y) -> bool:
 	var room: int = capacity()-y._mass(cargo)
 	if room<=0:
 		return false
-	for i in y.ground_drops.size():
+	var collected := 0
+	var last_part := -1
+	var mass := 0
+	for i in range(y.ground_drops.size()-1,-1,-1):
 		var drop: Dictionary = y.ground_drops[i]
-		if y.PARTS[drop.part][1]<=room and _inside_bucket(drop.at,front):
+		var part: int = drop.part
+		var point := drop_point(drop.at,mini(drop.count,VISIBLE_DROP_PIECES)-1)
+		while charge>0. and collected<SCOOP_LIMIT and y.PARTS[part][1]<=room and _inside_bucket(point,front):
+			var weight := _load_piece(y,part,point)
+			mass += weight
+			room -= weight
+			collected += 1
+			last_part = part
 			drop.count -= 1
 			if drop.count==0:
 				y.ground_drops.remove_at(i)
-			return _load_piece(y,drop.part)
+				break
+			point = drop_point(drop.at,mini(drop.count,VISIBLE_DROP_PIECES)-1)
+		if collected>=SCOOP_LIMIT or room<=0 or charge<=0.:
+			break
 	for i in y.sites.size():
+		if collected>=SCOOP_LIMIT or room<=0 or charge<=0.:
+			break
 		var site: Dictionary = y.sites[i]
 		var part: int = site.part
 		var item: Array = y.PARTS[part]
 		if y.stock[i]<=0 or site.zone>y.zone or item[3]>y.tool or item[1]>room:
 			continue
 		if y.field.points.is_empty():
-			if not _inside_bucket(site.at,front):
+			if _inside_bucket(site.at,front):
+				var weight := _load_piece(y,part,site.at)
+				mass += weight
+				room -= weight
+				collected += 1
+				last_part = part
+				y.stock[i] -= 1
+			continue
+		y.field.sync(i,y.stock[i])
+		for j in y.field.points[i].size():
+			if collected>=SCOOP_LIMIT or item[1]>room or charge<=0.:
+				break
+			var point: Vector2 = y.field.points[i][j]
+			if not (y.field.masks[i] & (1<<j)) or not _inside_bucket(point,front):
 				continue
-		else:
-			# A closer piece behind the axle must not hide a piece under the teeth.
-			y.field.sync(i,y.stock[i])
-			var slot := -1
-			var nearest := INF
-			for j in y.field.points[i].size():
-				if not (y.field.masks[i] & (1<<j)):
-					continue
-				var point: Vector2 = y.field.points[i][j]
-				var distance := point.distance_squared_to(at)
-				if distance<nearest and _inside_bucket(point,front):
-					nearest = distance
-					slot = j
-			if slot<0:
-				continue
-			y.field.masks[i] &= ~(1<<slot)
-		y.stock[i] -= 1
-		return _load_piece(y,part)
-	return false
+			y.field.masks[i] &= ~(1<<j)
+			y.stock[i] -= 1
+			var weight := _load_piece(y,part,point,i,j)
+			mass += weight
+			room -= weight
+			collected += 1
+			last_part = part
+	if collected==0:
+		return false
+	pickup_wait = SCOOP_TIME
+	y._emit("scooped",mass,last_part)
+	return true
 
 func _can_dump_at(y,scale: Vector2) -> bool:
 	return occupied and y.phase=="day" and at.distance_to(scale)<=2.1 and y.mass_pending==0 and y._mass(cargo)>0

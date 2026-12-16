@@ -35,7 +35,7 @@ La demo se juega en el navegador. En Gherkin Games puedes continuar con tu cuent
 <details>
 <summary>Para desarrolladores</summary>
 
-Para ver la cinemática al ejecutar el juego en local, extrae primero el contenido de `Scrappyard-PR28-cinematics.zip` en la raíz del repositorio. Los dos archivos `.ogv` deben quedar en `assets/cinematics/`. La cinemática solo se reproduce al iniciar una partida nueva.
+Para preparar las cinemáticas en local, instala FFmpeg con Theora y Vorbis y ejecuta `bash tools/prepare_cinematics.sh` antes de importar el proyecto en Godot. La intro se reproduce en una partida nueva; la Central despierta por separado al cobrar la primera moneda.
 
 Abre `project.godot` con Godot 4.8 y pulsa F5. Para las pruebas: `GODOT=/ruta/a/godot bash tools/test.sh`.
 

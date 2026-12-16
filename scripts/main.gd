@@ -114,6 +114,10 @@ var pause_reasons := 0
 var first_frame := true
 const OPENING_LANDSCAPE := "res://assets/cinematics/landscape.ogv"
 const OPENING_PORTRAIT := "res://assets/cinematics/portrait.ogv"
+const CENTRAL_LANDSCAPE := "res://assets/cinematics/coin-landscape.ogv"
+const CENTRAL_PORTRAIT := "res://assets/cinematics/coin-portrait.ogv"
+var central_was_awake := false
+var play_cutscenes := DisplayServer.get_name()!="headless"
 var opening_layer: Control
 var opening_video: VideoStreamPlayer
 var shop_cash_refresh: Array[Callable] = []
@@ -150,6 +154,7 @@ func _ready() -> void:
 	var new_game := not Save.read(save_path,state)
 	if new_game:
 		state.begin_intro()
+	central_was_awake = state.central_awake
 	cash_visible = float(state.cash)
 	world = World.new()
 	world.size = size
@@ -165,20 +170,27 @@ func _ready() -> void:
 	_fit()
 	_hud()
 	first_frame = false
-	if new_game and DisplayServer.get_name()!="headless":
+	if new_game and play_cutscenes:
 		_show_opening()
 
 func _show_opening() -> void:
+	_play_story_clip(OPENING_PORTRAIT,OPENING_LANDSCAPE)
+
+func _play_story_clip(vertical: String,horizontal: String) -> void:
 	var portrait := size.y>size.x
-	var path := OPENING_PORTRAIT if portrait else OPENING_LANDSCAPE
+	var path := vertical if portrait else horizontal
 	if not ResourceLoader.exists(path):
 		portrait = not portrait
-		path = OPENING_PORTRAIT if portrait else OPENING_LANDSCAPE
+		path = vertical if portrait else horizontal
 	if not ResourceLoader.exists(path):
 		return
 	var stream := load(path) as VideoStream
 	if stream==null:
 		return
+	_clear_touch()
+	score.advance(0,0.,false)
+	engine.stop()
+	audio.stop()
 	opening_layer = Control.new()
 	opening_layer.z_index = 100
 	add_child(opening_layer)
@@ -188,7 +200,7 @@ func _show_opening() -> void:
 	opening_layer.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var frame := AspectRatioContainer.new()
-	frame.ratio = 480.0/854.0 if portrait else 16.0/9.0
+	frame.ratio = 478.0/850.0 if portrait else 850.0/478.0
 	opening_layer.add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	opening_video = VideoStreamPlayer.new()
@@ -402,6 +414,8 @@ func _process(dt: float) -> void:
 			if sleeping and state.phase=="night" and combat_finger!=-2 and selected_arm==1:
 				_fire_at(combat_at,combat_at)
 		_flush_event()
+		if is_instance_valid(opening_video):
+			return
 		var was_inside := state.indoors
 		if sleeping or state.phase=="night":
 			current_dir = Vector2.ZERO
@@ -523,7 +537,7 @@ var chapter: Label
 var skip: Button
 
 func _story_open() -> bool:
-	return state.phase=="night" and state.day==1 and not state.watch.told
+	return state.central_awake and state.phase=="night" and state.day==1 and not state.watch.told
 
 func _end_story() -> void:
 	if not _story_open():
@@ -1572,6 +1586,10 @@ func _event() -> void:
 			receipt_time = 1.9
 			if state.event_value>0:
 				_play("press_cash" if state.state_event=="sold" and state.event_part==Yard.Port.MAIN else "weigh_sale")
+			if state.state_event=="sold" and state.central_awake and not central_was_awake:
+				central_was_awake = true
+				if play_cutscenes:
+					_play_story_clip(CENTRAL_PORTRAIT,CENTRAL_LANDSCAPE)
 		"repaired":
 			receipt_text = "+%d%% integridad" % state.event_value
 			receipt_time = 1.5

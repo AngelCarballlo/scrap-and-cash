@@ -63,7 +63,9 @@ var seat_time := 0.
 var loader_root := Node3D.new()
 var loader_front := Node3D.new()
 var bucket := Node3D.new()
-var bucket_fill: MeshInstance3D
+var bucket_load := Node3D.new()
+var bucket_pieces := {}
+var bucket_cargo: Array[int] = []
 var drive_van: Node3D
 var van_body: MeshInstance3D
 var van_broken: Node3D
@@ -915,7 +917,8 @@ func _build_loader() -> void:
 			_box(hub,Vector3(0,-side*.027,0),Vector3(.32,.026,.076),art.IRON)
 	for i in 7:
 		_box(bucket,Vector3((i-3)*.255,0,.42),Vector3(.135,.095,.19),art.TRIM)
-	bucket_fill = _box(bucket,Vector3(0,.27,0),Vector3(1.52,.46,.58),"#aa6944")
+	bucket_load.name = "Load"
+	bucket.add_child(bucket_load)
 	_register_meshes("loader",loader_root)
 
 func _sync_loader(yard: Yard) -> void:
@@ -944,9 +947,7 @@ func _sync_loader(yard: Yard) -> void:
 	var lift := smoothstep(0.,.42,dump)*(1.-smoothstep(.72,1.,dump))
 	var tip := smoothstep(.33,.61,dump)*(1.-smoothstep(.68,.92,dump))
 	fill *= 1.-smoothstep(.5,.71,dump)
-	bucket_fill.visible = fill>0.
-	bucket_fill.scale.y = maxf(.01,fill)
-	bucket_fill.position.y = .06+.23*fill
+	bucket_load.visible = dump<.71
 	var curl := 0. if yard.reduced or lift>0. else sin(PI*clampf(machine.pickup_wait/machine.SCOOP_TIME,0.,1.))
 	bucket.position = Vector3(0,.16+.35*fill+lift+.12*curl,1.42)
 	bucket.rotation.x = tip*1.3-.22*curl
@@ -956,6 +957,88 @@ func _sync_loader(yard: Yard) -> void:
 		rod.rotation.x=-atan2(rise,1.42)
 		rod.scale.z=Vector2(1.42,rise).length()/1.42
 	bucket.set_meta("state",machine.bucket(yard))
+
+func _sync_loader_cargo(yard: Yard) -> void:
+	var shovel := yard.shovel
+	# Snap already flying pieces if reduced motion is enabled mid-lift.
+	if yard.reduced:
+		for piece in bucket_pieces.values():
+			if piece.has_meta("flight"):
+				_finish_scoop(piece)
+	var arrivals := shovel.scoop_visuals.duplicate()
+	shovel.scoop_visuals.clear()
+	if bucket_cargo==shovel.cargo:
+		return
+	bucket_cargo.assign(shovel.cargo)
+	for key: Vector2i in bucket_pieces.keys():
+		if key.y<bucket_cargo[key.x]:
+			continue
+		var piece: MeshInstance3D = bucket_pieces[key]
+		bucket_load.remove_child(piece)
+		piece.queue_free()
+		bucket_pieces.erase(key)
+
+	# Preserve the order of the physical pieces entering the bucket.
+	for arrival: Dictionary in arrivals:
+		var key := Vector2i(arrival.part,arrival.index)
+		if key.y>=bucket_cargo[key.x] or bucket_pieces.has(key):
+			continue
+		var piece := _bucket_piece(key)
+		if yard.reduced:
+			continue
+		var point: Vector2 = arrival.point
+		var source := Vector3(point.x,.24,point.y)
+		var orientation := piece.rotation
+		var size_ := .84
+		if arrival.site>=0:
+			source.y = .05
+			var holder := site_visuals[arrival.site]
+			if is_instance_valid(holder):
+				var pivot := holder.get_child(arrival.slot) as Node3D
+				source.y = pivot.global_position.y
+				orientation = pivot.rotation
+				size_ = pivot.scale.x
+		var target := piece.position
+		var end_rotation := piece.rotation
+		piece.global_position = source
+		piece.scale = Vector3.ONE*size_
+		piece.set_meta("rest",target)
+		piece.set_meta("rest_rotation",end_rotation)
+		var tween := piece.create_tween()
+		piece.set_meta("flight",tween)
+		tween.tween_method(func(t: float):
+			var settle := smoothstep(0.,1.,t)
+			piece.global_position = source.lerp(bucket_load.to_global(target),settle)+Vector3.UP*(sin(t*PI)*.55)
+			piece.rotation = orientation.lerp(end_rotation,settle)+Vector3(sin(t*PI)*.85,0,sin(t*PI)*.4)
+			piece.scale = Vector3.ONE*lerpf(size_,.44,settle)
+		,0.,1.,.26+.021*(bucket_pieces.size()%5))
+		tween.tween_callback(_finish_scoop.bind(piece))
+	# Existing saves contain counts, so their cargo is shown without replaying a lift.
+	for part in bucket_cargo.size():
+		for i in bucket_cargo[part]:
+			var key := Vector2i(part,i)
+			if not bucket_pieces.has(key):
+				_bucket_piece(key)
+
+func _bucket_piece(key: Vector2i) -> MeshInstance3D:
+	var i := bucket_pieces.size()
+	var piece := MeshInstance3D.new()
+	piece.mesh = batches.part(self,key.x)
+	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bucket_load.add_child(piece)
+	piece.position = Vector3((i%5-2)*.275,.09+.48*(1.-exp(-floorf(i/10.)*.45)),(-.13 if i%10<5 else .12))
+	piece.rotation = Vector3(.35*sin(i*1.1),fmod(i*2.39,TAU),.25*cos(i*1.7))
+	piece.scale = Vector3.ONE*.44
+	bucket_pieces[key] = piece
+	return piece
+
+func _finish_scoop(piece: MeshInstance3D) -> void:
+	var tween: Tween = piece.get_meta("flight")
+	tween.kill()
+	piece.remove_meta("flight")
+	piece.position = piece.get_meta("rest")
+	piece.rotation = piece.get_meta("rest_rotation")
+	piece.scale = Vector3.ONE*.44
 
 func _van(at: Vector3,_usable := true) -> void:
 	# V01. Keep the historical interaction ID for saved routes.
@@ -1325,13 +1408,18 @@ func _sync_ground_drops(yard: Yard) -> void:
 		drop_nodes.clear()
 		for i in yard.ground_drops.size():
 			var item := yard.ground_drops[i]
-			var part := _part(item.part)
-			stage.add_child(part)
-			part.position=Vector3(item.at.x,.24,item.at.y)
-			part.rotation.y = float(i%11)*.4
-			part.scale=Vector3.ONE*.85
-			drop_nodes.append(part)
-			_register_meshes("drop_%d" % i,part)
+			var pile := Node3D.new()
+			stage.add_child(pile)
+			drop_nodes.append(pile)
+			for j in mini(item.count,Yard.Loader.VISIBLE_DROP_PIECES):
+				var part := MeshInstance3D.new()
+				part.mesh = batches.part(self,item.part)
+				var point := Yard.Loader.drop_point(item.at,j)
+				pile.add_child(part)
+				part.position = Vector3(point.x,.24,point.y)
+				part.rotation.y = float((i+j)%11)*.4
+				part.scale = Vector3.ONE*.85
+				register_interaction_mesh("drop_%d" % i,part)
 	for part in drop_nodes:
 		part.visible = yard.phase=="day" and not yard.indoors
 
@@ -2196,6 +2284,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		if sprite_counts[i] != shown:
 			sprite_counts[i] = shown
 			batches.sync(holder,shown)
+	_sync_loader_cargo(yard)
 	for key: String in stations:
 		var badge: Sprite3D = stations[key]
 		var at := Shore.DISPATCH if key=="dispatch" else Vector2(badge.position.x,badge.position.z-.42)

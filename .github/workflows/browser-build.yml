@@ -17,9 +17,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare cinematic assets
         run: |
-          unzip -o Scrappyard-PR28-cinematics.zip 'assets/cinematics/*.ogv'
-          test -s assets/cinematics/landscape.ogv
-          test -s assets/cinematics/portrait.ogv
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          bash tools/prepare_cinematics.sh
       - name: Export a clean browser build
         shell: bash
         run: |
