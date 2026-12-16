@@ -56,6 +56,9 @@ var gate_zones: Array[Node3D] = []
 var power_panel: MeshInstance3D
 var power_switch: MeshInstance3D
 var belt_piece: MeshInstance3D
+var siding := Yard.Siding.new()
+const SidingRoom := preload("res://scripts/siding_room.gd")
+var siding_room: SidingRoom
 var recovery_models := {}
 var salvage_boat := preload("res://scripts/salvage_boat.gd").new()
 var loader_cells: Array[Node3D] = []
@@ -755,7 +758,11 @@ func _build_recovery(yard: Yard) -> void:
 	_box(stage,belt_at+Vector3(1.725,.324,0),Vector3(2.62,.008,.052),"#9b9d88")
 	for side: float in [-1,1]:
 		_box(stage,belt_at+Vector3(1.72,.24,side*.32),Vector3(2.91,.16,.062),"#425761")
-	belt_piece = _box(stage,Vector3(panel.x,.44,panel.y),Vector3(.25,.25,.25),"#c59549")
+	siding.build(self,belt_at)
+	belt_piece = MeshInstance3D.new()
+	stage.add_child(belt_piece)
+	belt_piece.position = belt_at+Vector3.UP*.37
+	belt_piece.scale = Vector3.ONE*.63
 	_build_marinas()
 	var capstan := maritime.capstan(self)
 	salvage_boat.channel(self)
@@ -810,8 +817,7 @@ func _sync_recovery(yard: Yard) -> void:
 	maritime.clear_gangways(yard.boat,yard.reduced or yard.fast_render)
 	power_switch.material_override = _mat("#72eaba" if yard.conveyor.enabled else "#d7904f",yard.conveyor.enabled)
 	power_panel.set_meta("state",yard.conveyor.state())
-	belt_piece.visible = yard.conveyor.source>=0
-	belt_piece.position.x = power_panel.position.x+3.*yard.conveyor.remaining*yard.belt/Yard.Conveyor.TRAVEL
+	siding.sync(self,yard)
 	for machine in [yard.boat,yard.digger]:
 		var parts: Array = recovery_models[machine.id()]
 		var model: Node3D = parts[0]
@@ -2026,7 +2032,9 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	worker.position = Vector3(yard.position.x,.03,yard.position.y)
 	if yard.indoors and not sleeping:
 		worker.position = yard.room_origin()+Vector3(yard.room_position.x,.062,yard.room_position.y)
-	elif (cabin and cabin.visible and not dreaming) or (pump_room and pump_room.visible):
+	elif (cabin and cabin.visible and not dreaming) or (pump_room and pump_room.visible) or (siding_room and siding_room.visible):
+		if siding_room:
+			siding_room.hide()
 		if cabin:
 			cabin.hide()
 		if pump_room:
@@ -2100,7 +2108,13 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if yard.indoors and not sleeping:
 		shift_atmosphere.suspend()
 		ride_pan = 0.
-		if yard.in_pump:
+		if yard.in_siding:
+			if not siding_room:
+				siding_room = SidingRoom.new()
+				stage.add_child(siding_room)
+				siding_room.build(self)
+			siding_room.view(yard,dt)
+		elif yard.in_pump:
 			if not pump_room:
 				pump_room = PumpRoom.new()
 				stage.add_child(pump_room)

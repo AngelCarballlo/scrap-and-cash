@@ -115,6 +115,7 @@ const PAUSE_BACKGROUND := 1
 const PAUSE_UNFOCUSED := 2
 var pause_reasons := 0
 var pump_target := ""
+var siding_target := -1
 var pump_pause_back: Panel
 var first_frame := true
 const OPENING_LANDSCAPE := "res://assets/cinematics/landscape.ogv"
@@ -239,6 +240,8 @@ func _finish_opening() -> void:
 	_save()
 
 func _fit() -> void:
+	if state.in_siding:
+		_clear_touch()
 	world.size = size
 	if is_instance_valid(combat_canvas):
 		combat_canvas.size = size
@@ -389,6 +392,7 @@ func _process(dt: float) -> void:
 		var step := minf(dt,.05)
 		if not current_dir.is_zero_approx():
 			pump_target = ""
+			siding_target = -1
 			route.cancel()
 		elif not route.path.is_empty():
 			current_dir = route.steer(state,step)
@@ -415,6 +419,8 @@ func _process(dt: float) -> void:
 			current_dir = Vector2.ZERO
 		elif was_inside:
 			state.walk_inside(current_dir,step)
+			if state.in_siding and siding_target>=0 and route.path.is_empty():
+				_set_siding(siding_target)
 			if not pump_target.is_empty() and route.path.is_empty():
 				var pending := pump_target
 				pump_target = ""
@@ -455,7 +461,7 @@ func _process(dt: float) -> void:
 					refresh.call()
 	if overlay_name=="" or (overlay_name=="arms_port" and world.merchant_scene and pause_reasons==0):
 		var scare_before: float = world.merchant_scare_time
-		var frozen:bool = pause_reasons!=0 and (state.in_pump or world.pump_apron.shot>0.)
+		var frozen:bool = pause_reasons!=0 and (state.in_pump or state.in_siding or world.pump_apron.shot>0.)
 		world.update_yard(state,0. if frozen else dt,-1 if state.indoors else state.nearest_site(),current_dir)
 		if scare_before>=0. and overlay_name=="arms_port":
 			if scare_before<.97 and world.merchant_scare_time>=.97:
@@ -896,7 +902,7 @@ func _hud() -> void:
 	if vault_note.visible:
 		vault_note.text = "%d a salvo" % state.watch.blocked_cash
 	top.get_node("YardSettings").visible = not _story_open()
-	pump_pause_back.visible = state.in_pump
+	pump_pause_back.visible = state.in_pump or state.in_siding
 	bottom.visible = not night and (not cinematic or bridge_shot)
 	cargo_button.visible = not cinematic and not night and not state.indoors and not state.driving and overlay_name==""
 	_hud_gate()
@@ -1053,7 +1059,7 @@ func _port_objective() -> bool:
 func _hud_guide(night: bool) -> void:
 	if state.indoors:
 		status_panel.hide()
-		if state.in_pump:
+		if state.in_pump or state.in_siding:
 			intro_card.hide()
 			return
 		intro_card.visible = overlay_name==""
@@ -1162,6 +1168,9 @@ func _available_objects() -> Array[String]:
 	if state.phase!="day" or overlay_name!="" or pause_reasons!=0:
 		return result
 	if state.indoors:
+		if state.in_siding:
+			result.append("siding_exit")
+			return result
 		if state.in_pump:
 			var key := state.pump_control()
 			if key!="":
@@ -1205,6 +1214,8 @@ func _available_objects() -> Array[String]:
 	if state.driving:
 		result.append("car")
 		return result
+	if Yard.Siding.at_door(state):
+		result.append("siding_door")
 	if state.can_enter_pump() and state.near(Yard.Pump.DOOR):
 		result.append("pump_door")
 	if state.near_car():
@@ -1264,6 +1275,12 @@ func _object_at(at: Vector2) -> String:
 		if collector>=0 and collector<state.workers:
 			return "collector_%d" % collector
 	var keys := _available_objects()
+	if state.in_siding and world.siding_room and state.belt>0 and not keys.is_empty():
+		var slot:int = world.siding_room.socket(pixel)
+		if slot>=0:
+			return "siding_"+str(slot)
+	if Yard.Siding.accessible(state) and not state.near(Yard.Siding.DOOR) and world.freight_shot<0 and not world.bridge_following:
+		keys.append("siding_door")
 	# A remote tap on a control means approach it. Only nearby objects
 	# receive a highlight; never consume a walk past the outside door.
 	if state.in_pump:
@@ -1381,6 +1398,7 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 			if child is Button and child.is_visible_in_tree() and child.get_global_rect().has_point(at):
 				return
 	pump_target = ""
+	siding_target = -1
 	route.cancel()
 	move_finger = finger
 	joystick_from = at
@@ -1426,6 +1444,17 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 	move_finger = -2
 	movement = Vector2.ZERO
 	get_viewport().set_input_as_handled()
+	if state.in_siding and world.siding_room and target.begins_with("siding_") and target!="siding_exit":
+		world.siding_room.preview = -1.
+		var slot := _object_at(at)
+		if not canceled and slot.begins_with("siding_") and slot!="siding_exit":
+			var index := int(slot.get_slice("_",1))
+			var current := Yard.Siding.KINDS.find(state.belt_reserve)
+			if tapped and target==slot:
+				_use_siding(0 if index==current else index)
+			elif dragged and target=="siding_"+str(current) and index!=current:
+				_use_siding(index)
+		return
 	if armed and not canceled and aim.length()>=11.:
 		_jump(world.ground_direction(aim.normalized()),clampf(charge/.85+.18*aim.length()/110.,0.,1.))
 	if not canceled and dragged and state.in_pump and target!="" and target==state.pump_control():
@@ -1451,6 +1480,11 @@ func _steer(at: Vector2) -> void:
 	if not dragged and at.distance_to(joystick_from)<8.:
 		return
 	dragged = true
+	if state.in_siding and world.siding_room and pressed_object.begins_with("siding_") and pressed_object!="siding_exit":
+		if pressed_object=="siding_"+str(Yard.Siding.KINDS.find(state.belt_reserve)):
+			var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
+			world.siding_room.preview = clampf(world.siding_room.slide(pixel),0.,3.)
+		return
 	if state.in_pump and pressed_object in ["pump_rake","pump_wheel"] and pressed_object==state.pump_control():
 		if pressed_object=="pump_wheel":
 			world.pump_room.turn_preview = minf(3.,at.distance_to(joystick_from)/24.)
@@ -1466,6 +1500,21 @@ func _room_changed() -> void:
 		world.modulate.a = .15
 		create_tween().tween_property(world,"modulate:a",1.0,.24)
 	_save()
+
+func _set_siding(slot:int) -> void:
+	siding_target = -1
+	if state.reserve_belt(Yard.Siding.KINDS[slot]):
+		world.worker.rotation.y = PI
+		world._gesture("pickup",state)
+		_play("wrench",-2.,.93 if slot==0 else 1.15)
+		_save()
+
+func _use_siding(slot:int) -> void:
+	if state.room_position.distance_to(Yard.Siding.BENCH)>1.1:
+		siding_target = slot
+		route.plan(state,Yard.Siding.BENCH)
+	else:
+		_set_siding(slot)
 
 func _use_pump(target:String,turns := 1) -> void:
 	if pause_reasons!=0 or overlay_name!="" or state.phase!="day":
@@ -1510,6 +1559,15 @@ func _use_pump(target:String,turns := 1) -> void:
 func _start_action(target := "") -> void:
 	if target.is_empty():
 		target = _context()
+	if target=="siding_door" and Yard.Siding.accessible(state):
+		if not state.near(Yard.Siding.DOOR):
+			route.plan(state,Yard.Siding.APPROACH)
+		elif state.enter_siding():
+			_room_changed()
+		return
+	if target=="siding_exit" and state.in_siding:
+		route.plan(state,Yard.Siding.EXIT)
+		return
 	if target.begins_with("pump_"):
 		_use_pump(target)
 		return
@@ -1875,6 +1933,9 @@ func _notification(what: int) -> void:
 			_save()
 
 func _clear_touch() -> void:
+	siding_target = -1
+	if is_instance_valid(world) and world.siding_room:
+		world.siding_room.preview = -1.
 	if is_instance_valid(world) and world.pump_room:
 		world.pump_room.turn_preview = 0.
 	pump_target = ""

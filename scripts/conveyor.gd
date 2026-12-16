@@ -41,7 +41,9 @@ func tick(y,dt: float) -> void:
 	if source<0:
 		for i in SOURCES:
 			var kind: int = y.sites[i].part
-			if y.stock[i]>0 and y.PARTS[kind][3]<=y.tool:
+			# Protect both sites of a kind before taking a new part. A part
+			# already on the rollers or in the press is never put back.
+			if kind!=y.belt_reserve and y.stock[i]>0 and y.PARTS[kind][3]<=y.tool:
 				source = i
 				y.stock[i] -= 1
 				remaining = TRAVEL/y.belt

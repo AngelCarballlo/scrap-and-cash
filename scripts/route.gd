@@ -58,8 +58,8 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 	STEP = .20 if inside else (.65 if mounted and y.boat.occupied else .4)
 	grid.cell_size = Vector2.ONE*STEP
 	grid.region = Rect2i(-13,-11,27,25) if inside else Rect2i(-193,-206,386,267)
-	if inside and y.in_pump:
-		var floor_rect := Yard.Pump.FLOOR
+	if inside and (y.in_pump or y.in_siding):
+		var floor_rect := Yard.Siding.FLOOR if y.in_siding else Yard.Pump.FLOOR
 		grid.region = Rect2i(Vector2i((floor_rect.position/STEP).round()),Vector2i((floor_rect.size/STEP).round())+Vector2i.ONE)
 	elif mounted and y.boat.occupied:
 		var sea := Yard.Arch.SEA
@@ -82,10 +82,11 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 		for rect:Rect2 in Yard.Pump.OBSTACLES:
 			_wall(grid,rect)
 	elif inside:
-		for rect: Rect2 in [Yard.Cabin.BED,Yard.Cabin.DESK,Yard.Cabin.STOVE]:
-			_wall(grid,rect)
-		if destination.y>2.65 and absf(destination.x)<.85:
-			destination = Vector2(0,2.8)
+		if not y.in_siding:
+			for rect: Rect2 in [Yard.Cabin.BED,Yard.Cabin.DESK,Yard.Cabin.STOVE]:
+				_wall(grid,rect)
+			if destination.y>2.65 and absf(destination.x)<.85:
+				destination = Vector2(0,2.8)
 	elif mounted and y.boat.occupied:
 		for i in 5:
 			_close_shore(grid,Yard.Road.contour(i))
@@ -164,7 +165,7 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 			reachable = y.land(destination,not mounted)
 		if reachable:
 			path.append(destination)
-	if inside and not y.in_pump and destination.y>=2.8 and absf(destination.x)<.85:
+	if inside and not y.in_pump and not y.in_siding and destination.y>=2.8 and absf(destination.x)<.85:
 		path.append(Vector2(0,2.75))
 
 func steer(y: Yard, dt: float) -> Vector2:

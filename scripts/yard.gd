@@ -385,7 +385,34 @@ var in_pump := false
 var pump_stage := 0
 var pump_notch := 0
 
+const Siding := preload("res://scripts/siding.gd")
+var in_siding := false
+
+func enter_siding() -> bool:
+	if not Siding.at_door(self):
+		return false
+	# position stays on the actual apron, including during a save or blackout.
+	indoors = true
+	in_siding = true
+	doorway_held = true
+	room_position = Siding.ENTRY
+	reset_work()
+	return true
+
+func leave_siding() -> void:
+	in_siding = false
+	indoors = false
+	doorway_held = false
+
+func reserve_belt(kind:int) -> bool:
+	if not in_siding or phase!="day" or belt==0 or kind not in Siding.KINDS or room_position.distance_to(Siding.BENCH)>1.1:
+		return false
+	belt_reserve = kind
+	return true
+
 func room_origin() -> Vector3:
+	if in_siding:
+		return Siding.ORIGIN
 	return Pump.ORIGIN if in_pump else Cabin.ORIGIN
 
 func in_mud(at:Vector2) -> bool:
@@ -459,6 +486,11 @@ func walk_inside(direction: Vector2,dt: float) -> void:
 	if doorway_held and direction.y>.1:
 		return
 	doorway_held = false
+	if in_siding:
+		room_position = (room_position+direction.limit_length()*dt*3.15).clamp(Siding.FLOOR.position,Siding.FLOOR.end)
+		if room_position.y>=3.91 and absf(room_position.x)<.89 and direction.y>.1:
+			leave_siding()
+		return
 	if in_pump:
 		room_position = Pump.walk(room_position,direction.limit_length()*dt*3.15)
 		if room_position.y>=2.89 and absf(room_position.x-Pump.EXIT.x)<.84 and direction.y>.1:
@@ -492,6 +524,7 @@ func day_progress() -> float:
 var car_repaired := false
 const Conveyor = preload("res://scripts/conveyor.gd")
 var conveyor := Conveyor.new()
+var belt_reserve := -1
 const Recovery = preload("res://scripts/recovery_machine.gd")
 const Arch := Recovery.Arch
 var boat := Recovery.new(true)
@@ -1888,7 +1921,7 @@ func _sale_amount(port: int,base := -1) -> int:
 	return amount
 
 func at_bed() -> bool:
-	if driving or in_pump:
+	if driving or in_pump or in_siding:
 		return false
 	return Cabin.beside_cot(room_position) if indoors else position.distance_squared_to(REST) <= .74*.74
 
@@ -1911,7 +1944,9 @@ func _open_night(missed_bed: bool) -> void:
 	rest_seconds = 0
 	passive_watch = missed_bed
 	blackout_left = BLACKOUT_SECONDS if missed_bed and not reduced else 0.
-	if in_pump:
+	if in_siding:
+		leave_siding()
+	elif in_pump:
 		leave_pump()
 	elif indoors and not missed_bed:
 		leave_cabin()
@@ -2371,12 +2406,12 @@ func snapshot() -> Dictionary:
 		"island_layout":1,"ridge":ridge_open,
 		"construction":construction,"visit_time":visit_time,
 		"arms_port_day":arms_port_day,"merchant_intro_seen":merchant_intro_seen,"vibration":vibration,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
-		"conveyor":conveyor.pack(),"freight":freight.pack(),
+		"conveyor":conveyor.pack(),"belt_reserve":belt_reserve,"freight":freight.pack(),
 		"V03":boat.pack(),"V04":digger.pack(),
 		"loader":shovel.pack(),
 		"bike_grip":bike_grip,"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied and active_machine()==null,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"jump_boots":jump_boots,
-		"cabin":[room_position.x,room_position.y] if indoors and not in_pump else [],
+		"cabin":[room_position.x,room_position.y] if indoors and not in_pump and not in_siding else [],
 		"pump_stage":pump_stage,
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
 		"version":VERSION,"storage_layout":1,"ground_drops":_pack_drops(),"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
@@ -2632,6 +2667,9 @@ func restore(data: Dictionary) -> bool:
 				return false
 			if saved_collectors[i].area>=0 and (carried[i]>=0 or (saved_freight>=0 and saved_freight_second==bool(i))):
 				return false
+	var reserve: Variant = data.get("belt_reserve",-1)
+	if not _int(reserve,-1,8) or (reserve!=-1 and (reserve<6 or data.zone<2 or data.belt==0)):
+		return false
 	var line := Conveyor.new()
 	if data.has("conveyor") and not line.unpack(self,data.conveyor,data):
 		return false
@@ -2779,6 +2817,7 @@ func restore(data: Dictionary) -> bool:
 	car_heading = float(saved_car_heading)
 	shovel = loaded
 	conveyor = line
+	belt_reserve = int(reserve)
 	boat = saved_boat
 	if boat.occupied:
 		position = boat.at # unpack() may have moved an old crossing to the nearest island berth.
@@ -2810,6 +2849,7 @@ func restore(data: Dictionary) -> bool:
 	cleared = int(data.cleared) if _int(data.get("cleared"),0,(1<<Wrecks.CENTERS.size())-1) else 0
 	pump_stage = int(data.pump_stage) if _int(data.get("pump_stage"),0,2) else 0
 	in_pump = false
+	in_siding = false
 	pump_notch = 0
 	var room: Variant = data.get("cabin",[])
 	indoors = false
