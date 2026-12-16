@@ -13,7 +13,7 @@ func _initialize() -> void:
 func exercise() -> void:
 	root.size = Vector2i(320,568)
 	var game = load("res://main.tscn").instantiate()
-	game.save_path = "user://shop-coin-proof.json"
+	game.save_path = "user://shop-coin-proof-%d.json" % Time.get_ticks_usec()
 	root.add_child(game)
 	await process_frame
 	await process_frame

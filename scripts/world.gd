@@ -1719,6 +1719,36 @@ func _part(i: int) -> Node3D:
 				for j in range(3):
 					_box(root,Vector3(0,.12,0),Vector3(.54,.075,.075),"#53665d").rotation.y = TAU*j/6
 				_cyl(root,Vector3(0,.16,0),.095,.13,ORANGE)
+			23:
+				# Pump rotor on a cast shoe; a broken casing reveals the copper vanes.
+				_box(root,Vector3(0,.055,0),Vector3(.80,.11,.61),"#31454b")
+				var drum := Node3D.new()
+				root.add_child(drum)
+				drum.position = Vector3(0,.39,0)
+				drum.rotation = Vector3(-.18,.44,0)
+				for spec in [[0.,.32,.48,"#238f86"],[-.25,.25,.10,"#6bcec2"],[.21,.34,.12,"#ffc25e"],[.275,.277,.04,"#263944"],[.30,.122,.11,"#ef9833"],[.359,.060,.06,"#fff0b0"]]:
+					_cyl(drum,Vector3(0,0,spec[0]),spec[1],spec[2],spec[3],16).rotation.x=PI*.5
+				for j in 8:
+					var a := j*TAU/8
+					_box(drum,Vector3(.192*cos(a),.192*sin(a),.305),Vector3(.138,.072,.052),"#fd8635" if j%2 else "#ffd26e").rotation.z=a+.30
+				for j in 3:
+					_box(drum,Vector3(0,.296,-.18+j*.124),Vector3(.38,.072,.055),"#69cec0")
+			24:
+				# A violet capacitor with ceramic feet, polarity paint and brass tabs.
+				_cyl(root,Vector3(0,.33,0),.28,.56,"#8353b3",14)
+				for h in [.054,.58]:
+					_cyl(root,Vector3(0,h,0),.298,.091,"#42355f",14)
+				_cyl(root,Vector3(0,.632,0),.268,.065,"#ddd9ba",14)
+				_cyl(root,Vector3(0,.203,0),.283,.078,"#deb8fc",14)
+				for side in [-1,1]:
+					_cyl(root,Vector3(side*.127,.69,0),.094,.091,"#ab4732" if side==1 else "#35475b",10)
+					_cyl(root,Vector3(side*.127,.78,0),.061,.12,"#ffbe57",8)
+				for j in 4:
+					var axis := j*PI*.5+.71
+					var p := Vector3(sin(axis)*.277,.399,cos(axis)*.277)
+					_box(root,p,Vector3(.19,.049,.026),"#fff0b8").rotation.y=axis
+					if j%2==0:
+						_box(root,p,Vector3(.05,.178,.026),"#fff0b8").rotation.y=axis
 	return root
 
 func _tone_scrap(root: Node) -> void:

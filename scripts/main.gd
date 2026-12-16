@@ -279,6 +279,8 @@ func _fit() -> void:
 				var target_bottom := 500. if talk else 634.
 				card.position = Vector2(center-195.*compact,size.y-safe_bottom-24.-target_bottom*compact)
 			_fit_modal_header(card)
+		elif overlay_name=="dynamo" and is_instance_valid(cargo_menu):
+			cargo_menu.fit_sheet(center,safe_top,safe_bottom)
 		elif overlay_name=="cargo":
 			var cargo_scale := minf(1.,minf(size.x/390.,(size.y-safe_top-safe_bottom)/723.))
 			card.scale = Vector2.ONE*cargo_scale
@@ -1095,6 +1097,8 @@ func _available_objects() -> Array[String]:
 			result.append("relay")
 	if state.near_stockroom():
 		result.append("stockroom")
+	if state.dynamo.at_counter(state):
+		result.append("dynamo")
 	if state.civic.enabled:
 		for id: String in ["expansion","foundry","robotics","ramp"]:
 			if _near_civic(id):
@@ -1191,7 +1195,7 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if overlay_name != "":
-		if overlay_name=="cargo" and is_instance_valid(cargo_menu) and cargo_menu.route_event(e):
+		if overlay_name in ["cargo","dynamo"] and is_instance_valid(cargo_menu) and cargo_menu.route_event(e):
 			get_viewport().set_input_as_handled()
 		return
 	if e is InputEventScreenTouch:
@@ -1312,6 +1316,9 @@ func _start_action(target := "") -> void:
 			_play("refuse")
 			receipt_text = "No cabe en la mochila"
 			receipt_time = 1.4
+		return
+	if target=="dynamo":
+		_dynamo_menu()
 		return
 	if target.begins_with("civic_"):
 		_civic_menu(target.trim_prefix("civic_"))
@@ -1521,6 +1528,10 @@ func _event() -> void:
 			receipt_text = "%d kg · En camino" % state.event_value
 			receipt_time = 2.6
 			_play("freight_cart" if state.event_part in [1,2] else "freight_cable")
+		"fed","freight_waiting" when state.dynamo.gain>0:
+			var inlet := "Dínamo" if state.state_event=="fed" else "Segunda entrada"
+			receipt_text = inlet+" · +%d energía" % state.dynamo.gain
+			receipt_time = 1.55
 		"freight_waiting":
 			receipt_text = "Lote en la segunda entrada"
 			receipt_time = 2.2
@@ -1732,6 +1743,18 @@ func _build_civic(id: String,station: String) -> void:
 	else:
 		_civic_menu(station)
 
+func _dynamo_menu(resume: Array = []) -> void:
+	if not state.dynamo.at_counter(state):
+		return
+	var title := "Dínamo" if state.dynamo.level==0 else "Dínamo · N%d"%state.dynamo.level
+	var card := _sheet("dynamo",title,"Descarga la mochila en La Mandíbula")
+	cargo_menu = preload("res://scripts/dynamo_menu.gd").new()
+	if not resume.is_empty():
+		cargo_menu.filled=resume
+	card.add_child(cargo_menu)
+	cargo_menu.build(self,true)
+	_fit()
+
 func _open_cargo(stockroom: bool) -> void:
 	if state.phase!="day" or state.indoors or state.driving or (stockroom and (not state.near_stockroom() or (state.civic.enabled and not state.civic.has("warehouse")))):
 		return
@@ -1754,7 +1777,7 @@ func _sheet(name_: String,title: String,kicker: String) -> Control:
 	card.name = "Card"
 	overlay.add_child(card)
 	_panel(card,Rect2(14,101,362,706),COLOR,LINE,13).name = "ModalPanel"
-	var symbol: String = {"shop":"shop","cargo":"bag","jobs":"jobs","guide":"options","chart":"chart","vault":"safe","machine":"press","vending":"drink","moor":"crane","crane_return":"crane","how":"chart"}.get(name_,"repair")
+	var symbol: String = {"shop":"shop","dynamo":"energy","cargo":"bag","jobs":"jobs","guide":"options","chart":"chart","vault":"safe","machine":"press","vending":"drink","moor":"crane","crane_return":"crane","how":"chart"}.get(name_,"repair")
 	_panel(card,Rect2(29,120,40,40),Color("#354134"),Color("#7e7042"),10)
 	_icon(card,GLYPHS[symbol],Rect2(37,128,24,24)).modulate = YELLOW
 	_label(card,title,Rect2(79,119,220,43),26).name = "ModalTitle"

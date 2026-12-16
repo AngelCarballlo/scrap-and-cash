@@ -11,6 +11,8 @@ const CIVIC_HOUSE_GATE := Vector2(0,-.15)
 const CIVIC_AUTO_GATES := [0,4,Raids.HOUSE_GATE]
 static var _civic_spans: Array[Array] = []
 var civic := Civic.new()
+const Dynamo := preload("res://scripts/dynamo.gd")
+var dynamo := Dynamo.new()
 
 const LEGACY_SCALE := Vector2(-2.8,8.0) # Preserve in-progress pre-layout shipments.
 const PREVIOUS_PATIO_SCALE := Vector2(-5.65,7.23)
@@ -890,10 +892,12 @@ func fence_walls(planning := false) -> Array[Rect2]:
 	return _fence_walls
 
 func _register_civic_solids() -> void:
+	if civic.has("expansion") and &"civic_expansion" not in solid_unlocks:
+		add_solid(Rect2(Dynamo.FRONT-Vector2(1.09,3.25),Vector2(2.18,2.50)),&"civic_expansion")
 	for id: String in ["foundry","robotics"]:
 		var tag := StringName("civic_"+id)
 		if civic.has(id) and tag not in solid_unlocks:
-			add_solid(Rect2(Civic.site(id)-Vector2(2.16,3.26),Vector2(4.32,2.52)),tag)
+			add_solid(Rect2(Civic.site(id)-Vector2(1.83,3.26),Vector2(3.66,2.52)),tag)
 
 func _walk_axis(origin: Vector2, axis: int, step: float, barriers: Array[Rect2]) -> Vector2:
 	if is_zero_approx(step):
@@ -1644,6 +1648,8 @@ func _feed_sack(port: int) -> int:
 		return _begin_feed(port,mass,total)
 	freight.waiting = {"mass":mass,"value":total}
 	bag.fill(0)
+	# Charge once on handoff, never when the queue later feeds the press.
+	dynamo.recover(self,mass)
 	_emit("freight_waiting",mass)
 	return mass
 
@@ -1698,6 +1704,7 @@ func _begin_feed(port: int,mass: int,value: int,keep_kit := false,from_bag := tr
 	if keep_kit:
 		bag[1] = 1
 		bag[2] = 1
+	dynamo.recover(self,mass if from_bag and port==Port.MAIN else 0)
 	_emit("fed",mass,port)
 	return mass
 
@@ -2226,7 +2233,7 @@ func snapshot() -> Dictionary:
 		"dog":dog,"watch":watch.pack(),"day":day,"phase":phase,"night":night_clock,"day_clock":day_clock,"passive_watch":passive_watch,"blackout_left":blackout_left,"last_shift":last_shift.duplicate(),"integrity":integrity,"wear_kg":wear_kg,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
-		"energy":energy,"battery_tier":battery_tier,"efficiency":efficiency,"vending":vending,"workers":workers,"civic":civic.pack(),
+		"energy":energy,"battery_tier":battery_tier,"efficiency":efficiency,"vending":vending,"workers":workers,"civic":civic.pack(),"dynamo":dynamo.pack(),
 		"collector_orders":[collectors[0].pack(),collectors[1].pack()],
 		"worker_cargo":worker_cargo.duplicate(),"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_freight_second":worker_freight_second,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"salvage":salvage,"crane":crane,"crane_repair_hold":crane_repair_hold,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
 	}
@@ -2268,6 +2275,24 @@ func restore(data: Dictionary) -> bool:
 			if not original is Array or original.size() != (24 if key == "stock" else 11):
 				return false
 			data[key] = original + extra
+	elif not data.has("dynamo") and data.get("stock") is Array and data.stock.size()==76:
+		# Exact pre-dynamo vectors only: retain all 76 source IDs and 23 item IDs.
+		# Never append to the caller's payload or silently pad a torn save.
+		data=data.duplicate(true)
+		for key in ["bag","warehouse"]:
+			if not data.get(key) is Array or data[key].size()!=23:
+				return false
+			data[key].append_array([0,0])
+		if data.has("loader"):
+			if not data.loader is Dictionary or not data.loader.get("cargo") is Array or data.loader.cargo.size()!=23:
+				return false
+			data.loader.cargo.append_array([0,0])
+		var keep_masks: bool = data.get("field_masks") is Array and data.field_masks.size()==76
+		for i in range(76,sites.size()):
+			var amount: int = sites[i].limit
+			data.stock.append(amount)
+			if keep_masks:
+				data.field_masks.append((1<<amount)-1)
 	var ridge: Variant = data.get("ridge",false)
 	if not ridge is bool or (ridge and data.get("zone")!=3):
 		return false
@@ -2422,6 +2447,9 @@ func restore(data: Dictionary) -> bool:
 		return false
 	if saved_civic.enabled and not saved_civic.has("warehouse") and _mass(data.warehouse)>0:
 		return false
+	var saved_dynamo := Dynamo.new()
+	if not saved_dynamo.unpack(self,data.get("dynamo"),int(data.zone),saved_civic.has("expansion")):
+		return false
 	var saved_second: Variant = data.get("second_focus",WORKER_SUPPORT)
 	var saved_second_clock: Variant = data.get("second_clock",0.0)
 	if not _int(saved_second,WORKER_SUPPORT,WORKER_ORDER) or int(saved_second) not in SECOND_FOCUS or not _finite(saved_second_clock) or saved_second_clock<0 or saved_second_clock>(freight_clock if saved_freight_second else 14.0):
@@ -2508,6 +2536,7 @@ func restore(data: Dictionary) -> bool:
 	barge_state = int(saved_barge)
 	watch = saved_watch
 	civic = saved_civic
+	dynamo = saved_dynamo
 	_register_civic_solids()
 	_fence_mask = -1
 	ridge_open = ridge
@@ -2647,6 +2676,7 @@ func _value(items: Array) -> int:
 func _restock_at_dawn() -> void:
 	shovel.charge = 100.
 	shovel.used_cells = 0
+	dynamo.returned = 0
 	for i in range(stock.size()):
 		if sites[i]["zone"] <= zone:
 			var limit: int = sites[i]["limit"]

@@ -73,8 +73,15 @@ func _create_district(y) -> void:
 			_wall(pivot,id,a.distance_to(b))
 	additions.foundry = Workshops.mount(w,"foundry",_at(FOUNDRY))
 	additions.robotics = Workshops.mount(w,"robot_garage",_at(ROBOTICS))
+	# Keep both original doors and the eastern port road in place. The
+	# dynamo occupies the infill between the two workshops.
+	var booth := preload("res://scripts/dynamo_shop.gd").mount(w,_at(y.Dynamo.FRONT-Vector2(0,2)))
+	booth.reparent(district,true)
+	booth.scale.x=.64
+	w._register_meshes("dynamo",booth)
 	for id in ["foundry","robotics"]:
 		additions[id].reparent(district,true)
+		additions[id].scale.x=.84
 		w._register_meshes("civic_"+id,additions[id])
 	additions.ramp = _ramp()
 	w._register_meshes("civic_ramp",additions.ramp)

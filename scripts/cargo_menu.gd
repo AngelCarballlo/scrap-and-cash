@@ -155,6 +155,9 @@ func route_event(event: InputEvent) -> bool:
 	if event.is_canceled():
 		cancel()
 		return true
+	return _release(at,displacement)
+
+func _release(at: Vector2,displacement: Vector2) -> bool:
 	var moved := dragged
 	var lane: int = selected.lane
 	var part: int = selected.part
