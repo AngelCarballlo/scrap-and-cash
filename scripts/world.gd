@@ -1899,6 +1899,7 @@ var ride_yaw := 0.
 var ride_arc := 0.
 var ride_speed := 0.
 var ride_is_bike := false
+var ride_is_loader := false
 var camera_riding := false
 var gesture := 0.0
 var gesture_name := ""
@@ -2177,6 +2178,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var target_pan := 1. if riding else 0.
 	if riding and not camera_riding:
 		ride_is_bike = not yard.shovel.occupied and yard.active_machine()==null
+		ride_is_loader = yard.shovel.occupied
 		ride_yaw = yard.car_heading
 		ride_speed = 0.
 		ride_arc = angle_difference(atan2(offset.x,offset.z),ride_yaw+PI)
@@ -2207,6 +2209,12 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
 		focus = focus.lerp(ride_focus,pan)
 	fov = lerpf(fov,54. if wide else 64.,pan) if ride_is_bike else fov+pan*3.
+	if not blackout:
+		# Scale the visible span, not the camera position or steering axes. The
+		# widened gameplay lens fades back to the original lens in staged shots.
+		var ride_span := 1.05 if ride_is_bike else (1.07 if ride_is_loader else 1.)
+		var span := lerpf(lerpf(1.10,1.,approach),ride_span,pan)
+		fov = rad_to_deg(2.*atan(tan(deg_to_rad(fov)*.5)*span))
 	if blackout:
 		var lean := smoothstep(0.,.9,Yard.BLACKOUT_SECONDS-yard.blackout_left)
 		focus = focus.lerp(worker.position+Vector3.UP*.50,lean)
