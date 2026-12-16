@@ -910,6 +910,8 @@ func _hud() -> void:
 		status_label.text = "Salto listo · Arrastra y suelta" if jump_hold>=.65 else "Cargando salto… %d%%" % int(jump_hold/.65*100.)
 	elif shift_notice_time>0:
 		status_label.text = shift_notice
+	elif state.boat.occupied:
+		status_label.text = _boat_status()
 	elif near_toll>=0:
 		if state.freight.building==near_toll:
 			status_panel.hide()
@@ -930,10 +932,7 @@ func _hud() -> void:
 		var hint := "Toca el depósito"
 		if machine.at_base():
 			hint = "Toca para descargar" if machine.cargo>0 else "Toca para bajar"
-		elif machine.marine:
-			var dock := machine.dock_index(state)
-			hint = "Atracar · "+Yard.Arch.PORTS[dock][0] if dock>=0 else "Navega hasta un muelle"
-		status_label.text = "%s · %d/%d · %s" % ["Barco" if machine.marine else "Excavadora",machine.cargo,machine.capacity(),hint]
+		status_label.text = "Excavadora · %d/%d · %s" % [machine.cargo,machine.capacity(),hint]
 	elif state.boat.can_board(state) or state.digger.can_board(state):
 		var machine := state.boat if state.boat.can_board(state) else state.digger
 		status_label.text = "Toca para subir" if machine.repaired else "Reparar barco" if machine.marine else "Reparar excavadora"
@@ -964,6 +963,23 @@ func _hud() -> void:
 	receipt.text = receipt_text
 	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else YELLOW)
 	world.set_interaction_highlights(_available_objects())
+
+func _boat_status() -> String:
+	var boat := state.boat
+	var prefix := "Barco · %d/%d · " % [boat.cargo,boat.capacity()]
+	if boat.target>=0:
+		return prefix+"Izando…"
+	if boat.at_base() and boat.cargo>0:
+		return prefix+("Prensa ocupada" if state.mass_pending>0 else "Toca para descargar")
+	var dock := boat.dock_index(state)
+	if dock>=0:
+		return prefix+"Atracar · "+Yard.Arch.PORTS[dock][0]
+	if boat.cargo>=boat.capacity():
+		return "Bodega llena · Descarga en el Cementerio"
+	for i in boat.sources().size():
+		if not boat.extracted & (1<<i) and boat.at.distance_to(boat.sources()[i])<=2.35:
+			return prefix+"Toca el aro para izar"
+	return prefix+("Descarga en el Cementerio" if boat.cargo>0 else "Busca los aros amarillos")
 
 func _hud_gate() -> void:
 	var available: bool = world.freight_shot<0 and overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
@@ -1108,9 +1124,13 @@ func _available_objects() -> Array[String]:
 		return result
 	for machine in [state.boat,state.digger]:
 		if machine.occupied:
+			if machine.marine and machine.target>=0:
+				return result
 			result.append(machine.id())
 			if machine.marine and machine.dock_index(state)>=0:
 				result.append("dock_%d" % machine.dock_index(state))
+			if machine.marine and machine.cargo>=machine.capacity():
+				return result
 			for i in machine.sources().size():
 				if not machine.extracted & (1<<i) and machine.at.distance_to(machine.sources()[i])<=2.35:
 					result.append(machine.id()+str(i))
@@ -1306,6 +1326,8 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 
 
 func _walk_to(at: Vector2) -> void:
+	if state.boat.occupied and state.boat.target>=0:
+		return
 	# A tap in a remote shot returns control without routing the robot across the island.
 	if world.freight_shot>=0 or world.bridge_following:
 		world.dismiss_work_camera()

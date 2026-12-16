@@ -5,6 +5,8 @@ const SEA := Rect2(-88.,-91.,176.,131.)
 const WRECK := Rect2(-54.25,-62.3,12.5,3.8)
 const DROWNED := Rect2(-66.6,-50.9,7.6,3.4)
 const OUTLET := Rect2(-63.55,5.75,1.1,1.25)
+# The barge only occupies water once moored. Keep it out of permanent obstacles.
+const BARGE := Rect2(-4.3,-45.26,2.4,3.98)
 const OBSTACLES := [WRECK,DROWNED,OUTLET]
 # Name, landing, berth, land tier (-1 = offshore).
 const PORTS := [
@@ -88,7 +90,9 @@ static func water_at(p: Vector2) -> bool:
 			return false
 	return true
 
-static func navigable(p: Vector2) -> bool:
+static func navigable(p: Vector2,barge := false) -> bool:
+	if barge and BARGE.grow(.55).has_point(p):
+		return false
 	for obstacle:Rect2 in OBSTACLES:
 		if obstacle.grow(.37).has_point(p):
 			return false

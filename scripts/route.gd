@@ -84,6 +84,8 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 			_wall(grid,link.grow(.54))
 		for obstacle:Rect2 in Yard.Arch.OBSTACLES:
 			_wall(grid,obstacle.grow(.8))
+		if y.barge_state>0:
+			_wall(grid,Yard.Arch.BARGE.grow(.90))
 		destination = Yard.Arch.berth_target(destination,y)
 	else:
 		# Fill horizontal spans instead of testing every cell against every coastline.
@@ -117,7 +119,7 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 	var source := _nearest(grid,start)
 	var goal := _nearest(grid,destination)
 	path = grid.get_point_path(source,goal,true)
-	if not inside and not path.is_empty() and path[-1].distance_to(destination)<.29 and (Yard.Arch.navigable(destination) if mounted and y.boat.occupied else y.land(destination,not mounted)):
+	if not inside and not path.is_empty() and path[-1].distance_to(destination)<.29 and (Yard.Arch.navigable(destination,y.barge_state>0) if mounted and y.boat.occupied else y.land(destination,not mounted)):
 		path.append(destination)
 	if inside and destination.y>=2.8 and absf(destination.x)<.85:
 		path.append(Vector2(0,2.75))

@@ -91,6 +91,7 @@ var van_velocity := 0.0
 var van_last := Vector2.INF
 var dispatch_siding: Node3D
 var maritime := preload("res://scripts/offshore_view.gd").new()
+var hoist_eye := preload("res://scripts/hoist_eye.gd").new()
 var mooring: Node3D
 var moored_barge: Node3D
 var barge_spares: Node3D
@@ -181,6 +182,7 @@ func setup(yard: Yard) -> void:
 	viewport.transparent_bg = false
 	viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	add_child(viewport)
+	add_child(hoist_eye)
 	set_fluency(yard.fast_render)
 	resized.connect(sync_resolution)
 	get_window().size_changed.connect(sync_resolution)
@@ -804,6 +806,7 @@ func _build_recovery(yard: Yard) -> void:
 
 func _sync_recovery(yard: Yard) -> void:
 	maritime.sync(0.0 if yard.reduced else ticker)
+	maritime.clear_gangways(yard.boat,yard.reduced or yard.fast_render)
 	power_panel.material_override = _mat("#72eaba" if yard.conveyor.enabled else "#614e3a")
 	power_panel.set_meta("state",yard.conveyor.state())
 	belt_piece.visible = yard.conveyor.source>=0
@@ -1569,9 +1572,13 @@ func set_interaction_highlights(keys: Array) -> void:
 		shader.code = "shader_type spatial; render_mode unshaded, blend_mix, depth_draw_never; void fragment(){ float rim = pow(1.0-abs(dot(normalize(NORMAL),normalize(VIEW))),2.0); ALBEDO=vec3(1.0,0.77,0.32); ALPHA=0.16+rim*0.52; }"
 		interaction_material = ShaderMaterial.new()
 		interaction_material.shader = shader
+	if current_interaction_yard.boat.occupied:
+		hoist_eye.sync(self,keys)
+	else:
+		hoist_eye.hide()
 	var active: Array[MeshInstance3D] = []
 	for key in keys:
-		if key in ["car","loader"] and current_interaction_yard.driving:
+		if key in ["car","loader","V03"] and current_interaction_yard.driving:
 			continue # Still tappable to exit, but never highlighted while occupied.
 		for mesh: MeshInstance3D in interact_meshes.get(_interaction_key(key),[]):
 			if mesh.is_visible_in_tree() and mesh not in active:
@@ -1585,6 +1592,8 @@ func set_interaction_highlights(keys: Array) -> void:
 	highlighted_meshes = active
 
 func interaction_at(pixel: Vector2,keys: Array[String]) -> String:
+	if hoist_eye.visible and hoist_eye.key in keys and hoist_eye.hit(pixel*size/Vector2(viewport.size)):
+		return hoist_eye.key
 	var ray := cam.project_ray_origin(pixel)
 	var direction := cam.project_ray_normal(pixel)
 	var nearest := INF
@@ -1602,6 +1611,8 @@ func interaction_at(pixel: Vector2,keys: Array[String]) -> String:
 			var hit: Variant = mesh.get_aabb().grow(.035).intersects_ray(origin,local_dir)
 			if hit is Vector3:
 				var point: Vector3 = mesh.global_transform*hit
+				if key.begins_with("dock_") and point.y< -.4:
+					continue # Submerged boards do not steal steering taps.
 				var distance := ray.distance_squared_to(point)
 				if distance<nearest:
 					nearest = distance

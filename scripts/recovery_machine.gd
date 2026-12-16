@@ -151,10 +151,12 @@ func tick(y,input: Vector2,dt: float) -> void:
 	var flow := Vector2.RIGHT*.44*desired.length() if marine and CHANNEL.has_point(at) else Vector2.ZERO
 	var area := WATER if marine else QUARRY
 	var next := (at+(velocity+flow)*dt).clamp(area.position,area.end)
-	if marine and not Arch.navigable(next):
+	# Saves made inside the old, permeable barge can sail clear without a reset.
+	var barge: bool = marine and y.barge_state>0 and not Arch.BARGE.grow(.55).has_point(at)
+	if marine and not Arch.navigable(next,barge):
 		var x := Vector2(next.x,at.y)
 		var z := Vector2(at.x,next.y)
-		next = x if Arch.navigable(x) else (z if Arch.navigable(z) else at)
+		next = x if Arch.navigable(x,barge) else (z if Arch.navigable(z,barge) else at)
 	if marine:
 		# Current moves the hull, not the motor. Only cancel thrust on a blocked axis.
 		if next.x==at.x:

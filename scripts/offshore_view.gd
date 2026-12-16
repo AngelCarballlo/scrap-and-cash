@@ -300,6 +300,30 @@ func _tree(at: Vector2,size: float) -> void:
 			_rock(at+lean+offset*1.63,.43*size,.57*size,Color("#358068"),base*.96,ray*.19)
 	_rock(at+lean,.88*size,1.04*size,Color("#719e42"),2.07*size)
 
+var gangways: Array[MeshInstance3D] = []
+
+# Hinge the outboard leaf down into the water: raising it toward the camera
+# would hide the boat at the southern islands. Position-based so a saved boat
+# underneath the boards also has clearance on its first frame.
+func clear_gangways(boat,instant: bool) -> void:
+	for i in gangways.size():
+		var jetty := gangways[i]
+		var land: Vector2 = Arch.PORTS[i][1]
+		var berth: Vector2 = Arch.PORTS[i][2]
+		if not boat.occupied or boat.at.distance_squared_to(land)>49.:
+			if jetty.rotation.x!=0.:
+				jetty.rotation.x = 0.
+			continue
+		var span := land.distance_to(berth)-.76
+		if span<1.6:
+			continue # Ancla and the cemetery have fixed, shore-only steps.
+		var dir := land.direction_to(berth)
+		var offset: Vector2 = boat.at-land
+		var across := absf(offset.cross(dir))
+		var along := offset.dot(dir)
+		var fold := (1.-smoothstep(1.5,2.25,across))*(1.-smoothstep(span-.66,span+.56,along))
+		jetty.rotation.x = 1.48*(float(fold>.10) if instant else fold)
+
 # One draw call and one touch target each. Board spacing follows the real
 # distance between each landing and its mooring, even on the tiny Ancla.
 func pier(w,i: int) -> MeshInstance3D:
@@ -308,6 +332,10 @@ func pier(w,i: int) -> MeshInstance3D:
 	var line := land.direction_to(berth)
 	var span := land.distance_to(berth)-.76
 	var shape := Node3D.new()
+	if span>1.6:
+		w._cyl(shape,Vector3(0,-.077,0),.135,1.98,"#23464d",10).rotation.z = PI*.5
+		for side in [-1,1]:
+			w._cyl(shape,Vector3(.96*side,-.077,0),.17,.145,"#f1bc54",10).rotation.z = PI*.5
 	var count := maxi(2,ceili(span/.34))
 	var pitch := span/count
 	for j in count:
@@ -320,7 +348,7 @@ func pier(w,i: int) -> MeshInstance3D:
 		var posts := 1 if span<.75 else 2
 		for j in posts:
 			var z := span-.135 if j==0 else .19
-			w._cyl(shape,Vector3(x,-.19,z),.117,1.12,"#5a4034",9)
+			w._cyl(shape,Vector3(x,.06,z),.117,.60,"#5a4034",9)
 			w._cyl(shape,Vector3(x,.23,z),.124,.172,"#266169",9)
 			w._cyl(shape,Vector3(x,.37,z),.145,.066,"#f1bc54",9)
 		if posts==2:
@@ -338,6 +366,7 @@ func pier(w,i: int) -> MeshInstance3D:
 	shape.free()
 	jetty.position = _at(land)
 	jetty.rotation.y = atan2(line.x,line.y)
+	gangways.append(jetty)
 	return jetty
 
 # A rusted capstan marked by a yellow lifting eye. All sites share the mesh;
