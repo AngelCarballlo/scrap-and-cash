@@ -55,6 +55,7 @@ var freight_view: FreightView
 var service_jig: Node3D
 var gate_zones: Array[Node3D] = []
 var power_panel: MeshInstance3D
+var power_switch: MeshInstance3D
 var belt_piece: MeshInstance3D
 var recovery_models := {}
 var salvage_boat := preload("res://scripts/salvage_boat.gd").new()
@@ -754,10 +755,30 @@ func _build_marinas() -> void:
 
 func _build_recovery(yard: Yard) -> void:
 	var panel := Yard.Conveyor.PANEL
-	power_panel = _box(stage,Vector3(panel.x,.45,panel.y),Vector3(.66,.9,.64),"#614e3a")
+	power_panel = _box(stage,Vector3(panel.x,.45,panel.y),Vector3(.66,.9,.64),"#425761")
+	_box(power_panel,Vector3(0,.52,-.04),Vector3(.23,.18,.23),"#32454f")
+	var head := _box(power_panel,Vector3(0,.68,.01),Vector3(.61,.24,.41),"#233842")
+	_cyl(head,Vector3(0,.123,.04),.173,.048,"#95846e",12)
+	power_switch = _cyl(head,Vector3(0,.157,.04),.130,.058,"#d7904f",12)
+	var belt_plate := Label3D.new()
+	belt_plate.text = "CINTA"
+	belt_plate.font_size = 24
+	belt_plate.pixel_size = .007
+	belt_plate.outline_size = 0
+	belt_plate.modulate = Color("#fff0cf")
+	belt_plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	head.add_child(belt_plate)
+	belt_plate.position = Vector3(0,0,.209)
 	_register_meshes("conveyor",power_panel)
-	_box(stage,Vector3(panel.x+1.6,.12,panel.y),Vector3(3.2,.23,.5),"#454a51")
-	belt_piece = _box(stage,Vector3(panel.x,.36,panel.y),Vector3(.25,.25,.25),"#c59549")
+	var belt_at := Vector3(panel.x,.0,panel.y)
+	for gap in [.39,3.06]:
+		_box(stage,belt_at+Vector3(gap,.055,0),Vector3(.33,.10,.55),"#46555b")
+		_cyl(stage,belt_at+Vector3(gap,.19,0),.14,.62,"#778990",12).rotation.x = PI*.5
+	_box(stage,belt_at+Vector3(1.725,.30,0),Vector3(2.67,.04,.57),"#2a3840")
+	_box(stage,belt_at+Vector3(1.725,.324,0),Vector3(2.62,.008,.052),"#9b9d88")
+	for side: float in [-1,1]:
+		_box(stage,belt_at+Vector3(1.72,.24,side*.32),Vector3(2.91,.16,.062),"#425761")
+	belt_piece = _box(stage,Vector3(panel.x,.44,panel.y),Vector3(.25,.25,.25),"#c59549")
 	_build_marinas()
 	var capstan := maritime.capstan(self)
 	salvage_boat.channel(self)
@@ -810,7 +831,7 @@ func _build_recovery(yard: Yard) -> void:
 func _sync_recovery(yard: Yard) -> void:
 	maritime.sync(0.0 if yard.reduced else ticker)
 	maritime.clear_gangways(yard.boat,yard.reduced or yard.fast_render)
-	power_panel.material_override = _mat("#72eaba" if yard.conveyor.enabled else "#614e3a")
+	power_switch.material_override = _mat("#72eaba" if yard.conveyor.enabled else "#d7904f",yard.conveyor.enabled)
 	power_panel.set_meta("state",yard.conveyor.state())
 	belt_piece.visible = yard.conveyor.source>=0
 	belt_piece.position.x = power_panel.position.x+3.*yard.conveyor.remaining*yard.belt/Yard.Conveyor.TRAVEL

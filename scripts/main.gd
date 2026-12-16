@@ -911,7 +911,7 @@ func _hud() -> void:
 	var at_station := (
 		near_toll>=0 or crane_hold or barge_full or (state.near(Yard.SCALE) and (not quote.is_empty() or state.mass_pending>0))
 		or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0
-		or state.near_car() or state.near_loader() or (state.zone>=2 and state.near(Yard.Conveyor.PANEL))
+		or state.near_car() or state.near_loader() or state.conveyor.can_reach(state)
 		or state.boat.can_board(state) or state.digger.can_board(state)
 	)
 	status_panel.visible = overlay_name=="" and (jump_armed or shift_notice_time>0 or machine_occupied or (not riding_bike and at_station))
@@ -933,6 +933,8 @@ func _hud() -> void:
 				status_label.text = "Lote en camino a la prensa"
 			else:
 				status_label.text = "Enviar %d kg a la prensa" % load_kg if load_kg>0 else "Tolva lista · Sin carga"
+		if near_toll==1 and status_panel.visible:
+			status_label.text = "T-02 · "+status_label.text
 	elif state.mass_pending>0:
 		status_label.text = "%d kg  →  %s  ·  %d s" % [state.mass_pending,Yard.money(state.money_pending),maxi(1,ceili(state.process_left))]
 	elif crane_hold:
@@ -951,7 +953,7 @@ func _hud() -> void:
 		if state.shovel.charge<=0. and not state.shovel.can_dump(state):
 			hint = "Busca una batería"
 		status_label.text = "%d%% · %d/%d kg · %s" % [ceili(state.shovel.charge),state._mass(state.shovel.cargo),state.shovel.capacity(),hint]
-	elif state.zone>=2 and state.near(Yard.Conveyor.PANEL):
+	elif state.conveyor.can_reach(state):
 		status_label.text = "Compra una cinta en Planta" if state.belt==0 else ("Detener cinta" if state.conveyor.enabled else "Activar cinta")
 	elif state.near_loader():
 		status_label.text = "Subir a la pala" if state.shovel.repaired else "Reparar pala"
@@ -1166,7 +1168,7 @@ func _available_objects() -> Array[String]:
 				result.append("press")
 			result.append("loader")
 		return result
-	if state.zone>=2 and state.near(Yard.Conveyor.PANEL):
+	if state.conveyor.can_reach(state):
 		result.append("conveyor")
 	if state.near_loader():
 		result.append("loader")
@@ -1242,6 +1244,14 @@ func _object_at(at: Vector2) -> String:
 			keys.append("pump_rake" if state.pump_stage==0 else "pump_wheel")
 	elif state.can_enter_pump() and not state.near(Yard.Pump.DOOR) and world.freight_shot<0 and not world.bridge_following:
 		keys.append("pump_door")
+	# Do not tap through the other Central machine, even if it is out of reach.
+	if "freight_1" in keys or "conveyor" in keys:
+		var targets := keys.duplicate()
+		for key in ["freight_1","conveyor"]:
+			if key not in targets:
+				targets.append(key)
+		var hit: String = world.interaction_at(pixel,targets)
+		return hit if hit in keys else ""
 	return world.interaction_at(pixel,keys)
 
 func _jump(direction: Vector2, strength: float) -> void:

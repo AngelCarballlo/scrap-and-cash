@@ -1,7 +1,8 @@
 extends RefCounted
 
 signal flow_changed(state: String,part: int)
-const PANEL := Vector2(40.,-8.)
+# Separate the belt's work area from the T-02 loading apron.
+const PANEL := Vector2(43.45,-11.2)
 const TRAVEL := 4.
 const SOURCES := [12,13,14,15,16,17]
 var enabled := false
@@ -18,10 +19,11 @@ func state() -> String:
 		return "idle"
 	return "sorting" if remaining<1. else "transport"
 
+func can_reach(y) -> bool:
+	return y.zone>=2 and y.phase=="day" and not y.driving and not y.indoors and y.near(PANEL)
+
 func toggle(y) -> bool:
-	if y.zone<2 or y.phase!="day" or y.driving or y.indoors or not y.near(PANEL):
-		return false
-	if y.belt==0:
+	if not can_reach(y) or y.belt==0:
 		return false
 	enabled = not enabled
 	flow_changed.emit(state(),-1)
