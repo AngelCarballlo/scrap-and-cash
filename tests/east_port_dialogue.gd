@@ -44,6 +44,7 @@ func run():
 	for p in [Vector2(-20,17),Vector2(-68,-7),Vector2(69,-9),Vector2(-53,-43),Vector2(33,-76)]:
 		route.plan(y,p)
 		check(not route.path.is_empty() and route.path[-1].distance_to(p)<.33,"Expanded coastline is reachable: "+str(p))
+	y.car_repaired=true
 	y.car_position=Vector2(69,-9)
 	check(restored.restore(y.snapshot()) and restored.car_position==y.car_position,"A vehicle can be saved on expanded land")
 	game.queue_free()

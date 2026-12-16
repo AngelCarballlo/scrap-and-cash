@@ -55,6 +55,7 @@ func _initialize() -> void:
 	helper.tick(.1)
 	check(helper.cash>0 and helper.stored()==0,"Collector sells without any warehouse")
 	var car := Yard.new()
+	car.zone = 1
 	car.cash=600
 	car.position=Yard.CAR_HOME+Vector2(1.7,0)
 	check(not car.board_car(),"Broken motorcycle cannot be driven")

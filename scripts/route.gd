@@ -53,9 +53,14 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 	var inside := y.indoors and not helper
 	var mounted := y.driving and not helper
 	var start := from if helper else (y.room_position if inside else y.position)
-	STEP = .20 if inside else .4
+	STEP = .20 if inside else (.65 if mounted and y.boat.occupied else .4)
 	grid.cell_size = Vector2.ONE*STEP
 	grid.region = Rect2i(-13,-11,27,25) if inside else Rect2i(-193,-206,386,267)
+	if mounted and y.boat.occupied:
+		var sea := Yard.Arch.SEA
+		var first := Vector2i((sea.position/STEP).ceil())
+		var end := Vector2i((sea.end/STEP).floor())
+		grid.region = Rect2i(first,end-first)
 	grid.update()
 	if inside:
 		for rect: Rect2 in [Yard.Cabin.BED,Yard.Cabin.DESK,Yard.Cabin.STOVE]:
@@ -63,13 +68,20 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 		if destination.y>2.65 and absf(destination.x)<.85:
 			destination = Vector2(0,2.8)
 	elif mounted and y.boat.occupied:
-		grid.fill_solid_region(grid.region,true)
-		_open_rect(grid,Yard.Recovery.WATER)
-		_wall(grid,Rect2(Yard.Recovery.ISLAND-Vector2.ONE*1.3,Vector2.ONE*2.6))
-		destination=destination.clamp(Yard.Recovery.WATER.position,Yard.Recovery.WATER.end)
+		for i in 5:
+			_close_shore(grid,Yard.Road.contour(i))
+		for i in Yard.Road.BLUFFS.size():
+			_close_shore(grid,Yard.Road.bluff(i))
+		for i in Yard.Arch.CENTERS.size():
+			_close_shore(grid,Yard.Arch.island_polygon(i))
+		for link: Rect2 in Yard.Road.LINKS:
+			_wall(grid,link.grow(.54))
+		destination = Yard.Arch.berth_target(destination,y)
 	else:
 		# Fill horizontal spans instead of testing every cell against every coastline.
 		grid.fill_solid_region(grid.region,true)
+		if y.on_island():
+			_open_polygon(grid,Yard.Arch.island_polygon(Yard.Arch.island_at(start)))
 		var tier := 4 if y.ridge_open else y.zone
 		for i in tier+1:
 			_open_polygon(grid,Yard.Road.contour(i))
@@ -96,7 +108,7 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 	var source := _nearest(grid,start)
 	var goal := _nearest(grid,destination)
 	path = grid.get_point_path(source,goal,true)
-	if not inside and not path.is_empty() and path[-1].distance_to(destination)<.29 and y.land(destination,not mounted):
+	if not inside and not path.is_empty() and path[-1].distance_to(destination)<.29 and (Yard.Arch.navigable(destination) if mounted and y.boat.occupied else y.land(destination,not mounted)):
 		path.append(destination)
 	if inside and destination.y>=2.8 and absf(destination.x)<.85:
 		path.append(Vector2(0,2.75))
@@ -125,7 +137,11 @@ func _open_rect(grid: AStarGrid2D,rect: Rect2):
 	var end := Vector2i((rect.end/STEP).floor())
 	grid.fill_solid_region(Rect2i(start,end-start+Vector2i.ONE),false)
 
-func _open_polygon(grid: AStarGrid2D,poly: PackedVector2Array):
+func _close_shore(grid: AStarGrid2D,poly: PackedVector2Array) -> void:
+	for offset in Geometry2D.offset_polygon(poly,.55,Geometry2D.JOIN_ROUND):
+		_open_polygon(grid,offset,true)
+
+func _open_polygon(grid: AStarGrid2D,poly: PackedVector2Array,closed := false):
 	for row in range(grid.region.position.y,grid.region.end.y):
 		var z := row*STEP
 		var cuts := PackedFloat32Array()
@@ -139,4 +155,6 @@ func _open_polygon(grid: AStarGrid2D,poly: PackedVector2Array):
 			var first := ceili(cuts[j]/STEP)
 			var last := floori(cuts[j+1]/STEP)
 			if last>=first:
-				grid.fill_solid_region(Rect2i(first,row,last-first+1,1),false)
+				var trimmed := Rect2i(first,row,last-first+1,1).intersection(grid.region)
+				if trimmed.has_area():
+					grid.fill_solid_region(trimmed,closed)

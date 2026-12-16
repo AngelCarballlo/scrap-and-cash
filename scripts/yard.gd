@@ -49,7 +49,8 @@ const REACH := 1.65
 const VERSION := 6
 const ARMS_PORT := Road.PORT
 const ARMS_PORT_PRICE := 900
-const CAR_HOME := Vector2(-8.9,7.15)
+const CAR_HOME := Vector2(-39.,3.8)
+const LEGACY_CAR_HOME := Vector2(-8.9,7.15)
 const COST_VEHICLE_UPGRADE := 450
 const VEHICLE_REPAIR_PARTS := {
 	"car": {1:1,2:2},
@@ -165,22 +166,55 @@ var magnet_level := 0
 var pack := 0
 var boots := 0
 var maul := 0
-var boost := 0
-var boost_left := 0.0
-var boost_wait := 0.0
+var jump_boots := 0
+const JUMP_TIME := .58
+var jump_left := 0.
+var jump_top := 0.
+var jump_vector := Vector2.ZERO
 var heading := Vector2.UP
-var burst_dir := Vector2.UP
 
-func propel() -> bool:
-	if boost==0 or indoors or driving or energy<=0 or phase!="day" or boost_wait>0:
+func raised_level(at: Vector2) -> float:
+	return COAST.PLATFORM_HEIGHT if COAST.JUMP_PLATFORM.has_point(at) else 0.
+
+func can_jump() -> bool:
+	return jump_boots>0 and not indoors and not driving and not on_island() and energy>0 and phase=="day" and jump_left<=0.
+
+func start_jump(direction: Vector2, charge: float) -> bool:
+	if not can_jump() or direction.length_squared()<.001:
 		return false
-	burst_dir = heading.normalized()
-	boost_left = .20+.05*boost
-	boost_wait = 6.-boost
+	var strength := clampf(charge,0.,1.)
+	jump_vector = direction.normalized() * lerpf(1.05,3.8,strength)
+	jump_top = lerpf(.51,1.42,strength)+.06*(jump_boots-1)
+	jump_left = JUMP_TIME
+	heading = direction.normalized()
+	reset_work()
 	return true
 
-func movement_speed() -> float:
-	return 10.+2.*boost if boost_left>0 else speed()
+func jump_height() -> float:
+	if jump_left<=0.:
+		return raised_level(position)
+	var t := jump_left/JUMP_TIME
+	return maxf(raised_level(position),4.*t*(1.-t)*jump_top)
+
+func _advance_jump(dt: float) -> void:
+	if jump_left<=0.:
+		return
+	if driving or indoors or phase!="day":
+		jump_left = 0.
+		return
+	var steps := maxi(1,ceili(minf(jump_left,dt)/.016))
+	var step := minf(jump_left,dt)/steps
+	for i in steps:
+		var delta := jump_vector*step/JUMP_TIME
+		jump_left = maxf(0.,jump_left-step)
+		var barriers := parked_bounds()
+		barriers.append_array(fence_walls())
+		for axis in 2:
+			var candidate := _walk_axis(position,axis,delta[axis],barriers)
+			if land(candidate,false):
+				position = candidate
+	if jump_left<.00001:
+		jump_left = 0.
 
 var belt := 0
 var watch := Raids.new()
@@ -317,7 +351,7 @@ func enter_cabin() -> void:
 	doorway_held = true
 	position = REST
 	room_position = Cabin.ENTRY
-	boost_left = 0
+	jump_left = 0
 	reset_work()
 
 func leave_cabin() -> void:
@@ -359,6 +393,7 @@ var car_repaired := false
 const Conveyor = preload("res://scripts/conveyor.gd")
 var conveyor := Conveyor.new()
 const Recovery = preload("res://scripts/recovery_machine.gd")
+const Arch := Recovery.Arch
 var boat := Recovery.new(true)
 var digger := Recovery.new(false)
 
@@ -366,7 +401,7 @@ func active_machine() -> Recovery:
 	return boat if boat.occupied else (digger if digger.occupied else null)
 
 func on_island() -> bool:
-	return not driving and position.distance_to(Recovery.ISLAND)<1.6
+	return not driving and boat.repaired and Arch.island_at(position)>=0
 
 const Loader = preload("res://scripts/loader.gd")
 var shovel := Loader.new(PARTS.size())
@@ -485,7 +520,7 @@ func area_at(at: Vector2) -> int:
 func land(at: Vector2, deck_allowed := true) -> bool:
 	if deck_allowed and barge_state>0 and COAST.barge_lane(at.x) and at.y>=COAST.BARGE_END and at.y<=-41.:
 		return true
-	return Road.open(at,4 if ridge_open else zone)
+	return Road.open(at,4 if ridge_open else zone) or (not driving and boat.repaired and Arch.island_at(at)>=0)
 
 func near(target: Vector2) -> bool:
 	return position.distance_to(target) <= REACH
@@ -618,13 +653,13 @@ func solid_active(i: int) -> bool:
 	var key := String(solid_unlocks[i])
 	if key.begins_with("cache_closed_"):
 		return not has_cache(int(key.trim_prefix("cache_closed_")))
-	return key.is_empty() or bool(get(key))
+	return key.is_empty() or key=="jump_platform" or bool(get(key))
 
 func car_bounds() -> Rect2:
 	return Rect2(car_position-Vector2(.94,.94),Vector2(1.88,1.88))
 
 func near_car() -> bool:
-	return phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65
+	return (car_repaired or zone>=1) and phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65
 
 func can_repair_vehicle(id: String) -> bool:
 	if intro_step!=Intro.DONE or not VEHICLE_REPAIR_PARTS.has(id):
@@ -672,7 +707,7 @@ func repair_car() -> bool:
 	return repair_vehicle("car")
 
 func near_loader() -> bool:
-	return zone>=1 and phase=="day" and not indoors and not driving and position.distance_to(shovel.at)<=2.6
+	return (shovel.repaired or zone>=2) and phase=="day" and not indoors and not driving and position.distance_to(shovel.at)<=2.6
 
 func use_loader() -> bool:
 	if not near_loader() or intro_step!=Intro.DONE:
@@ -682,7 +717,7 @@ func use_loader() -> bool:
 	driving = true
 	shovel.occupied = true
 	position = shovel.at
-	boost_left = 0.
+	jump_left = 0.
 	reset_work()
 	_emit("loader_boarded")
 	return true
@@ -692,7 +727,7 @@ func board_car() -> bool:
 		return false
 	position = car_position
 	driving = true
-	boost_left = 0.
+	jump_left = 0.
 	reset_work()
 	_emit("car_boarded")
 	return true
@@ -738,9 +773,9 @@ func exit_car() -> bool:
 
 func parked_bounds(helper := false) -> Array[Rect2]:
 	var obstacles: Array[Rect2] = []
-	if helper or not driving or shovel.occupied:
+	if (car_repaired or zone>=1) and (helper or not driving or shovel.occupied):
 		obstacles.append(car_bounds().grow(.18))
-	if zone>=1 and (helper or not shovel.occupied):
+	if (shovel.repaired or zone>=2) and (helper or not shovel.occupied):
 		obstacles.append(Rect2(shovel.at-Vector2.ONE,Vector2.ONE*2.))
 	if ridge_open and (helper or not digger.occupied):
 		obstacles.append(Rect2(digger.at-Vector2.ONE,Vector2.ONE*2.))
@@ -803,6 +838,8 @@ func _walk_axis(origin: Vector2, axis: int, step: float, barriers: Array[Rect2])
 		if not solid_active(i):
 			continue
 		var solid := solids[i].grow(.42) if driving else solids[i]
+		if solid_unlocks[i]==&"jump_platform" and jump_left>0. and jump_height()>=COAST.PLATFORM_HEIGHT:
+			continue
 		if origin[cross]<=solid.position[cross] or origin[cross]>=solid.end[cross]:
 			continue
 		if step > 0 and origin[axis]<=solid.position[axis] and next[axis]>solid.position[axis]:
@@ -846,10 +883,18 @@ func walk(direction: Vector2,dt: float) -> void:
 		active_machine().tick(self,direction,minf(dt,.25))
 		return
 	if on_island():
-		position = Recovery.ISLAND+(position-Recovery.ISLAND+direction.limit_length()*speed()*minf(dt,.25)).limit_length(.8)
+		var here := Arch.island_at(position)
+		var future := position+direction.limit_length()*speed()*minf(dt,.25)
+		if Arch.island_at(future)==here:
+			position = future
+		else:
+			for slide in [Vector2(position.x,future.y),Vector2(future.x,position.y)]:
+				if Arch.island_at(slide)==here:
+					position = slide
+					break
 		return
 	var old_position := position
-	var travel := _ride(direction,minf(dt,.25)) if driving else direction.limit_length() * movement_speed() * minf(dt,.25)
+	var travel := _ride(direction,minf(dt,.25)) if driving else direction.limit_length() * speed() * minf(dt,.25)
 	# Sweep each axis in short steps so diagonals slide without cutting across corners.
 	if not driving and Loader.MUD.has_point(position):
 		travel *= .75
@@ -877,6 +922,8 @@ func walk(direction: Vector2,dt: float) -> void:
 # regardless of whether the joystick is still held.
 func walk_and_collect(direction: Vector2,dt: float) -> void:
 	if not direction.is_finite() or not is_finite(dt) or dt <= 0.0:
+		return
+	if jump_left>0.:
 		return
 	walk(direction,dt)
 	if shovel.occupied:
@@ -906,8 +953,13 @@ func nearby_cache() -> int:
 	for i in COAST.CACHES.size():
 		var entry: Array = COAST.CACHES[i]
 		var distance := position.distance_to(entry[0])
-		if tool<COAST.CACHE_TOOL[i] or (i in [8,11] and not ridge_open) or (i==9 and not on_island()):
+		if tool<COAST.CACHE_TOOL[i] or (i in [8,11] and not ridge_open) or (i==9 and (not on_island() or Arch.island_at(position)!=0)):
 			continue
+		if i>=COAST.FIRST_JUMP_CACHE:
+			if jump_left>0. or not (COAST.CORRAL if i==COAST.FIRST_JUMP_CACHE else COAST.JUMP_PLATFORM).has_point(position):
+				continue
+			if i==COAST.FIRST_JUMP_CACHE and kg()+PARTS[3][1]>capacity() and ground_drops.size()>=DROP_LIMIT:
+				continue
 		if not has_cache(i) and entry[1]<=zone and distance<=closest:
 			chosen = i
 			closest = distance
@@ -918,6 +970,11 @@ func recover() -> int:
 	if i<0:
 		return -1
 	salvage |= 1 << i
+	if i==COAST.FIRST_JUMP_CACHE:
+		if kg()+PARTS[3][1]<=capacity():
+			bag[3] += 1
+		else:
+			ground_drops.append({"part":3,"count":1,"at":COAST.CORRAL.get_center()})
 	var credited := _credit(int(COAST.CACHES[i][2]))
 	_emit("cache_opened",credited,i)
 	return i
@@ -994,11 +1051,9 @@ func start_crane() -> bool:
 	return true
 
 func tick(dt: float) -> void:
-	if dt>0 and is_finite(dt):
-		boost_left = maxf(0,boost_left-dt) if phase=="day" else 0.0
-		boost_wait = maxf(0,boost_wait-dt)
 	if not is_finite(dt) or dt <= 0:
 		return
+	_advance_jump(dt)
 	elapsed += dt
 	update_visor(dt)
 	if phase == "day":
@@ -1541,7 +1596,7 @@ func _open_night(missed_bed: bool) -> void:
 		energy = 0
 		watch.told = true
 	damaged = 0
-	boost_left = 0.
+	jump_left = 0.
 	bike_speed = 0.
 	steering = 0.
 	reset_work()
@@ -1564,7 +1619,7 @@ func price(command: String) -> int:
 		"pack": return COST_PACK[pack+1] if pack < 3 else -1
 		"boots": return COST_BOOTS[boots+1] if boots < 3 else -1
 		"maul": return [125,440,1200][maul] if maul<3 else -1
-		"boost": return [190,620,1350][boost] if boost<3 else -1
+		"jump_boots": return [190,620,1350][jump_boots] if jump_boots<3 else -1
 		"belt": return COST_BELT[belt+1] if belt < 2 else -1
 		"grip": return 0 if not bike_grip else -1
 		"hold": return COST_VEHICLE_UPGRADE if not boat.upgraded else -1
@@ -1592,6 +1647,8 @@ func requirement(command: String) -> String:
 		return "Primero, las botas"
 	if intro_step < Intro.BOOTS:
 		return "Haz tu primera venta"
+	if command=="jump_boots" and boots==0:
+		return "Necesitas unas botas"
 	var p := price(command)
 	if p < 0:
 		return "Completado"
@@ -1661,7 +1718,7 @@ func buy(command: String) -> bool:
 		"hold": boat.upgraded = true
 		"grab": digger.upgraded = true
 		"maul": maul += 1
-		"boost": boost += 1
+		"jump_boots": jump_boots += 1
 		"tool": tool += 1
 		"magnet": magnet_level += 1
 		"pack": pack += 1
@@ -1990,7 +2047,7 @@ func snapshot() -> Dictionary:
 		"V03":boat.pack(),"V04":digger.pack(),
 		"loader":shovel.pack(),
 		"bike_grip":bike_grip,"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied and active_machine()==null,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
-		"cleared":cleared,"maul":maul,"boost":boost,"boost_wait":boost_wait,
+		"cleared":cleared,"maul":maul,"jump_boots":jump_boots,
 		"cabin":[room_position.x,room_position.y] if indoors else [],
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
 		"version":VERSION,"storage_layout":1,"ground_drops":_pack_drops(),"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
@@ -2044,8 +2101,8 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var saved_car: Variant = data.get("car_repaired",false)
 	var saved_driving: Variant = data.get("driving",false)
-	var saved_car_x: Variant = data.get("car_x",CAR_HOME.x)
-	var saved_car_z: Variant = data.get("car_z",CAR_HOME.y)
+	var saved_car_x: Variant = data.get("car_x",LEGACY_CAR_HOME.x)
+	var saved_car_z: Variant = data.get("car_z",LEGACY_CAR_HOME.y)
 	var saved_car_heading: Variant = data.get("car_heading",-.28)
 	if not saved_car is bool or not saved_driving is bool or (saved_driving and (not saved_car or data["phase"]!="day")):
 		return false
@@ -2122,22 +2179,22 @@ func restore(data: Dictionary) -> bool:
 		if not row is Array or row.size()!=4 or not _int(row[0],0,PARTS.size()-1) or not _int(row[1],1,DROP_STACK_LIMIT) or not _finite(row[2]) or not _finite(row[3]):
 			return false
 		var point := Vector2(row[2],row[3])
-		if not Road.open(point,tier):
+		if not Road.open(point,tier) and not (saved_boat.repaired and Arch.island_at(point)>=0):
 			return false
 		restored_drops.append({"part":int(row[0]),"count":int(row[1]),"at":point})
 	var deck: bool = int(saved_barge)>0 and COAST.barge_lane(outdoor_at.x) and outdoor_at.y>=COAST.BARGE_END and outdoor_at.y<=-41.
-	var afloat: bool = saved_boat.occupied or (saved_boat.repaired and saved_boat.at.distance_to(Recovery.ISLAND)<2. and outdoor_at.distance_to(Recovery.ISLAND)<=.81)
+	var afloat: bool = saved_boat.occupied or (saved_boat.repaired and Arch.island_at(outdoor_at)>=0)
 	if not (deck or afloat or Road.open(outdoor_at,tier)):
 		if data.has("island_layout") or absf(outdoor_at.x)>14.2 or outdoor_at.y< -57. or outdoor_at.y>12.25:
 			return false
 		data=data.duplicate(true)
 		data.x=HOME.x
 		data.z=HOME.y
-	if not Road.open(Vector2(saved_car_x,saved_car_z),tier):
+	if saved_car and not Road.open(Vector2(saved_car_x,saved_car_z),tier):
 		if data.has("island_layout"):
 			return false
-		saved_car_x=CAR_HOME.x
-		saved_car_z=CAR_HOME.y
+		saved_car_x=LEGACY_CAR_HOME.x
+		saved_car_z=LEGACY_CAR_HOME.y
 	if saved_crane and (data["zone"] != 3 or data["tool"] != 3):
 		return false
 	if _mass(data["bag"]) > PACKS[int(data["pack"])]+TOOL_LOAD[int(data["tool"])] or _mass(data["warehouse"]) > 34+14*int(data["pack"]):
@@ -2308,9 +2365,9 @@ func restore(data: Dictionary) -> bool:
 	pack = int(data["pack"])
 	boots = int(data["boots"])
 	maul = int(data.maul) if _int(data.get("maul"),0,3) else 0
-	boost = int(data.boost) if _int(data.get("boost"),0,3) else 0
-	boost_wait = clampf(data.boost_wait,0,5) if _finite(data.get("boost_wait")) else 0.
-	boost_left = 0.
+	var saved_jump: Variant = data.get("jump_boots",data.get("boost",0))
+	jump_boots = int(saved_jump) if _int(saved_jump,0,3) else 0
+	jump_left = 0.
 	belt = int(data["belt"])
 	day = int(data["day"])
 	phase = data["phase"]
@@ -2328,10 +2385,8 @@ func restore(data: Dictionary) -> bool:
 	bike_speed = 0.
 	steering = 0.
 	if saved_driving and not driving:
-		position = CAR_HOME+Vector2(1.65,0)
-		saved_car_x = CAR_HOME.x
-		saved_car_z = CAR_HOME.y
-	car_position = position if driving else Vector2(saved_car_x,saved_car_z)
+		position = Vector2(saved_car_x,saved_car_z)+Vector2(1.65,0)
+	car_position = (position if driving else Vector2(saved_car_x,saved_car_z)) if car_repaired else CAR_HOME
 	car_heading = float(saved_car_heading)
 	shovel = loaded
 	conveyor = line

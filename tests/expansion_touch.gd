@@ -74,6 +74,7 @@ func exercise() -> void:
 	check(y.construction>0. and y.zone==0,"Touch begins work")
 	await tap("gate",true)
 	check(y.zone==1 and y.cash==785,"Mouse skips without second debit")
+	y.zone = 2 # The loader is parked in the Central, beyond the second crossing.
 	y.position = y.shovel.at+Vector2.RIGHT
 	y.bag[2] = 1
 	y.warehouse[3] = 1

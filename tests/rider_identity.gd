@@ -19,6 +19,7 @@ func exercise() -> void:
 	var y = game.state
 	var w = game.world
 	y.intro_step = y.Intro.DONE
+	y.zone = 1 # The bike is unlocked in the Vertedero.
 	y.position = y.car_position
 	y.car_repaired = true
 	y.reduced = true

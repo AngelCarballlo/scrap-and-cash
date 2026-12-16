@@ -24,8 +24,7 @@ const FREIGHT_HINT := "Ya puedes enviar chatarra desde aquí."
 const GLYPHS := {
 	"sound":preload("res://assets/ui/pause-sound.svg"),"music":preload("res://assets/ui/pause-music.svg"),
 	"maul":preload("res://assets/ui/maul.svg"),
-	"boost":preload("res://assets/ui/boost.svg"),
-	"lock":preload("res://assets/ui/lock.svg"),
+		"lock":preload("res://assets/ui/lock.svg"),
 	"helmet":preload("res://assets/ui/helmet.svg"),
 	"light":preload("res://assets/ui/light.svg"),
 	"paw":preload("res://assets/ui/paw.svg"),
@@ -58,7 +57,8 @@ var recipe_part := -1
 var recipe_need := 0
 var status_panel: Panel
 var status_label: Label
-var boost_button: Button
+var jump_hold := 0.
+var jump_armed := false
 var control_spread := 0.0
 var top: Control
 var shift_dial := ShiftDial.new()
@@ -239,7 +239,6 @@ func _fit() -> void:
 	bottom.position = Vector2(center-195,size.y-844-maxf(0.0,safe_bottom-16.0))
 	control_spread = maxf(0.0,(size.x-520)*.5)
 	cargo_button.position.x = size.x-safe_right-66.-bottom.position.x
-	boost_button.position.x = minf(302+control_spread,cargo_button.position.x-70.)
 	if is_instance_valid(overlay):
 		overlay.size = size
 		overlay.get_node("Shade").size = size
@@ -295,10 +294,6 @@ func _build_hud() -> void:
 	add_child(shift_dial)
 	status_panel = _panel(top,Rect2(17,58,356,29),Color("#192525c9"),Color("#697a6d78"),5)
 	status_label = _label(status_panel,"",Rect2(8,0,340,29),13,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
-	boost_button = _button(bottom,"",Rect2(302,731,62,62),_boost,true,13)
-	boost_button.name = "Propulsor"
-	boost_button.tooltip_text = "Propulsor · Mayús"
-	_icon(boost_button,GLYPHS["boost"],Rect2(14,14,34,34)).modulate = DARK
 
 	cargo_button = _button(bottom,"",Rect2(324,778,51,51),_show_backpack)
 	cargo_button.name = "BackpackButton"
@@ -386,9 +381,12 @@ func _process(dt: float) -> void:
 			route.cancel()
 		elif not route.path.is_empty():
 			current_dir = route.steer(state,step)
-		if state.boost_left>0:
-			current_dir = state.burst_dir*minf(1.,state.boost_left/maxf(step,.001))
-		elif not current_dir.is_zero_approx():
+		if move_finger!=-2 and not dragged and pressed_object=="" and state.can_jump() and world.freight_shot<0 and not world.bridge_following:
+			jump_hold = minf(.85,jump_hold+step)
+			jump_armed = jump_hold>=.24
+		if jump_armed or state.jump_left>0.:
+			current_dir = Vector2.ZERO
+		if not current_dir.is_zero_approx():
 			state.heading = current_dir.normalized()
 		var previous_position := state.room_position if state.indoors else state.position
 		var sleeping := state.phase=="night"
@@ -894,9 +892,11 @@ func _hud() -> void:
 		or state.near_car() or state.near_loader() or (state.zone>=2 and state.near(Yard.Conveyor.PANEL))
 		or state.boat.can_board(state) or state.digger.can_board(state)
 	)
-	status_panel.visible = overlay_name=="" and (shift_notice_time>0 or machine_occupied or (not riding_bike and at_station))
+	status_panel.visible = overlay_name=="" and (jump_armed or shift_notice_time>0 or machine_occupied or (not riding_bike and at_station))
 	status_panel.modulate.a = minf(1.,shift_notice_time/.45) if shift_notice_time>0 and shift_notice in [FREIGHT_HINT,MERCHANT_NOTICE] and not state.reduced else 1.
-	if shift_notice_time>0:
+	if jump_armed:
+		status_label.text = "Salto listo · Arrastra y suelta" if jump_hold>=.65 else "Cargando salto… %d%%" % int(jump_hold/.65*100.)
+	elif shift_notice_time>0:
 		status_label.text = shift_notice
 	elif near_toll>=0:
 		if state.freight.building==near_toll:
@@ -918,9 +918,10 @@ func _hud() -> void:
 		var hint := "Toca el depósito"
 		if machine.at_base():
 			hint = "Toca para descargar" if machine.cargo>0 else "Toca para bajar"
-		elif machine.marine and machine.at.distance_to(machine.ISLAND)<2.:
-			hint = "Toca para desembarcar"
-		status_label.text = "%s · %d/%d · %s" % [machine.id(),machine.cargo,machine.capacity(),hint]
+		elif machine.marine:
+			var dock := machine.dock_index(state)
+			hint = "Atracar · "+Yard.Arch.PORTS[dock][0] if dock>=0 else "Navega hasta un muelle"
+		status_label.text = "%s · %d/%d · %s" % ["Barco" if machine.marine else "Excavadora",machine.cargo,machine.capacity(),hint]
 	elif state.boat.can_board(state) or state.digger.can_board(state):
 		var machine := state.boat if state.boat.can_board(state) else state.digger
 		status_label.text = "Toca para subir" if machine.repaired else "Reparar barco" if machine.marine else "Reparar excavadora"
@@ -951,10 +952,6 @@ func _hud() -> void:
 	gain_pill.modulate.a = 1.0 if state.reduced else minf(1,receipt_time/.28)
 	receipt.text = receipt_text
 	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else YELLOW)
-	boost_button.visible = not state.driving and state.boost>0 and state.phase=="day" and not state.indoors and state.energy>0
-	boost_button.disabled = state.boost_wait>0
-	boost_button.get_child(0).visible = not boost_button.disabled
-	boost_button.text = "%.1f s" % state.boost_wait if boost_button.disabled else ""
 	world.set_interaction_highlights(_available_objects())
 
 func _hud_gate() -> void:
@@ -1092,12 +1089,16 @@ func _available_objects() -> Array[String]:
 	for machine in [state.boat,state.digger]:
 		if machine.occupied:
 			result.append(machine.id())
+			if machine.marine and machine.dock_index(state)>=0:
+				result.append("dock_%d" % machine.dock_index(state))
 			for i in machine.sources().size():
 				if not machine.extracted & (1<<i) and machine.at.distance_to(machine.sources()[i])<=2.35:
 					result.append(machine.id()+str(i))
 			return result
 		if machine.can_board(state):
 			result.append(machine.id())
+			if machine.marine:
+				result.append("dock_%d" % machine.dock_index(state))
 	var near_toll: int = state.near_freight()
 	if near_toll>=0:
 		result.append("freight_%d" % near_toll)
@@ -1164,10 +1165,10 @@ func _object_at(at: Vector2) -> String:
 	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
 	return world.interaction_at(pixel,_available_objects())
 
-func _boost() -> void:
-	if overlay_name=="" and pause_reasons==0 and state.propel():
+func _jump(direction: Vector2, strength: float) -> void:
+	if overlay_name=="" and pause_reasons==0 and state.start_jump(direction,strength):
 		route.cancel()
-		_play("upgrade")
+		_play("pick")
 
 func _input(e: InputEvent) -> void:
 	if is_instance_valid(opening_video):
@@ -1251,15 +1252,11 @@ func _input(e: InputEvent) -> void:
 	elif e is InputEventMouseMotion and move_finger == -1:
 		_steer(e.position)
 	elif e is InputEventKey and e.keycode==KEY_SHIFT and e.pressed and not e.echo:
-		_boost()
+		_jump(state.heading,.85)
 	elif e is InputEventKey and e.physical_keycode==KEY_SPACE and e.pressed and not e.echo:
 		_start_action()
 
 func _begin_touch(at: Vector2,finger: int) -> void:
-	if boost_button.visible and boost_button.get_global_rect().has_point(at):
-		_boost()
-		get_viewport().set_input_as_handled()
-		return
 	if move_finger!=-2:
 		return
 	for control in [top,bottom]:
@@ -1269,6 +1266,8 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 	route.cancel()
 	move_finger = finger
 	joystick_from = at
+	jump_hold = 0.
+	jump_armed = false
 	dragged = false
 	pressed_object = _object_at(at)
 	get_viewport().set_input_as_handled()
@@ -1292,12 +1291,19 @@ func _walk_to(at: Vector2) -> void:
 func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 	if finger!=move_finger:
 		return
-	var tapped := not canceled and not dragged and joystick_from.distance_to(at)<9.
+	var armed := jump_armed
+	var aim := at-joystick_from
+	var charge := jump_hold
+	jump_armed = false
+	jump_hold = 0.
+	var tapped := not armed and not canceled and not dragged and joystick_from.distance_to(at)<9.
 	var target := pressed_object
 	pressed_object = ""
 	move_finger = -2
 	movement = Vector2.ZERO
 	get_viewport().set_input_as_handled()
+	if armed and not canceled and aim.length()>=11.:
+		_jump(world.ground_direction(aim.normalized()),clampf(charge/.85+.18*aim.length()/110.,0.,1.))
 	if tapped:
 		if target!="" and _object_at(at)==target:
 			_start_action(target)
@@ -1305,6 +1311,8 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 			_walk_to(at)
 
 func _steer(at: Vector2) -> void:
+	if jump_armed:
+		return
 	if not dragged and at.distance_to(joystick_from)<8.:
 		return
 	dragged = true
@@ -1326,6 +1334,9 @@ func _start_action(target := "") -> void:
 		return
 	if target.begins_with("freight_"):
 		_use_freight(int(target.get_slice("_",1)))
+		return
+	if target.begins_with("dock_"):
+		_start_action("V03")
 		return
 	if target.begins_with("V03") or target.begins_with("V04"):
 		route.cancel()
@@ -1622,6 +1633,8 @@ func _notification(what: int) -> void:
 			_save()
 
 func _clear_touch() -> void:
+	jump_armed = false
+	jump_hold = 0.
 	route.cancel()
 	move_finger = -2
 	pressed_object = ""
@@ -1804,11 +1817,11 @@ func shop(starter_boots_paid := false) -> void:
 			var m := mini(3,state.tool+1)
 			var h := mini(3,state.maul+1)
 			var b := mini(3,state.boots+1)
-			var d := mini(3,state.boost+1)
+			var d := mini(3,state.jump_boots+1)
 			_shop_row(sheet,0,"tool",Yard.TOOLS[m],"Desmonta piezas y mejora el trabajo.")
 			_shop_row(sheet,1,"maul","Maza N%d" % h,["","Rompe palés y despeja vías.","Rompe palés y rejas oxidadas.","Rompe palés, rejas y bloques de motor."][h])
 			_shop_row(sheet,2,"boots","Botas N%d" % b,"Velocidad sin carga  ·  %.2f m/s" % (5.47+.68*(b-1)))
-			_shop_row(sheet,3,"boost","Propulsor N%d" % d,"Impulso de %.1f m  ·  %d s de recarga" % [(.2+.05*d)*(10+2*d),6-d])
+			_shop_row(sheet,3,"jump_boots","Botas de salto N%d" % d,"Mantén pulsado, apunta y suelta para saltar.")
 			var magnet_rank := mini(3,state.magnet_level+1)
 			_shop_row(sheet,4,"magnet",Yard.MAGNETS[magnet_rank],"Recoge chatarra desde más lejos.")
 
@@ -1976,9 +1989,9 @@ func _upgrade_materials(parent: Control, id: String, at: Vector2) -> bool:
 func _shop_row(sheet: Control,i: int,id: String,copy: String,desc: String) -> void:
 	var y := 251+i*107
 	_panel(sheet,Rect2(28,y,334,100),SHEET,LINE,9)
-	var ranks := {"battery":state.battery_tier,"tool":state.tool,"magnet":state.magnet_level,"maul":state.maul,"boost":state.boost,"boots":state.boots}
+	var ranks := {"battery":state.battery_tier,"tool":state.tool,"magnet":state.magnet_level,"maul":state.maul,"jump_boots":state.jump_boots,"boots":state.boots}
 	var level := mini(3,int(ranks.get(id,0))+1)
-	var symbol: String = {"tool":"prybar","magnet":"magnet","maul":"maul","boost":"boost","pack":"bag","boots":"boots","efficiency":"energy","battery":"energy","worker":"helmet","dog":"paw","belt":"press","vending":"drink"}.get(id,"deter")
+	var symbol: String = {"tool":"prybar","magnet":"magnet","maul":"maul","jump_boots":"boots","pack":"bag","boots":"boots","efficiency":"energy","battery":"energy","worker":"helmet","dog":"paw","belt":"press","vending":"drink"}.get(id,"deter")
 	var tint := Color(Yard.Wrecks.COLORS[level]) if id in ranks else Color("#81e2d4")
 	var mark := _icon(sheet,GLYPHS[symbol],Rect2(39,y+7,22,22))
 	mark.modulate = Color.WHITE if id=="boots" else tint
@@ -2408,7 +2421,7 @@ const HELP_SECTIONS := [
 	["chart","Controles","Muévete e interactúa",[
 		["chart","Moverte","Toca el suelo para ir allí o arrastra el dedo en cualquier dirección para dirigir al robot."],
 		["hit","Interactuar","Acércate a una máquina, tienda, puerta o valla. Cuando se ilumine, tócala para usarla."],
-		["boost","Propulsor","Cuando lo compres, pulsa su botón en pantalla para dar un impulso. Espera a que se recargue."],
+		["boots","Salto","Con las botas de salto, mantén pulsado el suelo, arrastra para apuntar y suelta. En teclado: Mayús."],
 		["options","Moto y pausa","Repara la moto con piezas. Tócala para subir o bajar y conduce arrastrando el dedo. En pausa tienes el mapa."]]],
 	["cash","Chatarra y dinero","El ciclo de trabajo",[
 		["bag","Recoge","Pasa junto a las piezas. La mochila se llena y el casco pierde energía. Algunas piezas requieren una palanca."],
@@ -2416,7 +2429,7 @@ const HELP_SECTIONS := [
 		["energy","Sin batería","No puedes recoger más, pero sí vender lo que llevas. Las luces del casco indican la carga restante."],
 		["safe","Tu caja","La caja tiene un límite. Si se llena, el excedente queda pendiente y se abona al liberar espacio."]]],
 	["shop","Mejoras","Invierte en tu robot",[
-		["boots","Equipo","Compra primero las botas (● 500). Mejora palanca, maza, botas y propulsor para recoger y explorar mejor."],
+		["boots","Equipo","Compra primero las botas (● 500). Mejora palanca, maza, botas normales y de salto para recoger y explorar mejor."],
 		["magnet","Imán pasivo","Aumenta la distancia de recogida automáticamente. No necesitas activarlo."],
 		["energy","Planta","Amplía la mochila y la batería (100, 140, 200 o 280 unidades). Las correas reducen el consumo."],
 		["press","Trituradora","Mejora la cinta para procesar antes. La trituradora no se desgasta ni necesita reparaciones."]]],

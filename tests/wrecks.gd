@@ -37,7 +37,7 @@ func _initialize() -> void:
 		shop.position = Yard.Wrecks.CENTERS[2*i]+Vector2.DOWN
 		assert(shop.dismantle_wreck())
 		shop.position = Yard.SHOP
-	for gear in ["tool","boots","boost"]:
+	for gear in ["tool","boots","jump_boots"]:
 		for rank in range(1,4):
 			shop.cash = shop.price(gear)
 			assert(shop.buy(gear))
@@ -45,6 +45,6 @@ func _initialize() -> void:
 		assert(shop.price(gear)<0)
 	var saved := Yard.new()
 	assert(saved.restore(JSON.parse_string(JSON.stringify(shop.snapshot()))))
-	assert(saved.maul==3 and saved.boost==3 and saved.boots==3 and saved.tool==3)
+	assert(saved.maul==3 and saved.jump_boots==3 and saved.boots==3 and saved.tool==3)
 	print("Wreck collision, purchase, tiers and save PASS")
 	quit()

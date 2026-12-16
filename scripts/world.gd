@@ -349,7 +349,29 @@ func _build(yard: Yard) -> void:
 		var at: Vector2 = entry[0]
 		var crate := Node3D.new()
 		stage.add_child(crate)
-		crate.position = Vector3(at.x,.025,at.y)
+		crate.position = Vector3(at.x,.025+yard.raised_level(at),at.y)
+		if i==Shore.FIRST_JUMP_CACHE:
+			for panel: Rect2 in Shore.CORRAL_PANELS:
+				var p := panel.get_center()
+				var center := Vector3(p.x,Shore.PLATFORM_HEIGHT*.5,p.y)
+				var dims := Vector3(panel.size.x,Shore.PLATFORM_HEIGHT,panel.size.y)
+				_box(stage,center,dims,"#857b69")
+				_box(stage,center+Vector3.UP*(dims.y*.48),Vector3(dims.x+.05,.065,dims.z+.05),"#c18848")
+				var along := Vector3.RIGHT if dims.x>dims.z else Vector3.BACK
+				var length := maxf(dims.x,dims.z)
+				for k in range(-2,3):
+					_box(stage,center+along*k*length*.18,Vector3(.069,.69,.069),"#514c42")
+				_solid(center,dims,&"jump_platform")
+		elif i==Shore.FIRST_JUMP_CACHE+1:
+			var deck: Rect2 = Shore.JUMP_PLATFORM
+			var center := deck.get_center()
+			var shape := Vector3(deck.size.x,Shore.PLATFORM_HEIGHT,deck.size.y)
+			var pos := Vector3(center.x,shape.y*.5,center.y)
+			_box(stage,pos,shape,"#706355")
+			_box(stage,pos+Vector3.UP*(shape.y*.5-.07),Vector3(shape.x,.14,shape.z),"#9e7a51")
+			for x in [-.8,0.,.8]:
+				_box(stage,pos+Vector3(x,.15,shape.z*.505),Vector3(.09,.27,.035),"#d0a45f")
+			_solid(pos,shape,&"jump_platform")
 		crate.set_meta("family",Shore.CACHE_FAMILY[i])
 		crates.append(crate)
 		crate_open.append(1. if yard.has_cache(i) else 0.)
@@ -648,13 +670,79 @@ func _update_arms_port(yard: Yard) -> void:
 		loot_nodes[i].visible = yard.phase=="day"
 		loot_nodes[i].position = Vector3(item.x,0,item.z)
 
+func _build_marinas() -> void:
+	var islands := Node3D.new()
+	islands.name = "MaritimeIslands"
+	stage.add_child(islands)
+	var ocean_colors := ["#d9b685","#af9468","#cbbb83","#ad8d7a"]
+	for i in Yard.Arch.CENTERS.size():
+		var coast := Yard.Arch.island_polygon(i)
+		var land := SurfaceTool.new()
+		land.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for index in Geometry2D.triangulate_polygon(coast):
+			land.set_normal(Vector3.UP)
+			land.add_vertex(Vector3(coast[index].x,0.,coast[index].y))
+		var tile := MeshInstance3D.new()
+		tile.mesh = land.commit()
+		tile.material_override = _mat(ocean_colors[i])
+		islands.add_child(tile)
+		for j in coast.size():
+			var a := coast[j]
+			var b := coast[(j+1)%coast.size()]
+			var edge := _box(islands,Vector3((a.x+b.x)*.5,-.13,(a.y+b.y)*.5),Vector3(a.distance_to(b),.26,.24),"#b18965")
+			edge.rotation.y = -atan2(b.y-a.y,b.x-a.x)
+		if i>0:
+			var center: Vector2 = Yard.Arch.CENTERS[i]
+			for j in 8:
+				var p: Vector2 = center+Vector2.from_angle(j*2.39+i)*[1.6,2.45,3.2][j%3]
+				var col: String = ["#9b7955","#79776a","#967564"][i-1]
+				_cyl(islands,Vector3(p.x,.17,p.y),.36+(j%3)*.10,.35+(j%3)*.12,col,6).rotation.z = .27*sin(j)
+			if i==2:
+				# Broken signal tower at the lighthouse islet.
+				_cyl(islands,Vector3(center.x+1.9,1.3,center.y+1.2),.48,2.6,"#d4c2a1",10)
+				_box(islands,Vector3(center.x+1.9,2.55,center.y+1.2),Vector3(.88,.52,.86),"#596f70")
+			elif i==1:
+				for j in 3:
+					_barrel(Vector3(center.x-1.6+j*.86,0,center.y+1.5),j%2==0)
+	for i in Yard.Arch.PORTS.size():
+		var port: Array = Yard.Arch.PORTS[i]
+		var land: Vector2 = port[1]
+		var berth: Vector2 = port[2]
+		var line := (berth-land).normalized()
+		var end := berth-line*.45
+		var length := land.distance_to(end)
+		var center := (land+end)*.5
+		var pier := Node3D.new()
+		pier.name = "PlayerBerth%d" % i
+		stage.add_child(pier)
+		pier.position = Vector3(center.x,0,center.y)
+		pier.rotation.y = atan2(line.x,line.y)
+		for j in maxi(4,ceili(length/.4)):
+			var z := -length*.5+(j+.5)*.37
+			_box(pier,Vector3(0,-.05,z),Vector3(1.75,.14,.35),"#a78d65" if j%2==0 else "#806e56")
+			if j%2==0:
+				for side in [-1,1]:
+					_cyl(pier,Vector3(side*.74,-.27,z),.095,.56,"#514c40",7)
+		for side in [-1,1]:
+			_cyl(pier,Vector3(side*.66,.24,length*.5-.25),.11,.48,"#417f89",10)
+		var sign := _box(pier,Vector3(.68,.78,-length*.5),Vector3(.50,.37,.075),"#30515b")
+		var marker := Label3D.new()
+		marker.text = "⚓"
+		marker.font_size = 34
+		marker.pixel_size = .008
+		marker.modulate = Color("#d6e8df")
+		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sign.add_child(marker)
+		marker.position.y = .32
+		_register_meshes("dock_%d" % i,pier)
+
 func _build_recovery(yard: Yard) -> void:
 	var panel := Yard.Conveyor.PANEL
 	power_panel = _box(stage,Vector3(panel.x,.45,panel.y),Vector3(.66,.9,.64),"#614e3a")
 	_register_meshes("conveyor",power_panel)
 	_box(stage,Vector3(panel.x+1.6,.12,panel.y),Vector3(3.2,.23,.5),"#454a51")
 	belt_piece = _box(stage,Vector3(panel.x,.36,panel.y),Vector3(.25,.25,.25),"#c59549")
-	_box(stage,Vector3(-11,-.18,-54),Vector3(2.2,.36,2.2),"#d3ae7f")
+	_build_marinas()
 	for k in 6:
 		for side in [-1,1]:
 			var wake := _box(stage,Vector3(-13.25+1.3*k,-.50,-49.5+side*1.35),Vector3(.68,.025,.085),"#a1f2de")
@@ -790,7 +878,7 @@ func _sync_loader(yard: Yard) -> void:
 		cell.visible = yard.shovel.cell_available(yard,i)
 		if cell.visible:
 			cell.position.y = .08 if yard.reduced else .1+.055*sin(ticker*2.7+i)
-	loader_root.visible = yard.zone>=1
+	loader_root.visible = yard.shovel.repaired or yard.zone>=2
 	if not loader_root.visible:
 		return
 	var machine := yard.shovel
@@ -874,6 +962,7 @@ func _van(at: Vector3,_usable := true) -> void:
 	_register_meshes("car",drive_van)
 
 func _update_van(yard: Yard,dt: float) -> void:
+	drive_van.visible = yard.car_repaired or yard.zone>=1
 	if not is_instance_valid(drive_van):
 		return
 	var travelled := 0.0 if van_last==Vector2.INF else van_last.distance_to(yard.car_position)
@@ -1597,7 +1686,6 @@ var pack_ribs: Array[MeshInstance3D] = []
 var boot_ribs: Array[MeshInstance3D] = []
 var last_load := -1
 var load_capacity := -1
-var jets: Array[MeshInstance3D] = []
 var destination := Node3D.new()
 var wrecks: Array[Node3D] = []
 var eyes: Array[MeshInstance3D] = []
@@ -1740,11 +1828,6 @@ func _salvager() -> void:
 			var rib := _box(foot,Vector3((-.104 if side=="L" else .104),-.045,.052+i*.045),Vector3(.017,.041,.025),"#78cfd1")
 			boot_ribs.append(rib)
 
-	for side in [-1,1]:
-		var jet := _cyl(torso,Vector3(.14*side,.15,-.72),.076,.64,dark,8)
-		jet.rotation.x = PI*.5
-		jet.material_override = _mat("#6dfffc",true)
-		jets.append(jet)
 	# A physical horseshoe magnet bolted to the outside of the backpack.
 	equipped_magnet = Node3D.new()
 	equipped_magnet.name = "EquippedMagnet"
@@ -1871,6 +1954,10 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		env.background_color = Color("#526967")
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 	boot_shadow.position = worker.position + Vector3(0,.086,0)
+	if not yard.indoors and not yard.driving and not sleeping:
+		worker.position.y += yard.jump_height()
+		if yard.jump_left>0. and not yard.reduced:
+			worker.rotation.x = -.20*sin(PI*yard.jump_left/yard.JUMP_TIME)
 	if movement.length_squared() > .001:
 		worker.rotation.y = lerp_angle(worker.rotation.y,atan2(movement.x,movement.y),minf(1,dt*19))
 	var shifted := last_position.distance_squared_to(yard.position) > .000009
@@ -1881,8 +1968,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	last_position = yard.position
 	equipped_magnet.visible = yard.magnet_level>0
 	_update_robot_instruments(yard)
-	for jet in jets:
-		jet.visible = yard.boost_left>0 and not yard.reduced
 	for eye in eyes:
 		eye.scale.y = .12 if dreaming or (not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105) else 1.0
 	gesture = maxf(0,gesture-dt)

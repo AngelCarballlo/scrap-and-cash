@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Road = preload("res://scripts/road.gd")
+const Arch = preload("res://scripts/archipelago.gd")
 const Ground = preload("res://assets/parts/island.gdshader")
 const Landscape := preload("res://scripts/landscape.gd")
 const GOLD := "#ffb53d"
@@ -252,13 +253,19 @@ func construction(w,y,t):
 # Rasterise just the narrow strip around each shore. The water reads a single
 # filtered distance per fragment, independent of the number of headlands.
 func _shallows(w):
-	var map := Image.create(640,448,false,Image.FORMAT_R8)
+	var map := Image.create(736,564,false,Image.FORMAT_R8)
 	map.fill(Color.WHITE)
-	for id in 5+Road.BLUFFS.size():
-		var poly := Road.contour(id) if id<5 else Road.bluff(id-5)
+	var contours: Array[PackedVector2Array] = []
+	for i in 5:
+		contours.append(Road.contour(i))
+	for i in Road.BLUFFS.size():
+		contours.append(Road.bluff(i))
+	for i in Arch.CENTERS.size():
+		contours.append(Arch.island_polygon(i))
+	for poly in contours:
 		for i in poly.size():
-			var a := (poly[i-1]+Vector2(80,86))*4.
-			var b := (poly[i]+Vector2(80,86))*4.
+			var a := (poly[i-1]+Vector2(92,96))*4.
+			var b := (poly[i]+Vector2(92,96))*4.
 			for x in range(maxi(0,int(minf(a.x,b.x))-16),mini(map.get_width(),int(maxf(a.x,b.x))+17)):
 				for y in range(maxi(0,int(minf(a.y,b.y))-16),mini(map.get_height(),int(maxf(a.y,b.y))+17)):
 					var p := Vector2(x,y)

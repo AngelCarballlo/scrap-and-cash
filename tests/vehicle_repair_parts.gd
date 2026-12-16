@@ -13,9 +13,9 @@ func _initialize() -> void:
 func exercise() -> void:
 	for i in 4:
 		var y := Yard.new()
-		y.zone = [0,1,3,3][i]
+		y.zone = [1,2,3,3][i]
 		y.ridge_open = i==3
-		y.tool = [0,1,3,3][i]
+		y.tool = [1,2,3,3][i]
 		y.intro_step = Yard.Intro.DONE
 		y.position = [Yard.CAR_HOME+Vector2.RIGHT*1.7,y.shovel.at,y.boat.PIER,y.digger.at][i]
 		var repair: Callable = [y.repair_car,y.use_loader,y.boat.use.bind(y),y.digger.use.bind(y)][i]
@@ -40,6 +40,7 @@ func exercise() -> void:
 	root.add_child(game)
 	await process_frame
 	var y = game.state
+	y.zone = 1
 	y.intro_step = Yard.Intro.DONE
 	y.position = Yard.CAR_HOME+Vector2.RIGHT*1.7
 	y.cash = 0
