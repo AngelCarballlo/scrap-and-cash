@@ -33,6 +33,8 @@ Play the browser demo through Gherkin Games. Sign in to continue a saved game, o
 <details>
 <summary>Development</summary>
 
+To see the opening cinematic when running the game locally, first extract `Scrappyard-PR28-cinematics.zip` into the repository root. Both `.ogv` files should be in `assets/cinematics/`. The opening only plays when starting a new game.
+
 Open `project.godot` in Godot 4.8 and press F5. Run the tests with `GODOT=/path/to/godot bash tools/test.sh`.
 
 </details>

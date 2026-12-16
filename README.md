@@ -35,6 +35,8 @@ La demo se juega en el navegador. En Gherkin Games puedes continuar con tu cuent
 <details>
 <summary>Para desarrolladores</summary>
 
+Para ver la cinemática al ejecutar el juego en local, extrae primero el contenido de `Scrappyard-PR28-cinematics.zip` en la raíz del repositorio. Los dos archivos `.ogv` deben quedar en `assets/cinematics/`. La cinemática solo se reproduce al iniciar una partida nueva.
+
 Abre `project.godot` con Godot 4.8 y pulsa F5. Para las pruebas: `GODOT=/ruta/a/godot bash tools/test.sh`.
 
 [Mapa y biomas](docs/world-expansion/README.md) · [Defensa nocturna](docs/night-combat/README.md) · [Robot protagonista](docs/WORKER.md) · [Fuente Space Grotesk](assets/fonts/OFL.txt)
