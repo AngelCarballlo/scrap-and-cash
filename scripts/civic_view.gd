@@ -81,8 +81,7 @@ func _create_district(y) -> void:
 		additions[id].reparent(district,true)
 		additions[id].scale.x=.84
 		w._register_meshes("civic_"+id,additions[id])
-	additions.ramp = _ramp()
-	w._register_meshes("civic_ramp",additions.ramp)
+	additions.ramp = preload("res://scripts/harbor_slip.gd").new().build(w,district,RAMP_X)
 	var models := Models.new()
 	for id: String in y.Raids.CIVIC_MOUNTS:
 		var yaw := 0. if id=="coil" else (PI*.5 if id=="flak" else -PI*.5)
@@ -166,20 +165,6 @@ func _gate(p: Node3D,id: int,length: float) -> void:
 	gates[id]={"leaves":leaves,"progress":0.}
 	if id>=0:
 		w._register_meshes("mend_%d"%id,p)
-
-func _ramp() -> Node3D:
-	var pivot := Node3D.new()
-	pivot.name = "SouthMarineRamp"
-	district.add_child(pivot)
-	for i in 10:
-		var z := 19.65+i*.37
-		w._box(pivot,Vector3(RAMP_X,.055,z),Vector3(2.55,.14,.355),"#856356" if i%2 else "#a58367")
-	for side: int in [-1,1]:
-		for z in [19.9,21.25,22.58]:
-			w._box(pivot,Vector3(RAMP_X+1.14*side,-.23,z),Vector3(.17,.95,.18),"#354955")
-	for a in [Vector2(7.7,23.72),Vector2(10.7,23.72),Vector2(7.8,25.9),Vector2(10.67,25.9)]:
-		w._cyl(pivot,_at(a,-.47),.13,.22,"#526b67",9).material_override = w._mat("#579eaa",true)
-	return pivot
 
 func muzzle(id: String) -> Node3D:
 	var model := arms.get(id) as Node3D

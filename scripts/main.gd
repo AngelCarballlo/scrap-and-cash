@@ -1855,6 +1855,8 @@ func _near_civic(id: String) -> bool:
 		return false
 	if id=="warehouse":
 		return state.near_stockroom()
+	if id=="ramp" and state.civic.has(id):
+		return false
 	if id=="expansion":
 		return state.day>=2 and state.civic.has("warehouse") and not state.civic.has("expansion") and state.near(Yard.Civic.site(id))
 	return state.civic.has("expansion") and state.near(Yard.Civic.site(id))
@@ -1867,7 +1869,7 @@ func _civic_menu(id: String) -> void:
 		"expansion":"Ampliar abre los talleres y devuelve el coste de los puestos antiguos.",
 		"foundry":"Monta defensas para la guardia nocturna.",
 		"robotics":"Construye recolectores y asigna sus órdenes.",
-		"ramp":"Construye el acceso de vehículos al muelle.",
+		"ramp":"Abre el varadero sur. De noche pueden entrar por el agua.",
 	}
 	if not areas.has(id):
 		return
@@ -1921,7 +1923,7 @@ func _build_civic(id: String,station: String) -> void:
 	_flush_event()
 	if id=="warehouse":
 		_open_cargo(true)
-	elif id=="expansion":
+	elif id in ["expansion","ramp"]:
 		_close()
 	else:
 		_civic_menu(station)
