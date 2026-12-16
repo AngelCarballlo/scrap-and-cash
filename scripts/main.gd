@@ -227,6 +227,7 @@ func _play_story_clip(vertical: String,horizontal: String,landscape_ratio := 850
 	skip_opening.offset_right = -20.0
 	skip_opening.offset_bottom = -28.0
 	skip_opening.pressed.connect(_finish_opening)
+	world.settle_pickups()
 	opening_video.play()
 
 func _finish_opening() -> void:

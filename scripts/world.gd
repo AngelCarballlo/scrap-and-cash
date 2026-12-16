@@ -146,6 +146,7 @@ var loaded: Dictionary = {}
 var aim: Node3D
 var prybar_hint: Sprite3D
 var last_cargo := -1
+var pickup_flights: Dictionary[MeshInstance3D,int] = {}
 var last_position := Yard.HOME
 var economy_fx: Node3D
 var indicators: Dictionary = {}
@@ -1428,6 +1429,12 @@ func _sync_ground_drops(yard: Yard) -> void:
 				part.position = Vector3(point.x,.01-bottom*.85,point.y)
 				part.rotation.y = float((i+j)%11)*.4
 				part.scale = Vector3.ONE*.85
+				# At the display limit a sixth part would refill the tip under its own lift.
+				for flight in pickup_flights:
+					if flight.mesh==part.mesh and flight.get_meta("loose_slot",Vector2.INF)==point:
+						part.hide()
+						flight.tree_exiting.connect(part.show,CONNECT_ONE_SHOT)
+						break
 				register_interaction_mesh("drop_%d" % i,part)
 			var span := .88 if item.count==1 else 1.48
 			_contact(pile,Vector3(item.at.x,0,item.at.y),Vector2.ONE*span)
@@ -2081,6 +2088,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 			mover.play(action,.14)
 	bike_seated = on_bike
 	cargo.visible = not on_bike # On the bike, the load is in the backpack, not in the hands.
+	if not pickup_flights.is_empty() and (yard.reduced or yard.indoors or yard.phase!="day" or merchant_scene or bridge_camera>=0 or freight_shot>=0):
+		settle_pickups()
 	var cargo_hash := hash(yard.bag)
 	if last_cargo != cargo_hash:
 		last_cargo = cargo_hash
@@ -2348,9 +2357,18 @@ func _sync_cargo(yard: Yard) -> void:
 	for child in cargo.get_children():
 		cargo.remove_child(child)
 		child.queue_free()
+	# Stock, weight and save already changed. Only defer the model in the hands.
+	var settled := yard.bag.duplicate()
+	for pickup in pickup_flights.keys():
+		var part := pickup_flights[pickup]
+		if settled[part]>0:
+			settled[part] -= 1
+		else:
+			# Already dropped, sold or stored before the arc could finish.
+			_land_scrap(pickup)
 	var slot := 0
-	for kind in range(yard.bag.size()):
-		for i in range(yard.bag[kind]):
+	for kind in range(settled.size()):
+		for i in range(settled[kind]):
 			if slot == 9:
 				return
 			var part := _part(kind)
@@ -2476,36 +2494,91 @@ func _chips(origin: Vector3,count: int,hot := false) -> void:
 		,0.0,1.0,.22)
 		tween.tween_callback(chip.queue_free)
 
+func _pickup_pose(yard: Yard,i: int,pickup: MeshInstance3D) -> Transform3D:
+	var mesh := pickup.mesh
+	var point := yard.pickup_origin
+	if i<yard.pickup_points.size():
+		point = yard.pickup_points[i]
+		var site := yard.focus_site
+		if site>=0 and is_instance_valid(site_visuals[site]):
+			var slot := yard.field.points[site].find(point)
+			if slot>=0:
+				return (site_visuals[site].get_child(slot) as Node3D).global_transform
+	else:
+		# Tap events fire before the loose stacks are rebuilt for this frame.
+		for pile in drop_nodes:
+			for piece: MeshInstance3D in pile.get_children():
+				if piece.mesh!=mesh or not Vector2(piece.position.x,piece.position.z).is_equal_approx(point):
+					continue
+				var top := piece
+				while not top.visible and top.get_index()>0:
+					top = pile.get_child(top.get_index()-1)
+				pickup.set_meta("loose_slot",Vector2(top.position.x,top.position.z))
+				top.hide()
+				return top.global_transform
+	# Off-camera or not yet drawn.
+	return Transform3D(Basis.IDENTITY*.8,Vector3(point.x,.006-.8*mesh.get_aabb().position.y,point.y))
+
+# Do not let a lift follow the carrier across a camera cut.
+func settle_pickups() -> void:
+	for piece in pickup_flights.keys():
+		_land_scrap(piece)
+
+func _land_scrap(piece: MeshInstance3D) -> void:
+	if not pickup_flights.has(piece):
+		return
+	var part := pickup_flights[piece]
+	pickup_flights.erase(piece)
+	economy_fx.remove_child(piece)
+	piece.queue_free()
+	last_cargo = -1
+	withdraw_fx = .15
+	scrap_landed.emit(Yard.PARTS[part][1])
+
 func _take_scrap(yard: Yard) -> void:
 	last_known_piece = yard.event_part
-	var unit: int = Yard.PARTS[last_known_piece][1]
 	if yard.reduced:
 		scrap_landed.emit(yard.event_value)
 		return
+	var unit: int = Yard.PARTS[last_known_piece][1]
 	@warning_ignore("integer_division")
-	var count := clampi(yard.event_value/unit,1,3)
-	var source := Vector3(yard.pickup_origin.x,.18,yard.pickup_origin.y)
-	_chips(source,mini(4,count+1))
-	for i in range(count):
-		var pickup := _part(last_known_piece)
+	var count := yard.event_value/unit
+	last_cargo = -1 # Picking and unloading can cancel out in one frame.
+	for i in count:
+		var pickup := MeshInstance3D.new()
 		pickup.name = "PickupFlight"
+		pickup.mesh = batches.part(self,last_known_piece)
+		pickup_flights[pickup] = last_known_piece
 		economy_fx.add_child(pickup)
-		var point: Vector2 = yard.pickup_points[i] if i<yard.pickup_points.size() else yard.pickup_origin
-		var launch := Vector3(point.x,.18,point.y)
-		pickup.global_position = launch
-		pickup.scale = Vector3.ONE*.49
-		var tween := create_tween().bind_node(pickup)
+		var launch := _pickup_pose(yard,i,pickup)
+		pickup.global_transform = launch
+		var size_ := launch.basis.get_scale().x
+		var spin := 1. if i%2==0 else -1.
+		# A single flash on the leading piece, never a second spray of fake scrap.
+		var glint: Sprite3D
+		if i==0 and not yard.fast_render:
+			glint = Sprite3D.new()
+			glint.texture = preload("res://assets/ui/pickup_glint.svg")
+			glint.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			glint.hide()
+			pickup.add_child(glint)
+		var tween := pickup.create_tween()
 		tween.tween_interval(.022*i)
 		tween.tween_method(func(t: float):
-			var dock := cargo.global_position+Vector3.UP*(.16+.065*i)
-			pickup.global_position = launch.lerp(dock, smoothstep(0.0,1.0,t))+Vector3.UP*(sin(t*PI)*(.30+.09*i))
-			pickup.rotation = Vector3(t*.76,t*(2.5+.32*i),-t*(.55+.24*i))
-			pickup.scale = Vector3.ONE*lerpf(.49,.29,t)
+			var pull := smoothstep(.06,1.,t)
+			var lift := sin(t*PI)
+			var dock := load_side_lights[2].global_position if bike_seated else cargo.global_position+Vector3.UP*(.09+.045*i)
+			var at := launch.origin.lerp(dock,pull)+Vector3.UP*(lift*(.39+.075*i))
+			at += cam.global_basis.x*(spin*.085*lift)
+			var turn := launch.basis.rotated(Vector3.UP,spin*1.85*pull).rotated(Vector3.RIGHT,.74*lift)
+			var scale_ := lerpf(size_,.15 if bike_seated else .35,pull)
+			pickup.global_transform = Transform3D(turn*(scale_/size_),at)
+			if glint:
+				glint.visible = t>.14 and t<.65
+				glint.global_position = at+cam.global_basis*Vector3(.14,.21,.22)
+				glint.pixel_size = .008*maxf(0.,sin((t-.14)*PI/.51))
 		,0.0,1.0,.29+.021*i)
-		tween.tween_callback(func():
-			withdraw_fx = .15
-			scrap_landed.emit(unit)
-			pickup.queue_free())
+		tween.tween_callback(_land_scrap.bind(pickup))
 
 func _send_batch(port: int,yard: Yard) -> void:
 	sale_marker = 0.0
@@ -2634,7 +2707,8 @@ func event(yard: Yard) -> void:
 					fall.tween_callback(wreck.hide)
 		"picked":
 			_take_scrap(yard)
-			_gesture("pickup",yard)
+			if not yard.on_bike():
+				_gesture("pickup",yard)
 		"fed":
 			_send_batch(yard.event_part,yard)
 			_gesture("drop",yard)

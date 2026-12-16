@@ -2200,6 +2200,9 @@ func pickup_drop(index: int) -> bool:
 	var part: int = drop.part
 	if kg()+int(PARTS[part][1])>capacity():
 		return false
+	# A loose piece leaves its own stack, not the previous harvest site.
+	pickup_points.clear()
+	pickup_origin = Loader.drop_point(drop.at,mini(drop.count,Loader.VISIBLE_DROP_PIECES)-1)
 	bag[part] += 1
 	drop.count -= 1
 	if drop.count==0:
