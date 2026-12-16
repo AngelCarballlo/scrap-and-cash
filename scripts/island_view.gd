@@ -4,6 +4,7 @@ const Road = preload("res://scripts/road.gd")
 const Arch = preload("res://scripts/archipelago.gd")
 const Ground = preload("res://assets/parts/island.gdshader")
 const Landscape := preload("res://scripts/landscape.gd")
+const Workyard := preload("res://scripts/workyard_art.gd")
 const GOLD := "#ffb53d"
 const DARK := "#253540"
 const STEEL := "#567589"
@@ -54,6 +55,37 @@ func _land(w, id: int):
 
 # Bake the union into the terrain material. Junctions share one surface and
 # the road ends at the coast because only land triangles sample this texture.
+# Surface wear only. Keeping these off Road.ROUTES preserves gates, navigation
+# and the seeded field. Each station widens where a vehicle turns or unloads.
+const SERVICE_WEAR := [
+	[Vector3(-46.2,1.03,1.28),Vector3(-44.82,.82,1.32),Vector3(-43.76,-.28,1.43),Vector3(-43.14,-1.96,1.55),Vector3(-42.6,-4.95,1.54),Vector3(-42.5,-7.46,1.64),Vector3(-42.5,-9.6,2.1)],
+	[Vector3(-37.8,-1.40,1.19),Vector3(-38.14,-3.63,1.35),Vector3(-38.27,-5.66,1.58),Vector3(-38.27,-9.38,1.68)],
+]
+
+static func _service_wear(mask: Image) -> void:
+	for path in SERVICE_WEAR:
+		for i in range(1,path.size()):
+			var from: Vector3 = path[i-1]
+			var to: Vector3 = path[i]
+			var a := Vector2(from.x,from.y)
+			var b := Vector2(to.x,to.y)
+			var span := b-a
+			var side := span.orthogonal().normalized()
+			var width := maxf(from.z,to.z)
+			var origin := Vector2(80,86)
+			var low := (Vector2(minf(a.x,b.x),minf(a.y,b.y))+origin-Vector2.ONE*width)*8.
+			var high := (Vector2(maxf(a.x,b.x),maxf(a.y,b.y))+origin+Vector2.ONE*width)*8.
+			for z in range(floori(low.y),ceili(high.y)):
+				for x in range(floori(low.x),ceili(high.x)):
+					var p := Vector2(x,z)/8.-origin
+					var along := clampf((p-a).dot(span)/span.length_squared(),0.,1.)
+					var d := p.distance_to(a+span*along)
+					var normalized := d/lerpf(from.z,to.z,along)
+					var old := mask.get_pixel(x,z)
+					var wear := 1.-normalized
+					if wear>old.b:
+						mask.set_pixel(x,z,Color(old.r,old.g,wear,clampf(absf((p-a).dot(side))/width,0.,1.)))
+
 func _road_mask() -> ImageTexture:
 	var mask := Image.create(ROAD_SIZE.x,ROAD_SIZE.y,false,Image.FORMAT_RGBA8)
 	mask.fill(Color(1,0,0,0))
@@ -76,6 +108,7 @@ func _road_mask() -> ImageTexture:
 					var lane := .5+.5*cos(TAU*(length+along*span.length())/3.2)
 					mask.set_pixel(x,z,Color(d,lane,0.,1.))
 			length+=span.length()
+	_service_wear(mask)
 	return ImageTexture.create_from_image(mask)
 
 func build(w):
@@ -316,6 +349,8 @@ func _relief(w):
 				# Keep foliage and loose stone out of the landing. Consume the same
 				# seeded sample so the rest of the coast stays in place.
 				if id==0 and preload("res://scripts/coast.gd").CORRAL.grow(.80).has_point(pos):
+					continue
+				if w.collision_yard.Wrecks.reserved(pos) or Workyard.bank_floor(pos):
 					continue
 				if id==1:
 					for n in 5:

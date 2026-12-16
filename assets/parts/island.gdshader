@@ -63,7 +63,7 @@ void fragment(){
 		track=mix(vec3(.380,.257,.142),vec3(.493,.346,.204),patches);
 	}
 
-	vec2 route=texture(roads,(p+vec2(80.,86.)+.0625)/vec2(160.,112.)).rg;
+	vec4 route=texture(roads,(p+vec2(80.,86.)+.0625)/vec2(160.,112.));
 	float d=route.r*2.2;
 	float shoulder=d+(patches-.5)*.49+(grain-.5)*.15*detail;
 	float road=1.-smoothstep(1.05,1.93,shoulder);
@@ -73,6 +73,35 @@ void fragment(){
 	worn*=mix(.12,.65,smoothstep(.30,.70,patches+.16*grain));
 	track=mix(track,vec3(.59,.43,.24),paint*worn);
 	vec3 color=mix(soil,track,road);
+	// The little service tracks are in the same triangles as the surrounding soil.
+	// Keep the coarse wear in the road mask and let the existing grain break its edge.
+	float wear=(1.-smoothstep(.60,.985,1.-route.b+(patches-.5)*.33))*smoothstep(.0,.075,route.b);
+	float standing_water=.0;
+	if (wear>.0 && district==1) {
+		float tire=1.-smoothstep(.072,.124,abs(route.a-.40+(grain-.5)*.068*detail));
+		float silt=smoothstep(.33,.64,patches);
+		vec3 packed=mix(vec3(.276,.241,.178),vec3(.408,.340,.241),silt);
+		damp=max(damp,.38+wear*.28*tire);
+		packed=mix(packed,vec3(.214,.216,.171),tire*(.23+.40*silt));
+		// The loading ruts taper into the through road, not across it.
+		float merge=smoothstep(.70,1.80,d);
+		color=mix(color,packed,wear*.87*merge);
+	}
+	if (district==1) {
+		// The traversable mud bank holds irregular pools where the yard
+		// meets the dyke; stay on the same height as the full field.
+		vec2 bank=abs(p-vec2(-42.5,-6.));
+		float silt_margin=max(bank.x/5.5,bank.y/3.);
+		float flood=1.-smoothstep(.77,1.19,silt_margin+(patches-.53)*.39);
+		vec2 verge=vec2(abs(p.x+35.57),p.y+8.);
+		float berm=1.-smoothstep(.73,1.24,length(verge*vec2(.65,.24))+(patches-.5)*.51);
+		flood=max(flood,berm*.65);
+		float seep=noise(q*vec2(1.34,.88)+vec2(7.5,1.4));
+		float pools=smoothstep(.65,.80,seep+.25*mottled);
+		standing_water=pools*flood*(1.-wear*.87);
+		color=mix(color,vec3(.219,.203,.158)*(.87+patches*.23),flood*(.25+.27*damp)*(1.-wear));
+		color=mix(color,vec3(.269,.305,.237)*(.64+.36*patches),standing_water*.76);
+	}
 	ALBEDO=color*(.958+.17*aggregate+.093*(patches-.5));
 	// Small relief catches light without moving the driving plane or pickups.
 	float relief=(.061*patches+.01*grain*detail)*(1.-road*.66);
@@ -81,6 +110,6 @@ void fragment(){
 	if (dot(face,face)>.00000001) {
 		NORMAL=normalize(face)*sign(dot(face,NORMAL));
 	}
-	ROUGHNESS=.96-.29*damp;
-	SPECULAR=.21;
+	ROUGHNESS=.96-.29*damp-.41*standing_water;
+	SPECULAR=.21+.23*standing_water;
 }

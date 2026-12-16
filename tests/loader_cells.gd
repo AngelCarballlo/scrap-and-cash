@@ -31,6 +31,9 @@ func _init() -> void:
 	y.position = shovel.at
 	shovel.charge = 20.
 	shovel.travel_power(y,0.)
+	assert(shovel.charge==20. and shovel.used_cells==0 and not shovel.cell_available(y,1))
+	y.cleared = 1
+	shovel.travel_power(y,0.)
 	shovel.travel_power(y,0.)
 	assert(shovel.charge==60. and not shovel.cell_available(y,1))
 	assert(y.kg()==0 and y._mass(shovel.cargo)==1)

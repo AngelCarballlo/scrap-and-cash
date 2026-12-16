@@ -41,7 +41,7 @@ func setup(world) -> void:
 		var root := _node(self,at)
 		root.name = "Tolva%02d"%(i+1)
 		stations.append(root)
-		_build_station(root,i)
+		_build_station(root,i,world)
 		world._register_meshes("freight_%d"%i,root)
 		var route := _route(at,i)
 		curves.append(route)
@@ -219,9 +219,22 @@ func _install(curve:Curve3D,index:int) -> Array:
 		roots.append(root)
 	return roots
 
-func _build_station(root:Node3D,index:int) -> void:
+func _build_station(root:Node3D,index:int,world) -> void:
 	var tint:String = TONES[index]
-	_box(root,Vector3(0,.047,0),Vector3(2.85,.115,2.52),"#777f7b")
+	if index==0:
+		# Service pad rides on the consolidated mud; the cross-drain is level
+		# with the approach rather than a second raised unloading tile.
+		var footing := Node3D.new()
+		_box(footing,Vector3(0,.016,-.05),Vector3(2.81,.046,2.36),"#777a6b")
+		_box(footing,Vector3(0,.015,1.09),Vector3(2.16,.031,.25),"#303e37")
+		for j in 17:
+			_box(footing,Vector3((j-8)*.119,.038,1.09),Vector3(.048,.019,.25),"#657168")
+		for side in [-1,1]:
+			_box(footing,Vector3(side*1.35,.105,-.18),Vector3(.17,.22,1.7),"#536158")
+			_box(footing,Vector3(side*1.35,.24,.715),Vector3(.24,.50,.30),"#7e7252")
+		preload("res://scripts/workyard_art.gd").batch(world,root,footing,"MudFooting",Vector3.ZERO)
+	else:
+		_box(root,Vector3(0,.047,0),Vector3(2.85,.115,2.52),"#777f7b")
 	for x in [-.96,.96]:
 		for z in [-.74,.74]:
 			_box(root,Vector3(x,.13,z),Vector3(.40,.20,.43),DARK)

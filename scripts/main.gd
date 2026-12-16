@@ -1721,7 +1721,7 @@ func _event() -> void:
 			receipt_time = 2.2
 
 		"cleared":
-			receipt_text = "Paso abierto"
+			receipt_text = "Bahía de recarga" if state.event_part==0 else "Paso abierto"
 			receipt_time = 1.35
 			_play("girder" if state.reduced else "smash")
 		"picked":

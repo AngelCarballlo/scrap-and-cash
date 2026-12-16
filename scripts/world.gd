@@ -325,6 +325,8 @@ func _solid(at: Vector3,dims: Vector3,unlock: StringName = &"") -> void:
 
 func _build(yard: Yard) -> void:
 	collision_yard = yard
+	for rail: Rect2 in Yard.Wrecks.BAY_RAILS:
+		yard.add_solid(rail)
 	var first_static := stage.get_child_count()
 	_terrain()
 	batches.scenery(stage,first_static)
@@ -914,9 +916,10 @@ func _build_loader() -> void:
 func _sync_loader(yard: Yard) -> void:
 	for i in loader_cells.size():
 		var cell := loader_cells[i]
-		cell.visible = yard.shovel.cell_available(yard,i)
+		cell.visible = yard.shovel.cell_present(yard,i)
 		if cell.visible:
-			cell.position.y = .08 if yard.reduced else .1+.055*sin(ticker*2.7+i)
+			var ready := yard.shovel.cell_available(yard,i)
+			cell.position.y = .08 if yard.reduced or not ready else .1+.055*sin(ticker*2.7+i)
 	loader_root.visible = yard.shovel.repaired or yard.zone>=2
 	if not loader_root.visible:
 		return
@@ -2753,14 +2756,18 @@ func event(yard: Yard) -> void:
 				mallet.rotation.x = -.52
 				var impact := mallet.create_tween()
 				impact.tween_property(mallet,"rotation:x",1.92,.17).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-				impact.tween_callback(_chips.bind(wreck.position+Vector3.UP*.64,9,true))
+				if yard.event_part==0:
+					impact.tween_callback(Yard.Wrecks.break_bay.bind(self,wreck,yard.fast_render))
+				else:
+					impact.tween_callback(_chips.bind(wreck.position+Vector3.UP*.64,9,true))
 				impact.tween_property(mallet,"scale",Vector3.ZERO,.14)
 				impact.tween_callback(mallet.queue_free)
-				var fall := wreck.create_tween()
-				fall.tween_interval(.17)
-				fall.tween_property(wreck,"rotation:x",-.17,.09)
-				fall.tween_property(wreck,"scale",Vector3(.96,.01,.95),.19).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-				fall.tween_callback(wreck.hide)
+				if yard.event_part!=0:
+					var fall := wreck.create_tween()
+					fall.tween_interval(.17)
+					fall.tween_property(wreck,"rotation:x",-.17,.09)
+					fall.tween_property(wreck,"scale",Vector3(.96,.01,.95),.19).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+					fall.tween_callback(wreck.hide)
 		"picked":
 			_take_scrap(yard)
 			_gesture("pickup",yard)

@@ -1,8 +1,10 @@
 extends RefCounted
 
 const HOME := Vector2(46.,3.8)
+const Wrecks := preload("res://scripts/wrecks.gd")
+const VERTEDERO_CELL := 1
 # One service battery per district, replenished at dawn.
-const CELLS := [Vector2(-17.,-2.6),Vector2(-41.,-.6),Vector2(35.,-6.6),Vector2(-11.,-29.6),Vector2(20.,-52.5)]
+const CELLS := [Vector2(-17.,-2.6),Wrecks.CHARGER,Vector2(35.,-6.6),Vector2(-11.,-29.6),Vector2(20.,-52.5)]
 const CELL_CHARGE := 40.
 const SCOOP_TIME := .24
 const SCOOP_LIMIT := 8
@@ -54,8 +56,11 @@ func move(input: Vector2,dt: float,y) -> Vector2:
 	var travel := desired.normalized().lerp(forward,.22).normalized() if desired.length()>.01 else forward
 	return travel*speed*dt
 
+func cell_present(y,i: int) -> bool:
+	return (repaired or i==VERTEDERO_CELL) and y.phase=="day" and not y.indoors and not (used_cells & (1<<i)) and (y.ridge_open if i==4 else i<=y.zone)
+
 func cell_available(y,i: int) -> bool:
-	return repaired and y.phase=="day" and not y.indoors and not (used_cells & (1<<i)) and (y.ridge_open if i==4 else i<=y.zone)
+	return repaired and cell_present(y,i) and (i!=VERTEDERO_CELL or not y.blocked(0))
 
 func travel_power(y,distance: float) -> void:
 	charge = maxf(0.,charge-distance*.24*(.85 if y.has_cache(8) else 1.))

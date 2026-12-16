@@ -134,6 +134,8 @@ func nearby_wreck() -> int:
 	if indoors or phase!="day":
 		return -1
 	for i in Wrecks.CENTERS.size():
+		if i==0 and (driving or jump_left>0.):
+			continue
 		if blocked(i) and area_at(Wrecks.CENTERS[i])<=zone and Wrecks.bounds(i).grow(1.04).has_point(position):
 			return i
 	return -1
@@ -764,7 +766,7 @@ func car_bounds() -> Rect2:
 	return Rect2(car_position-Vector2(.94,.94),Vector2(1.88,1.88))
 
 func near_car() -> bool:
-	return (car_repaired or zone>=1) and phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65
+	return (car_repaired or zone>=1) and phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65 and not Wrecks.crosses_bay(position,car_position,blocked(0))
 
 func can_repair_vehicle(id: String) -> bool:
 	if intro_step!=Intro.DONE or not VEHICLE_REPAIR_PARTS.has(id):
@@ -812,7 +814,7 @@ func repair_car() -> bool:
 	return repair_vehicle("car")
 
 func near_loader() -> bool:
-	return (shovel.repaired or zone>=2) and phase=="day" and not indoors and not driving and position.distance_to(shovel.at)<=2.6
+	return (shovel.repaired or zone>=2) and phase=="day" and not indoors and not driving and position.distance_to(shovel.at)<=2.6 and not Wrecks.crosses_bay(position,shovel.at,blocked(0))
 
 func use_loader() -> bool:
 	if not near_loader() or intro_step!=Intro.DONE:
@@ -842,6 +844,8 @@ func free_exit(origin: Vector2) -> Vector2:
 		for direction in [0,4,2,6,1,5,3,7]:
 			var at: Vector2 = origin+Vector2.RIGHT.rotated(direction*PI/4)*radius
 			if not land(at,false) or parked_bounds().any(func(rect: Rect2): return rect.has_point(at)):
+				continue
+			if Wrecks.crosses_bay(origin,at,blocked(0)):
 				continue
 			var blocked_exit := false
 			for i in solids.size():
@@ -2742,8 +2746,25 @@ func restore(data: Dictionary) -> bool:
 		field.seed_value = int(data.field_seed)
 		if data.get("field_masks") is Array and data.field_masks.size()==sites.size():
 			field.saved_masks = data.field_masks.duplicate()
+	_repark_before_closed_bay()
 	reset_work()
 	return true
+
+# Old saves may be sitting where the protected charger bay was built. As
+# with the breakable bits, unopened stays unopened; only trapped poses move.
+func _repark_before_closed_bay() -> void:
+	if not blocked(0):
+		return
+	if Wrecks.needs_bay_repark(shovel.at,true):
+		shovel.at = Wrecks.CHARGER_EXIT
+		if shovel.occupied:
+			position = shovel.at
+	if Wrecks.needs_bay_repark(car_position,true):
+		car_position = Wrecks.BIKE_EXIT
+		if driving and not shovel.occupied and active_machine()==null:
+			position = car_position
+	if not driving and not indoors and Wrecks.needs_bay_repark(position,false):
+		position = Wrecks.WALK_EXIT
 
 func _int(n: Variant,lo: int,hi: int) -> bool:
 	return _finite(n) and n >= lo and n <= hi and float(int(n))==float(n)

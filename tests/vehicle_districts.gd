@@ -22,5 +22,11 @@ func _initialize():
 	old.zone=1
 	old.car_repaired=true
 	old.loader.repaired=true
-	assert(y.restore(old) and y.car_position.is_equal_approx(Vector2(-8.9,7.15)) and y.shovel.at==Vector2(-39.,-5.))
+	# The originally tested parking spot now overlaps the closed bay
+	# gate. The neighboring legal position must remain untouched.
+	assert(y.restore(old) and y.car_position.is_equal_approx(Vector2(-8.9,7.15)))
+	assert(y.shovel.at==Yard.Wrecks.CHARGER_EXIT)
+	old.loader.x=-42.48
+	old.loader.z=-6.1
+	assert(y.restore(old) and y.shovel.at.is_equal_approx(Vector2(-42.48,-6.1)))
 	quit()

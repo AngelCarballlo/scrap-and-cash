@@ -5,7 +5,11 @@ func tap_floor(target: Vector2) -> void:
 	var at: Vector2 = pixel*game.world.size/Vector2(game.world.viewport.size)
 	touch(at,6,true)
 	touch(at,6,false)
-	await frames(160)
+	# Let the tap route settle even if the destination sits inside a locked bay.
+	for i in 260:
+		await process_frame
+		if game.route.path.is_empty():
+			break
 
 func exercise() -> void:
 	root.size = Vector2i(390,844)
@@ -30,8 +34,11 @@ func exercise() -> void:
 	y.position = pallet+Vector2.DOWN*1.25
 	game.world.snap_camera_next = true
 	await frames(4)
-	await tap_floor(pallet+Vector2.UP*1.55)
-	check(y.position.distance_to(pallet+Vector2.UP*1.55)<.2,"Route goes around closed shortcut")
+	# Tap visible ground behind the pallet, not its projected top edge.
+	var beyond := pallet+Vector2.UP*2.35
+	check(game._object_at(game.world.cam.unproject_position(Vector3(beyond.x,0,beyond.y))*game.world.size/Vector2(game.world.viewport.size))=="","Floor behind the pallet")
+	await tap_floor(beyond)
+	check(y.position.distance_to(beyond)>1.55,"Tap cannot route around the closed bay")
 	y.position = pallet+Vector2.DOWN*1.25
 	y.jump_boots = 3
 	var jump_at := Vector2(225,390)
@@ -51,6 +58,8 @@ func exercise() -> void:
 	game._start_action()
 	await frames(45)
 	check(not y.blocked(0) and not game.world.wrecks[0].visible,"Smash releases collision and hides debris")
+	await tap_floor(beyond)
+	check(y.position.distance_to(beyond)<.2,"Tap reaches the bay after opening the breakable")
 	game.queue_free()
 	await frames(2)
 	print("Free steering, floor tap, detour and jump: ","FAIL" if failed else "PASS")

@@ -126,15 +126,23 @@ func digger(w,model,turret,grab):
 	w._box(turret,Vector3(0,1.22,-.13),Vector3(.83,.12,.87),GOLD)
 	w._box(turret,Vector3(0,.93,-.365),Vector3(.52,.32,.045),"#78adc1")
 
+const Workyard := preload("res://scripts/workyard_art.gd")
+
 func districts(w):
 	var base = w.stage
 	for side in [-1,1]:
-		var bank_x: float = -55.5 if side<0 else -35.6
-		w._solid(Vector3(bank_x,0,-8.),Vector3(1.95,0,6.1))
-		for i in 6:
-			var at := Vector3(bank_x,-.14,-5.5-i*.98)
-			w._cyl(base,at,1.24,.5,"#587c56",9)
-			w._box(base,at+Vector3.UP*.38,Vector3(1.9,1.19,1.32),"#9e563e" if i%2 else STEEL).rotation.z = sin(i)*.67
+		if side<0:
+			var bank_x: float = -55.5 if side<0 else -35.6
+			w._solid(Vector3(bank_x,0,-8.),Vector3(1.95,0,6.1))
+			for i in 6:
+				var at := Vector3(bank_x,-.14,-5.5-i*.98)
+				w._cyl(base,at,1.24,.5,"#587c56",9)
+				w._box(base,at+Vector3.UP*.38,Vector3(1.9,1.19,1.32),"#9e563e" if i%2 else STEEL).rotation.z = sin(i)*.67
+		else:
+			var bank := Workyard.SILT_BANK
+			var at := Vector3(bank.x,0,bank.y)
+			w._solid(at,Vector3(Workyard.BANK_SIZE.x,0,Workyard.BANK_SIZE.y))
+			Workyard.levee(w,at)
 		for z in [-17.,1.]:
 			var x: float = 46.+side*5.8
 			w._solid(Vector3(x,0,z),Vector3(3.2,0,3.2))

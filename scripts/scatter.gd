@@ -1,6 +1,10 @@
 extends RefCounted
 
 const CivicRoads := preload("res://scripts/civic_roads.gd")
+const Wrecks := preload("res://scripts/wrecks.gd")
+# Preserve original slot IDs: interpret the field with the old pallet in
+# place, then move only the points that overlap the new approach or bay.
+const LEGACY_PALLET := Vector2(-43,-5)
 
 # Inventory stays indexed by material source for crew, economy and old saves.
 # Each set bit represents one physical piece at a stable slot.
@@ -33,7 +37,7 @@ func _seed(yard) -> void:
 				var p := center+drift+Vector2.RIGHT.rotated(rng.randf()*TAU)*spread
 				if yard.Road.region(p)!=site.zone:
 					continue
-				if not clear_of_props(p,yard):
+				if not clear_of_props(p,yard,true):
 					continue
 				var distance := 1.0
 				for other in occupied:
@@ -47,17 +51,32 @@ func _seed(yard) -> void:
 					break
 			# Never fall back to a source anchor on a road, even for old seeds.
 			if clearance<0:
-				best = _fallback(center,site.zone,yard,occupied)
+				best = _fallback(center,site.zone,yard,occupied,true)
 			occupied.append(best)
 			slots.append(best)
 		points.append(slots)
 		var all := (1<<slots.size())-1
 		masks.append(int(saved_masks[i]) if i<saved_masks.size() and yard._int(saved_masks[i],0,all) else all)
 		sync(i,yard.stock[i])
+	_clear_paths(yard,Wrecks.reserved)
 	if yard.civic.has("expansion"):
 		clear_civic_paths(yard)
 
-func _fallback(center: Vector2,zone: int,yard,occupied: Array[Vector2], civic_roads := false) -> Vector2:
+func _fallback(center: Vector2,zone: int,yard,occupied: Array[Vector2], original := false) -> Vector2:
+	# Keep displaced scrap near the same pile without lining objects up on
+	# integer coordinates. The spiral does not advance the saved field RNG.
+	if not original and Wrecks.reserved(center):
+		for step in 90:
+			var candidate := center+Vector2.from_angle(2.4*step)*(.56+.056*step)
+			if yard.Road.region(candidate)!=zone or not clear_of_props(candidate,yard):
+				continue
+			var open := true
+			for other in occupied:
+				if candidate.distance_squared_to(other)<.53:
+					open = false
+					break
+			if open:
+				return candidate
 	var best := Vector2.INF
 	var nearest := INF
 	yard.Road.contour(zone)
@@ -66,24 +85,34 @@ func _fallback(center: Vector2,zone: int,yard,occupied: Array[Vector2], civic_ro
 		for col in range(ceili(bounds.position.x),floori(bounds.end.x)+1):
 			var p := Vector2(col,row)
 			var d := center.distance_squared_to(p)
-			if d<nearest and yard.Road.region(p)==zone and clear_of_props(p,yard) and not occupied.has(p) and (not civic_roads or not CivicRoads.reserved(p)):
+			if d<nearest and yard.Road.region(p)==zone and clear_of_props(p,yard,original) and not occupied.has(p) and (original or not CivicRoads.reserved(p)):
 				best = p
 				nearest = d
 	assert(best.is_finite())
 	return best
 
-func clear_of_props(p: Vector2,yard) -> bool:
+func clear_of_props(p: Vector2,yard,original := false) -> bool:
 	if preload("res://scripts/industrial_rows.gd").on_apron(p):
 		return false
 	if yard.Road.reserved(p) or yard.starter_paving_contains(p) or not Geometry2D.is_point_in_polygon(p,yard.Road.contour(yard.area_at(p))):
 		return false
-	for i in yard.Wrecks.CENTERS.size():
-		if yard.Wrecks.bounds(i).grow(.36).has_point(p):
+	if not original and Wrecks.reserved(p):
+		return false
+	for i in Wrecks.CENTERS.size():
+		if i==0 and not original:
+			continue
+		var base := Rect2(LEGACY_PALLET-Wrecks.HALF,Wrecks.HALF*2) if i==0 else Wrecks.bounds(i)
+		if base.grow(.36).has_point(p):
 			return false
 	for i in yard.solids.size():
 		# Civic footprints are reserved after the original seeded field is decoded.
-		if (i>=yard.solid_unlocks.size() or not String(yard.solid_unlocks[i]).begins_with("civic_")) and yard.solids[i].grow(.16).has_point(p):
-			return false
+		if not yard.solids[i].grow(.16).has_point(p):
+			continue
+		if i<yard.solid_unlocks.size() and String(yard.solid_unlocks[i]).begins_with("civic_"):
+			continue
+		if original and _service_rail(yard.solids[i]):
+			continue
+		return false
 	for station: Vector2 in [yard.HOME,yard.REST,yard.SCALE,yard.SERVICE,yard.STASH,yard.SHOP,yard.COAST.CRANE,yard.COAST.RELAY,yard.COAST.DISPATCH]:
 		if station.distance_squared_to(p)<1.55:
 			return false
@@ -92,20 +121,29 @@ func clear_of_props(p: Vector2,yard) -> bool:
 			return false
 	return true
 
+func _service_rail(solid: Rect2) -> bool:
+	for rail: Rect2 in Wrecks.BAY_RAILS:
+		if rail.grow(.18)==solid:
+			return true
+	return false
+
 func clear_civic_paths(yard) -> void:
+	_clear_paths(yard,CivicRoads.reserved)
+
+func _clear_paths(yard,reserved: Callable) -> void:
 	if points.is_empty():
 		return
 	var occupied: Array[Vector2] = []
 	for slots in points:
 		for p in slots:
-			if not CivicRoads.reserved(p):
+			if not reserved.call(p):
 				occupied.append(p)
 	for i in points.size():
 		var slots := points[i]
 		for j in slots.size():
 			var p := slots[j]
-			if CivicRoads.reserved(p):
-				p = _fallback(p,int(yard.sites[i].zone),yard,occupied,true)
+			if reserved.call(p):
+				p = _fallback(p,int(yard.sites[i].zone),yard,occupied)
 				slots[j] = p
 				occupied.append(p)
 		points[i] = slots

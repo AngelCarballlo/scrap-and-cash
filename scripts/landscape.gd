@@ -2,6 +2,7 @@ extends RefCounted
 
 const Yard := preload("res://scripts/yard.gd")
 const Road := Yard.Road
+const Workyard := preload("res://scripts/workyard_art.gd")
 const GRASS := ["#527946","#668044","#53755b","#70804b","#7c824d"]
 const ROCK := ["#a28770","#7c7b5c","#829391","#a09075","#a88764"]
 const FLOWER := ["#f1deb2","#f1cf75","#e6e9c2","#ded3ad","#efd393"]
@@ -83,6 +84,10 @@ static func verge(parent: Node3D,yard: Yard) -> void:
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	mesh.set_smooth_group(-1)
+	# Suppress shoots inside the drainage casting without advancing a
+	# different RNG sequence for the next verge.
+	var occluded := SurfaceTool.new()
+	occluded.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 726191
 	for route in Road.ROUTES:
@@ -104,10 +109,11 @@ static func verge(parent: Node3D,yard: Yard) -> void:
 						var point := anchor+Vector2(rng.randf_range(-1.,1.),rng.randf_range(-.70,.70))
 						if not _margin(point,district,yard):
 							continue
+						var draw := occluded if Workyard.bank_floor(point) or Yard.Wrecks.reserved(point) else mesh
 						if (district in [2,3,4] and rng.randf()<.51) or q==0:
-							_stone(mesh,point,district,rng)
+							_stone(draw,point,district,rng)
 						else:
-							_tuft(mesh,point,district,rng,q in [1,4] and rng.randf()<.57 and district!=2)
+							_tuft(draw,point,district,rng,q in [1,4] and rng.randf()<.57 and district!=2)
 	mesh.generate_normals()
 	var group := Node3D.new()
 	group.name = "LandscapeDetails"
