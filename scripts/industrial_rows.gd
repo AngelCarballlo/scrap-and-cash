@@ -56,6 +56,14 @@ func build(w):
 		row.free()
 		w.stage.add_child(block)
 		block.position = origin
+		if i==2:
+			# Reuse the workshop reveal, opening onto the rear apron behind the gable.
+			var sail_loft := preload("res://scripts/workshop.gd").new()
+			sail_loft.cutaway = ShaderMaterial.new()
+			sail_loft.cutaway.shader = preload("res://assets/parts/sail_loft.gdshader")
+			sail_loft.site = block
+			sail_loft.meshes.append(block)
+			machines.append(sail_loft)
 		if FRONT[i]<0:
 			block.rotation.y = PI
 		w._contact(w.stage,origin,Vector2(11,5))

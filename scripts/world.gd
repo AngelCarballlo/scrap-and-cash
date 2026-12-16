@@ -605,21 +605,9 @@ func _landmarks() -> void:
 		_container(p,2.82,RUST)
 	_solid(depot.BAY,Vector3(3.2,0,2.9)) # Keep the original order of the two footprints.
 	_shed(Vector3(38.,0,-14.),Vector3(4.,2.85,3.),"#446d86")
-	for i in range(3):
-		_container(Vector3(-24,0,-50+i*2.93),2.6,SAGE if i==0 else RUST)
-	_deck(Vector3(-12.2,0,-40.3),7.2)
-	# Drydock hull: ribs are repeated structural pieces, not set dressing pellets.
-	for i in range(9):
-		var z := -34.5+.96*i
-		var span := 3.1-absf(i-4)*.26
-		for side in [-1,1]:
-			var plate := _box(stage,Vector3(7.5+side*span*.44,.65,z),Vector3(.27,1.26,.99),RUST if i%3==0 else "#4c5c58")
-			plate.rotation.z = -side*.29
-			_box(stage,Vector3(7.5+side*span*.51,1.27,z),Vector3(.13,.11,.98),OYSTER)
-		_box(stage,Vector3(7.5,.15,z),Vector3(span,.30,.96),"#343e38")
-		_solid(Vector3(7.5,0,z),Vector3(span,0,.96))
-	for i in range(4):
-		_barrel(Vector3(-10.2+i*.57,0,-30.7),i%2==0)
+	preload("res://scripts/sail_store.gd").new().build(self)
+	preload("res://scripts/keel_stocks.gd").new().build(self)
+	preload("res://scripts/quay_lead.gd").new().build(self)
 
 func _shed(at: Vector3,dims: Vector3,col: String) -> void:
 	_solid(at,dims)
@@ -1134,12 +1122,6 @@ func _container(at: Vector3,length: float,col: String) -> void:
 	_box(stage,at+Vector3(0,1.33,0),Vector3(1.45,.12,length+.12),IRON)
 	for x: float in [-.47,.47]:
 		_box(stage,at+Vector3(x,.64,length*.50),Vector3(.043,1.10,.052),OYSTER)
-
-func _deck(at: Vector3,length: float) -> void:
-	for i in range(13):
-		_box(stage,at+Vector3(0,.055,i*length/13.0),Vector3(2.6,.16,.43),"#605548" if i%2==0 else "#756b59")
-	for i in range(4):
-		_cyl(stage,at+Vector3(-1.35,.27,i*1.7),.12,.62,IRON)
 
 func _build_crane() -> void:
 	var p := Vector3(Shore.CRANE.x,0,Shore.CRANE.y)

@@ -556,9 +556,7 @@ func _landmarks(w):
 				w._box(w.stage,base+Vector3.UP*1.41,Vector3(1.84,.12,.17),GOLD)
 			3:
 				w._solid(base,Vector3(1.87,0,1.73))
-				w._cyl(w.stage,base+Vector3.UP*.46,.84,.92,"#ab6a49",9)
-				w._cyl(w.stage,base+Vector3.UP*1.06,.36,1.33,"#829c9e",9)
-				w.art.light(w,w.stage,base+Vector3.UP*1.84,Vector3(.34,.32,.34),GOLD)
+				preload("res://scripts/sail_store.gd").beacon(w,base)
 			4:
 				# The elevated feed and its hopper share the backing mill mesh.
 				w._solid(base,Vector3(2.1,0,1.8))
