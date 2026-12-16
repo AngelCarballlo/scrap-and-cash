@@ -155,9 +155,16 @@ func tick(y,input: Vector2,dt: float) -> void:
 		var x := Vector2(next.x,at.y)
 		var z := Vector2(at.x,next.y)
 		next = x if Arch.navigable(x) else (z if Arch.navigable(z) else at)
-	if not marine and y.Road.region(next)!=4:
-		next = at
-	velocity = (next-at)/maxf(.001,dt)
+	if marine:
+		# Current moves the hull, not the motor. Only cancel thrust on a blocked axis.
+		if next.x==at.x:
+			velocity.x = 0.
+		if next.y==at.y:
+			velocity.y = 0.
+	else:
+		if y.Road.region(next)!=4:
+			next = at
+		velocity = (next-at)/maxf(.001,dt)
 	at = next
 	y.position = at
 
