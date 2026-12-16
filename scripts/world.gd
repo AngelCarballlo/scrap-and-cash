@@ -48,6 +48,7 @@ var shift_atmosphere := preload("res://scripts/shift_atmosphere.gd").new()
 var lamp: OmniLight3D
 var worker: Node3D
 var mover: AnimationPlayer
+var gait := preload("res://scripts/salvager_gait.gd").new()
 var socket: Node3D
 var cargo: Node3D
 var machine: Press
@@ -265,6 +266,7 @@ func setup(yard: Yard) -> void:
 	_register_meshes("bike_rider",worker)
 	mover = worker.find_child("AnimationPlayer",true,false) as AnimationPlayer
 	_setup_anim(mover)
+	gait.bind(worker,mover)
 	socket = worker.find_child("carry_socket",true,false) as Node3D
 	if not socket:
 		socket = worker
@@ -2164,12 +2166,15 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	for eye in eyes:
 		eye.scale.y = .12 if dreaming or (not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105) else 1.0
 	gesture = maxf(0,gesture-dt)
+	var carrying := yard.kg()!=0
+	var grounded := not (sleeping or blackout or yard.driving or yard.reduced or merchant_scene or yard.jump_left>0.)
+	gait.sync(dt,grounded and (shifted or gesture<=0.),shifted,carrying)
 	if mover and on_bike and not bike_seated:
 		_sit_on_bike()
 	elif mover and not on_bike:
 		if bike_seated:
 			anim = ""
-		var travel_pose := ("carry" if shifted else "carry_idle") if yard.kg()!=0 else ("walk" if shifted else "idle")
+		var travel_pose := ("carry" if shifted else "carry_idle") if carrying else ("walk" if shifted else "idle")
 		var action := travel_pose
 		if gesture>0.0 and not shifted and not yard.reduced:
 			action = gesture_name
