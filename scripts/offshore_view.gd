@@ -106,7 +106,7 @@ func _rock(p: Vector2,r: float,h: float,tone: Color,base := -.04,lean := Vector2
 		_quad(_at(p+a,base),_at(p+b,base),rim_b,rim_a,tone.darkened(rng.randf_range(.11,.29)))
 		_face(rim_a,rim_b,top,tone.lightened(rng.randf_range(.0,.10)))
 
-func _pool(shape: Array,tint: String,rim: String,reed_bank := false) -> void:
+func _rim(shape: Array,reed_bank: bool) -> PackedVector2Array:
 	var poly := PackedVector2Array()
 	for i in shape.size():
 		var a := Vector2(shape[i-1][0],shape[i-1][1])
@@ -119,6 +119,10 @@ func _pool(shape: Array,tint: String,rim: String,reed_bank := false) -> void:
 			poly.append(a.lerp(b,.85))
 		else:
 			poly.append(b)
+	return poly
+
+func _pool(shape: Array,tint: String,rim: String,reed_bank := false) -> void:
+	var poly := _rim(shape,reed_bank)
 	# Wide, shallow mineral margin and two narrow banks, without intersecting tiles.
 	var color := Color(tint)
 	var outside := Geometry2D.offset_polygon(poly,.14,Geometry2D.JOIN_MITER)
@@ -206,16 +210,83 @@ func _north() -> void:
 		var p := Vector2(-11,-72.2)+Vector2.from_angle(i*2.4)*rng.randf_range(2.4,3.54)
 		_rock(p,.17,.13,Color("#d6edec"))
 
+# Pale salt cracks and wider silt runnels are matte. The raised wall and
+# water UV are reserved for the six basins with a solid centre.
+func _vein(line: Array,half_width: float,tone: Color,edge: Color):
+	for i in range(1,line.size()):
+		var a: Vector2 = line[i-1]
+		var b: Vector2 = line[i]
+		var n := a.direction_to(b).orthogonal()*half_width
+		var tail := .04 if i==line.size()-1 else .78
+		_quad(_at(a-n,.024),_at(a+n,.024),_at(b+n*tail,.024),_at(b-n*tail,.024),tone)
+		if i%2:
+			_face(_at(a+n,.025),_at(a.lerp(b,.34)+n*2.25,.025),_at(b+n*tail,.025),edge)
+
+func _crust(shape: Array,core: Vector2,tint: String,faults: Array):
+	var pan := _rim(shape,false)
+	var inside := PackedVector2Array()
+	var sand := Color(SOIL[Arch.SALT])
+	var salt := Color(tint)
+	for i in pan.size():
+		inside.append(pan[i].lerp(core,.23+.13*cos(i*2.3)))
+	_flat(inside,.008,salt)
+	# Feather back into the same soil as the island. The raised lip and
+	# continuous pale outline belong to the inaccessible wet basins.
+	mesh.set_uv(Vector2.ZERO)
+	for i in pan.size():
+		var a := pan[i-1]
+		var b := pan[i]
+		for p in [a,b,inside[i],inside[i],inside[i-1],a]:
+			mesh.set_color(sand if p==a or p==b else salt)
+			mesh.add_vertex(_at(p,.008))
+		if i%2==0:
+			continue
+		var drift := a.lerp(b,.48).lerp(core,.22)
+		_face(_at(a.lerp(b,.18),.014),_at(a.lerp(b,.81),.014),_at(drift,.014),Color("#ebc7a8"))
+		for j in 3:
+			var p := a.lerp(b,.19+.17*j)
+			var q := p.lerp(drift,.61 if j==0 else .35)
+			_face(_at(p,.019),_at(p.lerp(b,.15),.019),_at(q,.019),Color(CHALK))
+	for line in faults:
+		_vein(line,.029,Color("#b37d6d"),Color("#fce2c3"))
+
+func _silt(shape: Array,low: Vector2,clay: String,cuts: Array):
+	var bank := _rim(shape,true)
+	var damp := PackedVector2Array()
+	var sheen := PackedVector2Array()
+	for i in bank.size():
+		var p := bank[i]
+		damp.append(p.lerp(low,.23+.105*sin(i*1.4)+.09*cos(i*.56)))
+		# Only the shallow centre around the lilies stays green. On the
+		# walkable flats the silt tongues extend all the way to the reeds.
+		sheen.append(p.lerp(low,.53+.12*sin(i*.9)))
+	_flat(bank,.008,Color("#6a783d"))
+	_flat(damp,.013,Color(clay))
+	_flat(sheen,.018,Color("#537460"))
+	for line in cuts:
+		_vein(line,.092,Color("#405d51"),Color("#88905b"))
+
 func _salinas(w) -> void:
 	# Two evaporation terraces flank the spine, from intake blue to mature
 	# coral. The north-west shelf is reserved for the salt mill and its sails.
 	_path([[-30,-67.85],[-30.45,-70.2],[-31.4,-72.2],[-33.35,-73.6],[-35.35,-74.68],[-38.88,-74.84],[-40.4,-73.53]],1.32,"#f7d8af")
-	_pool([[-41.8,-73.2],[-40.2,-72.43],[-38.6,-72.65],[-37.8,-71.46],[-40.24,-70.66],[-42.27,-71.8]],"#dc7473",CHALK)
+	_crust([[-41.8,-73.2],[-40.2,-72.43],[-38.6,-72.65],[-37.8,-71.46],[-40.24,-70.66],[-42.27,-71.8]],Vector2(-40.31,-71.65),"#daa68d",[
+		[Vector2(-41.98,-71.88),Vector2(-41.48,-72.14),Vector2(-41.16,-71.91),Vector2(-40.56,-72.11),Vector2(-40.2,-72.43)],
+		[Vector2(-41.16,-71.91),Vector2(-41.12,-71.50),Vector2(-40.67,-71.10),Vector2(-40.22,-71.29)],
+		[Vector2(-40.56,-72.11),Vector2(-40.32,-71.58),Vector2(-39.68,-71.44),Vector2(-39.09,-71.75),Vector2(-38.23,-71.61)],
+		[Vector2(-39.09,-71.75),Vector2(-39.19,-72.31),Vector2(-39.61,-72.45)]
+	])
 	_pool([[-37.06,-72.76],[-34.34,-72.85],[-32.61,-71.74],[-33.7,-69.12],[-36.5,-70.68]],"#eb9983",CHALK)
 	_pool([[-36.21,-76.94],[-33.53,-78.18],[-31.84,-77.45],[-32.78,-74.54],[-34.8,-75.66],[-36.34,-75.57]],"#bf5770",CHALK)
 	_pool([[-31.11,-77.41],[-28.05,-76.54],[-28.47,-74.46],[-30.67,-73.12],[-31.96,-74.55]],"#e77978",CHALK)
 	_pool([[-31.37,-80.63],[-28.88,-80.36],[-26.18,-78.34],[-27.75,-77.28],[-31.18,-78.25]],"#c8516b",CHALK)
-	_pool([[-27.25,-76.62],[-25.71,-78.24],[-23.69,-77.48],[-24.4,-75.56],[-27.47,-74.56]],"#d89786",CHALK)
+	_crust([[-27.25,-76.62],[-25.71,-78.24],[-23.69,-77.48],[-24.4,-75.56],[-27.47,-74.56]],Vector2(-25.65,-76.75),"#dcae92",[
+		[Vector2(-27.27,-75.68),Vector2(-26.59,-75.92),Vector2(-26.22,-76.56),Vector2(-26.66,-77.13)],
+		[Vector2(-26.59,-75.92),Vector2(-26.27,-75.42),Vector2(-25.76,-75.27)],
+		[Vector2(-26.22,-76.56),Vector2(-25.52,-76.63),Vector2(-25.18,-77.19),Vector2(-25.46,-77.90)],
+		[Vector2(-25.18,-77.19),Vector2(-24.69,-77.07),Vector2(-24.16,-77.28)],
+		[Vector2(-25.52,-76.63),Vector2(-25.04,-76.05),Vector2(-24.53,-76.12)]
+	])
 	_pool([[-29.47,-72.84],[-26.49,-73.57],[-26.96,-70.91],[-28.91,-69.96],[-29.85,-71.3]],"#75bcbb",CHALK)
 	for bed: Rect2 in [Rect2(-36.65,-72.52,2.38,1.62),Rect2(-35.6,-77.1,2.94,1.15),Rect2(-31.23,-76.42,2.57,2.21),Rect2(-29.35,-72.73,2.33,1.55),Rect2(-30.8,-80.25,2.3,1.87)]:
 		w.collision_yard.add_solid(bed)
@@ -257,9 +328,19 @@ func _tuft(p: Vector2,size: float,green: Color) -> void:
 func _marisma(w) -> void:
 	# The wheel on the west bank dips into the first pool at z=30.7.
 	_pool([[-23.2,30.75],[-20.8,30.39],[-18.28,30.64],[-17.42,31.96],[-18.32,32.77],[-20.73,32.39],[-22.3,32.75],[-23.31,31.48]],"#397c70","#b9a557",true)
-	_pool([[-17.87,29.17],[-16.29,27.77],[-14.05,28.55],[-12.6,28.13],[-11.47,29.36],[-12.15,31.04],[-13.73,31.72],[-15.17,31.08],[-16.32,31.15]],"#489f8a","#7e9744",true)
-	_pool([[-16.65,32.41],[-15.68,31.68],[-13.55,32.27],[-12.83,33.81],[-14.45,34.9],[-16.94,35.18],[-18.04,33.56]],"#346d67","#aa9b45",true)
-	_pool([[-10.71,29.3],[-9.22,29.65],[-7.6,28.98],[-6.84,30.29],[-8.37,31.95],[-10.49,31.35]],"#418f7e","#9cae48",true)
+	_silt([[-17.87,29.17],[-16.29,27.77],[-14.05,28.55],[-12.6,28.13],[-11.47,29.36],[-12.15,31.04],[-13.73,31.72],[-15.17,31.08],[-16.32,31.15]],Vector2(-13.22,29.79),"#826746",[
+		[Vector2(-13.83,29.82),Vector2(-14.63,29.75),Vector2(-15.11,29.19),Vector2(-16.28,28.74)],
+		[Vector2(-14.63,29.75),Vector2(-14.93,30.22),Vector2(-15.56,30.36)],
+		[Vector2(-12.74,29.54),Vector2(-12.51,29.02),Vector2(-12.10,28.86)]
+	])
+	_silt([[-16.65,32.41],[-15.68,31.68],[-13.55,32.27],[-12.83,33.81],[-14.45,34.9],[-16.94,35.18],[-18.04,33.56]],Vector2(-15.53,34.29),"#766041",[
+		[Vector2(-16.12,34.19),Vector2(-16.65,34.01),Vector2(-17.07,33.31),Vector2(-17.38,33.32)],
+		[Vector2(-15.13,33.94),Vector2(-14.76,33.54),Vector2(-14.01,33.5),Vector2(-13.56,33.09)]
+	])
+	_silt([[-10.71,29.3],[-9.22,29.65],[-7.6,28.98],[-6.84,30.29],[-8.37,31.95],[-10.49,31.35]],Vector2(-8.67,30.25),"#826d49",[
+		[Vector2(-8.39,30.52),Vector2(-8.02,30.86),Vector2(-8.31,31.37)],
+		[Vector2(-8.02,30.86),Vector2(-7.84,30.43),Vector2(-7.38,30.22)]
+	])
 	_path([[-15,25.79],[-15.24,28.45],[-16.27,30.14],[-16,31.52],[-14.38,33.08],[-12.4,33.28],[-10.58,32.5]],1.35,"#c09365",true)
 	w.collision_yard.add_solid(Rect2(-22.15,30.87,3.29,1.26))
 	for tree in [Vector3(-23.72,1.06,29.51),Vector3(-18.91,.73,26.87),Vector3(-11.35,.98,27.63),Vector3(-8.09,.61,28.14),Vector3(-23.19,.74,33.44)]:
