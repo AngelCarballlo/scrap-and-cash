@@ -13,7 +13,6 @@ const RED := "#bc714b"
 const FOLDER := "res://assets/foley/mandibula/"
 const INTAKE := preload(FOLDER+"intake.wav")
 const COMPRESS := [preload(FOLDER+"compress_a.wav"),preload(FOLDER+"compress_b.wav")]
-const RELEASE := preload(FOLDER+"release.wav")
 const SOUND_REACH := 8.5
 
 var materials: Dictionary = {}
@@ -39,7 +38,6 @@ var last_sound := 0.
 var sound_variant := 0
 var loaded_once := false
 var did_impact := false
-var tail := 0.
 var built := false
 
 func _material(hex: String, illuminated := false) -> StandardMaterial3D:
@@ -292,21 +290,17 @@ func sync(y,dt: float) -> void:
 		voice.stop()
 	if was_busy and (not busy or new_cycle):
 		output_left = 1.4
-		if not new_cycle and did_impact and (tail>.36 or not voice.playing):
-			_sound(y,RELEASE,-23.,.98)
 	if new_cycle:
 		did_impact = false
-		tail = 0.
 		previous_progress = 0.
 		if loaded_once and duration>=1.55 and phase<.18:
 			_sound(y,INTAKE,-23.,1.02 if remote else .97)
 	if busy:
-		tail += dt
 		if not did_impact and phase>=.48 and previous_progress<.48:
 			did_impact = true
 			sound_variant = (sound_variant+1)%COMPRESS.size()
 			if loaded_once:
-				_sound(y,COMPRESS[sound_variant],-18.5,1.01 if sound_variant==0 else .96)
+				_sound(y,COMPRESS[sound_variant],-16.5,1.01 if sound_variant==0 else .96)
 	loaded_once = true
 	_pose(phase,busy,remote,y.reduced,dt)
 	previous_progress = phase

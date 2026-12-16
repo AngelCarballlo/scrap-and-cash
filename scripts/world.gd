@@ -1,5 +1,7 @@
 extends SubViewportContainer
 
+signal scrap_landed(weight: int)
+
 const Harbor := preload("res://scripts/harbor.gd")
 var contact_ink := Harbor.contact_material()
 var porch := OmniLight3D.new()
@@ -2351,9 +2353,10 @@ func _chips(origin: Vector3,count: int,hot := false) -> void:
 
 func _take_scrap(yard: Yard) -> void:
 	last_known_piece = yard.event_part
-	if yard.reduced:
-		return
 	var unit: int = Yard.PARTS[last_known_piece][1]
+	if yard.reduced:
+		scrap_landed.emit(yard.event_value)
+		return
 	@warning_ignore("integer_division")
 	var count := clampi(yard.event_value/unit,1,3)
 	var source := Vector3(yard.pickup_origin.x,.18,yard.pickup_origin.y)
@@ -2376,6 +2379,7 @@ func _take_scrap(yard: Yard) -> void:
 		,0.0,1.0,.29+.021*i)
 		tween.tween_callback(func():
 			withdraw_fx = .15
+			scrap_landed.emit(unit)
 			pickup.queue_free())
 
 func _send_batch(port: int,yard: Yard) -> void:
