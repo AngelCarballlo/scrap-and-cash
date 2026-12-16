@@ -839,20 +839,33 @@ func board_car() -> bool:
 	_emit("car_boarded")
 	return true
 
-func free_exit(origin: Vector2) -> Vector2:
+func _quarry_exit_crosses(origin: Vector2, at: Vector2, wall: Rect2) -> bool:
+	if wall.has_point(origin):
+		return false # A legacy pose already inside may still get out.
+	var slab := AABB(Vector3(wall.position.x,-1.,wall.position.y),Vector3(wall.size.x,2.,wall.size.y))
+	return slab.intersects_segment(Vector3(origin.x,0.,origin.y),Vector3(at.x,0.,at.y))!=null
+
+func free_exit(origin: Vector2, quarry := false) -> Vector2:
+	var parked := parked_bounds(quarry,quarry)
 	for radius in [1.78,2.1,2.45]:
 		for direction in [0,4,2,6,1,5,3,7]:
 			var at: Vector2 = origin+Vector2.RIGHT.rotated(direction*PI/4)*radius
-			if not land(at,false) or parked_bounds().any(func(rect: Rect2): return rect.has_point(at)):
+			if not land(at,false) or parked.any(func(rect: Rect2): return rect.has_point(at) or (quarry and _quarry_exit_crosses(origin,at,rect))):
 				continue
 			if Wrecks.crosses_bay(origin,at,blocked(0)):
 				continue
 			var blocked_exit := false
 			for i in solids.size():
-				if solid_active(i) and solids[i].grow(.2).has_point(at):
+				if not solid_active(i):
+					continue
+				var wall := solids[i].grow(.2)
+				if wall.has_point(at) or (quarry and _quarry_exit_crosses(origin,at,wall)):
 					blocked_exit = true
 			for i in Wrecks.CENTERS.size():
-				if blocked(i) and Wrecks.bounds(i).grow(.4).has_point(at):
+				if not blocked(i):
+					continue
+				var wall := Wrecks.bounds(i).grow(.4)
+				if wall.has_point(at) or (quarry and _quarry_exit_crosses(origin,at,wall)):
 					blocked_exit = true
 			for fence in fence_walls():
 				if fence.has_point(origin):
@@ -880,13 +893,13 @@ func exit_car() -> bool:
 	_emit("car_exited")
 	return true
 
-func parked_bounds(helper := false) -> Array[Rect2]:
+func parked_bounds(helper := false, omit_digger := false) -> Array[Rect2]:
 	var obstacles: Array[Rect2] = []
 	if (car_repaired or zone>=1) and (helper or not driving or shovel.occupied):
 		obstacles.append(car_bounds().grow(.18))
 	if (shovel.repaired or zone>=2) and (helper or not shovel.occupied):
 		obstacles.append(Rect2(shovel.at-Vector2.ONE,Vector2.ONE*2.))
-	if ridge_open and (helper or not digger.occupied):
+	if not omit_digger and ridge_open and (helper or not digger.occupied):
 		obstacles.append(Rect2(digger.at-Vector2.ONE,Vector2.ONE*2.))
 	return obstacles
 
@@ -1005,6 +1018,69 @@ func _walk_axis(origin: Vector2, axis: int, step: float, barriers: Array[Rect2])
 			elif step<0 and origin[axis]>=wall.end[axis]:
 				next[axis] = maxf(next[axis],wall.end[axis])
 	return next
+
+func quarry_contains(at: Vector2) -> bool:
+	return Recovery.QUARRY.grow(.001).has_point(at) and Road.region(at)==4
+
+func _quarry_barriers() -> Array[Rect2]:
+	var barriers := parked_bounds(true,true)
+	for wall in fence_walls():
+		barriers.append(wall.grow(.35))
+	return barriers
+
+func sweep_quarry(from: Vector2, to: Vector2) -> Vector2:
+	if from==to:
+		return from
+	var steps := maxi(1,ceili(from.distance_to(to)/.20))
+	var step := (to-from)/float(steps)
+	var at := from
+	var barriers := _quarry_barriers()
+	for i in steps:
+		for axis in 2:
+			var next := _walk_axis(at,axis,step[axis],barriers)
+			if quarry_contains(next):
+				at = next
+	return at
+
+func rescue_legacy_digger() -> void:
+	if not ridge_open or not digger.repaired:
+		return
+	var walls := _quarry_barriers()
+	for i in solids.size():
+		if solid_active(i):
+			walls.append(solids[i].grow(.42))
+	for i in Wrecks.CENTERS.size():
+		if blocked(i):
+			walls.append(Wrecks.bounds(i).grow(.58))
+	var from := digger.at
+	# Match _walk_axis exactly: the edge is legal, any penetration is not.
+	# A tolerance here lets a save just inside a wall drive through it.
+	if quarry_contains(from) and not walls.any(func(wall: Rect2):
+		return from.x>wall.position.x and from.x<wall.end.x and from.y>wall.position.y and from.y<wall.end.y):
+		return
+	var reach := Vector2.INF if digger.target<0 else Vector2(Recovery.DEPOSITS[digger.target])
+	var best := Vector2.INF
+	var distance := INF
+	for ring in range(1,37):
+		for dx in range(-ring,ring+1):
+			for dz in range(-ring,ring+1):
+				if maxi(absi(dx),absi(dz))!=ring:
+					continue
+				var at := from+Vector2(dx,dz)*.20
+				var d := from.distance_squared_to(at)
+				if d>=distance or (reach.is_finite() and at.distance_to(reach)>2.35) or not quarry_contains(at):
+					continue
+				if walls.any(func(wall: Rect2): return wall.grow(.01).has_point(at)):
+					continue
+				best = at
+				distance = d
+		if distance<=pow(ring*.20,2.):
+			break
+	if best.is_finite():
+		digger.at = best
+		digger.velocity = Vector2.ZERO
+		if digger.occupied:
+			position = best
 
 func _ride(input: Vector2,dt: float) -> Vector2:
 	if shovel.occupied:

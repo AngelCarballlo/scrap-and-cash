@@ -242,6 +242,7 @@ func setup(yard: Yard) -> void:
 	cam.current = true
 	_build(yard)
 	yard.field.build(yard)
+	yard.rescue_legacy_digger()
 	stage.add_child(destination)
 	_torus(destination,Vector3.ZERO,.21,.26,"#fbd16b")
 	destination.get_child(0).material_override = _mat("#ffe177",true)

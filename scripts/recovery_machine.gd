@@ -88,7 +88,7 @@ func use(y) -> bool:
 			heading = atan2(direction.x,direction.y)
 			y.position = landing
 		else:
-			var exit: Vector2 = y.free_exit(at)
+			var exit: Vector2 = y.free_exit(at,true)
 			if not exit.is_finite():
 				return false
 			y.position = exit
@@ -130,6 +130,8 @@ func tick(y,input: Vector2,dt: float) -> void:
 			extracted |= 1<<target
 			cargo += 1
 			target = -1
+			if not marine:
+				y.rescue_legacy_digger()
 			y._emit("extracted",cargo,part())
 		return
 	var desired := input.limit_length()
@@ -164,8 +166,7 @@ func tick(y,input: Vector2,dt: float) -> void:
 		if next.y==at.y:
 			velocity.y = 0.
 	else:
-		if y.Road.region(next)!=4:
-			next = at
+		next = y.sweep_quarry(at,next)
 		velocity = (next-at)/maxf(.001,dt)
 	at = next
 	y.position = at

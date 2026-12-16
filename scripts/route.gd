@@ -52,6 +52,7 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 	var helper := from!=Vector2.INF
 	var inside := y.indoors and not helper
 	var mounted := y.driving and not helper
+	var quarry_mounted := mounted and y.digger.occupied
 	var start := from if helper else (y.room_position if inside else y.position)
 	var island := -1 if inside or mounted else Yard.Arch.island_at(start)
 	STEP = .20 if inside else (.65 if mounted and y.boat.occupied else .4)
@@ -65,6 +66,12 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 		var first := Vector2i((sea.position/STEP).ceil())
 		var end := Vector2i((sea.end/STEP).floor())
 		grid.region = Rect2i(first,end-first)
+	elif quarry_mounted:
+		var quarry := Yard.Recovery.QUARRY
+		var first := Vector2i(((quarry.position-Vector2.ONE*.001)/STEP).ceil())
+		var end := Vector2i(((quarry.end+Vector2.ONE*.001)/STEP).floor())
+		grid.region = Rect2i(first,end-first+Vector2i.ONE)
+		destination = destination.clamp(quarry.position,quarry.end)
 	elif island>=0:
 		# A disembarked walk stays on its island. Two southern landings lie
 		# beyond the mainland grid, which need not grow with the archipelago.
@@ -98,6 +105,12 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 		grid.fill_solid_region(grid.region,true)
 		if island>=0:
 			_open_polygon(grid,Yard.Arch.island_polygon(island))
+		elif quarry_mounted:
+			for z in range(grid.region.position.y,grid.region.end.y):
+				for x in range(grid.region.position.x,grid.region.end.x):
+					var cell := Vector2i(x,z)
+					if y.quarry_contains(Vector2(cell)*STEP):
+						grid.set_point_solid(cell,false)
 		else:
 			var tier := 4 if y.ridge_open else y.zone
 			for i in tier+1:
@@ -115,13 +128,8 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 		for i in Yard.Wrecks.CENTERS.size():
 			if y.blocked(i):
 				_wall(grid,Yard.Wrecks.bounds(i).grow(.58 if mounted else .18))
-		for bounds in y.parked_bounds(helper):
+		for bounds in y.parked_bounds(helper or quarry_mounted,quarry_mounted):
 			_wall(grid,bounds)
-		if mounted and y.digger.occupied:
-			var quarry := Yard.Recovery.QUARRY
-			destination=destination.clamp(quarry.position,quarry.end)
-			_wall(grid,Rect2(-78.,quarry.end.y+.15,156.,80.))
-			_wall(grid,Rect2(-78.,-83.,quarry.position.x+78.,110.))
 	var source := _nearest(grid,start)
 	var goal := _nearest(grid,destination)
 	# Step onto the mooring before turning along the beach. The edge cell
@@ -146,8 +154,16 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 				if y.land(path[i]+Vector2.UP*.1,false):
 					break
 				path[i].y += .1
-	if not inside and not path.is_empty() and path[-1].distance_to(destination)<.29 and (Yard.Arch.navigable(destination,y.barge_state>0) if mounted and y.boat.occupied else y.land(destination,not mounted)):
-		path.append(destination)
+	if not inside and not path.is_empty() and path[-1].distance_to(destination)<.29:
+		var reachable: bool
+		if mounted and y.boat.occupied:
+			reachable = Yard.Arch.navigable(destination,y.barge_state>0)
+		elif quarry_mounted:
+			reachable = y.quarry_contains(destination) and y.sweep_quarry(path[-1],destination).is_equal_approx(destination)
+		else:
+			reachable = y.land(destination,not mounted)
+		if reachable:
+			path.append(destination)
 	if inside and not y.in_pump and destination.y>=2.8 and absf(destination.x)<.85:
 		path.append(Vector2(0,2.75))
 
