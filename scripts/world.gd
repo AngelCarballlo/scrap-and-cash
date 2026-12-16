@@ -143,9 +143,7 @@ var ticker := 0.0
 var is_setup := false
 var flash := 0.0
 var fx: Node3D
-var landing_cloud: QuadMesh
-var landing_fade: Gradient
-var landing_growth: Curve
+var landing_cloud: GradientTexture2D
 var generation := -1
 var capture_anchor := false
 var dog: Node3D
@@ -2578,57 +2576,40 @@ func landing_dust(yard: Yard,at: Vector2,force: float) -> void:
 		return
 	if landing_cloud==null:
 		var edge := Gradient.new()
-		edge.offsets = PackedFloat32Array([0.,.39,1.])
-		edge.colors = PackedColorArray([Color.WHITE,Color(1,1,1,.48),Color(1,1,1,0)])
-		var round := GradientTexture2D.new()
-		round.width = 32
-		round.height = 32
-		round.gradient = edge
-		round.fill = GradientTexture2D.FILL_RADIAL
-		round.fill_from = Vector2(.5,.5)
-		round.fill_to = Vector2(.5,0.)
-		var paint := StandardMaterial3D.new()
-		paint.albedo_texture = round
-		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		paint.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-		paint.vertex_color_use_as_albedo = true
-		landing_cloud = QuadMesh.new()
-		landing_cloud.size = Vector2(.74,.50)
-		landing_cloud.material = paint
-		landing_fade = Gradient.new()
-		landing_fade.offsets = PackedFloat32Array([0.,.22,1.])
-		landing_fade.colors = PackedColorArray([Color(1,1,1,.78),Color(1,1,1,.52),Color(1,1,1,0)])
-		landing_growth = Curve.new()
-		landing_growth.add_point(Vector2(0.,.48))
-		landing_growth.add_point(Vector2(.55,.93))
-		landing_growth.add_point(Vector2(1.,1.))
-	var puff := CPUParticles3D.new()
-	puff.name = "JumpDust"
-	puff.mesh = landing_cloud
-	puff.emitting = false
-	puff.one_shot = true
-	puff.lifetime = lerpf(.32,.49,force)
-	puff.lifetime_randomness = .18
-	puff.explosiveness = 1.
-	puff.amount = roundi(lerpf(6.,12.,force)) if not yard.fast_render else 5
-	puff.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	puff.emission_sphere_radius = .20
-	puff.direction = Vector3.UP
-	puff.spread = 79.
-	puff.gravity = Vector3.UP*.38
-	puff.initial_velocity_min = .39
-	puff.initial_velocity_max = lerpf(.96,1.92,force)
-	puff.scale_amount_min = .68
-	puff.scale_amount_max = 1.24
-	puff.scale_amount_curve = landing_growth
-	puff.color_ramp = landing_fade
-	var dust_colors := [Color("#cdb78d"),Color("#bcac93"),Color("#c4b5a7"),Color("#cbb89c"),Color("#e2e4e1")]
-	puff.color = dust_colors[clampi(Yard.Road.region(at),0,4)]
-	puff.position = Vector3(at.x,yard.raised_level(at)+.13,at.y)
-	fx.add_child(puff,true)
-	puff.emitting = true
-	puff.create_tween().tween_callback(puff.queue_free).set_delay(.59)
+		edge.offsets = PackedFloat32Array([0.,.50,1.])
+		edge.colors = PackedColorArray([Color.WHITE,Color(1,1,1,.65),Color(1,1,1,0)])
+		landing_cloud = GradientTexture2D.new()
+		landing_cloud.width = 32
+		landing_cloud.height = 32
+		landing_cloud.gradient = edge
+		landing_cloud.fill = GradientTexture2D.FILL_RADIAL
+		landing_cloud.fill_from = Vector2(.5,.5)
+		landing_cloud.fill_to = Vector2(.5,0.)
+	var burst := Node3D.new()
+	burst.name = "JumpDust"
+	burst.position = Vector3(at.x,yard.raised_level(at)+.15,at.y)
+	fx.add_child(burst,true)
+	var count := roundi(lerpf(6.,12.,force)) if not yard.fast_render else 5
+	var dust_colors := [Color("#e7cca0"),Color("#cdbca3"),Color("#d6c6b8"),Color("#dfc6a9"),Color("#eaeeeb")]
+	var tint: Color = dust_colors[clampi(Yard.Road.region(at),0,4)]
+	var life := lerpf(.33,.51,force)
+	var scatter := create_tween().set_parallel(true)
+	for i in count:
+		var angle := TAU*float(i)/count + .17*sin(float(i)*2.3)
+		var outward := Vector3(cos(angle),0.,sin(angle))
+		var mote := Sprite3D.new()
+		mote.texture = landing_cloud
+		mote.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		mote.pixel_size = .029 + .003*(i%3)
+		mote.position = outward*(.30+.055*(i%4))
+		mote.scale = Vector3(.56,.39,.56)
+		mote.modulate = Color(tint,.86)
+		burst.add_child(mote)
+		var end := mote.position+outward*(lerpf(.43,1.20,force)+.085*(i%3))+Vector3.UP*(.20+.075*(i%4))
+		scatter.tween_property(mote,"position",end,life).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		scatter.tween_property(mote,"scale",Vector3(1.02,.68,1.02),life).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		scatter.tween_property(mote,"modulate:a",0.,life).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	scatter.chain().tween_callback(burst.queue_free)
 
 func event(yard: Yard) -> void:
 	match yard.state_event:

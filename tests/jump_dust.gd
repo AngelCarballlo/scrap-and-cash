@@ -1,7 +1,7 @@
 extends "res://tools/test_input.gd"
 
 func puffs() -> Array[Node]:
-	return game.world.fx.find_children("JumpDust*","CPUParticles3D",false,false)
+	return game.world.fx.find_children("JumpDust*","Node3D",false,false)
 
 func exercise() -> void:
 	root.size = Vector2i(390,844)
@@ -21,9 +21,9 @@ func exercise() -> void:
 	var ground := puffs()
 	check(ground.size()==1,"A completed landing emits exactly one puff")
 	if not ground.is_empty():
-		var puff := ground[0] as CPUParticles3D
+		var puff := ground[0] as Node3D
 		check(Vector2(puff.position.x,puff.position.z).distance_to(y.position)<.01,"Puff follows the resolved landing position")
-		check(puff.position.y<.2 and puff.amount<=12 and puff.one_shot,"Puff stays at the ground and respects the particle cap")
+		check(puff.position.y<.2 and puff.get_child_count() in range(1,13),"Puff stays at the ground and respects the particle cap")
 	y.tick(.04)
 	check(puffs().size()==1,"An idle frame cannot trigger a second puff")
 	await frames(45)
