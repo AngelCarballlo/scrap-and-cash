@@ -7,7 +7,6 @@ const CIVIC_GROUND := preload("res://assets/perimeter/ground.gdshader")
 const GATES := [0,-3,4]
 const FOUNDRY := Vector2(5.35,1.35)
 const ROBOTICS := Vector2(11.25,1.35)
-const DOCK := Vector2(10.92,21.32)
 const RAMP_X := 9.2
 const ANCHORS := ["expansion","foundry","robotics","ramp"]
 const GATE_PAINT := {0:"#f4af53",-3:"#888b79",4:"#62d2d6"}
@@ -85,12 +84,10 @@ func _create_district(y) -> void:
 	additions.ramp = _ramp()
 	w._register_meshes("civic_ramp",additions.ramp)
 	var models := Models.new()
-	arms.tower = models.mount(w,"tower",Vector3(-18.3,0,8.20),-PI*.5)
-	arms.mortar = models.mount(w,"mortar",Vector3(-19.06,0,13.05),-PI*.5)
-	arms.coil = models.mount(w,"coil",_at(DOCK,-.05),0.)
-	arms.flak = models.mount(w,"flak",Vector3(18.1,0,5.25),PI*.5)
-	for model in arms.values():
-		model.reparent(district,true)
+	for id: String in y.Raids.CIVIC_MOUNTS:
+		var yaw := 0. if id=="coil" else (PI*.5 if id=="flak" else -PI*.5)
+		arms[id] = models.mount(w,id,_at(y.Raids.CIVIC_MOUNTS[id],-.05 if id=="coil" else 0.),yaw)
+		arms[id].reparent(district,true)
 
 func _wall(p: Node3D,id: int,length: float) -> void:
 	w._box(p,Vector3(0,.27,0),Vector3(length,.54,.39),"#465754")
@@ -228,7 +225,21 @@ func sync(y,dt: float) -> void:
 	for id in additions:
 		additions[id].visible = y.civic.has(id)
 	for id in arms:
-		arms[id].visible = y.civic.has(id)
+		var model: Node3D = arms[id]
+		model.visible = y.civic.has(id)
+		if model.visible:
+			var night: bool = y.phase=="night"
+			var p: Vector2 = y.watch.civic_origin(id) if night else y.Raids.CIVIC_MOUNTS[id]
+			model.position = _at(p,model.position.y)
+			var beacon := model.get_node("Beacon") as Node3D
+			beacon.visible = night
+			if night:
+				var bright := false
+				for shot: Dictionary in y.watch.civic_shots:
+					if shot.kind==id:
+						bright = true
+						break
+				beacon.scale = Vector3.ONE*(1.16 if bright and not y.reduced else 1.)
 	if displayed_fence_tier!=y.watch.fence_tier:
 		displayed_fence_tier = y.watch.fence_tier
 		for section in walls:

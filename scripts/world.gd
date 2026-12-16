@@ -2102,8 +2102,10 @@ func _overhead(yard: Yard) -> void:
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.size = maxf(48.,15.4/aspect) if portrait else maxf(18.5,36.4/aspect)
 	if yard.civic.has("expansion"):
-		target.z = 10.1
-		cam.size = maxf(51.,24./aspect) if portrait else maxf(27.,41./aspect)
+		# Keep both wall stations clear of the header and arsenal in portrait.
+		# The eastern approach and the southern tide also need room off the gate.
+		target = Vector3(1.,0.,12.45) if portrait else Vector3(0.,0.,12.2)
+		cam.size = maxf(69.,30.6/aspect) if portrait else maxf(31.,51./aspect)
 	if night_view.story>=0:
 		var t: float = night_view.story
 		var shot := mini(3,int(t/4.))

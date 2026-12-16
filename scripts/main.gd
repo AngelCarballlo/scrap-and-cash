@@ -1894,6 +1894,9 @@ func _civic_menu(id: String) -> void:
 func _civic_recipe(sheet: Control,id: String,y: float,action: String,station: String) -> void:
 	var row := _panel(sheet,Rect2(29,y,334,124),SHEET,LINE,9)
 	_label(row,Yard.Civic.title(id),Rect2(11,5,309,29),18)
+	if station=="foundry" and id!="foundry":
+		var role := {"tower":"Oeste · un intruso","mortar":"Oeste · frena grupos","coil":"Rampa · anfibios","flak":"Este · voladores"}
+		_label(row,role[id],Rect2(11,63,309,22),13,MUTED)
 	var needs: Dictionary = state.civic.recipe(id)
 	var first: Dictionary = {}
 	var second: Dictionary = {}
@@ -2166,7 +2169,7 @@ func _watch_shop(sheet: Control) -> void:
 		_help_text(sheet,"Construye las defensas nuevas en la Fundición.",Rect2(31,286,328,62),16)
 	else:
 		_label(sheet,"Puestos de guardia",Rect2(30,249,324,30),19)
-		_label(sheet,"Primera noche a mano · Abre al amanecer" if state.day==1 else "Elige un puesto para preparar la noche.",Rect2(31,278,330,24),13,MUTED,false)
+		_label(sheet,"Primera noche a mano · Abre al amanecer" if state.day==1 else "Elige la caja o un tramo de la valla.",Rect2(31,278,330,24),13,MUTED,false)
 		for i in range(5):
 			var x := 30+67*i
 			var btn := _button(sheet,Raids.SITES[i],Rect2(x,312,63,44),_select_post.bind(i),chosen_post==i,13)
@@ -2178,7 +2181,7 @@ func _watch_shop(sheet: Control) -> void:
 			_panel(sheet,Rect2(30,366,330,81),SHEET,LINE,9)
 			_icon(sheet,GLYPHS.energy,Rect2(41,380,22,22)).modulate = YELLOW
 			_label(sheet,"Bobina activa" if installed and not broken else "Bobina averiada",Rect2(72,378,172,26),16)
-			_label(sheet,"Protege la caja" if installed and not broken else "Reparación con dinero",Rect2(43,410,193,23),13,MUTED)
+			_label(sheet,("3 de daño desde la noche 4" if state.day>=4 else "Protege la caja") if installed and not broken else "Reparación con dinero",Rect2(43,410,193,23),13,MUTED)
 			var price: int = w.post_repair_cost(0) if broken else Yard.COIL_REPAIR_COST
 			var repair := _button(sheet,"Lista" if installed and not broken else Yard.money(price),Rect2(249,383,101,46),_mend_post.bind(0) if broken else _rewire,true,14)
 			_watch_shop_cash(func():
@@ -2190,7 +2193,7 @@ func _watch_shop(sheet: Control) -> void:
 			_panel(sheet,Rect2(30,y,330,55),SHEET,LINE,9)
 			_icon(sheet,GLYPHS[["","energy","light","deter"][kind]],Rect2(40,y+14,24,24)).modulate = tint
 			_label(sheet,Raids.TYPES[kind],Rect2(74,y+3,182,24),15,tint)
-			_label(sheet,["","Descarga individual","Ralentiza a los intrusos","Pulso de área"][kind],Rect2(74,y+25,184,22),12,INK,false)
+			_label(sheet,["","Descarga individual","Frena y anula escudos","Pulso de área"][kind],Rect2(74,y+25,184,22),12,INK,false)
 			var needs_repair: bool = broken and kind==installed
 			var price: int = w.post_repair_cost(chosen_post) if needs_repair else Raids.COST[kind]
 			var copy: String = "Reparar "+Yard.money(price) if needs_repair else ("Instalada" if installed==kind else ("Ocupado" if installed else Yard.money(price)))

@@ -1,0 +1,109 @@
+extends SceneTree
+
+const Yard := preload("res://scripts/yard.gd")
+const Raids := Yard.Raids
+var failures := 0
+
+func check(ok: bool, why: String) -> void:
+	if not ok:
+		failures += 1
+		printerr("FAIL: ",why)
+
+func create(turn: int, zone: int, expanded: bool, equipped: bool) -> Yard:
+	var y := Yard.new()
+	y.begin_intro()
+	y.intro_step = Yard.Intro.DONE
+	y.central_awake = true
+	y.cash = 5000
+	y.day = turn
+	y.tool = 3
+	y.zone = zone
+	y.energy = 0
+	y.position = Yard.REST
+	if expanded:
+		y.civic._built = 23 # Warehouse, extension, foundry and marine ramp.
+		if equipped:
+			y.civic._built |= 32|64|128|1024
+		y._register_civic_solids()
+	elif equipped:
+		y.watch.towers.assign([1,1,3,2,1])
+	check(y.close_shift(),"Close real watch")
+	return y
+
+func replay(y:Yard,old := false,vault_only := false)->Yard:
+	var data: Dictionary = JSON.parse_string(JSON.stringify(y.snapshot()))
+	if old or vault_only:
+		data.watch.erase("wall_rules")
+	if vault_only:
+		data.projects.reinforce = true
+	if old:
+		data.watch.erase("defense_rules")
+		data.watch.erase("dusk_cash")
+	var copy := Yard.new()
+	check(copy.restore(data),"Restore wall watch")
+	copy.watch.advance(copy,copy.night_clock)
+	return copy
+
+func _initialize() -> void:
+	var patrol := create(7,3,false,true)
+	for i in range(1,5):
+		var fixed := false
+		for span in patrol.civic_fence_spans():
+			if span[2]==-1 and Geometry2D.get_closest_point_to_segment(Raids.PADS[i],span[0],span[1]).distance_to(Raids.PADS[i])<.01:
+				fixed = true
+		check(fixed,"A secondary defense must ride a fixed span, not a lane or gate: %d"%i)
+	check(Raids.PADS[0].distance_to(Yard.VAULT)<2.,"Starter coil guards the safe")
+	for day in [4,7,10,15]:
+		for expanded in [false,true]:
+			var bare := create(day,3,expanded,false)
+			var live := create(day,3,expanded,true)
+			var old := replay(live,true)
+			live.tick(10.)
+			var peer := replay(live)
+			# 732bf3d paid vault saves used the new cash budget but the old posts.
+			var vault := replay(replay(live,false,true))
+			check(live.watch.enemies==peer.watch.enemies and live.watch.panels==peer.watch.panels,"Replay restores exact wave")
+			for game in [old,live,peer,bare,vault]:
+				game.tick(42.)
+			var baseline: int = ({4:84,7:346,10:772,15:1338} if expanded else {4:0,7:238,10:332,15:844})[day]
+			check(vault.last_shift.stolen==baseline/2 and vault.cash==5000-baseline/2,"Pre-wall protected loss: %d (expanded=%s)"%[day,expanded])
+			check(old.last_shift.stolen==baseline,"Pre-update equipped loss: %d (expanded=%s)"%[day,expanded])
+			check(live.last_shift==peer.last_shift and live.cash==peer.cash,"Same dawn")
+			check(live.last_shift.stolen<bare.last_shift.stolen,"Visible gain from working defenses")
+			if day>=10:
+				check(live.last_shift.stolen>0,"Late guard cannot be automated for free")
+	for day in [1,2,3]:
+		var y := create(day,0,false,false)
+		var legacy := replay(y,true)
+		y.tick(42.)
+		legacy.tick(42.)
+		check(y.last_shift==legacy.last_shift,"Opening remains unchanged")
+	# Isolate one illuminated rival on the south-east rail: strip its shell,
+	# not its HP. The King's own shield remains a boss mechanic.
+	for day in [7,15]:
+		var station := create(day,3,false,false)
+		station.watch.towers[3] = 2
+		var kind := "shield" if day==7 else "boss_king"
+		var rival: Dictionary = station.watch.enemies.filter(func(e): return e.kind==kind)[0]
+		var hp: int = rival.hp
+		rival.at = Raids.PADS[3]+Vector2.DOWN
+		rival.state = "approach"
+		station.watch._defend(false)
+		check(rival.hp==hp and rival.slow>0. and rival.shield==(0 if day==7 else 6),"Focus affects ordinary shields only")
+	var big := create(7,3,true,false)
+	for id in ["tower","flak"]:
+		var attached := false
+		for span in big.civic_fence_spans():
+			if span[2]==-1 and Geometry2D.get_closest_point_to_segment(Raids.CIVIC_MOUNTS[id],span[0],span[1]).distance_to(Raids.CIVIC_MOUNTS[id])<.01:
+				attached = true
+		check(attached,"Expanded rail must not float over a breach: "+id)
+	big.tick(6.)
+	check(big.watch.wave==1 and big.watch.enemies.filter(func(e): return e.kind=="amphibian" and e.state=="waiting").size()==2,"One marine per wave; no third-wave warning at second 5")
+	check(big.watch.enemies.any(func(e):return e.kind=="shield" and e.panel==1),"Dock shield pair takes a second western approach")
+	big.tick(6.)
+	check(big.watch.wave==2,"Second wave readable before third")
+	var shallow := create(4,1,true,false)
+	shallow.tick(6.)
+	check(not shallow.watch.enemies.any(func(e):return e.kind in ["shield","skimmer"]),"No advanced enemies in the landfill")
+	print("Wall watch: ","PASS" if failures==0 else "FAIL (%d)"%failures)
+	quit(failures)

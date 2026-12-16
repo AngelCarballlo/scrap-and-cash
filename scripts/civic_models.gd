@@ -43,6 +43,7 @@ func mount(world,kind: String,at: Vector3,yaw: float = 0.) -> Node3D:
 		_status(world,root,Vector3(0,2.025,.07))
 		# Exterior shoe sits under the imported generator, clear of the boardwalk.
 		world._box(root,Vector3(0,.079,.26),Vector3(.66,.158,.73),"#293644")
+	_beacon(world,root,kind)
 	var point := Node3D.new()
 	point.name = "Muzzle"
 	point.position = {"tower":Vector3(0,1.83,1.89),"mortar":Vector3(0,1.66,.47),"coil":Vector3(0,2.075,.07),"flak":Vector3(0,2.26,1.39)}[kind]
@@ -55,3 +56,36 @@ func mount(world,kind: String,at: Vector3,yaw: float = 0.) -> Node3D:
 func _status(world,root: Node3D,at: Vector3) -> void:
 	var dash: MeshInstance3D = world._box(root,at,Vector3(.112,.051,.056),"#61f7ff")
 	dash.material_override = world._mat("#61f7ff",true)
+
+# An amber fork, orange collar, cyan coil and lilac wings read from overhead.
+func _beacon(w,root: Node3D,kind: String) -> void:
+	var beacon := Node3D.new()
+	beacon.name = "Beacon"
+	root.add_child(beacon)
+	var tint: String = {"tower":"#ffda82","mortar":"#ffa660","coil":"#65eff7","flak":"#d4a3ff"}[kind]
+	var height: float = {"tower":2.09,"mortar":1.86,"coil":2.16,"flak":2.30}[kind]
+	beacon.position.y = height
+	if kind=="coil" or kind=="mortar":
+		w._torus(beacon,Vector3.ZERO,.49,.65,tint)
+		beacon.get_child(-1).material_override = w._mat(tint,true)
+		if kind=="coil":
+			w._cyl(beacon,Vector3.ZERO,.18,.13,tint,8).material_override = w._mat(tint,true)
+	else:
+		for side in [-1,1]:
+			var fin: MeshInstance3D = w._box(beacon,Vector3(side*.45,0,.26),Vector3(.16,.11,1.03),tint)
+			fin.material_override = w._mat(tint,true)
+			fin.rotation.y = side*.67 if kind=="flak" else 0.
+	if kind=="coil":
+		return
+	# Seat each unit in the rail, including the overhanging corner platform.
+	var seat := Node3D.new()
+	var offset := -.39 if kind=="mortar" else 0.
+	var h := .37 if kind=="mortar" else .87
+	w._box(seat,Vector3(0,h,offset),Vector3(1.18,.27,1.38),"#354755")
+	for side in [-1,1]:
+		w._box(seat,Vector3(side*.52,h,offset),Vector3(.17,.37,1.44),"#bb854d")
+		w._box(seat,Vector3(side*.46,h*.56,offset+.38),Vector3(.15,h,.17),"#455867").rotation.x = .42
+	var shell := MeshInstance3D.new()
+	shell.mesh = w.batches.bake(seat)
+	seat.free()
+	root.add_child(shell)

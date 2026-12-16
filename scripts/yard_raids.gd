@@ -42,8 +42,11 @@ static func fence_spans() -> Array[Array]:
 	return _spans
 
 const NAMES := ["Oeste · naves","Oeste · barriles","Sur · caja","Sur · vías","Sur · tienda","Este · muelle","Este · camiones"]
-const PADS := [Vector2(-5.65,9.54),Vector2(-10.25,7.44),Vector2(-.96,10.96),Vector2(6.65,7.32),Vector2(11.9,6.45)]
-const SITES := ["Caja","Oeste","Vías","Tienda","Este"]
+# Keep the original close guard at the vault. Each secondary post clamps to
+# the *fixed* bridge between two repairable panels, never to a moving gate.
+const PADS := [Vector2(-5.65,9.54),Vector2(-14.45,7.325),Vector2(-3.5,12.72),Vector2(4,12.72),Vector2(14.45,7.)]
+const OLD_PADS := [PADS[0],Vector2(-10.25,7.44),Vector2(-.96,10.96),Vector2(6.65,7.32),Vector2(11.9,6.45)]
+const SITES := ["Caja","Oeste","Sur O.","Sur E.","Este"]
 const TYPES := ["Libre","Bobina","Foco","Sirena"]
 const COST := [0,320,180,255]
 const RANGE := [0.,4.7,5.6,4.0]
@@ -86,6 +89,10 @@ var blocked_cash := 0
 var last_block := -1.
 var _dusk_cash := -1
 var _defense_rules := true
+# Refuerzo shipped before the wall update. An active raid may use the
+# protected budget with the old field positions, waves and damage.
+var _wall_rules := true
+var _late_watch := false
 var stopped := 0
 var entered := 0
 var time := 0.
@@ -126,10 +133,10 @@ var jammed: Array[float] = [0.,0.,0.,0.,0.]
 var reinforcements: Array[Dictionary] = []
 
 const CIVIC_MOUNTS := {
-	"tower":Vector2(-18.3,8.20),
+	"tower":Vector2(-18.3,8.75),
 	"mortar":Vector2(-19.06,13.05),
 	"coil":Vector2(10.92,21.32),
-	"flak":Vector2(18.1,5.25),
+	"flak":Vector2(18.1,7.50),
 }
 var is_expanded := false
 var raid_ports: Array[Vector2] = []
@@ -141,8 +148,19 @@ var _civic_ready := {}
 static func expanded_point(point: Vector2) -> Vector2:
 	return point.clamp(Vector2(-25.,-1.),Vector2(25.,28.5))
 
-static func civic_origin(kind: String) -> Vector2:
+func civic_origin(kind: String) -> Vector2:
+	if not _wall_rules:
+		if kind=="tower":
+			return Vector2(-18.3,8.20)
+		if kind=="flak":
+			return Vector2(18.1,5.25)
 	return CIVIC_MOUNTS.get(kind,Vector2.INF)
+
+func post_at(index: int) -> Vector2:
+	return PADS[index] if _wall_rules else OLD_PADS[index]
+
+func post_range(kind: int) -> float:
+	return 4.75 if _wall_rules and kind==3 else RANGE[kind]
 
 func tap(index: int) -> bool:
 	if not planned or index<0 or index>=enemies.size() or enemies[index].state in ["waiting","done"]:
@@ -331,15 +349,17 @@ func pack() -> Dictionary:
 		"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),
 		"posts":towers.duplicate(),"disabled_posts":_dusk_disabled if planned else disabled_posts,
 		"sabotage_rules":_sabotage_rules,"aurora_rules":_aurora_rules,"defense_rules":_defense_rules,
+		"wall_rules":_wall_rules,
 	}
 	if _defense_rules and _dusk_cash>=0:
 		data.dusk_cash = _dusk_cash
 	return data
 
 func unpack(data: Dictionary, balance := 1000000000) -> bool:
-	if not data.get("defense_rules",false) is bool:
+	if not data.get("defense_rules",false) is bool or not data.get("wall_rules",false) is bool:
 		return false
 	_defense_rules = data.get("defense_rules",false)
+	_wall_rules = _defense_rules and data.get("wall_rules",false)
 	_dusk_cash = -1
 	if data.has("dusk_cash"):
 		var amount: Variant = data.dusk_cash
@@ -424,8 +444,10 @@ func begin(y, replaying := false) -> void:
 	# A resumed night keeps its own rules, even during the blackout at t=0.
 	if not replaying:
 		_defense_rules = true
+		_wall_rules = true
 	if not replaying or _dusk_cash<0:
 		_dusk_cash = y.cash
+	_late_watch = _wall_rules and y.day>=4
 	blocked_cash = 0
 	last_block = -1.
 	is_expanded = y.civic.has("expansion")
@@ -521,6 +543,10 @@ func begin(y, replaying := false) -> void:
 		enemies.append({"spawn":1.+group*5.7+(i-ceili(group*count/3.))*(.67 if is_expanded else (1.85 if y.day<=3 else .96)),
 			"wave":group+1,"hp":hp,"max":hp,"big":tough,"kind":kind,"dash_clock":0.,"dash":0.,"shield":2 if kind=="shield" else 0,"panel":-1,"at":Vector2.ZERO,
 			"state":"waiting","next":0,"delay":0.,"flash":0.,"slow":0.,"speed":(1.95 if tough else 2.4) if y.day<=3 else (2.35 if tough else 3.2)})
+		# After reaching the shipyard two shield escorts peel off onto the
+		# lower west approach. No new bodies, boss slots or resource drops.
+		if _late_watch and is_expanded and y.zone>=3 and i in [2,3,8,9]:
+			enemies.back().flank = true
 		if kind=="sapper" and _sabotage_rules and not assigned_sapper:
 			enemies.back().can_sabotage = true
 			assigned_sapper = true
@@ -532,7 +558,9 @@ func begin(y, replaying := false) -> void:
 	if is_expanded and y.zone>=1 and y.civic.has("ramp"):
 		for i in 3:
 			var hp: int = 6+mini(7,y.zone*2)
-			enemies.append({"spawn":4.05+i*.72,"wave":mini(3,i+1),"hp":hp,"max":hp,
+			# One tide per wave, rather than announcing wave three at t=5.49.
+			var interval := 5.7 if _late_watch else .72
+			enemies.append({"spawn":4.05+i*interval,"wave":i+1,"hp":hp,"max":hp,
 				"big":false,"kind":"amphibian","marine":true,"on_water":true,"approach_next":0,
 				"dash_clock":0.,"dash":0.,"shield":0,"panel":-1,"at":Vector2.ZERO,"state":"waiting",
 				"next":0,"delay":0.,"flash":0.,"slow":0.,"speed":2.65})
@@ -547,19 +575,24 @@ func begin(y, replaying := false) -> void:
 func _spawn(e: Dictionary,i: int,day: int) -> void:
 	if is_expanded:
 		if e.kind=="skimmer":
-			e.at = Vector2(23.6,2.4+i%2*4.2)
+			e.at = Vector2(23.6,2.4+8.1*(e.wave-2) if _late_watch else 2.4+i%2*4.2)
 			e.panel = 6
 			e.state = "approach"
 			wave = maxi(wave,e.wave)
 			return
 		var aquatic: bool = e.get("marine",false)
 		var id := 4 if aquatic else (0 if e.wave<=2 or i%3!=0 else 1)
+		if e.get("flank",false):
+			id = 1
 		var port: Vector2 = raid_ports[id]
 		e.panel = id
 		e.approach_next = 0
 		if aquatic:
 			e.at = Vector2(port.x+((i%3)-1)*1.45,27.7)
 			e.approach = PackedVector2Array([Vector2(port.x-.6,24.),Vector2(port.x,19.5),port+Vector2.DOWN*.39])
+		elif e.get("flank",false):
+			e.at = Vector2(-24.4,12.25+(i%2)*.55)
+			e.approach = PackedVector2Array([Vector2(-22.2,11.3),port+Vector2(-2.6,.30),port+normal(id)*.39])
 		else:
 			e.at = Vector2(-24.4,float(1.+((i%3)-1)*.52))
 			var outer_z := port.y-.62 if id==0 else port.y-1.1
@@ -627,7 +660,7 @@ func _boss_ability(e: Dictionary) -> void:
 		if e.ability_wait<=.0001:
 			e.ability_wait = 5.
 			for i in towers.size():
-				if towers[i] in [1,3] and PADS[i].distance_to(e.at)<6.:
+				if towers[i] in [1,3] and post_at(i).distance_to(e.at)<6.:
 					jammed[i] = 2.8
 			combat_fx.append({"kind":"jam","a":e.at,"b":e.at,"end":time+.55})
 	else:
@@ -654,7 +687,7 @@ func _sabotage_route(e: Dictionary) -> void:
 	for i in PADS.size():
 		if towers[i]==0 or post_disabled(i):
 			continue
-		var goal: Vector2 = PADS[i]
+		var goal: Vector2 = post_at(i)
 		var path := _path(at,goal)
 		if path.is_empty() or path[-1].distance_squared_to(goal)>.42:
 			continue # A partial path must never count as a successful approach.
@@ -671,7 +704,7 @@ func _sabotage_route(e: Dictionary) -> void:
 
 func _attempt_sabotage(e: Dictionary,goal: Vector2) -> void:
 	var site: int = e.sabotage_at
-	var at: Vector2 = PADS[site]
+	var at: Vector2 = post_at(site)
 	if e.at.distance_squared_to(at)>.42:
 		# A knockback can interrupt a windup; the raider must get back to the post.
 		e.erase("sabotage_until")
@@ -814,12 +847,14 @@ func _defend(dog: bool) -> void:
 		jammed[i] = maxf(0.,jammed[i]-STEP)
 		if kind==0 or cooldown[i]>0 or jammed[i]>0 or post_disabled(i):
 			continue
+		var origin := post_at(i)
+		var radius := post_range(kind)
 		var closest := INF
 		var target := {}
 		for e in enemies:
 			if e.state in ["waiting","done"] or (kind==2 and e.slow>.4):
 				continue
-			if PADS[i].distance_to(e.at)>RANGE[kind]:
+			if origin.distance_to(e.at)>radius:
 				continue
 			var d: float = e.at.distance_to(Vector2(-4.2,8.35))
 			if d<closest:
@@ -828,13 +863,16 @@ func _defend(dog: bool) -> void:
 		if target.is_empty():
 			continue
 		cooldown[i] = [0.,.79,.44,1.52][kind]
-		shots.append({"post":i,"at":target.at,"end":time+.24,"kind":kind})
+		shots.append({"post":i,"at":target.at,"end":time+.24,"kind":kind,"radius":radius})
 		match kind:
-			1: _hurt(target,2)
-			2: target.slow = 2.45
+			1: _hurt(target,3 if _late_watch and i==0 else 2)
+			2:
+				target.slow = 2.45
+				if _wall_rules and target.kind=="shield" and target.shield>0:
+					_hurt(target,target.shield)
 			3:
 				for e in enemies:
-					if e.state not in ["waiting","done"] and PADS[i].distance_to(e.at)<RANGE[kind]:
+					if e.state not in ["waiting","done"] and origin.distance_to(e.at)<radius:
 						_hurt(e,2)
 	if not dog:
 		return
@@ -876,7 +914,7 @@ func _defend_civic() -> void:
 					if not marine and not flying and unit.state in ["approach","breach"] and unit.at.x<=raid_ports[0].x+.45 and distance<=8.4:
 						candidates.append(unit)
 				"mortar":
-					if not marine and not flying and unit.state=="approach" and unit.at.x<=raid_ports[0].x-.2 and distance>=5. and distance<=19.:
+					if not marine and not flying and unit.state=="approach" and unit.at.x<=raid_ports[0].x-.2 and distance>=(3. if _late_watch else 5.) and distance<=19.:
 						candidates.append(unit)
 				"coil":
 					if marine and unit.state=="approach" and distance<=5.4:
@@ -902,16 +940,18 @@ func _defend_civic() -> void:
 		var point: Vector2 = target.at
 		match kind:
 			"tower":
-				_hurt(target,3,"tower")
+				_hurt(target,4 if _late_watch and target.slow>0. else 3,"tower")
 				_civic_ready[kind] = time+.66
 			"mortar":
 				for unit in cluster:
-					_hurt(unit,3,"mortar")
+					if _late_watch:
+						unit.slow = maxf(unit.slow,1.25)
+					_hurt(unit,4 if _late_watch else 3,"mortar")
 				_civic_ready[kind] = time+2.25
 			"coil":
 				for unit in candidates:
 					unit.slow = maxf(unit.slow,1.42)
-					_hurt(unit,2,"coil")
+					_hurt(unit,3 if _late_watch else 2,"coil")
 				_civic_ready[kind] = time+1.65
 			"flak":
 				_hurt(target,3,"flak")
@@ -974,6 +1014,8 @@ func _simulate(y,clock: float) -> bool:
 			planned = false
 			_dusk_cash = -1
 			_sabotage_rules = true
+			_defense_rules = true
+			_wall_rules = true
 			initial.clear()
 			taps.clear()
 			actions.clear()

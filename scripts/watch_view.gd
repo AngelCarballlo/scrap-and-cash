@@ -170,12 +170,16 @@ func _post(pad: Node3D,kind: int,disabled := false) -> void:
 			previous_light.hide()
 			previous_light.queue_free()
 		pad.remove_meta("post_light")
+	pad.set_meta("wall",pad.position.y>1.)
 	pad.set_meta("type",kind)
 	pad.set_meta("disabled",disabled)
 	var broken: bool = pad==towers[0] and kind==0
 	if not kind and not broken:
 		return
 	var tint: String = "#8b6352" if disabled else Raid.TINT[kind]
+	if pad.position.y>1.:
+		_wall_post(pad,kind,tint,disabled)
+		return
 	w._cyl(pad,Vector3.UP*.13,.5,.26,"#263546",8)
 	w._cyl(pad,Vector3.UP*.29,.41,.09,"#b9743a",8)
 	w._cyl(pad,Vector3.UP*.74,.23,.96,"#334456",10)
@@ -209,6 +213,50 @@ func _post(pad: Node3D,kind: int,disabled := false) -> void:
 	legacy_night.add_child(aura)
 	aura.position = pad.position
 	_glow(aura,Vector3.UP*1.76,tint,3.25,1.65)
+
+func _wall_post(pad: Node3D,kind: int,tint: String,disabled: bool) -> void:
+	# Two jaws grip the upper rail; the signal is on top for the overhead camera.
+	var steel := Node3D.new()
+	w._box(steel,Vector3(0,.12,0),Vector3(.94,.24,.84),"#303e4d")
+	for side in [-1,1]:
+		w._box(steel,Vector3(0,-.28,side*.19),Vector3(.68,.77,.15),"#59707c")
+		w._box(steel,Vector3(0,-.42,side*.28),Vector3(.84,.12,.10),"#e59437")
+		w._box(steel,Vector3(side*.48,.18,0),Vector3(.11,.35,.92),"#e7a250")
+		for end in [-1,1]:
+			w._cyl(steel,Vector3(side*.47,.39,end*.29),.058,.09,"#384e55",6)
+	w._cyl(steel,Vector3.UP*.31,.43,.20,"#152536",10)
+	match kind:
+		1:
+			w._cyl(steel,Vector3.UP*.68,.23,.69,"#364359",10)
+			for i in 3:
+				w._torus(steel,Vector3.UP*(.50+i*.18),.22,.39,"#d0783f")
+			w._torus(pad,Vector3.UP*.98,.29,.45,tint)
+			pad.get_child(-1).material_override = w._mat(tint,not disabled)
+			w._cyl(pad,Vector3.UP*1.07,.15,.22,tint,8).material_override = w._mat(tint,not disabled)
+		2:
+			w._box(steel,Vector3.UP*.61,Vector3(.84,.56,.63),"#39444f")
+			for side in [-1,1]:
+				w._box(steel,Vector3(side*.43,.58,0),Vector3(.14,.37,.31),"#c58536")
+			for i in 3:
+				var lamp: MeshInstance3D = w._box(pad,Vector3(0,.84-i*.10,.12+i*.11),Vector3(.64,.145,.16),tint)
+				lamp.material_override = w._mat(tint,not disabled)
+				lamp.rotation.x = -.52
+		3:
+			for side in [-1,1]:
+				w._cyl(steel,Vector3(side*.31,.65,0),.32,.56,"#53485d",8)
+				w._cyl(pad,Vector3(side*.31,.96,0),.27,.1,tint,8).material_override = w._mat(tint,not disabled)
+				w._cyl(steel,Vector3(side*.31,1.02,0),.11,.07,"#493c56",8)
+	var shell := MeshInstance3D.new()
+	shell.mesh = w.batches.bake(steel)
+	steel.free()
+	pad.add_child(shell)
+	if disabled:
+		var mark := _joint(pad,Vector3.UP*1.24)
+		mark.name = "Outage"
+		for sign_ in [-1,1]:
+			var bar = w._box(mark,Vector3.ZERO,Vector3(1.13,.09,.16),"#ff6844")
+			bar.rotation.y = sign_*.785
+			bar.material_override = w._mat("#ff6844",true)
 
 func _joint(parent: Node3D,at: Vector3) -> Node3D:
 	var joint := Node3D.new()
@@ -440,11 +488,13 @@ func target(i: int) -> Vector2:
 func _cast(shot: Dictionary) -> Node3D:
 	var trail := Node3D.new()
 	night_only.add_child(trail)
-	var origin: Vector3 = towers[shot.post].position+Vector3.UP*1.52
+	var pad: Node3D = towers[shot.post]
+	var origin := pad.position+Vector3.UP*(.99 if pad.position.y>1. else 1.52)
 	var to := _at(shot.at,.86)
 	var color: String = Raid.TINT[shot.kind]
 	if shot.kind==3:
-		w._torus(trail,origin-Vector3.UP*1.36,3.8,4.,color)
+		var radius: float = shot.radius
+		w._torus(trail,Vector3(origin.x,.16,origin.z),radius-.16,radius,color)
 		trail.get_child(0).material_override = w._mat(color,true)
 	else:
 		var last := origin
@@ -452,7 +502,8 @@ func _cast(shot: Dictionary) -> Node3D:
 			var point := origin.lerp(to,i*.2)
 			if i!=5 and shot.kind==1:
 				point.y += .23 if i%2 else -.23
-			var beam = w._box(trail,(point+last)*.5,Vector3(.082,.082,last.distance_to(point)),color)
+			var width := .092 if shot.kind==1 else .13
+			var beam = w._box(trail,(point+last)*.5,Vector3(width,width,last.distance_to(point)),color)
 			beam.material_override = w._mat(color,true)
 			beam.look_at(point,Vector3.RIGHT if absf((point-last).normalized().y)>.95 else Vector3.UP)
 			last = point
@@ -477,13 +528,13 @@ func _civic_cast(shot: Dictionary) -> Node3D:
 			point.x += -.12 if index%2 else .16
 		var delta := point-last
 		if delta.length_squared()>.0001:
-			var width := .073 if shot.kind=="coil" else .042
+			var width := .16 if shot.kind=="coil" else .115
 			var beam: MeshInstance3D = w._box(trace,(last+point)*.5,Vector3(width,width,delta.length()),color)
 			beam.material_override = w._mat(color,true)
 			beam.look_at(point,Vector3.RIGHT if absf(delta.normalized().y)>.94 else Vector3.UP)
 		last = point
 	if shot.kind=="mortar":
-		w._torus(trace,_at(shot.to,.12),.55,.65,color)
+		w._torus(trace,_at(shot.to,.12),1.01,1.15,color)
 		trace.get_child(-1).material_override = w._mat(color,true)
 	return trace
 
@@ -533,9 +584,15 @@ func update(y,dt: float) -> void:
 		section[3].visible = not expanded and hp>0 and hp<max_hp and (active or y.position.distance_to(Raid.PORTS[i])<6.)
 		if section[3].visible:
 			w._paint_bar(section[3],float(hp)/max_hp)
-	for i in towers.size():
-		if not expanded and (towers[i].get_meta("type",-1)!=watch.towers[i] or towers[i].get_meta("disabled",false)!=watch.post_disabled(i)):
-			_post(towers[i],watch.towers[i],watch.post_disabled(i))
+	if not expanded:
+		for i in towers.size():
+			var pad: Node3D = towers[i]
+			var p: Vector2 = watch.post_at(i) if active else Raid.PADS[i]
+			var wall: bool = i!=0 and p==Raid.PADS[i]
+			pad.position = _at(p,1.55 if wall else 0.)
+			pad.rotation.y = (-PI*.5 if i==1 else PI*.5) if wall and i in [1,4] else 0.
+			if pad.get_meta("type",-1)!=watch.towers[i] or pad.get_meta("disabled",false)!=watch.post_disabled(i) or pad.get_meta("wall",false)!=wall:
+				_post(pad,watch.towers[i],watch.post_disabled(i))
 	if not active:
 		if previous_night:
 			for a in agents:
