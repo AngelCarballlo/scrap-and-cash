@@ -124,7 +124,28 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 			_wall(grid,Rect2(-78.,-83.,quarry.position.x+78.,110.))
 	var source := _nearest(grid,start)
 	var goal := _nearest(grid,destination)
-	path = grid.get_point_path(source,goal,true)
+	# Step onto the mooring before turning along the beach. The edge cell
+	# alone can be reached within steering tolerance while still over water.
+	var leave_deck := not helper and not inside and not mounted and y.barge_state>0 \
+			and not y.land(start,false) and y.land(start) and not Yard.COAST.barge_lane(destination.x)
+	if leave_deck:
+		var mooring := _cell(Yard.COAST.BARGE_MOOR)
+		if not grid.is_point_solid(mooring):
+			var ramp := grid.get_point_path(source,mooring,true)
+			var beach := grid.get_point_path(mooring,goal,true)
+			if not ramp.is_empty() and not beach.is_empty():
+				path = ramp
+				path.append_array(beach.slice(1))
+	if path.is_empty():
+		path = grid.get_point_path(source,goal,true)
+		if leave_deck:
+			# If a parked bike covers the mooring, hug the dry side of the lip.
+			for i in path.size():
+				if not y.land(path[i],false):
+					continue
+				if y.land(path[i]+Vector2.UP*.1,false):
+					break
+				path[i].y += .1
 	if not inside and not path.is_empty() and path[-1].distance_to(destination)<.29 and (Yard.Arch.navigable(destination,y.barge_state>0) if mounted and y.boat.occupied else y.land(destination,not mounted)):
 		path.append(destination)
 	if inside and not y.in_pump and destination.y>=2.8 and absf(destination.x)<.85:

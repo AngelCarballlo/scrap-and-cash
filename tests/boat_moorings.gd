@@ -19,6 +19,40 @@ func reload_boat() -> void:
 	check(y.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and y.position.is_equal_approx(point)
 		and y.boat.at==y.position and y.boat.occupied and y.boat.cargo==1 and y.boat.extracted==1,"Reload aboard "+str(point))
 
+func walk_to(goal: Vector2,hz: int) -> void:
+	var start := y.position
+	var route := Route.new()
+	route.plan(y,goal)
+	for i in 5*hz:
+		if route.path.is_empty():
+			break
+		y.walk(route.steer(y,1./hz),1./hz)
+	check(y.position.distance_to(goal)<.13,"Deck walk %d Hz boots %d: %s to %s stopped at %s"%[hz,y.boots,start,goal,y.position])
+
+func walk_deck() -> void:
+	y.crane = true
+	y.salvage = 15
+	y.tool = 3
+	y.pack = 3
+	y.barge_state = 1
+	y.position = Yard.COAST.BARGE_LOCKER
+	check(y.recover_barge_spares(),"Take the locker spares once")
+	check(y.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and y.barge_state==2 and y.kg()==15,"Reload on deck")
+	var pier: Vector2 = Arch.PORTS[3][1]
+	for boots in 4:
+		y.boots = boots
+		for hz in [30,60,120]:
+			for from: Vector2 in [Yard.COAST.BARGE_LOCKER,Vector2(-3.128772,-44.12821),Vector2(-3.108027,-44.16269)]:
+				y.position = from
+				walk_to(pier,hz)
+				walk_to(from,hz)
+			y.car_position = Yard.COAST.BARGE_MOOR
+			walk_to(pier,hz)
+			y.car_position = Yard.CAR_HOME
+	y.bag[8] = 0
+	y.bag[9] = 0
+	y.boots = 0
+
 func barge() -> void:
 	y.boat.cargo = 1
 	y.boat.extracted = 1
@@ -110,6 +144,7 @@ func exercise() -> void:
 	y.arms_port_day = 2
 	y.intro_step = Yard.Intro.DONE
 	y.boat.repaired = true
+	walk_deck()
 	barge()
 	gangway()
 	for size_ in [Vector2i(1056,594),Vector2i(390,844)]:
