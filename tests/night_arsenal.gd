@@ -8,7 +8,8 @@ func check(ok: bool, message: String) -> void:
 func _initialize() -> void:
 	var y := Yard.new()
 	y.zone=1
-	y.cash = 4500
+	y.day = 2
+	y.cash = 3600+Yard.ARMS_PORT_PRICE
 	y.position = Yard.ARMS_PORT
 	check(y.repair_arms_port() and y.cash==3600,"Port uses cash")
 	check(not y.merchant_present(),"No immediate visit")
@@ -28,7 +29,7 @@ func _initialize() -> void:
 	var at: Vector2 = target.at
 	check(y.watch.fire(0,at-Vector2.LEFT,at+Vector2.LEFT) and target.hp<hp and y.watch.combat_energy<before,"Swipe damages and consumes energy")
 	var clone := Yard.new()
-	check(clone.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and clone.watch.arsenal[1]==1 and clone.arms_port_day==1,"Arsenal save")
+	check(clone.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and clone.watch.arsenal[1]==1 and clone.arms_port_day==2,"Arsenal save")
 	y.watch.arsenal[2]=1
 	var point: Vector2 = target.at
 	check(y.watch.fire(2,point,point),"Missile is delayed")

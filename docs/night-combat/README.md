@@ -42,7 +42,7 @@ Los precios y parámetros son iniciales para playtesting, no definitivos.
 ## 04 · Puerto y contrabandista
 ![Concepto del muelle y mercader](port.svg)
 
-Ubicación: fondo derecho de la **primera zona**, cerca del borde del mar (12,1 / 12,0 en el mapa). Comienza deteriorado. Reparación única **$900**, solo dinero. Primera visita tras tres noches completadas desde la reparación, luego cada tres noches. Ejemplo: reparación durante día 2, visitas días 5, 8, 11. El mercader permanece durante ese turno diurno y se marcha antes de la guardia. Cuando no está, el puerto indica la próxima visita. No hay que desbloquear Dársena.
+El muelle del contrabandista está en la costa sureste del Desguace, fuera de la valla y junto al amarre del jugador. Tras las botas del día 1, se puede reparar por **120 monedas** desde el día 2. El puente al oeste no se abre hasta que el muelle esté reparado. Las partidas con el puente ya abierto no retroceden. El comerciante visita el puerto al amanecer los días **3, 5, 7…**, con o sin reparación. En el primer encuentro lanza una llave inglesa: el robot la esquiva sin recibir daño y el contrabandista le habla de la motillo del Vertedero antes de abrir la tienda.
 
 El comerciante es un robot alto, delgado, sospechoso, con sombrero y gabardina hecha de chapas. Llega en lancha con cajas y luz ámbar; muelle y barco deben ser objetos 3D reales. La interacción es tocar el objeto iluminado, igual que las demás estaciones. El catálogo base permanece estable: armas y niveles; más adelante una oferta especial rotatoria (módulo de refrigeración, plasma o explosión) sin introducir materiales de reparación ni compras aleatorias obligatorias.
 
