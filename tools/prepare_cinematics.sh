@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 unzip -jo Scrappyard-Cinematicas.zip Scrappyard-Horizontal.mp4 Scrappyard-Vertical.mp4 -d "$tmp" >/dev/null
+unzip -jo Scrappyard-Moto.zip Moto-Horizontal.mp4 Moto-Vertical.mp4 -d "$tmp" >/dev/null
 mkdir -p assets/cinematics
 
 # The claw shot starts the first-coin sequence at exactly 1:59 in both masters.
@@ -23,4 +24,5 @@ for orient in landscape portrait; do
   src="$tmp/Scrappyard-$master.mp4"
   render "$src" "assets/cinematics/$orient.ogv" 0 -t "$cut" -af "afade=t=out:st=118.65:d=0.35"
   render "$src" "assets/cinematics/coin-$orient.ogv" "$cut" -af "afade=t=in:st=0:d=0.22"
+  render "$tmp/Moto-$master.mp4" "assets/cinematics/moto-$orient.ogv" 0
 done

@@ -56,7 +56,7 @@ func exercise():
 		old.boat.repaired = true
 		old.boat.occupied = true
 		old.driving = true
-		old.boat.at = obstacle.get_center() if obstacle==Yard.Arch.WRECK else Vector2(-63,6.6)
+		old.boat.at = Vector2(-63,6.6) if obstacle==Yard.Arch.OUTLET else obstacle.get_center()
 		old.position = old.boat.at
 		check(not Yard.Arch.navigable(old.position),"Sea obstacle")
 		var loaded := Yard.new()

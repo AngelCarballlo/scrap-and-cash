@@ -2,9 +2,10 @@ extends RefCounted
 
 const Road := preload("res://scripts/road.gd")
 const SEA := Rect2(-88.,-91.,176.,131.)
-const WRECK := Rect2(-54.25,-56.05,12.5,3.8)
+const WRECK := Rect2(-54.25,-62.3,12.5,3.8)
+const DROWNED := Rect2(-66.6,-50.9,7.6,3.4)
 const OUTLET := Rect2(-63.55,5.75,1.1,1.25)
-const OBSTACLES := [WRECK,OUTLET]
+const OBSTACLES := [WRECK,DROWNED,OUTLET]
 # Name, landing, berth, land tier (-1 = offshore).
 const PORTS := [
 	["Desguace",Vector2(22,19),Vector2(23.4,23.1),0],
