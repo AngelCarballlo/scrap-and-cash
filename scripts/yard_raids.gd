@@ -106,6 +106,15 @@ var combat_energy := 100.0
 var heat := 0.0
 var overheated := false
 var arm_wait: Array[float] = [0.,0.,0.]
+# A touch with the blade selected draws power from the Central, not the shop.
+const AURORA := 3
+const AURORA_COST := 16.
+const AURORA_WAIT := 2.4
+const FIREFLY_WINDUP := 2.4
+var aurora_online := false
+var aurora_wait := 0.
+var firefly_index := -1
+var _aurora_rules := true
 var missiles: Array[Dictionary] = []
 var combat_fx: Array[Dictionary] = []
 var boss_rewards: Array[Dictionary] = []
@@ -123,6 +132,10 @@ var raid_ports: Array[Vector2] = []
 var civic_shots: Array[Dictionary] = []
 var _civic_mounts := {}
 var _civic_ready := {}
+
+# Include both outside approaches (-24.4 on foot, +23.6 in the air) and the water lane.
+static func expanded_point(point: Vector2) -> Vector2:
+	return point.clamp(Vector2(-25.,-1.),Vector2(25.,28.5))
 
 static func civic_origin(kind: String) -> Vector2:
 	return CIVIC_MOUNTS.get(kind,Vector2.INF)
@@ -199,7 +212,64 @@ func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
 			combat_fx.append({"kind":"warning","a":b,"b":b,"end":time+.55})
 	return true
 
+func charging_firefly() -> bool:
+	return firefly_index>=0 and _active(enemies[firefly_index]) and enemies[firefly_index].get("charge",0.)>0.
+
+func aurora(index: int) -> bool:
+	if not planned or actions.size()>=900:
+		return false
+	var tier := _arc(index)
+	if not tier:
+		return false
+	# The replay stores a stable enemy index, not a screen point or camera angle.
+	actions.append([roundi(time/STEP),AURORA,index])
+	action_cursor = actions.size()
+	fired.emit(AURORA,tier,enemies[index].at,enemies[index].at)
+	return true
+
+func _arc(index: int) -> int:
+	if not aurora_online or index<0 or index>=enemies.size() or not _active(enemies[index]):
+		return 0
+	var reverse := index==firefly_index and charging_firefly()
+	if not reverse:
+		if aurora_wait>.0001 or combat_energy<AURORA_COST:
+			return 0
+		combat_energy -= AURORA_COST
+	aurora_wait = AURORA_WAIT
+	var path := [index]
+	if reverse:
+		# An exposed core pays for its own counter and reaches all live links.
+		for i in enemies.size():
+			if i!=index and _active(enemies[i]):
+				path.append(i)
+	else:
+		for hop in 2:
+			var nearest := -1
+			var best := 8.5*8.5
+			for i in enemies.size():
+				if i in path or not _active(enemies[i]):
+					continue
+				var distance: float = enemies[path.back()].at.distance_squared_to(enemies[i].at)
+				if distance<best:
+					best = distance
+					nearest = i
+			if nearest<0:
+				break
+			path.append(nearest)
+	for i in path.size():
+		var unit := enemies[path[i]]
+		var source := enemies[path[0 if reverse or i==0 else i-1]]
+		var power := (int(unit.hp) if i==0 else 6) if reverse else 5-i
+		_hurt(unit,power,"aurora")
+		if _active(unit):
+			var duration := .17 if unit.has("boss") else (1.35 if reverse else .45)
+			unit.stun = maxf(unit.get("stun",0.),duration)
+		combat_fx.append({"kind":"aurora","a":source.at,"b":unit.at,"first":i==0,"reverse":reverse,
+			"from_height":source.get("height",0.),"height":unit.get("height",0.),"end":time+.42})
+	return 2 if reverse else 1
+
 func _arm_tick(y) -> void:
+	aurora_wait = maxf(0.,aurora_wait-STEP)
 	combat_energy = minf(energy_max,combat_energy+STEP*(12.0+2.0*int(y.watch_modules[1])+(2. if y.has_cache(6) else 0.)))
 	heat = maxf(0.,heat-STEP*22.)
 	if heat<35.:
@@ -251,7 +321,7 @@ func restore_post(index: int) -> bool:
 
 func pack() -> Dictionary:
 	# Restart the fixed-step simulation from dusk on load. Money changes only at dawn.
-	return {"fence_tier":fence_tier,"told":told,"taps":taps.duplicate(true),"arsenal":arsenal.duplicate(),"actions":actions.duplicate(true),"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),"posts":towers.duplicate(),"disabled_posts":_dusk_disabled if planned else disabled_posts,"sabotage_rules":_sabotage_rules}
+	return {"fence_tier":fence_tier,"told":told,"taps":taps.duplicate(true),"arsenal":arsenal.duplicate(),"actions":actions.duplicate(true),"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),"posts":towers.duplicate(),"disabled_posts":_dusk_disabled if planned else disabled_posts,"sabotage_rules":_sabotage_rules,"aurora_rules":_aurora_rules}
 
 func unpack(data: Dictionary) -> bool:
 	var tier: Variant = data.get("fence_tier",0)
@@ -275,16 +345,26 @@ func unpack(data: Dictionary) -> bool:
 		if not (levels[i] is int or levels[i] is float) or levels[i]!=int(levels[i]) or levels[i]<(1 if i==0 else 0) or levels[i]>3:
 			return false
 	arsenal.assign(levels)
+	if not data.get("aurora_rules",false) is bool:
+		return false
+	_aurora_rules = data.get("aurora_rules",false)
 	var saved_actions: Variant = data.get("actions",[])
 	if not saved_actions is Array or saved_actions.size()>900:
 		return false
 	for hit in saved_actions:
-		if not hit is Array or hit.size() not in [6,7]:
+		if not hit is Array or hit.size() not in [3,6,7]:
 			return false
 		for n in hit:
 			if not (n is int or n is float) or not is_finite(n):
 				return false
-		if hit[0]<0 or hit[0]>1260 or hit[0]!=int(hit[0]) or hit[1]<0 or hit[1]>2 or hit[1]!=int(hit[1]):
+		if hit[0]<0 or hit[0]>1260 or hit[0]!=int(hit[0]):
+			return false
+		if hit.size()==3:
+			if not _aurora_rules or hit[1]!=AURORA or hit[2]<0 or hit[2]>=24 or hit[2]!=int(hit[2]):
+				return false
+			actions.append(hit.duplicate())
+			continue
+		if hit[1]<0 or hit[1]>2 or hit[1]!=int(hit[1]):
 			return false
 		for i in range(2,6):
 			if absf(hit[i])>50.:
@@ -338,6 +418,10 @@ func begin(y) -> void:
 	# Old saves already in a raid replay under their original routing rules.
 	if y.night_clock<=0.:
 		_sabotage_rules = true
+		_aurora_rules = true
+	aurora_online = _aurora_rules and y.central_awake and y.zone>=2 and y.day>=3
+	aurora_wait = 0.
+	firefly_index = -1
 	planned = true
 	replay_cursor = 0
 	action_cursor = 0
@@ -401,6 +485,9 @@ func begin(y) -> void:
 			kind = "sapper"
 		if (y.zone>=3 if is_expanded else y.day>=4) and not tough and i%5==3:
 			kind = "shield"
+		if aurora_online and i==5:
+			kind = "firefly"
+			firefly_index = i
 		var hp := (5 if tough else 3)+mini(9,int((y.day-1)*.86))+(3 if kind=="shield" else 0)
 		enemies.append({"spawn":1.+group*5.7+(i-ceili(group*count/3.))*(.67 if is_expanded else (1.85 if y.day<=3 else .96)),
 			"wave":group+1,"hp":hp,"max":hp,"big":tough,"kind":kind,"dash_clock":0.,"dash":0.,"shield":2 if kind=="shield" else 0,"panel":-1,"at":Vector2.ZERO,
@@ -574,6 +661,25 @@ func _attempt_sabotage(e: Dictionary,goal: Vector2) -> void:
 	e.custom_path = _path(e.at,goal)
 	e.next = 0
 
+# Once inside the perimeter the wings split open. One uninterrupted charge
+# accelerates the second wave; while the wings are open a tap reverses the link.
+func _firefly_charge(e: Dictionary) -> bool:
+	if not e.has("charge"):
+		if e.at.distance_squared_to(raid_ports[e.panel])<2.5*2.5:
+			return false # The covers must clear the gate lintel before spreading.
+		e.charge = FIREFLY_WINDUP
+		combat_fx.append({"kind":"firefly","b":e.at,"end":time+FIREFLY_WINDUP})
+	if e.charge<=0.:
+		return false
+	e.charge = maxf(0.,e.charge-STEP)
+	if e.charge>0.:
+		return true
+	for ally in enemies:
+		if _active(ally) and ally.wave==e.wave and ally.has("dash"):
+			ally.dash = maxf(ally.dash,.65)
+	combat_fx.append({"kind":"rush","b":e.at,"end":time+.52})
+	return false
+
 func _advance(e: Dictionary,y) -> void:
 	e.flash = maxf(0,e.flash-STEP)
 	e.slow = maxf(0,e.slow-STEP)
@@ -581,7 +687,13 @@ func _advance(e: Dictionary,y) -> void:
 		e.stun = maxf(0.,float(e.stun)-STEP)
 		var knock: Vector2 = e.get("knock",Vector2.ZERO)
 		e.at += knock*STEP
-		e.at = Vector2(clampf(e.at.x,-25.,22.),clampf(e.at.y,-1.,28.5)) if is_expanded else Vector2(clampf(e.at.x,-17.5,17.5),clampf(e.at.y,3.3,15.5))
+		if is_expanded and _aurora_rules:
+			e.at = expanded_point(e.at)
+		elif is_expanded:
+			# A pre-Aurora replay must land the same recorded follow-up hits.
+			e.at = Vector2(clampf(e.at.x,-25.,22.),clampf(e.at.y,-1.,28.5))
+		else:
+			e.at = Vector2(clampf(e.at.x,-17.5,17.5),clampf(e.at.y,3.3,15.5))
 		e.knock = knock.move_toward(Vector2.ZERO,STEP*12.)
 		return
 	if e.kind=="skimmer":
@@ -596,6 +708,8 @@ func _advance(e: Dictionary,y) -> void:
 			entered += 1
 		e.height = lerpf(.55,2.8,clampf(dist/3.5,0.,1.))
 		e.at = e.at.move_toward(vault,e.speed*STEP)
+		return
+	if e.kind=="firefly" and e.state=="inside" and _firefly_charge(e):
 		return
 	_boss_ability(e)
 	e.delay -= STEP
@@ -803,8 +917,11 @@ func _simulate(y,clock: float) -> bool:
 		_arm_tick(y)
 		while action_cursor<actions.size() and actions[action_cursor][0]<=roundi(time/STEP):
 			var hit: Array = actions[action_cursor]
-			gesture = int(hit[6]) if hit.size()==7 else action_cursor+1
-			_fire(int(hit[1]),Vector2(hit[2],hit[3]),Vector2(hit[4],hit[5]))
+			if hit[1]==AURORA:
+				_arc(int(hit[2]))
+			else:
+				gesture = int(hit[6]) if hit.size()==7 else action_cursor+1
+				_fire(int(hit[1]),Vector2(hit[2],hit[3]),Vector2(hit[4],hit[5]))
 			action_cursor += 1
 		while replay_cursor<taps.size() and taps[replay_cursor][0]<=roundi(time/STEP):
 			var index: int = taps[replay_cursor][1]

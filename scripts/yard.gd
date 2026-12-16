@@ -2521,9 +2521,13 @@ func restore(data: Dictionary) -> bool:
 				return false
 		if saved_report.shift<1 or saved_report.shift>=data.day:
 			return false
-		for key in ["gaps","crossed"]:
-			if not _int(saved_report.get(key,0),0,24 if key=="crossed" and saved_civic.has("expansion") else 12):
-				return false
+		# Before expansion, twelve regulars can be joined by a boss and the King's two pairs.
+		var shift := int(saved_report.shift)
+		var max_crossed := 12 + (1 if shift%5==0 else 0) + (4 if shift%15==0 else 0)
+		if saved_civic.has("expansion"):
+			max_crossed = 24
+		if not _int(saved_report.get("crossed",0),0,max_crossed) or not _int(saved_report.get("gaps",0),0,12):
+			return false
 	for entry: Array in [["cash_claim",0,1000000000],["wear_kg",0,17]]:
 		if not _int(data.get(entry[0],entry[1]),0,entry[2]):
 			return false

@@ -4,6 +4,7 @@ const Yard := preload("res://scripts/yard.gd")
 const Shore := preload("res://scripts/coast.gd")
 const Score := preload("res://scripts/coast_score.gd")
 const Raids := preload("res://scripts/yard_raids.gd")
+const AuroraFx := preload("res://scripts/aurora_fx.gd")
 const Chart := preload("res://scripts/coast_chart.gd")
 const Project := preload("res://scripts/yard_projects.gd")
 const World := preload("res://scripts/world.gd")
@@ -513,36 +514,35 @@ func _story_frame(dt: float) -> void:
 	chapter.text = "LA PRIMERA GUARDIA    /    0%d" % (scene+1)
 	line.modulate.a = 1. if state.reduced else clampf(minf(fmod(tale_time,4.),4.-fmod(tale_time,4.))*6.,.15,1.)
 
-func _tap_intruder(at: Vector2) -> void:
-	if state.passive_watch:
+func _tap_aurora(at: Vector2) -> void:
+	var w := state.watch
+	if not w.aurora_online or state.passive_watch or _combat_ui(at):
 		return
-	var nearest := 36.*maxf(1.,size.x/900.)
+	var nearest := maxf(24.,world.size.y/world.cam.size*1.35)
 	var chosen := -1
-	for i in mini(state.watch.enemies.size(),world.night_view.agents.size()):
-		if state.watch.enemies[i].state in ["waiting","done"]:
+	for i in mini(w.enemies.size(),world.night_view.agents.size()):
+		if w.enemies[i].state in ["waiting","done"]:
 			continue
-		var distance: float = at.distance_to(world.night_view.target(i))
+		var distance: float = at.distance_to(world.night_view.target(i)+world.global_position)
+		# The exposed core remains tappable when two bodies cross on the same lane.
+		if i==w.firefly_index and w.charging_firefly() and distance<maxf(24.,world.size.y/world.cam.size*1.45):
+			chosen = i
+			break
 		if distance<nearest:
 			nearest = distance
 			chosen = i
-	if state.watch.tap(chosen):
-		_play("pick")
-		var pos: Vector2 = state.watch.enemies[chosen].at
-		if not state.reduced:
-			world._chips(Vector3(pos.x,1.,pos.y),4,true)
-		var mark := _label(self,"−1",Rect2(at-Vector2(18,44),Vector2(36,25)),20,YELLOW,true,HORIZONTAL_ALIGNMENT_CENTER)
-		mark.add_theme_color_override("font_outline_color",COLOR)
-		mark.add_theme_constant_override("outline_size",6)
-		var fx := mark.create_tween()
-		if not state.reduced:
-			fx.tween_property(mark,"position:y",mark.position.y-23,.22)
-		fx.tween_property(mark,"modulate:a",0.,.16)
-		fx.tween_callback(mark.queue_free)
+	if w.aurora(chosen):
+		if state.vibration and not state.reduced and OS.get_name() in ["Android","iOS"]:
+			Input.vibrate_handheld(20)
+		_save()
 
 var selected_arm := 0
 var combat_finger := -2
 var combat_at := Vector2.ZERO
 var combat_anchor := Vector2.ZERO
+var combat_tappable := false
+var aurora_gauge: Control
+var aurora_status: Label
 var arm_buttons: Array[Button] = []
 var energy_fill: ColorRect
 var energy_text: Label
@@ -571,6 +571,8 @@ func _combat_world(at: Vector2) -> Vector2:
 	var direction: Vector3 = world.cam.project_ray_normal(pixel)
 	var p: Variant = Plane(Vector3.UP,.9).intersects_ray(origin,direction)
 	if p is Vector3:
+		if state.watch.is_expanded:
+			return Raids.expanded_point(Vector2(p.x,p.z))
 		return Vector2(clampf(p.x,-20.,20.),clampf(p.z,0.,18.))
 	return Vector2.INF
 
@@ -623,6 +625,7 @@ func _combat_input(e: InputEvent) -> void:
 			if combat_finger!=-2:
 				return
 			combat_finger = pointer
+			combat_tappable = selected_arm==0 and state.watch.aurora_online
 			if selected_arm==0:
 				state.watch.start_swipe()
 			combat_at = e.position
@@ -632,6 +635,8 @@ func _combat_input(e: InputEvent) -> void:
 		elif combat_finger==pointer:
 			if selected_arm==0 and not e.canceled and combat_anchor.distance_to(e.position)>12.:
 				_fire_at(combat_anchor,e.position)
+			elif combat_tappable and not e.canceled:
+				_tap_aurora(e.position)
 			combat_finger = -2
 		else:
 			return
@@ -641,21 +646,33 @@ func _combat_input(e: InputEvent) -> void:
 		if _combat_ui(combat_at):
 			combat_finger = -2
 			return
+		if combat_anchor.distance_to(combat_at)>12.:
+			combat_tappable = false
 		if selected_arm==0 and combat_anchor.distance_to(combat_at)>22.:
 			if _fire_at(combat_anchor,combat_at):
 				combat_anchor = combat_at
 		get_viewport().set_input_as_handled()
 
-func _combat_screen(at: Vector2) -> Vector2:
-	return world.cam.unproject_position(Vector3(at.x,.9,at.y))*world.size/Vector2(world.viewport.size)+world.global_position
+func _combat_screen(at: Vector2,height := 0.) -> Vector2:
+	return world.cam.unproject_position(Vector3(at.x,.9+height,at.y))*world.size/Vector2(world.viewport.size)+world.global_position
 
 func _draw_combat() -> void:
 	if state.phase!="night" or _story_open():
 		return
+	if state.watch.charging_firefly():
+		var firefly: Dictionary = state.watch.enemies[state.watch.firefly_index]
+		var radius := maxf(23.,world.size.y/world.cam.size*1.59)
+		AuroraFx.warning(combat_canvas,_combat_screen(firefly.at),radius,1.-firefly.charge/Raids.FIREFLY_WINDUP,state.reduced)
 	for effect in state.watch.combat_fx:
-		var b := _combat_screen(effect.b)
+		var b := _combat_screen(effect.b,effect.get("height",0.))
 		var alpha := clampf((float(effect.end)-state.watch.time)/.15,0.,1.)
 		match effect.kind:
+			"aurora":
+				var life := clampf((float(effect.end)-state.watch.time)/.42,0.,1.)
+				AuroraFx.link(combat_canvas,_combat_screen(effect.a,effect.from_height),b,life,effect.first,effect.reverse,state.reduced)
+			"rush":
+				var life := clampf((float(effect.end)-state.watch.time)/.52,0.,1.)
+				combat_canvas.draw_arc(b,31. if state.reduced else 26.+(1.-life)*63.,0.,TAU,32,Color(1.,.36,.29,life),3.,true)
 			"blade":
 				var a := _combat_screen(effect.a)
 				if not state.reduced:
@@ -735,6 +752,15 @@ func _night_hud() -> void:
 	energy_fill.mouse_filter = MOUSE_FILTER_IGNORE
 	rail.add_child(energy_fill)
 	energy_text = _label(night_bottom,"",Rect2(40,9,235,20),10,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+	aurora_gauge = Control.new()
+	aurora_gauge.name = "Aurora"
+	aurora_gauge.position = Vector2(168,4)
+	aurora_gauge.size = Vector2(111,32)
+	aurora_gauge.mouse_filter = MOUSE_FILTER_IGNORE
+	night_bottom.add_child(aurora_gauge)
+	_icon(aurora_gauge,preload("res://assets/ui/aurora.svg"),Rect2(0,0,31,31))
+	_label(aurora_gauge,"Aurora",Rect2(36,0,74,16),12,Color("#8affdf"))
+	aurora_status = _label(aurora_gauge,"",Rect2(36,15,74,16),10)
 	speed_button = _pause_button(night_bottom,"1×",Rect2(284,7,62,30),_night_speed)
 	for i in 3:
 		var b := _pause_button(night_bottom,"",Rect2(13+111*i,42,103,54),_pick_arm.bind(i))
@@ -758,7 +784,13 @@ func _show_watch() -> void:
 	night_top.position = Vector2((size.x-358.*hud_scale)*.5,maxf(14,top.position.y+52*top.scale.y))
 	night_bottom.position = Vector2(night_top.position.x,bottom.position.y+844.-110.*hud_scale-16.)
 	night_title.text = "NOCHE %d" % state.day
-	energy_fill.size.x = 235.*clampf(w.combat_energy/maxf(1.,w.energy_max),0.,1.)
+	aurora_gauge.visible = w.aurora_online
+	var span := 118. if w.aurora_online else 235.
+	energy_fill.get_parent().size.x = span
+	if energy_text.size.x!=span:
+		energy_text.size.x = span
+		energy_text.set_meta("fit_box",energy_text.size)
+	energy_fill.size.x = span*clampf(w.combat_energy/maxf(1.,w.energy_max),0.,1.)
 	energy_fill.color = Color("#8bd58b") if w.combat_energy>w.energy_max*.3 else Color("#ed9b52")
 	energy_text.text = "%d / %d" % [int(w.combat_energy),int(w.energy_max)]
 	for i in 3:
@@ -792,6 +824,22 @@ func _show_watch() -> void:
 				break
 	night_dog.visible = not state.passive_watch or state.day%5==0
 	night_dog.text = Raids.BOSS_NAMES[(int(state.day/5)-1)%3]+" · última oleada" if state.day%5==0 else ("Desliza para cortar" if selected_arm==0 else ("Mantén para disparar" if selected_arm==1 else "Toca el suelo para lanzar"))
+	if w.aurora_online and not state.passive_watch:
+		var surge := w.charging_firefly()
+		var ready := w.aurora_wait<=.0001 and w.combat_energy>=Raids.AURORA_COST
+		aurora_gauge.modulate = Color.WHITE if selected_arm==0 and (ready or surge) else Color("#abb9c5")
+		if selected_arm!=0:
+			aurora_status.text = "Con cuchilla"
+		elif surge:
+			aurora_status.text = "¡Invierte!"
+		elif w.aurora_wait>.0001:
+			aurora_status.text = "%.1f s"%w.aurora_wait
+		else:
+			aurora_status.text = "Toque · %d"%Raids.AURORA_COST if ready else "Sin carga"
+		if surge:
+			night_dog.text = "Luciérnaga · toca el núcleo para invertir" if selected_arm==0 else "Luciérnaga · elige Cuchilla y toca el núcleo"
+		elif selected_arm==0 and (state.day%5!=0 or w.wave==1):
+			night_dog.text = "Toca para enlazar · desliza para cortar"
 	night_stats.text = "%d frenados   ·   %d brechas   ·   −%s" % [w.stopped,w.gaps(),Yard.money(w.lost)]
 	if w.barks!=last_bark:
 		last_bark = w.barks
@@ -2663,7 +2711,7 @@ const HELP_SECTIONS := [
 		["energy","Al amanecer","Si te apagaste, despiertas donde caíste, con tu carga. Recuperas toda la batería y puedes consultar lo ocurrido en la caja."]]],
 	["shield","Defensa nocturna","Protege el dinero",[
 		["hit","Ataca con el dedo","Desliza el dedo para cortar con la cuchilla. La batería nocturna se regenera. El puerto vende nuevas armas cada dos noches."],
-		["deter","Tipos de enemigos","Hay ladrones normales, brutos, velocistas con impulsos, saboteadores que dañan más la valla y enemigos con escudo."],
+		["deter","Aurora de la Central","Con Cuchilla, toca un robot para enlazar hasta tres. Si la Luciérnaga abre las alas, tócala para frenar al grupo en vez de acelerarlo."],
 		["repair","Vallas","Repara pagando dinero en la tienda o tocando un tramo dañado. Mejora a acero y blindada: aguantan más, pero reparar cuesta más."],
 		["paw","Defensas automáticas","Los saboteadores pueden inutilizar un puesto. Repáralo con dinero en Guardia sin volver a comprar el dispositivo."]]],
 	["helmet","Expansión y ayudas","Haz crecer el desguace",[

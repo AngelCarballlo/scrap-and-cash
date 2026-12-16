@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
+ <defs>
+  <linearGradient id="veil" x2="0.8" y2="1">
+   <stop stop-color="#f6ffba"/><stop offset=".37" stop-color="#7dffe3"/><stop offset="1" stop-color="#9693ff"/>
+  </linearGradient>
+ </defs>
+ <path d="M7 34 21 9l31-5 15 23-6 28-29 12L9 54Z" fill="#121936" stroke="#6677a7" stroke-width="3"/>
+ <path d="M13 44 20 24l16 11 11-14 14-8-7 32-19 9-16-9Z" fill="url(#veil)"/>
+ <path d="M21 27 25 46m3-15 4 20m6-17-2 17m10-26-4 22m12-28-5 24" fill="none" stroke="#efffff" stroke-opacity=".6" stroke-width="2"/>
+ <path d="M13 48q12-9 22-4t23-9" fill="none" stroke="#1b2451" stroke-width="6"/>
+ <path d="M13 46q12-9 22-4t23-9" fill="none" stroke="#e1fff7" stroke-width="3"/>
+ <path d="m31 8 2 7 6 2-6 2-2 7-2-7-6-2 6-2Zm15 33 3 10 10 3-10 2-3 10-3-10-10-2 10-3Z" fill="#fffbc6"/>
+</svg>

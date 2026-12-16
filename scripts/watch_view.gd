@@ -1,5 +1,6 @@
 extends Node3D
 const Raid = preload("res://scripts/yard_raids.gd")
+const Firefly = preload("res://scripts/firefly.gd")
 const WIRE = preload("res://assets/parts/wire.gdshader")
 var w
 var panels := []
@@ -219,6 +220,8 @@ func _agent(big: bool,kind := "runner") -> Array:
 	var model := Node3D.new()
 	night_only.add_child(model)
 	model.name = "Raider_"+kind
+	if kind=="firefly":
+		return Firefly.build(self,model)
 	var boss := kind.begins_with("boss_")
 	var archetype: String = {"boss_hammer":"brute","boss_spider":"dasher","boss_king":"shield"}.get(kind,kind)
 	var color: String = {"runner":"#bd634c","brute":"#905773","dasher":"#d4a449","sapper":"#729363","shield":"#577f9f","amphibian":"#4d8c92","skimmer":"#785fa1"}.get(archetype,"#bd634c")
@@ -574,6 +577,8 @@ func update(y,dt: float) -> void:
 		model.rotation.x = 0.
 		var action := "idle" if e.get("stun",0.)>0. else ("strike" if (e.state=="breach" or e.has("sabotage_until")) else ("dash" if e.get("dash",0.)>0 else "walk"))
 		_pose_agent(a,clock+i*.39,action,y.reduced,e.flash)
+		if e.kind=="firefly":
+			Firefly.pose(a[1],e,Raid.FIREFLY_WINDUP,y.reduced)
 		if e.kind=="skimmer" and not y.reduced:
 			model.position.y += .10*sin(clock*8.+i)
 		if e.get("slam_pending",false):
@@ -590,6 +595,8 @@ func update(y,dt: float) -> void:
 		a[2].position = point+Vector3.UP*.1
 		a[2].scale = Vector3.ONE*(1.65 if e.get("dash",0.)>0 else (1.4 if e.flash>0 else 1.))
 		a[3].position = point+Vector3.UP*(3.25 if e.has("boss") else 2.)+w.cam.basis.y*.39
+		if e.kind=="firefly":
+			a[3].position += w.cam.basis.y*.93
 		a[3].pixel_size = maxf(.017,w.cam.size/w.size.y*.61)
 		w._paint_bar(a[3],float(e.hp)/e.max,e.flash>0)
 	if not y.reduced:
