@@ -30,6 +30,8 @@ jobs:
           if grep -q 'SCRIPT ERROR:' /tmp/import.log; then exit 1; fi
           /tmp/godot --headless --path . --script res://tests/magnet_touch.gd 2>&1 | tee /tmp/magnet_touch.log
           if grep -q "SCRIPT ERROR:" /tmp/magnet_touch.log; then exit 1; fi
+          /tmp/godot --headless --fixed-fps 60 --path . --script res://tests/camera_framing.gd 2>&1 | tee /tmp/camera_framing.log
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:' /tmp/camera_framing.log; then exit 1; fi
           /tmp/godot --headless --path . --script res://tests/first_shift.gd 2>&1 | tee /tmp/first_shift.log
           if grep -q "SCRIPT ERROR:" /tmp/first_shift.log; then exit 1; fi
           /tmp/godot --headless --path . --script res://tests/economy.gd 2>&1 | tee /tmp/economy.log
