@@ -1607,6 +1607,26 @@ func interaction_at(pixel: Vector2,keys: Array[String]) -> String:
 					result = key
 	return result
 
+# Pixel belongs to the world viewport, just like interaction_at().
+func collector_at_screen(pixel: Vector2) -> int:
+	if not is_instance_valid(cam):
+		return -1
+	var closest := INF
+	var result := -1
+	for i in staff.size():
+		var bot := staff[i]
+		var body := bot.to_global(Vector3(0,.35,0))
+		if not bot.is_visible_in_tree() or cam.is_position_behind(body):
+			continue
+		var from := cam.unproject_position(body)
+		var edge := cam.unproject_position(body+cam.global_transform.basis.x*.49)
+		var radius := maxf(20.,from.distance_to(edge))
+		var square := pixel.distance_squared_to(from)
+		if square<=radius*radius and square<closest:
+			closest = square
+			result = i
+	return result
+
 func _asset(id: String) -> Node3D:
 	if not loaded.has(id):
 		loaded[id] = load(ASSETS+id+".glb")
@@ -2745,67 +2765,126 @@ func _scrap_helper(second: bool) -> Node3D:
 		_cyl(wheel,Vector3(0,-side*.09,0),.10,.04,art.TRIM if second else art.GOLD,8)
 		_box(wheel,Vector3(0,-side*.12,0),Vector3(.14,.02,.025),art.IRON)
 		wheel.add_to_group("collector_wheels")
+	_collector_modules(bot,socket,second)
 	return bot
+
+func _collector_modules(bot: Node3D,socket: Node3D,second: bool) -> void:
+	var accent: String = art.TRIM if second else art.GOLD
+	var shovel := art.pivot(bot,"Scoop",Vector3(0,.13,.32))
+	_box(shovel,Vector3(0,-.045,.22),Vector3(.68,.075,.39),art.STEEL).rotation.x = -.15
+	_box(shovel,Vector3(0,-.065,.421),Vector3(.70,.048,.095),accent)
+	for side in [-1,1]:
+		_box(shovel,Vector3(.31*side,.026,.23),Vector3(.065,.14,.31),art.IRON).rotation.x = -.15
+		_box(shovel,Vector3(.225*side,.069,.10),Vector3(.10,.096,.27),accent).rotation.x = .33
+		for i in 2:
+			_box(shovel,Vector3((.08+.14*i)*side,-.066,.47),Vector3(.054,.045,.089),art.IRON)
+	shovel.hide()
+
+	for side in [-1,1]:
+		var hub := art.pivot(bot,"DriveL" if side<0 else "DriveR",Vector3(side*.397,.20,-.11))
+		_box(hub,Vector3.ZERO,Vector3(.116,.17,.27),art.IRON)
+		_box(hub,Vector3(side*.070,0,-.025),Vector3(.032,.119,.23),accent)
+		var vane := art.pivot(hub,"Vane",Vector3(0,.018,-.13))
+		_box(vane,Vector3(0,0,-.046),Vector3(.11,.12,.17),art.STEEL)
+		for slat in 2:
+			_box(vane,Vector3(side*.065,0,-.022-.048*slat),Vector3(.027,.08,.019),"#74ded0")
+		hub.hide()
+
+	var battery := art.pivot(bot,"Cell",Vector3(0,.36,-.37))
+	_box(battery,Vector3.ZERO,Vector3(.40,.27,.15),art.IRON)
+	_box(battery,Vector3(0,0,-.075),Vector3(.33,.21,.045),accent)
+	for side in [-1,1]:
+		var bank := art.pivot(battery,"Bank" if side<0 else "Expansion",Vector3(side*.085,0,-.103))
+		_box(bank,Vector3.ZERO,Vector3(.14,.134,.027),art.GLASS)
+		art.light(self,bank,Vector3(0,0,-.02),Vector3(.09,.038,.023))
+	battery.hide()
+	var charge: MeshInstance3D = art.light(self,bot,Vector3(0,.68,-.36),Vector3(.128,.051,.056))
+	charge.name = "ChargeLamp"
+	charge.hide()
+
+	var rack := art.pivot(socket,"RackExtension",Vector3.ZERO)
+	_box(rack,Vector3(0,.03,0),Vector3(.91,.065,.75),art.STEEL)
+	var top := art.pivot(rack,"TopCage",Vector3.ZERO)
+	for side in [-1,1]:
+		_box(rack,Vector3(side*.43,.105,0),Vector3(.052,.126,.75),accent)
+		_box(top,Vector3(side*.43,.23,0),Vector3(.05,.07,.72),art.IRON)
+		for end in [-1,1]:
+			_box(top,Vector3(side*.43,.17,end*.32),Vector3(.064,.245,.067),accent)
+	rack.hide()
+
+func _show_collector_modules(bot: Node3D,yard: Yard,second: bool) -> void:
+	bot.get_node("Scoop").visible = yard.worker_upgrade_level("shovel",second)>0
+	var speed := yard.worker_upgrade_level("speed",second)
+	for path in ["DriveL","DriveR"]:
+		bot.get_node(path).visible = speed>0
+		bot.get_node(path+"/Vane").visible = speed>1
+	var cell := yard.worker_upgrade_level("battery",second)
+	bot.get_node("Cell").visible = cell>0
+	bot.get_node("Cell/Expansion").visible = cell>1
+	bot.get_node("ChargeLamp").visible = yard.worker_is_charging(second)
+	var load_level := yard.worker_upgrade_level("load",second)
+	bot.get_node("carry_socket/RackExtension").visible = load_level>0
+	bot.get_node("carry_socket/RackExtension/TopCage").visible = load_level>1
+
+func _collector_cargo(rack: Node3D,kind: int,count: int) -> void:
+	rack.visible = count>0 and kind>=0 and kind<Yard.PARTS.size()
+	if not rack.visible:
+		return
+	rack.set_meta("part_kind",kind)
+	count = mini(count,3)
+	for index in count:
+		var key := "Part%d_%d" % [kind,index]
+		var piece := rack.get_node_or_null(key) as Node3D
+		if not piece:
+			piece = _part(kind)
+			piece.name = key
+			piece.set_meta("part_kind",kind)
+			piece.set_meta("stack",index)
+			rack.add_child(piece)
+		piece.scale = Vector3.ONE*(.52 if count==1 else .38)
+		piece.position = Vector3(0,.04,0) if count==1 else [Vector3(-.21,.06,-.12),Vector3(.21,.06,-.09),Vector3(0,.08,.19)][index]
+		piece.rotation.y = index*1.1
+	for piece in rack.get_children():
+		piece.visible = piece.get_meta("part_kind")==kind and piece.get_meta("stack")<count
 
 func _update_staff(yard: Yard,dt: float) -> void:
 	while staff.size()<yard.workers:
 		var hand := _scrap_helper(not staff.is_empty())
 		stage.add_child(hand)
 		staff.append(hand)
-		var rack := hand.find_child("carry_socket",true,false) as Node3D
-		if not rack:
-			rack = hand
 		var load_rack := Node3D.new()
-		rack.add_child(load_rack)
-		if rack==hand:
-			load_rack.position = Vector3(0,.92,.26)
-		for kind in range(3):
-			var piece := _part(kind)
-			load_rack.add_child(piece)
-			piece.set_meta("part_kind",kind)
-			piece.scale = Vector3.ONE*.52
+		hand.get_node("carry_socket").add_child(load_rack)
 		staff_loads.append(load_rack)
-	for i in range(staff.size()):
+	for i in staff.size():
 		var loader := staff[i]
 		var second := i==1
+		loader.visible = i<yard.workers and yard.phase=="day"
+		if not loader.visible:
+			continue
+		_show_collector_modules(loader,yard,second)
 		var waiting := yard.freight_waits_for_space(second)
 		var job := yard.freight_source(yard.worker_freight) if waiting else yard.worker_site(second)
-		var clock := yard.second_clock if second else yard.worker_clock
-		var progress := clampf(clock/yard.worker_interval(second),0.0,1.0)
-		var carrying := yard.worker_cargo[i]>=0
+		var progress := yard.worker_progress(second)
+		var count := yard.worker_load_count(second)
 		var load_rack := staff_loads[i]
-		load_rack.visible = carrying
-		if carrying:
-			var kind: int = yard.sites[job].part
-			load_rack.set_meta("part_kind",kind)
-			if kind>=3 and not load_rack.has_node("Freight%d" % kind):
-				var freight := _part(kind)
-				freight.name = "Freight%d" % kind
-				freight.set_meta("part_kind",kind)
-				freight.scale = Vector3.ONE*.44
-				load_rack.add_child(freight)
-			for piece: Node3D in load_rack.get_children():
-				piece.visible = piece.get_meta("part_kind")==kind
-		var clip := "idle"
-		var depot := Vector3(Yard.SCALE.x+.58*i,.04,Yard.SCALE.y+.55*i)
-		var pos := depot
+		var kind: int = yard.sites[job].part if job>=0 and job<yard.sites.size() else -1
+		_collector_cargo(load_rack,kind,count)
+		var depot := yard.worker_depot(second)
+		var pos := Vector3(depot.x+.48*i,.04,depot.y+.42*i)
 		var route: PackedVector2Array = yard.worker_paths[i]
 		if job>=0 and not route.is_empty():
 			var pose := _freight_pose(route,1.0-absf(2.0*progress-1.0))
 			pos = Vector3(pose[0].x,.04,pose[0].y)
-			var heading: Vector2 = -pose[1] if carrying else pose[1]
-			loader.rotation.y = lerp_angle(loader.rotation.y,atan2(heading.x,heading.y),minf(1,dt*14))
-			clip = "idle" if waiting else ("carry" if carrying else "walk")
-		if not yard.reduced:
+			var heading: Vector2 = -pose[1] if yard.worker_returning(second) else pose[1]
+			if heading.length_squared()>.0001 and not waiting:
+				loader.rotation.y = lerp_angle(loader.rotation.y,atan2(heading.x,heading.y),minf(1,dt*14))
+		var travel := loader.position.distance_to(pos)
+		if not yard.reduced and travel<3.:
 			for part in loader.get_children():
 				if part.is_in_group("collector_wheels"):
-					part.rotate_object_local(Vector3.UP,loader.position.distance_to(pos)/.19)
-		load_rack.get_parent().rotation.x = 0. if yard.reduced or not carrying else smoothstep(.91,1.,progress)
+					part.rotate_object_local(Vector3.UP,travel/.19)
+		load_rack.get_parent().rotation.x = 0. if yard.reduced or count==0 or progress>=1. else .7*smoothstep(.91,1.,progress)
 		loader.position = pos
-		loader.visible = i<yard.workers and yard.phase=="day"
-		var motor := loader.find_child("AnimationPlayer",true,false) as AnimationPlayer
-		if motor and motor.current_animation!=clip and motor.has_animation(clip):
-			motor.play(clip,.13)
 
 func _freight_pose(route: PackedVector2Array,t: float) -> Array[Vector2]:
 	var distance := 0.0

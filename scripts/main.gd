@@ -1199,6 +1199,10 @@ func _object_at(at: Vector2) -> String:
 	if gate_card.visible and gate_card.get_global_rect().has_point(at):
 		return "gate"
 	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
+	if state.phase=="day" and not state.indoors and not state.driving and state.workers>0:
+		var collector: int = world.collector_at_screen(pixel)
+		if collector>=0 and collector<state.workers:
+			return "collector_%d" % collector
 	return world.interaction_at(pixel,_available_objects())
 
 func _jump(direction: Vector2, strength: float) -> void:
@@ -1358,6 +1362,11 @@ func _steer(at: Vector2) -> void:
 func _start_action(target := "") -> void:
 	if target.is_empty():
 		target = _context()
+	if target in ["collector_0","collector_1"]:
+		if state.phase=="day" and not state.indoors and not state.driving:
+			route.cancel()
+			_crew_menu(target=="collector_1")
+		return
 	if target not in _available_objects():
 		return
 	if target.begins_with("drop_"):
@@ -1845,7 +1854,7 @@ func shop(starter_boots_paid := false) -> void:
 			_icon(sheet,GLYPHS.paw,Rect2(41,267,32,32)).modulate = YELLOW
 			_label(sheet,"Tuerca",Rect2(83,262,220,35),20)
 			_label(sheet,"Vigila el patio mientras duermes." if state.dog else "Disponible en Guardia desde el día 2.",Rect2(41,305,300,28),14,MUTED)
-			_shop_row(sheet,1,"worker","Robot recolector","Recoge y vende chatarra por su cuenta.")
+			_shop_row(sheet,1,"worker","Robot recolector","Asígnale un bioma y qué quieres que recoja.")
 			_shop_row(sheet,2,"vending","Expendedora","Compra energía sin cerrar turno.")
 			if state.workers>0:
 				_crew_order_row(sheet)
@@ -1980,19 +1989,115 @@ func _watch_shop(sheet: Control) -> void:
 		upgrade.disabled = not state.requirement("fence").is_empty()
 		_skin_button(upgrade,not upgrade.disabled))
 
-func _crew_order_row(sheet: Control, second := false) -> void:
-	var card := _panel(sheet,Rect2(28,684 if second else 572,334,100),SHEET,LINE,9)
-	_label(card,"Robot 2 · Recogida" if second else "Robot 1 · Recogida",Rect2(11,7,310,31),18)
-	var focus := state.second_focus if second else state.worker_focus
-	for i in 3:
-		var part: int = [-1,1,2][i]
-		var b := _button(card,["Apoyo" if second else "Variada","Cables","Tubos"][i],Rect2(11+i*105,47,101,43),_assign_crew.bind(part,second),focus==part,14)
-		b.disabled = not state.can_assign_worker(part,second)
+const CREW_AREAS := Yard.AREAS
+const CREW_UPGRADES := {
+	"shovel":["Pala","repair"],
+	"speed":["Velocidad","boots"],
+	"battery":["Batería","energy"],
+	"load":["Carga","bag"],
+}
 
-func _assign_crew(part: int, second := false) -> void:
-	if state.set_worker_focus(part,second):
+func _crew_order_row(sheet: Control, second := false) -> void:
+	var y := 684 if second else 572
+	var row := _panel(sheet,Rect2(28,y,334,100),SHEET,LINE,9)
+	var part := state.worker_filter(second)
+	var area := state.worker_zone(second)
+	var title := "Robot %d · %s" % [2 if second else 1,"Sin orden" if area<0 else CREW_AREAS[area]]
+	_label(row,title,Rect2(12,6,303,31),18)
+	_label(row,_crew_part_name(part),Rect2(12,48,150,38),14,MUTED)
+	var open := _button(row,"Órdenes y mejoras",Rect2(159,47,163,43),_crew_menu.bind(second),true,14)
+	open.name = "CrewOrder%d" % (2 if second else 1)
+
+func _crew_part_name(part: int) -> String:
+	return "Todo" if part<0 else Yard.PARTS[part][0]
+
+func _crew_part_icon(parent: Control,part: int,rect: Rect2) -> void:
+	if part<0:
+		_icon(parent,GLYPHS["bag"],rect)
+		return
+	if not thumbs.has(part):
+		thumbs[part] = load("res://assets/parts/thumbs/%02d.png" % part)
+	_icon(parent,thumbs[part],rect)
+
+func _crew_menu(second := false) -> void:
+	if state.workers<(2 if second else 1):
+		return
+	var sheet := _sheet("crew","Robot recolector %d" % (2 if second else 1),state.worker_order_status(second))
+	var zone := state.worker_zone(second)
+	var part := state.worker_filter(second)
+	_label(sheet,"Bioma asignado",Rect2(32,199,320,24),15,MUTED)
+	for area in CREW_AREAS.size():
+		var b := _button(sheet,CREW_AREAS[area],Rect2(32+(area%3)*110,228+floori(area/3.)*44,104,40),_crew_move.bind(area,second),area==zone,14)
+		b.name = "CrewBiome%d" % area
+		b.disabled = area!=zone and not state.can_order_worker(area,-1,second)
+		b.tooltip_text = "Bioma sin desbloquear" if area>state.zone else CREW_AREAS[area]
+	var material := _button(sheet,"",Rect2(32,329,324,49),_crew_parts_menu.bind(second))
+	material.name = "CrewMaterial"
+	material.disabled = zone<0
+	material.accessibility_name = "Recogida: "+_crew_part_name(part)
+	_crew_part_icon(material,part,Rect2(12,8,33,33))
+	_label(material,"Elige un bioma primero" if zone<0 else "Recogida · "+_crew_part_name(part),Rect2(52,1,224,47),17)
+	_icon(material,GLYPHS["arrow"],Rect2(282,16,19,19))
+	if zone>=0:
+		_label(sheet,"Destino: "+("almacén" if part>=0 else ("Mandíbula" if zone==0 else "tolva del bioma")),Rect2(34,377,318,15),11,MUTED)
+
+	var y := 393.
+	for id: String in CREW_UPGRADES:
+		var recipe := state.worker_upgrade_recipe(id,second)
+		var level := state.worker_upgrade_level(id,second)
+		var info: Array = CREW_UPGRADES[id]
+		var row := _panel(sheet,Rect2(31,y,327,76),SHEET,LINE,8)
+		_icon(row,GLYPHS[info[1]],Rect2(8,7,23,23)).modulate = YELLOW
+		_label(row,"%s · Nv. %d" % [info[0],level],Rect2(40,1,144,36),16)
+		var can := state.can_upgrade_worker(id,second)
+		var b := _button(row,"Máximo" if recipe.is_empty() else ("En tienda" if not state.near(Yard.SHOP) else "Mejorar"),Rect2(197,4,123,33),_crew_upgrade.bind(id,second),can,14)
+		b.name = "CrewUpgrade_"+id
+		b.disabled = not can
+		_materials(row,recipe,Vector2(7,40),31)
+		y += 85.
+	if state.near(Yard.SHOP):
+		_button(sheet,"Volver a la tienda",Rect2(32,743,324,42),_shop_page.bind("yard"),false,15)
+
+func _crew_move(area: int,second: bool) -> void:
+	var filter := state.worker_filter(second)
+	var next := filter if state.can_order_worker(area,filter,second) else -1
+	_crew_assign(area,next,second)
+
+func _crew_parts_menu(second: bool) -> void:
+	var zone := state.worker_zone(second)
+	var active := state.worker_filter(second)
+	if zone<0:
+		return
+	var sheet := _sheet("crew_parts","Qué recoger",CREW_AREAS[zone]+" · Robot %d" % (2 if second else 1))
+	var any := _button(sheet,"Todo",Rect2(32,204,324,46),_crew_assign.bind(zone,-1,second),active<0,17)
+	any.name = "CrewPartAll"
+	any.disabled = active>=0 and not state.can_order_worker(zone,-1,second)
+	var cell := 0
+	for part in Yard.PARTS.size():
+		var available := part==active or state.can_order_worker(zone,part,second)
+		if not available:
+			continue
+		var choice := _button(sheet,"",Rect2(32+(cell%5)*66,266+floori(cell/5.)*78,59,68),_crew_assign.bind(zone,part,second),part==active)
+		cell += 1
+		choice.name = "CrewPart%d" % part
+		choice.disabled = not available
+		choice.tooltip_text = _crew_part_name(part)
+		choice.accessibility_name = _crew_part_name(part)
+		_crew_part_icon(choice,part,Rect2(9,8,41,38))
+		_label(choice,_crew_part_name(part),Rect2(3,47,53,18),10,(DARK if part==active else (INK if available else MUTED)),true,HORIZONTAL_ALIGNMENT_CENTER)
+	_button(sheet,"Volver",Rect2(32,743,324,42),_crew_menu.bind(second),false,15)
+
+func _crew_assign(zone: int,part: int,second: bool) -> void:
+	if state.order_worker(zone,part,second):
+		_flush_event()
 		_save()
-		shop()
+	_crew_menu(second)
+
+func _crew_upgrade(id: String,second: bool) -> void:
+	if state.upgrade_worker(id,second):
+		_flush_event()
+		_save()
+	_crew_menu(second)
 
 func _shop_page(tab: String) -> void:
 	shop_tab = tab

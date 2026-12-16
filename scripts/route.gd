@@ -80,8 +80,9 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 	else:
 		# Fill horizontal spans instead of testing every cell against every coastline.
 		grid.fill_solid_region(grid.region,true)
-		if y.on_island():
-			_open_polygon(grid,Yard.Arch.island_polygon(Yard.Arch.island_at(start)))
+		var island := Yard.Arch.island_at(start)
+		if island>=0:
+			_open_polygon(grid,Yard.Arch.island_polygon(island))
 		var tier := 4 if y.ridge_open else y.zone
 		for i in tier+1:
 			_open_polygon(grid,Yard.Road.contour(i))

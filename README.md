@@ -35,6 +35,8 @@ La demo se juega en el navegador. En Gherkin Games puedes continuar con tu cuent
 <details>
 <summary>Para desarrolladores</summary>
 
+**Robots recolectores.** Toca un robot o entra en «Órdenes y mejoras» en la tienda. Asigna un bioma y elige «Todo» para alimentar la Mandíbula (los biomas externos necesitan una tolva reparada) o una pieza para guardarla sin venderla. En la tienda puedes montar pala, velocidad, batería y carga con materiales. Cambiar una orden con el robot cargado no desvía la entrega que ya está en camino.
+
 Para preparar las cinemáticas en local, instala FFmpeg con Theora y Vorbis y ejecuta `bash tools/prepare_cinematics.sh` antes de importar el proyecto en Godot. La intro se reproduce en una partida nueva; la Central despierta por separado al cobrar la primera moneda.
 
 Abre `project.godot` con Godot 4.8 y pulsa F5. Para las pruebas: `GODOT=/ruta/a/godot bash tools/test.sh`.
