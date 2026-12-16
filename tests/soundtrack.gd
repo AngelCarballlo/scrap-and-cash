@@ -13,7 +13,8 @@ func _initialize() -> void:
 func exercise() -> void:
 	var game = load("res://main.tscn").instantiate()
 	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
-	game.save_path = "user://scrap-yard-score-test.json"
+	game.play_cutscenes = false
+	game.save_path = "user://scrap-yard-score-test-%d.json"%Time.get_ticks_usec()
 	root.add_child(game)
 	await process_frame
 	if not "score" in game:
@@ -26,7 +27,14 @@ func exercise() -> void:
 	check(score.players[score.active].volume_db>-18.0,"Starting the score must not wait at an effectively silent level")
 	score.advance(0,.33,true)
 	check(score.players[score.active].volume_db>=-2.0 and score.blend==1.0,"Audible mix must settle in under a third of a second")
-	for cue in range(5):
+	check(score.CUES.size()==7,"Every mainland district, offshore and night need separate cues")
+	var paths := {}
+	for cue in score.CUES.size():
+		var track: AudioStreamOggVorbis = score.CUES[cue]
+		check(not paths.has(track.resource_path),"No district may reuse another track")
+		paths[track.resource_path] = true
+		if cue!=4:
+			check(absf(track.get_length()-40.)<.001,"Day cue "+str(cue)+" must stay on the shared loop boundary")
 		score.advance(cue,.4,true)
 		score.advance(cue,1.3,true)
 		score.advance(cue,1.3,true)
@@ -34,15 +42,32 @@ func exercise() -> void:
 		check(score.players[score.active].stream.loop,"Cue must loop locally")
 		await create_timer(.07).timeout
 	check(game._music_cue()==0,"First yard starts with the entry cue")
-	game.state.position = game.state.COAST.RELAY
-	check(game._music_cue()==2,"Central has its own cue")
+	var y = game.state
+	for district in 5:
+		y.position = y.Arch.PORTS[district][1]
+		check(game._music_cue()==[0,1,2,3,5][district],"Wrong music at "+str(y.Arch.PORTS[district][0]))
+	y.position = y.COAST.BARGE_LOCKER
+	check(game._music_cue()==3,"Walking onto the barge stays in the graveyard")
+	y.boat.repaired = true
+	y.boat.occupied = true
+	y.driving = true
+	y.position = y.Arch.PORTS[3][2]
+	check(game._music_cue()==6,"Boarding starts the offshore score")
+	y.boat.occupied = false
+	y.driving = false
+	for island in y.Arch.CENTERS:
+		y.position = island
+		check(game._music_cue()==6,"Stay offshore after landing on "+str(island))
 	game.state.phase = "night"
 	check(game._music_cue()==4,"Night overrides geography")
+	y.boat.repaired = false
 	game.state.music_muted = true
 	game.state.phase = "day"
 	game.state.position = game.state.HOME
 	var new_state = game.state.get_script().new()
 	check(new_state.restore(game.state.snapshot()) and new_state.music_muted,"Music mute survives reload without silencing foley")
+	score.advance(2,.1,true)
+	check(score.active_cue==6,"A brief brush with the mainland must not restart the music")
 	score.advance(2,.4,true)
 	score.advance(2,.2,true)
 	check(score.players[0].playing and score.players[1].playing,"Two decks overlap during a real crossfade")
@@ -59,5 +84,5 @@ func exercise() -> void:
 	await process_frame
 	await create_timer(.11).timeout
 	if not failures:
-		print("Soundtrack: five synced loops, region and night routing, transition, and persisted mute PASS")
+		print("Soundtrack: six day loops + night, region and night routing, transition, and persisted mute PASS")
 	quit(1 if failures else 0)

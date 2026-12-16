@@ -484,7 +484,15 @@ func _process(dt: float) -> void:
 		score.advance(_music_cue(),minf(dt,.1),pause_reasons==0 and not state.music_muted)
 
 func _music_cue() -> int:
-	return 4 if state.phase=="night" else state.area_at(state.position)
+	if state.phase=="night":
+		return Score.NIGHT
+	if state.boat.occupied:
+		return Score.OFFSHORE
+	# area_at() intentionally clamps the mountain to the fourth economy tier.
+	var region := Yard.Road.region(state.position)
+	if region<0:
+		return Score.OFFSHORE if state.on_island() else Score.GRAVEYARD # Barge deck
+	return Score.RIDGE if region==4 else region
 
 func _flush_event() -> void:
 	if state.serial != seen:

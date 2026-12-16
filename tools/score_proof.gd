@@ -43,11 +43,19 @@ func exercise() -> void:
 	game.state.position = Vector2(41,-6)
 	await create_timer(.81).timeout
 	var dock := metric(capture)
-	check(game.score.active_cue==2 and game.score.players[0].playing and game.score.players[1].playing and dock.x>.023,"Muelle must overlap audible entry deck during crossfade")
+	check(game.score.active_cue==2 and game.score.players[0].playing and game.score.players[1].playing and dock.x>.023,"Central must overlap audible entry deck during crossfade")
 	game._play("heavy_pick")
 	await create_timer(.35).timeout
 	var combined := metric(capture)
 	check(combined.y<.65,"Music plus game foley must leave ample headroom; peak "+str(combined.y))
+	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	await create_timer(.17).timeout
+	metric(capture)
+	await create_timer(.2).timeout
+	check(metric(capture).y<.001 and game.score.active_cue==-1,"Suspending the game silences both decks")
+	game.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	await create_timer(.46).timeout
+	check(game.score.active_cue==2 and metric(capture).x>.012,"Resuming restarts only the current district")
 	game.state.music_muted = true
 	await create_timer(.22).timeout
 	metric(capture)

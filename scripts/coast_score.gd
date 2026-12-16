@@ -1,11 +1,14 @@
 extends Node
 
+enum { YARD, OUTFALL, PLANT, GRAVEYARD, NIGHT, RIDGE, OFFSHORE }
 const CUES := [
 	preload("res://assets/music/entrada.ogg"),
 	preload("res://assets/music/taller.ogg"),
 	preload("res://assets/music/muelle.ogg"),
 	preload("res://assets/music/darsena.ogg"),
-	preload("res://assets/music/noche.ogg")
+	preload("res://assets/music/noche.ogg"),
+	preload("res://assets/music/sierra.ogg"),
+	preload("res://assets/music/islas.ogg")
 ]
 const FADE := 1.15
 # The authored loops leave headroom (~-27 dBFS RMS) before mixing.
@@ -24,6 +27,8 @@ var fade_span := FADE
 func _ready() -> void:
 	for i in range(2):
 		var player := AudioStreamPlayer.new()
+		# Don't expand a full song to a Web Audio sample on each crossing.
+		player.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
 		player.volume_db = -80
 		add_child(player)
 		players.append(player)
