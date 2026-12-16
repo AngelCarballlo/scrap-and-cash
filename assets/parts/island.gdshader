@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
 uniform int district;
 uniform sampler2D roads : filter_linear, repeat_disable;
+uniform sampler2D shore_rock : hint_default_white, filter_linear, repeat_disable;
 varying vec2 point;
 
 float hash(vec2 p) {
@@ -102,6 +103,12 @@ void fragment(){
 		color=mix(color,vec3(.219,.203,.158)*(.87+patches*.23),flood*(.25+.27*damp)*(1.-wear));
 		color=mix(color,vec3(.269,.305,.237)*(.64+.36*patches),standing_water*.76);
 	}
+	// Same shoreline as the water, feathered into the walking plane.
+	float coast=texture(shore_rock,(p+vec2(92.125,96.125))/vec2(184.,141.)).r*16.;
+	float scarp=(1.-smoothstep(.06,.91+patches*.52,coast+(patches-.5)*.86))*(1.-road*.88);
+	color=mix(color,vec3(.38,.275,.195)*(.69+.38*patches),scarp*.73);
+	float damp_turf=smoothstep(.45,1.10,coast)*(1.-smoothstep(1.12,3.08,coast))*smoothstep(.43,.71,patches);
+	color=mix(color,vec3(.236,.259,.139)*(.82+.21*broad),damp_turf*.54*(1.-road));
 	ALBEDO=color*(.958+.17*aggregate+.093*(patches-.5));
 	// Small relief catches light without moving the driving plane or pickups.
 	float relief=(.061*patches+.01*grain*detail)*(1.-road*.66);

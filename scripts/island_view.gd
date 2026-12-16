@@ -3,6 +3,8 @@ extends RefCounted
 const Road = preload("res://scripts/road.gd")
 const Arch = preload("res://scripts/archipelago.gd")
 const Ground = preload("res://assets/parts/island.gdshader")
+const Shoreland := preload("res://scripts/shoreland.gd")
+const NATURAL_EDGES := [0,4]
 const Landscape := preload("res://scripts/landscape.gd")
 const Workyard := preload("res://scripts/workyard_art.gd")
 const GOLD := "#ffb53d"
@@ -12,6 +14,8 @@ const STONE := ["#87553b","#556347","#486070","#97624a","#8e4432"]
 const TOP := ["#daa269","#91a04f","#849ba8","#cda274","#c27547"]
 var links: Array[Node3D] = []
 var road_mask: ImageTexture
+var shallows: ImageTexture
+var margin_art := Shoreland.new()
 const ROAD_SIZE := Vector2i(1280,896)
 
 func _surface(parent: Node3D, builder: SurfaceTool, mat: Material):
@@ -33,7 +37,12 @@ func _land(w, id: int):
 	if id!=0:
 		surface.set_shader_parameter("district",id)
 	surface.set_shader_parameter("roads",road_mask)
+	if id in NATURAL_EDGES:
+		surface.set_shader_parameter("shore_rock",shallows)
 	_surface(w.stage,builder,surface)
+	if id in NATURAL_EDGES:
+		Shoreland.build_shore(w.stage,poly,id)
+		return
 	for i in poly.size():
 		var a := poly[i-1]
 		var b := poly[i]
@@ -116,6 +125,7 @@ func build(w):
 	_shallows(w)
 	_relief(w)
 	_watershed(w)
+	margin_art.finish(w.stage.get_node("TerrainRelief"))
 	Landscape.verge(w.stage,w.collision_yard)
 	_landmarks(w)
 	for i in Road.SHAPES.size():
@@ -306,7 +316,8 @@ func _shallows(w):
 					var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p,a,b))*.0625
 					if d<map.get_pixel(x,y).r:
 						map.set_pixel(x,y,Color(d,0,0))
-	w.water.set_shader_parameter("shore",ImageTexture.create_from_image(map))
+	shallows = ImageTexture.create_from_image(map)
+	w.water.set_shader_parameter("shore",shallows)
 
 func _relief(w):
 	var rng := RandomNumberGenerator.new()
@@ -355,10 +366,11 @@ func _relief(w):
 				if id==1:
 					for n in 5:
 						w._box(w.stage,base+Vector3(.1*n,h*.24,.13*sin(n*3.)),Vector3(.065,h*.52,.06),"#c1aa49" if n%2 else "#69934c").rotation.z=.28*sin(n+pos.x)
-				elif id in [0,4] and j%2==0:
-					w._cyl(w.stage,base+Vector3.UP*h*.41,.105,h*.86,"#653927",6)
-					for n in 3:
-						w._cyl(w.stage,base+Vector3.UP*h*(.8+n*.26),h*(.53-n*.134),h*.36,["#25534b","#36745c","#659657"][n],7)
+				elif id in NATURAL_EDGES:
+					if j%2==0:
+						margin_art.tree(base,h,id,true)
+					else:
+						margin_art.loose_shale(base,h,id)
 				else:
 					var boulder = w._cyl(w.stage,base,.38*h,.44*h,STONE[id] if j%2 else TOP[id],6)
 					boulder.rotation.z=.43*sin(i+j)
@@ -402,7 +414,12 @@ func _bank_height(p: Vector2,ring: PackedVector2Array,id: int) -> float:
 	var fold := .58+.25*sin(p.x*.22+p.y*.09+id)+.17*cos(p.y*.34-p.x*.06)
 	return -.14+smoothstep(.2,5.4,edge)*(1.02+fold*3.25)
 
-func _bank_vertex(mesh: SurfaceTool,p: Vector2,cache: Dictionary,ring: PackedVector2Array,id: int) -> void:
+# The east bluff begins in greener coastal weather and warms to iron
+# scree on its mountain-facing flank. Its plants follow the same gradient.
+func _upland(p:Vector2,id:int) -> float:
+	return (1.-smoothstep(-39.,-28.,p.y))*smoothstep(18.,28.,p.x) if id==2 else 0.
+
+func _bank_vertex(mesh: SurfaceTool,p: Vector2,cache: Dictionary,ring: PackedVector2Array,id: int) -> Vector3:
 	var key := Vector2i(roundi(p.x*1000),roundi(p.y*1000))
 	if not cache.has(key):
 		cache[key] = _bank_height(p,ring,id)
@@ -411,8 +428,23 @@ func _bank_vertex(mesh: SurfaceTool,p: Vector2,cache: Dictionary,ring: PackedVec
 	var earth := Color("#a58560" if id!=3 else "#ac805e")
 	var meadow := Color(["#719550","#6b9044","#68934d","#948a58","#819b55"][id])
 	var grass := smoothstep(.08,1.31,height+(patch-.45)*.34)
+	if id in [1,2,4]:
+		var ore:= _upland(p,id)
+		var shade:=.55+.45*sin(p.x*.75+p.y*.46)*cos(p.y*.63-p.x*.21)
+		var moss:=smoothstep(.15,.83,grass*.67+shade*.36)
+		var dark:Color=Shoreland.SHALE[0][2].lerp(Shoreland.SHALE[4][2],ore)
+		var light:Color=Shoreland.SHALE[0][1].lerp(Shoreland.SHALE[4][1],ore)
+		earth = dark.lerp(light,.37+.33*shade).darkened(.22*(1.-smoothstep(-.35,.24,height)))
+		meadow = Color("#586c42").lerp(Color("#536453"),ore).lerp(Color("#747d50"),moss*.56)
+		grass = smoothstep(.18,1.55,height+shade*.89-.29)
+	mesh.set_uv(Vector2(float(id in [1,2,4]),0.))
 	mesh.set_color(earth.lerp(meadow,grass).lightened((patch-.55)*.17))
-	mesh.add_vertex(Vector3(p.x,height,p.y))
+	# The lower wet toe is visual only. Plant acceptance and draws from
+	# the original grove's decorative RNG still use _bank_height above.
+	var toe := -.22*(1.-smoothstep(-.14,1.06,height)) if id in [1,2,4] else 0.
+	var vertex:=Vector3(p.x,height+toe,p.y)
+	mesh.add_vertex(vertex)
+	return vertex
 
 func _wood(w,base: Vector3,h: float,sphere: SphereMesh,leaf: bool) -> void:
 	w._cyl(w.stage,base+Vector3.UP*h*.39,.105*h,h*.83,"#644933",6)
@@ -446,6 +478,8 @@ func _watershed(w):
 		var ring := Road.bluff(id)
 		var triangles := Geometry2D.triangulate_polygon(ring)
 		var cache := {}
+		var reshaped := id in [1,2,4]
+		var ground := PackedVector3Array()
 		for t in range(0,triangles.size(),3):
 			var a := ring[triangles[t]]
 			var u := (ring[triangles[t+1]]-a)/STEPS
@@ -454,10 +488,14 @@ func _watershed(w):
 				for j in STEPS-i:
 					var point := a+u*i+v*j
 					for point_ in [point,point+u,point+v]:
-						_bank_vertex(mesh,point_,cache,ring,id)
+						var vertex := _bank_vertex(mesh,point_,cache,ring,id)
+						if reshaped:
+							ground.append(vertex)
 					if i+j<STEPS-1:
 						for point_ in [point+u,point+u+v,point+v]:
-							_bank_vertex(mesh,point_,cache,ring,id)
+							var vertex := _bank_vertex(mesh,point_,cache,ring,id)
+							if reshaped:
+								ground.append(vertex)
 		var bounds := Rect2(ring[0],Vector2.ZERO)
 		for point in ring:
 			bounds = bounds.expand(point)
@@ -472,10 +510,21 @@ func _watershed(w):
 			grove.append(p)
 			var base := Vector3(p.x,height-.24,p.y)
 			var plant_height := rng.randf_range(1.05,2.46)
-			_wood(w,base,plant_height,sphere,k%4!=0 and id!=3)
+			if not reshaped:
+				_wood(w,base,plant_height,sphere,k%4!=0 and id!=3)
+				continue
+			# Contact comes from the actual triangulated support, not only
+			# the height function being sampled around the edge of the hill.
+			for i in range(0,ground.size(),3):
+				var foot = Geometry3D.segment_intersects_triangle(base+Vector3.UP*6.,base-Vector3.UP*5.,ground[i],ground[i+1],ground[i+2])
+				if foot!=null:
+					margin_art.tree(foot-Vector3.UP*.044,plant_height,4 if _upland(p,id)>.48 else 0)
+					break
 	mesh.generate_normals()
 	var relief: Node3D = w.stage.get_node("TerrainRelief")
-	_surface(relief,mesh,Landscape._color_mesh())
+	var bedding := ShaderMaterial.new()
+	bedding.shader = Shoreland.BEDDING
+	_surface(relief,mesh,bedding)
 	relief.get_child(-1).name = "Watershed"
 
 func _landmarks(w):

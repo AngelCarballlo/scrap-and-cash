@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
 uniform sampler2D roads : filter_linear, repeat_disable;
+uniform sampler2D shore_rock : hint_default_white, filter_linear, repeat_disable;
 varying vec2 point;
 
 float hash(vec2 p) {
@@ -106,6 +107,10 @@ void fragment(){
 	float fleck=smoothstep(.68,.77,.57*grit+.43*grain)*detail;
 	color+=vec3(.134,.127,.106)*fleck*(.23+loose+.36*verge);
 	color*=.987+.109*chips;
+	// Same shoreline as the water, feathered into the walking plane.
+	float coast=texture(shore_rock,(p+vec2(92.125,96.125))/vec2(184.,141.)).r*16.;
+	float scarp=(1.-smoothstep(.06,.91+patches*.52,coast+(patches-.5)*.86))*(1.-road*.88);
+	color=mix(color,vec3(.302,.318,.24)*(.69+.38*patches),scarp*.73);
 	ALBEDO=color;
 	// Optical relief only: feet, tyres, dropped parts and interactables
 	// stay on the exact same plane as the original yard.
