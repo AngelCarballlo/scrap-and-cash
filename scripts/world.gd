@@ -1924,13 +1924,10 @@ func _freight_pan(yard: Yard,dt: float,movement: Vector2) -> void:
 	if freight_hold<0. and freight_blend==0.:
 		_clear_freight_shot()
 
+# Other vehicles retain their own framing. The bike uses the walking camera.
+const TRAVEL_VIEW_SPAN := 1.28
 var ride_pan := 0.
-var ride_yaw := 0.
-var ride_arc := 0.
-var ride_speed := 0.
-var ride_is_bike := false
 var ride_is_loader := false
-var camera_riding := false
 var gesture := 0.0
 var gesture_name := ""
 
@@ -2190,7 +2187,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		return
 	if yard.indoors and not sleeping:
 		shift_atmosphere.suspend()
-		camera_riding = false
 		ride_pan = 0.
 		_room_view(yard)
 		return
@@ -2209,46 +2205,23 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	island.sync(yard)
 	island.construction(self,yard,ticker)
 	var fov := (39.0 if wide else 46.0)+look_ahead.length()*2.2
-	var riding := yard.phase=="day" and yard.driving
+	var riding := yard.phase=="day" and yard.driving and not on_bike
 	var target_pan := 1. if riding else 0.
-	if riding and not camera_riding:
-		ride_is_bike = not yard.shovel.occupied and yard.active_machine()==null
+	if riding:
 		ride_is_loader = yard.shovel.occupied
-		ride_yaw = yard.car_heading
-		ride_speed = 0.
-		ride_arc = angle_difference(atan2(offset.x,offset.z),ride_yaw+PI)
-	camera_riding = riding
-	ride_pan = target_pan if yard.reduced or jump or yard.phase=="night" else move_toward(ride_pan,target_pan,dt*2.35)
+	ride_pan = target_pan if yard.reduced or jump or yard.phase=="night" or on_bike else move_toward(ride_pan,target_pan,dt*2.35)
 	var pan := smoothstep(0.,1.,ride_pan)
 	if pan>0.:
 		var low_offset := Vector3(1.7,8.7,9.25)
 		var ride_focus := Vector3(yard.position.x,.65,yard.position.y)
-		if ride_is_bike:
-			if riding:
-				ride_yaw = _follow_bike(ride_yaw,yard.car_heading,dt,jump or yard.reduced)
-				var speed := smoothstep(0.,Yard.CAR_SPEED,absf(yard.bike_speed))
-				ride_speed = 0. if yard.reduced else lerpf(ride_speed,speed,1.-exp(-dt*3.))
-			var forward := Vector3(sin(ride_yaw),0,cos(ride_yaw))
-			low_offset = -forward*(7.6+ride_speed*.9)+Vector3.UP*(3.85+ride_speed*.45)
-			ride_focus += forward*(2.15+ride_speed*.85)+Vector3.UP*.25
 		var distance := lerpf(Vector2(offset.x,offset.z).length(),Vector2(low_offset.x,low_offset.z).length(),pan)
 		var heading := lerp_angle(atan2(offset.x,offset.z),atan2(low_offset.x,low_offset.z),pan)
-		if ride_is_bike:
-			# Keep the same side of the orbit when crossing +/- PI mid-mount.
-			var start := atan2(offset.x,offset.z)
-			if pan>=1.:
-				ride_arc = angle_difference(start,ride_yaw+PI)
-			else:
-				ride_arc += angle_difference(start+ride_arc,ride_yaw+PI)
-			heading = start+ride_arc*pan
 		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
 		focus = focus.lerp(ride_focus,pan)
-	fov = lerpf(fov,54. if wide else 64.,pan) if ride_is_bike else fov+pan*3.
+	fov += pan*3.
 	if not blackout:
-		# Scale the visible span, not the camera position or steering axes. The
-		# widened gameplay lens fades back to the original lens in staged shots.
-		var ride_span := 1.05 if ride_is_bike else (1.07 if ride_is_loader else 1.)
-		var span := lerpf(lerpf(1.10,1.,approach),ride_span,pan)
+		# Widen the ordinary field of view, preserving the port shot and other vehicles.
+		var span := lerpf(lerpf(TRAVEL_VIEW_SPAN,1.,approach),1.07 if ride_is_loader else 1.,pan)
 		fov = rad_to_deg(2.*atan(tan(deg_to_rad(fov)*.5)*span))
 	if blackout:
 		var lean := smoothstep(0.,.9,Yard.BLACKOUT_SECONDS-yard.blackout_left)
@@ -2302,10 +2275,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		offset = offset.lerp(behind-stage_focus,blend)
 		fov = lerpf(fov,54. if portrait else 44.,blend)
 	cam.fov = fov
-	# Yaw is already damped. A second world-space lag pushes the rider sideways.
 	var follow := 1. if jump or yard.reduced else 1.-exp(-dt*10.)
-	if ride_is_bike:
-		follow = lerpf(follow,1.,pan)
 	cam.position = cam.position.lerp(focus+offset,follow)
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
@@ -2973,12 +2943,6 @@ func _freight_pose(route: PackedVector2Array,t: float) -> Array[Vector2]:
 			return [route[i-1]+step.limit_length(left),step]
 		left -= step.length()
 	return [route[0],Vector2.ZERO]
-
-func _follow_bike(yaw: float,target: float,dt: float,snap: bool) -> float:
-	if snap:
-		return target
-	var delta := angle_difference(yaw,target)
-	return wrapf(yaw+clampf(delta*(1.-exp(-dt*10.)),-4.*dt,4.*dt),-PI,PI)
 
 func ground_direction(screen_direction: Vector2) -> Vector2:
 	var right := Vector2(cam.global_transform.basis.x.x,cam.global_transform.basis.x.z).normalized()

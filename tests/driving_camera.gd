@@ -31,38 +31,24 @@ func exercise() -> void:
 	check(y.board_car(),"Mount the actual repaired bike")
 	w.update_yard(y,1./60.,-1,Vector2.ZERO)
 	var mounted_step := w.cam.position-Vector3(y.position.x,0,y.position.y)
-	check(mounted_step.distance_to(foot_offset)>0.01 and mounted_step.distance_to(foot_offset)<2.,"Mount begins a pan, not a cut")
+	check(mounted_step.distance_to(foot_offset)<.02,"Mount does not rotate or reframe the camera")
 	settle(w,y)
-	var ride_offset := w.cam.position-Vector3(y.position.x,0,y.position.y)
-	check(ride_offset.y>2.6 and ride_offset.y<5.4 and ride_offset.z< -3.,"Bike sits low behind the rider rather than looking down")
-	var down_angle := rad_to_deg(asin(clampf(w.cam.basis.z.y,-1.,1.)))
-	check(down_angle>12. and down_angle<w.cam.fov*.5-5.,"Rider has road depth and horizon inside the frame")
-	var rider := w.cam.unproject_position(Vector3(y.position.x,1.15,y.position.y))
-	check(rider.y/float(w.viewport.size.y)>.54 and rider.y/float(w.viewport.size.y)<.9,"Rider sits below center with visible road ahead: %f" % (rider.y/float(w.viewport.size.y)))
 	var right_before := w.ground_direction(Vector2.RIGHT)
 	y.car_heading = PI*.5
 	settle(w,y,Vector2.RIGHT)
-	check(w.ground_direction(Vector2.RIGHT).dot(right_before)<.25,"Camera tracks bike heading while steering")
+	check(w.ground_direction(Vector2.RIGHT).is_equal_approx(right_before),"Camera keeps its orientation even while the rider steers")
 	settle(w,y)
-	check((w.cam.position.x-y.position.x)< -3.,"Camera settles behind the new heading")
+	check((w.cam.position-Vector3(y.position.x,0,y.position.y)).distance_to(foot_offset)<.02,"Releasing the steering does not start a pan")
 	check(y.exit_car(),"Dismount with a free exit")
-	var before_exit := w.cam.position
-	w.update_yard(y,1./60.,-1,Vector2.ZERO)
-	check(w.cam.position.distance_to(before_exit)<3.,"Dismount pans back instead of snapping")
 	settle(w,y)
-	var back_on_foot := w.cam.position-Vector3(y.position.x,0,y.position.y)
-	check(back_on_foot.distance_to(foot_offset)<.1,"Walking framing is restored")
+	check((w.cam.position-Vector3(y.position.x,0,y.position.y)).distance_to(foot_offset)<.02,"Walking still uses the shared frame")
 	y.reduced = true
 	y.position = y.car_position
 	check(y.board_car(),"Mount again with reduced motion")
-	w.update_yard(y,1./60.,-1,Vector2.ZERO)
-	check(w.cam.position.y<foot_offset.y-3.,"Reduced motion changes frame immediately without a pan")
-	var reduced_right := w.ground_direction(Vector2.RIGHT)
 	y.car_heading = PI
 	settle(w,y,Vector2.RIGHT)
-	check(w.ground_direction(Vector2.RIGHT).dot(reduced_right)<.25,"Reduced motion still follows bike heading")
-	w.update_yard(y,1./60.,-1,Vector2.ZERO)
-	check(w.cam.position.z-y.position.y>3.,"Reduced motion stays behind the bike on release")
+	check(w.ground_direction(Vector2.RIGHT).is_equal_approx(right_before),"Reduced motion keeps the same camera while the bike turns")
+	check((w.cam.position-Vector3(y.position.x,0,y.position.y)).distance_to(foot_offset)<.02,"Reduced motion also keeps the walking height and distance")
 	check(y.exit_car(),"Dismount the bike")
 	y.reduced = false
 	y.zone = 2
@@ -71,7 +57,7 @@ func exercise() -> void:
 	settle(w,y)
 	check(y.use_loader(),"Board the actual loader")
 	settle(w,y)
-	check(w.cam.position.y>8. and w.cam.position.y<foot_offset.y-1.,"Loader pans closer, but stays higher than the bike")
+	check(w.cam.position.y>8. and w.cam.position.y<foot_offset.y-1.,"Loader retains its own closer view")
 	check(y.exit_car(),"Dismount the loader")
 	# Main's sunset/blackout must keep priority over the ride shot.
 	y.position = y.car_position
