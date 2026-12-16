@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode specular_disabled;
 uniform float flow_time;
+uniform float clarifier = 0.;
 varying vec3 stream_p;
 
 void vertex() {
@@ -27,6 +28,9 @@ void fragment() {
 	vec3 dark = vec3(0.126,0.205,0.036);
 	vec3 moss = vec3(0.385,0.49,0.09);
 	vec3 foam = vec3(0.71,0.8,0.34);
+	dark = mix(dark,vec3(.024,.135,.147),clarifier);
+	moss = mix(moss,vec3(.047,.422,.46),clarifier);
+	foam = mix(foam,vec3(.51,.86,.75),clarifier);
 	if (UV.y > 0.5) {
 		float ripple = sin(22.0*UV.x - 10.0*flow_time + 2.0*sin(12.0*stream_p.x));
 		float churn = sin(22.0*stream_p.z + 11.0*stream_p.x + 5.0*flow_time);

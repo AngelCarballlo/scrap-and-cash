@@ -142,6 +142,12 @@ func event(key: String) -> void:
 	if key in ["fed","freight_waiting"] and "dynamo" in y and y.get("dynamo").gain>0:
 		cue("charge",-3.)
 	match key:
+		"pump_lift":
+			cue("ram",-1.,.82)
+			cue("splash",-3.,.78)
+		"pump_balance":
+			cue("hatch",-.5,.82)
+			cue("steam",-6.,.74)
 		"car_boarded","loader_boarded","car_exited","machine":
 			# Repairs of a parked V03/V04 also emit "machine".
 			cue(("board" if y.driving else "park") if was_riding!=y.driving else "wrench")
@@ -242,6 +248,8 @@ func _night(audible := true) -> void:
 	overheated = watch.overheated
 
 func _surface() -> String:
+	if y.in_pump or (y.pump_stage==2 and Yard.Pump.lane(y.position)):
+		return "plate"
 	if y.indoors:
 		return "deck"
 	for link: Rect2 in Yard.Road.LINKS:
@@ -427,6 +435,13 @@ func advance(dt: float) -> void:
 			_night()
 	if y.phase=="day" and not y.indoors and menu in ["","arms_port"]:
 		_weather(dt)
+	elif y.in_pump and menu=="":
+		# A jammed rake beats against the guide, then a soft running wheel.
+		_bed("wind",0.,dt)
+		_bed("rain",0.,dt)
+		_bed("forge",.16 if y.pump_stage==0 else 0.,dt)
+		_bed("wheel",.26 if y.pump_stage==0 else .58,dt)
+		previous_time = -1.
 	elif game._story_open() and menu=="" and game.tale_time<4.:
 		# Rain on the roof in the first dream, before the fence actually breaks.
 		_bed("wind",0.,dt)

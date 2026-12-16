@@ -378,6 +378,67 @@ var indoors := false
 var doorway_held := false
 var room_position := Cabin.ENTRY
 
+const Pump := preload("res://scripts/pump_station.gd")
+var in_pump := false
+var pump_stage := 0
+var pump_notch := 0
+
+func room_origin() -> Vector3:
+	return Pump.ORIGIN if in_pump else Cabin.ORIGIN
+
+func in_mud(at:Vector2) -> bool:
+	return Loader.MUD.has_point(at) and not (pump_stage==2 and Pump.lane(at))
+
+func can_enter_pump() -> bool:
+	return zone>=1 and phase=="day" and not indoors and not driving and jump_left<=0.
+
+func enter_pump() -> bool:
+	if not can_enter_pump() or not near(Pump.DOOR):
+		return false
+	var landing := Pump.landing(self)
+	if not landing.is_finite():
+		return false
+	# Keep the validated return in world space throughout the visit, including
+	# autosaves. No parked machine can move while its owner is on foot.
+	position = landing
+	indoors = true
+	in_pump = true
+	doorway_held = true
+	room_position = Pump.ENTRY
+	reset_work()
+	return true
+
+func leave_pump() -> void:
+	indoors = false
+	in_pump = false
+	doorway_held = false
+	pump_notch = 0
+
+func pump_control() -> String:
+	if in_pump and phase=="day":
+		if pump_stage==0 and room_position.distance_to(Pump.EAST)<1.02:
+			return "pump_rake"
+		if pump_stage==1 and room_position.distance_to(Pump.WEST)<1.02:
+			return "pump_wheel"
+		if room_position.distance_to(Pump.EXIT)<1.18:
+			return "pump_exit"
+	return ""
+
+func operate_pump(key:String,turns := 1) -> bool:
+	if key=="" or key!=pump_control():
+		return false
+	if key=="pump_exit":
+		leave_pump()
+	elif key=="pump_rake":
+		pump_stage = 1
+		_emit("pump_lift")
+	else:
+		pump_notch = mini(3,pump_notch+clampi(turns,1,3))
+		if pump_notch==3:
+			pump_stage = 2
+			_emit("pump_balance")
+	return true
+
 func enter_cabin() -> void:
 	indoors = true
 	doorway_held = true
@@ -396,6 +457,11 @@ func walk_inside(direction: Vector2,dt: float) -> void:
 	if doorway_held and direction.y>.1:
 		return
 	doorway_held = false
+	if in_pump:
+		room_position = Pump.walk(room_position,direction.limit_length()*dt*3.15)
+		if room_position.y>=2.89 and absf(room_position.x-Pump.EXIT.x)<.84 and direction.y>.1:
+			leave_pump()
+		return
 	room_position = Cabin.walk(room_position,direction.limit_length()*dt*3.15)
 	if room_position.y>=2.69 and absf(room_position.x)<.72 and direction.y>.1:
 		leave_cabin()
@@ -947,7 +1013,7 @@ func _ride(input: Vector2,dt: float) -> Vector2:
 		var new_heading := atan2(target.x,target.y)
 		steering = clampf(angle_difference(car_heading,new_heading),-.75,.75)
 		car_heading = new_heading
-	var traction := minf(1.,(.95 if bike_grip else .82)+(.08 if has_cache(10) else 0.)) if Loader.MUD.has_point(position) else 1.
+	var traction := minf(1.,(.95 if bike_grip else .82)+(.08 if has_cache(10) else 0.)) if in_mud(position) else 1.
 	return target*CAR_SPEED*dt*traction
 
 func walk(direction: Vector2,dt: float) -> void:
@@ -963,7 +1029,7 @@ func walk(direction: Vector2,dt: float) -> void:
 	var old_position := position
 	var travel := _ride(direction,minf(dt,.25)) if driving else direction.limit_length() * speed() * minf(dt,.25)
 	# Sweep each axis in short steps so diagonals slide without cutting across corners.
-	if not driving and Loader.MUD.has_point(position):
+	if not driving and in_mud(position):
 		travel *= .75
 	var steps := maxi(1,ceili(travel.length()/.20))
 	var step := travel/float(steps)
@@ -1742,7 +1808,7 @@ func _sale_amount(port: int,base := -1) -> int:
 	return amount
 
 func at_bed() -> bool:
-	if driving:
+	if driving or in_pump:
 		return false
 	return Cabin.beside_cot(room_position) if indoors else position.distance_squared_to(REST) <= .74*.74
 
@@ -1765,7 +1831,9 @@ func _open_night(missed_bed: bool) -> void:
 	rest_seconds = 0
 	passive_watch = missed_bed
 	blackout_left = BLACKOUT_SECONDS if missed_bed and not reduced else 0.
-	if indoors and not missed_bed:
+	if in_pump:
+		leave_pump()
+	elif indoors and not missed_bed:
 		leave_cabin()
 	phase = "night"
 	night_clock = 0.
@@ -2228,7 +2296,8 @@ func snapshot() -> Dictionary:
 		"loader":shovel.pack(),
 		"bike_grip":bike_grip,"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied and active_machine()==null,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"jump_boots":jump_boots,
-		"cabin":[room_position.x,room_position.y] if indoors else [],
+		"cabin":[room_position.x,room_position.y] if indoors and not in_pump else [],
+		"pump_stage":pump_stage,
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
 		"version":VERSION,"storage_layout":1,"ground_drops":_pack_drops(),"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
 		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"central_awake":central_awake,"zone":zone,"tool":tool,"magnet_level":magnet_level,"pack":pack,"boots":boots,"belt":belt,
@@ -2659,6 +2728,9 @@ func restore(data: Dictionary) -> bool:
 	muted = data["muted"]
 	music_muted = data.get("music_muted",false)
 	cleared = int(data.cleared) if _int(data.get("cleared"),0,(1<<Wrecks.CENTERS.size())-1) else 0
+	pump_stage = int(data.pump_stage) if _int(data.get("pump_stage"),0,2) else 0
+	in_pump = false
+	pump_notch = 0
 	var room: Variant = data.get("cabin",[])
 	indoors = false
 	if not driving and (phase=="day" or passive_watch) and room is Array and room.size()==2 and _finite(room[0]) and _finite(room[1]):

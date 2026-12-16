@@ -114,6 +114,8 @@ var biome_audio := preload("res://scripts/biome_audio.gd").new()
 const PAUSE_BACKGROUND := 1
 const PAUSE_UNFOCUSED := 2
 var pause_reasons := 0
+var pump_target := ""
+var pump_pause_back: Panel
 var first_frame := true
 const OPENING_LANDSCAPE := "res://assets/cinematics/landscape.ogv"
 const OPENING_PORTRAIT := "res://assets/cinematics/portrait.ogv"
@@ -313,6 +315,9 @@ func _build_hud() -> void:
 	vault_note.hide()
 	var settings := _button(top,"",Rect2(333,3,45,44),guide)
 	settings.name = "YardSettings"
+	pump_pause_back = _panel(settings,Rect2(5,5,35,34),Color("#14201bc8"),Color("#ffffff18"),13)
+	pump_pause_back.mouse_filter = MOUSE_FILTER_IGNORE
+	pump_pause_back.hide()
 	_icon(settings,preload("res://assets/ui/pause-mark.svg"),Rect2(12,11,21,22))
 	settings.tooltip_text = "Pausa"
 	settings.accessibility_name = "Pausa"
@@ -383,6 +388,7 @@ func _process(dt: float) -> void:
 	if overlay_name == "" and pause_reasons==0:
 		var step := minf(dt,.05)
 		if not current_dir.is_zero_approx():
+			pump_target = ""
 			route.cancel()
 		elif not route.path.is_empty():
 			current_dir = route.steer(state,step)
@@ -409,6 +415,14 @@ func _process(dt: float) -> void:
 			current_dir = Vector2.ZERO
 		elif was_inside:
 			state.walk_inside(current_dir,step)
+			if not pump_target.is_empty() and route.path.is_empty():
+				var pending := pump_target
+				pump_target = ""
+				if pending==state.pump_control():
+					if pending=="pump_exit":
+						state.leave_pump()
+					else:
+						_use_pump(pending)
 			if state.indoors and state.rest_if_ready(step):
 				_flush_event()
 		else:
@@ -421,14 +435,8 @@ func _process(dt: float) -> void:
 		var current_position := state.room_position if state.indoors else state.position
 		state.update_action(not current_position.is_equal_approx(previous_position),step)
 		if was_inside!=state.indoors:
-			if state.phase=="day":
-				_play("hatch")
-			_clear_touch()
-			if not state.reduced:
-				world.modulate.a = .15
-				create_tween().tween_property(world,"modulate:a",1.0,.24)
+			_room_changed()
 			current_dir = Vector2.ZERO
-			_save()
 		saving_timer += step
 		if saving_timer >= 1.2:
 			saving_timer = 0
@@ -447,7 +455,8 @@ func _process(dt: float) -> void:
 					refresh.call()
 	if overlay_name=="" or (overlay_name=="arms_port" and world.merchant_scene and pause_reasons==0):
 		var scare_before: float = world.merchant_scare_time
-		world.update_yard(state,dt,-1 if state.indoors else state.nearest_site(),current_dir)
+		var frozen:bool = pause_reasons!=0 and (state.in_pump or world.pump_apron.shot>0.)
+		world.update_yard(state,0. if frozen else dt,-1 if state.indoors else state.nearest_site(),current_dir)
 		if scare_before>=0. and overlay_name=="arms_port":
 			if scare_before<.97 and world.merchant_scare_time>=.97:
 				_play("heavy_pick")
@@ -457,7 +466,7 @@ func _process(dt: float) -> void:
 		world.destination.visible = not route.path.is_empty()
 		if world.destination.visible:
 			var end := route.path[-1]
-			world.destination.position = Vector3(end.x,.144,end.y)+(Yard.Cabin.ORIGIN if state.indoors else Vector3.ZERO)
+			world.destination.position = Vector3(end.x,.144,end.y)+(state.room_origin() if state.indoors else Vector3.ZERO)
 	cash_visible = move_toward(cash_visible,float(state.cash),maxf(60.0,absf(state.cash-cash_visible)*5.5)*dt)
 	if state.reduced:
 		cash_visible = float(state.cash)
@@ -859,6 +868,7 @@ func _hud() -> void:
 	if vault_note.visible:
 		vault_note.text = "%d a salvo" % state.watch.blocked_cash
 	top.get_node("YardSettings").visible = not _story_open()
+	pump_pause_back.visible = state.in_pump
 	bottom.visible = not night and (not cinematic or bridge_shot)
 	cargo_button.visible = not cinematic and not night and not state.indoors and not state.driving and overlay_name==""
 	_hud_gate()
@@ -982,7 +992,7 @@ func _boat_status() -> String:
 	return prefix+("Descarga en el Cementerio" if boat.cargo>0 else "Busca los aros amarillos")
 
 func _hud_gate() -> void:
-	var available: bool = world.freight_shot<0 and overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
+	var available: bool = not state.indoors and world.freight_shot<0 and overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
 	gate_card.visible = available and state.construction<=0.
 	gate_skip.visible = available and state.construction>0.
 	if not gate_card.visible:
@@ -1013,6 +1023,9 @@ func _port_objective() -> bool:
 func _hud_guide(night: bool) -> void:
 	if state.indoors:
 		status_panel.hide()
+		if state.in_pump:
+			intro_card.hide()
+			return
 		intro_card.visible = overlay_name==""
 		intro_meter.hide()
 		intro_icon.texture = BED_ART
@@ -1119,6 +1132,11 @@ func _available_objects() -> Array[String]:
 	if state.phase!="day" or overlay_name!="" or pause_reasons!=0:
 		return result
 	if state.indoors:
+		if state.in_pump:
+			var key := state.pump_control()
+			if key!="":
+				result.append(key)
+			return result
 		if state.at_bed() and state.can_close(true):
 			result.append("cot")
 		return result
@@ -1157,6 +1175,8 @@ func _available_objects() -> Array[String]:
 	if state.driving:
 		result.append("car")
 		return result
+	if state.can_enter_pump() and state.near(Yard.Pump.DOOR):
+		result.append("pump_door")
 	if state.near_car():
 		result.append("car")
 	if state.near_arms_port() and state.merchant_state() not in ["approaching","mooring"]:
@@ -1213,7 +1233,16 @@ func _object_at(at: Vector2) -> String:
 		var collector: int = world.collector_at_screen(pixel)
 		if collector>=0 and collector<state.workers:
 			return "collector_%d" % collector
-	return world.interaction_at(pixel,_available_objects())
+	var keys := _available_objects()
+	# A remote tap on a control means approach it. Only nearby objects
+	# receive a highlight; never consume a walk past the outside door.
+	if state.in_pump:
+		keys.assign(["pump_exit"])
+		if state.pump_stage<2:
+			keys.append("pump_rake" if state.pump_stage==0 else "pump_wheel")
+	elif state.can_enter_pump() and not state.near(Yard.Pump.DOOR) and world.freight_shot<0 and not world.bridge_following:
+		keys.append("pump_door")
+	return world.interaction_at(pixel,keys)
 
 func _jump(direction: Vector2, strength: float) -> void:
 	if overlay_name=="" and pause_reasons==0 and state.start_jump(direction,strength):
@@ -1313,13 +1342,14 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 		for child in control.get_children():
 			if child is Button and child.is_visible_in_tree() and child.get_global_rect().has_point(at):
 				return
+	pump_target = ""
 	route.cancel()
 	move_finger = finger
 	joystick_from = at
 	jump_hold = 0.
 	jump_armed = false
 	dragged = false
-	pressed_object = _object_at(at)
+	pressed_object = "pump_view" if world.pump_apron.shot>0. else _object_at(at)
 	if pressed_object=="" and world.bridge_following:
 		pressed_object = "bridge_view" # Own the release even if the shot ends first.
 	get_viewport().set_input_as_handled()
@@ -1339,7 +1369,7 @@ func _walk_to(at: Vector2) -> void:
 	if hit is Vector3:
 		var point: Vector3 = hit
 		if state.indoors:
-			point -= Yard.Cabin.ORIGIN
+			point -= state.room_origin()
 		route.plan(state,Vector2(point.x,point.z))
 
 func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
@@ -1352,14 +1382,24 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 	jump_hold = 0.
 	var tapped := not armed and not canceled and not dragged and joystick_from.distance_to(at)<9.
 	var target := pressed_object
+	if state.in_pump and world.pump_room:
+		world.pump_room.turn_preview = 0.
 	pressed_object = ""
 	move_finger = -2
 	movement = Vector2.ZERO
 	get_viewport().set_input_as_handled()
 	if armed and not canceled and aim.length()>=11.:
 		_jump(world.ground_direction(aim.normalized()),clampf(charge/.85+.18*aim.length()/110.,0.,1.))
+	if not canceled and dragged and state.in_pump and target!="" and target==state.pump_control():
+		if target=="pump_rake" and aim.y< -23. and absf(aim.x)< -aim.y:
+			_use_pump(target)
+		elif target=="pump_wheel" and aim.length()>=16.:
+			_use_pump(target,clampi(roundi(aim.length()/24.),1,3))
+		return
 	if tapped:
-		if target=="bridge_view":
+		if target=="pump_view":
+			world.pump_apron.shot = 0.
+		elif target=="bridge_view":
 			if world.bridge_following:
 				world.dismiss_work_camera()
 		elif target!="" and _object_at(at)==target:
@@ -1373,12 +1413,68 @@ func _steer(at: Vector2) -> void:
 	if not dragged and at.distance_to(joystick_from)<8.:
 		return
 	dragged = true
+	if state.in_pump and pressed_object in ["pump_rake","pump_wheel"] and pressed_object==state.pump_control():
+		if pressed_object=="pump_wheel":
+			world.pump_room.turn_preview = minf(3.,at.distance_to(joystick_from)/24.)
+		return
 	var direction := (at-joystick_from)/39.0
 	movement = Vector2.ZERO if direction.length()<.10 else direction.limit_length(1.0)
+
+func _room_changed() -> void:
+	if state.phase=="day":
+		_play("hatch")
+	_clear_touch()
+	if not state.reduced:
+		world.modulate.a = .15
+		create_tween().tween_property(world,"modulate:a",1.0,.24)
+	_save()
+
+func _use_pump(target:String,turns := 1) -> void:
+	if pause_reasons!=0 or overlay_name!="" or state.phase!="day":
+		return
+	if target=="pump_door" and state.can_enter_pump():
+		if state.near(Yard.Pump.DOOR):
+			if state.enter_pump():
+				_room_changed()
+		else:
+			var stop := Yard.Pump.landing(state)
+			if stop.is_finite():
+				if stop.distance_to(Yard.Pump.DOOR)<=Yard.REACH:
+					route.plan(state,stop)
+				else:
+					# A parked vehicle may leave a passable slit narrower than
+					# one route cell. Finish against the wall using normal collision.
+					route.plan(state,Yard.Pump.DOOR)
+					if not route.path.is_empty() and route.path[-1].distance_to(Yard.Pump.DOOR)<2.5:
+						route.path.append(Yard.Pump.DOOR+Vector2.DOWN*.08)
+		return
+	if not state.in_pump:
+		return
+	if target!=state.pump_control():
+		if target=="pump_exit":
+			pump_target = target
+			route.plan(state,Yard.Pump.EXIT)
+		elif (target=="pump_rake" and state.pump_stage==0) or (target=="pump_wheel" and state.pump_stage==1):
+			pump_target = target
+			route.plan(state,Yard.Pump.EAST if target=="pump_rake" else Yard.Pump.WEST)
+		return
+	_clear_touch()
+	if state.operate_pump(target,turns):
+		if not state.in_pump:
+			_room_changed()
+			return
+		world.worker.rotation.y = PI
+		world._gesture("pickup",state)
+		if target=="pump_wheel":
+			_play("wrench",-2.,.83+.11*state.pump_notch)
+		_flush_event()
 
 func _start_action(target := "") -> void:
 	if target.is_empty():
 		target = _context()
+	if target.begins_with("pump_"):
+		_use_pump(target)
+		return
 	if target in ["collector_0","collector_1"]:
 		if state.phase=="day" and not state.indoors and not state.driving:
 			route.cancel()
@@ -1741,6 +1837,9 @@ func _notification(what: int) -> void:
 			_save()
 
 func _clear_touch() -> void:
+	if is_instance_valid(world) and world.pump_room:
+		world.pump_room.turn_preview = 0.
+	pump_target = ""
 	jump_armed = false
 	jump_hold = 0.
 	route.cancel()

@@ -19,6 +19,36 @@ func build(row):
 	_pressure_bank()
 	_pump()
 	_drain()
+	_service_hatch()
+
+func _service_hatch() -> void:
+	# The hinge and leaf fit on the yellow upright to the east of the main
+	# outfall. Keep the existing pressure dial and red drain unobstructed.
+	var door := Node3D.new()
+	r.world._box(door,Vector3.ZERO,Vector3(.89,1.52,.083),r.DARK)
+	r.world._box(door,Vector3(0,0,.063),Vector3(.729,1.39,.054),ENAMEL)
+	for i in 5:
+		r.world._box(door,Vector3(0,.29+i*.073,.11),Vector3(.54,.048,.056),r.ZINC)
+	for y in [-.44,.45]:
+		r.world._cyl(door,Vector3(.405,y,.12),.049,.216,RUST,8)
+	r.world._box(door,Vector3(-.212,-.027,.147),Vector3(.118,.36,.111),r.trim)
+	for i in 3:
+		r.world._box(door,Vector3(-.22+.22*i,-.56,.096),Vector3(.108,.20,.02),r.trim).rotation.z=-.49
+	var leaf := MeshInstance3D.new()
+	leaf.mesh = r.world.batches.bake(door)
+	door.free()
+	r.world.stage.add_child(leaf)
+	leaf.name = "PumpHatch"
+	leaf.position = Vector3(-61.95,.832,3.085)
+	r.world.register_interaction_mesh("pump_door",leaf)
+	r.world._box(leaf,Vector3(0,.82,.08),Vector3(.82,.11,.21),r.DARK)
+	r.world.art.light(r.world,leaf,Vector3(0,.796,.165),Vector3(.61,.084,.085),"#ffda78")
+	var light := OmniLight3D.new()
+	leaf.add_child(light)
+	light.position = Vector3(0,.56,.51)
+	light.light_color = Color("#ffcf76")
+	light.light_energy = .84
+	light.omni_range = 1.53
 
 func _span(a: Vector3,b: Vector3,radius: float,tint: String):
 	var stem = r.world._cyl(r.row,(a+b)*.5,radius,a.distance_to(b),tint,8)
@@ -130,7 +160,6 @@ func _pump():
 		var a := i*PI/6.
 		var notch = r.world._box(dial,Vector3(.36*cos(a),.25,.36*sin(a)),Vector3(.108,.025,.048),VALVE if i<2 else r.DARK)
 		notch.rotation.y=-a
-	r.world._box(dial,Vector3(.14,.28,.09),Vector3(.43,.055,.058),VALVE).rotation.y=-.54
 	r.world._cyl(dial,Vector3.UP*.30,.074,.07,r.STEEL,8)
 
 func _drain():
@@ -152,8 +181,6 @@ func _drain():
 	r.drum(0,1.36,-3.13,.23,.29,r.DARK)
 	r.drum(0,1.55,-3.13,.14,.28,r.trim)
 	r.world._torus(r.row,Vector3(0,1.72,-3.13),.365,.52,VALVE)
-	for i in 3:
-		r.box(0,1.72,-3.13,.81,.083,.08,VALVE).rotation.y=i*PI/3
 	r.drum(0,1.77,-3.13,.117,.13,r.STEEL)
 	r.drum(0,1.86,-3.13,.063,.065,r.trim)
 	# Chipped paint spreads back from the broken flange, not across the whole pipe.

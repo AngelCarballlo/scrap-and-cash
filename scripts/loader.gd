@@ -41,7 +41,7 @@ func move(input: Vector2,dt: float,y) -> Vector2:
 	if dump_left>0.:
 		return Vector2.ZERO
 	var weight: float = y._mass(cargo)/float(capacity())
-	var traction := .84 if MUD.has_point(at) else 1.
+	var traction := .84 if y.in_mud(at) else 1.
 	var desired := input.limit_length()
 	var angle := angle_difference(heading,atan2(input.x,input.y)) if desired.length()>.01 else 0.
 	joint = move_toward(joint,clampf(angle,-.56,.56),dt*4.8)

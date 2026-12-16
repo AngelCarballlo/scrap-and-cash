@@ -3,6 +3,7 @@ render_mode specular_disabled;
 uniform vec2 wreck_center;
 uniform vec2 drowned_center;
 uniform float tide = 0.;
+uniform float clarifier = 0.;
 uniform sampler2D shore : filter_linear, repeat_disable;
 uniform sampler2D surf_field : filter_linear_mipmap, repeat_enable;
 uniform vec4 sea_state; // sunset, cloud cover, breaker phase, speed
@@ -129,10 +130,10 @@ void fragment() {
 	if (outlet) {
 		float spread = 1.+.32*max(delta.y,0.);
 		float plume = length(vec2((delta.x+.15*wave)/spread,(delta.y-1.25)*.46));
-		float sludge = 1.-smoothstep(.42,1.38,plume+.095*ripple);
-		ALBEDO = mix(ALBEDO,vec3(.27,.34,.075)+.032*wave,.89*sludge);
+		float sludge = 1.-smoothstep(.42,1.38,plume*(1.+.82*clarifier)+.095*ripple);
+		ALBEDO = mix(ALBEDO,vec3(.27,.34,.075)+.032*wave,.89*sludge*(1.-.78*clarifier));
 		float ring = length(delta)+.045*ripple;
 		float bubbles = smoothstep(.67,.96,sin(18.*ring-4.*tide));
-		ALBEDO = mix(ALBEDO,vec3(.69,.75,.32),bubbles*(1.-smoothstep(.22,1.26,ring)));
+		ALBEDO = mix(ALBEDO,mix(vec3(.69,.75,.32),vec3(.43,.88,.84),clarifier),bubbles*(1.-smoothstep(.22,1.26,ring)));
 	}
 }

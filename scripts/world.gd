@@ -39,6 +39,7 @@ const SAGE := "#338e91"
 const ORANGE := "#ff851f"
 var viewport: SubViewport
 var stage: Node3D
+var pump_apron := preload("res://scripts/pump_apron.gd").new()
 var rows := preload("res://scripts/industrial_rows.gd").new()
 var cam: Camera3D
 var env: Environment
@@ -326,6 +327,7 @@ func _build(yard: Yard) -> void:
 	_terrain()
 	batches.scenery(stage,first_static)
 	rows.build(self)
+	pump_apron.build(self)
 	preload("res://scripts/shipwreck.gd").new().build(self)
 	preload("res://scripts/drowned_sloop.gd").new().build(self,Yard.Arch.DROWNED.get_center())
 	district_effects.build(self)
@@ -1267,6 +1269,8 @@ func _build_shelter() -> void:
 
 const Cabin := preload("res://scripts/cabin.gd")
 var cabin: Cabin
+const PumpRoom := preload("res://scripts/pump_room.gd")
+var pump_room: PumpRoom
 var last_room_at := Vector2.ZERO
 
 func _room_view(yard: Yard) -> void:
@@ -2144,6 +2148,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	_sync_recovery(yard)
 	_update_arms_port(yard)
 	rows.sync(cam,ticker,yard)
+	pump_apron.update(self,yard,dt,movement)
 	if not sleeping and night_view.previous_night:
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 		snap_camera_next = true
@@ -2151,9 +2156,13 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	flash = maxf(0,flash-dt)
 	worker.position = Vector3(yard.position.x,.03,yard.position.y)
 	if yard.indoors and not sleeping:
-		worker.position = Cabin.ORIGIN+Vector3(yard.room_position.x,.062,yard.room_position.y)
-	elif cabin and cabin.visible and not dreaming:
-		cabin.hide()
+		worker.position = yard.room_origin()+Vector3(yard.room_position.x,.062,yard.room_position.y)
+	elif (cabin and cabin.visible and not dreaming) or (pump_room and pump_room.visible):
+		if cabin:
+			cabin.hide()
+		if pump_room:
+			pump_room.spray.emitting = false
+			pump_room.hide()
 		sun.show()
 		env.background_color = Color("#526967")
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
@@ -2219,7 +2228,14 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if yard.indoors and not sleeping:
 		shift_atmosphere.suspend()
 		ride_pan = 0.
-		_room_view(yard)
+		if yard.in_pump:
+			if not pump_room:
+				pump_room = PumpRoom.new()
+				stage.add_child(pump_room)
+				pump_room.build(self)
+			pump_room.view(yard,dt)
+		else:
+			_room_view(yard)
 		return
 	var wide := size.x>size.y
 	# Stable yaw keeps touch steering aligned. Follow actual travel, not stick pressure.
@@ -2305,6 +2321,10 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		focus = focus.lerp(stage_focus,blend)
 		offset = offset.lerp(behind-stage_focus,blend)
 		fov = lerpf(fov,54. if portrait else 44.,blend)
+	if pump_apron.cutaway():
+		focus = Vector3(-44.33,.24,-6.84)
+		offset = Vector3(1.7,9.25,8.05)
+		fov = 38. if wide else 64.
 	cam.fov = fov
 	var follow := 1. if jump or yard.reduced else 1.-exp(-dt*10.)
 	cam.position = cam.position.lerp(focus+offset,follow)

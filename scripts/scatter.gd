@@ -11,6 +11,10 @@ var saved_masks: Array = []
 var layout_revision := 0
 
 func build(yard) -> void:
+	_seed(yard)
+	_clear_pump(yard)
+
+func _seed(yard) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var occupied: Array[Vector2] = []
@@ -139,3 +143,32 @@ func closest(i: int, origin: Vector2) -> int:
 				distance = d
 				slot = j
 	return slot
+
+func _clear_pump(yard) -> void:
+	# Separate post-pass: never alter the field RNG, slot order or masks,
+	# even for a collected piece or before the player reaches the district.
+	const Pump := preload("res://scripts/pump_station.gd")
+	var occupied: Array[Vector2] = []
+	for i in points.size():
+		if yard.sites[i].zone==1:
+			for at in points[i]:
+				if not Pump.reserved(at):
+					occupied.append(at)
+	for i in points.size():
+		if yard.sites[i].zone!=1:
+			continue
+		var slots := points[i]
+		for j in slots.size():
+			var center := slots[j]
+			if not Pump.reserved(center):
+				continue
+			for k in 290:
+				var p := center+Vector2.from_angle(2.4*k)*(.55+.051*k)
+				if Pump.reserved(p) or yard.Road.region(p)!=1 or not clear_of_props(p,yard):
+					continue
+				if occupied.any(func(at:Vector2):return at.distance_squared_to(p)<.53):
+					continue
+				slots[j] = p
+				occupied.append(p)
+				break
+		points[i] = slots
