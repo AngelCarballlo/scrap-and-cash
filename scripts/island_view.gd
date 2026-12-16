@@ -546,14 +546,7 @@ func _landmarks(w):
 				for k in 6:
 					herbs.reeds(at+Vector2.from_angle(k*2.39+id)*(1.19+.13*sin(k)),.84+.27*cos(k))
 			2:
-				w._solid(base,Vector3(2.38,0,1.43))
-				w._box(w.stage,base+Vector3.UP*.23,Vector3(2.48,.46,1.51),DARK)
-				for k in 3:
-					var post := base+Vector3((k-1)*.7,.0,0.)
-					w._cyl(w.stage,post+Vector3.UP*.78,.18,1.08,STEEL,8)
-					for h in [.49,.75,1.01,1.27]:
-						w._cyl(w.stage,post+Vector3.UP*h,.28,.11,"#7ab3b4",10)
-				w._box(w.stage,base+Vector3.UP*1.41,Vector3(1.84,.12,.17),GOLD)
+				preload("res://scripts/grid_spares.gd").new().feed(w,at)
 			3:
 				w._solid(base,Vector3(1.87,0,1.73))
 				preload("res://scripts/sail_store.gd").beacon(w,base)

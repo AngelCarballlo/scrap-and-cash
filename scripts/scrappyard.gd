@@ -132,12 +132,9 @@ func districts(w):
 	var base = w.stage
 	for side in [-1,1]:
 		if side<0:
-			var bank_x: float = -55.5 if side<0 else -35.6
-			w._solid(Vector3(bank_x,0,-8.),Vector3(1.95,0,6.1))
-			for i in 6:
-				var at := Vector3(bank_x,-.14,-5.5-i*.98)
-				w._cyl(base,at,1.24,.5,"#587c56",9)
-				w._box(base,at+Vector3.UP*.38,Vector3(1.9,1.19,1.32),"#9e563e" if i%2 else STEEL).rotation.z = sin(i)*.67
+			var inlet := Vector3(-55.5,0,-8.)
+			w._solid(inlet,Vector3(1.95,0,6.1))
+			preload("res://scripts/rake_screen.gd").new().build(w,inlet)
 		else:
 			var bank := Workyard.SILT_BANK
 			var at := Vector3(bank.x,0,bank.y)
@@ -145,6 +142,9 @@ func districts(w):
 			Workyard.levee(w,at)
 		for z in [-17.,1.]:
 			var x: float = 46.+side*5.8
+			if z<0.:
+				fans.append(preload("res://scripts/axial_cooler.gd").new().build(w,Vector2(x,z)))
+				continue
 			w._solid(Vector3(x,0,z),Vector3(3.2,0,3.2))
 			w._cyl(base,Vector3(x,2.13,z),1.85,4.6,"#ab9581",16)
 			for h in [1.,3.8,4.51]:

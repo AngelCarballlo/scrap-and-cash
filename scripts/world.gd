@@ -393,10 +393,7 @@ func _build(yard: Yard) -> void:
 			var center := deck.get_center()
 			var shape := Vector3(deck.size.x,Shore.PLATFORM_HEIGHT,deck.size.y)
 			var pos := Vector3(center.x,shape.y*.5,center.y)
-			_box(stage,pos,shape,"#706355")
-			_box(stage,pos+Vector3.UP*(shape.y*.5-.07),Vector3(shape.x,.14,shape.z),"#9e7a51")
-			for x in [-.8,0.,.8]:
-				_box(stage,pos+Vector3(x,.15,shape.z*.505),Vector3(.09,.27,.035),"#d0a45f")
+			preload("res://scripts/line_grate.gd").new().build(self,center,shape)
 			_solid(pos,shape,&"jump_platform")
 		crate.set_meta("family",Shore.CACHE_FAMILY[i])
 		crates.append(crate)
@@ -601,31 +598,13 @@ func _landmarks() -> void:
 	var depot := preload("res://scripts/salvage_depot.gd").new()
 	depot.build(self)
 	rows.machines.append(depot)
-	for p: Vector3 in [Vector3(-47,0,6),Vector3(54,0,-8),Vector3(36,0,3)]:
-		_container(p,2.82,RUST)
+	_container(Vector3(-47,0,6),2.82,RUST)
+	preload("res://scripts/grid_spares.gd").new().stores(self)
 	_solid(depot.BAY,Vector3(3.2,0,2.9)) # Keep the original order of the two footprints.
-	_shed(Vector3(38.,0,-14.),Vector3(4.,2.85,3.),"#446d86")
+	preload("res://scripts/armature_bay.gd").new().build(self)
 	preload("res://scripts/sail_store.gd").new().build(self)
 	preload("res://scripts/keel_stocks.gd").new().build(self)
 	preload("res://scripts/quay_lead.gd").new().build(self)
-
-func _shed(at: Vector3,dims: Vector3,col: String) -> void:
-	_solid(at,dims)
-	_contact(stage,at+Vector3(0,.008,0),Vector2(dims.x,dims.z)*1.65)
-	var roof := at+Vector3(0,dims.y+.19,0)
-	for i in range(7):
-		_box(stage,roof+Vector3((i-3)*dims.x*.15,0,0),Vector3(.045,.044,dims.z+.29),"#496278")
-	_box(stage,roof+Vector3(0,-.08,dims.z*.5+.19),Vector3(dims.x+.36,.10,.08),ORANGE)
-	var vent := roof+Vector3(.22*dims.x,.08,-.18*dims.z)
-	_box(stage,vent,Vector3(.62,.19,.66),"#91a7af")
-	for i in range(4):
-		_box(stage,vent+Vector3(0,.1,(i-1.5)*.11),Vector3(.47,.032,.064),IRON)
-	_box(stage,at+Vector3(0,dims.y*.5,0),dims,col)
-	for i in range(9):
-		_box(stage,at+Vector3(-dims.x*.45+i*dims.x*.11,dims.y*.49,dims.z*.51),Vector3(.034,dims.y*.91,.06),"#3e4a42")
-	_box(stage,at+Vector3(0,dims.y+.10,0),Vector3(dims.x+.36,.16,dims.z+.37),IRON)
-	_box(stage,at+Vector3(-dims.x*.54,dims.y*.66,0),Vector3(.10,.47,dims.z*.49),"#273c3c")
-	_box(stage,at+Vector3(-dims.x*.60,dims.y*.49,0),Vector3(.21,.08,dims.z*.57),OYSTER)
 
 func _barrel(at: Vector3,orange: bool) -> void:
 	_solid(at,Vector3(.44,0,.44))
