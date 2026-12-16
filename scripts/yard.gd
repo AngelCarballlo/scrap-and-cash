@@ -796,7 +796,7 @@ func free_exit(origin: Vector2) -> Vector2:
 	return Vector2.INF
 
 func exit_car() -> bool:
-	if not driving or shovel.dump_left>0. or active_machine()!=null:
+	if phase!="day" or not driving or shovel.dump_left>0. or active_machine()!=null:
 		return false
 	var at := free_exit(position)
 	if not at.is_finite():
@@ -2301,7 +2301,7 @@ func restore(data: Dictionary) -> bool:
 	var saved_car_x: Variant = data.get("car_x",LEGACY_CAR_HOME.x)
 	var saved_car_z: Variant = data.get("car_z",LEGACY_CAR_HOME.y)
 	var saved_car_heading: Variant = data.get("car_heading",-.28)
-	if not saved_car is bool or not saved_driving is bool or (saved_driving and (not saved_car or data["phase"]!="day")):
+	if not saved_car is bool or not saved_driving is bool or (saved_driving and not saved_car):
 		return false
 	if not _finite(saved_car_x) or not _finite(saved_car_z) or not _finite(saved_car_heading):
 		return false
@@ -2487,7 +2487,11 @@ func restore(data: Dictionary) -> bool:
 	var loaded := Loader.new(PARTS.size())
 	if data.has("loader") and not loaded.unpack(data.loader,self,data):
 		return false
-	if int(saved_boat.occupied)+int(saved_digger.occupied)+int(loaded.occupied)+int(saved_driving)>1:
+	# Missing bedtime freezes the rider in place; only a manual watch requires dismounting.
+	var mounts := int(saved_boat.occupied)+int(saved_digger.occupied)+int(loaded.occupied)+int(saved_driving)
+	if mounts>1 or (mounts>0 and data.phase=="night" and not saved_passive):
+		return false
+	if saved_driving and saved_passive and (data.get("vehicle_id")!="V01" or not outdoor_at.is_equal_approx(Vector2(saved_car_x,saved_car_z))):
 		return false
 	var build: Variant = data.get("construction",0.)
 	var visit: Variant = data.get("visit_time",0.)

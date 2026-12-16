@@ -183,8 +183,7 @@ func unpack(y,d: Variant,save: Dictionary) -> bool:
 	if not d.repaired and (d.occupied or d.extracted!=0):
 		return false
 	at = Vector2(d.x,d.z)
-	var allowed_night: bool = marine and save.get("passive_watch",false)
-	if d.occupied and ((save.phase!="day" and not allowed_night) or not at.is_equal_approx(Vector2(save.x,save.z))):
+	if d.occupied and not at.is_equal_approx(Vector2(save.x,save.z)):
 		return false
 	if marine and d.occupied and not d.has("chart"):
 		var berth := Arch.former_water(at)

@@ -207,7 +207,7 @@ func unpack(data: Variant,y,save: Dictionary) -> bool:
 		return false
 	if data.repaired and save.zone<1 or not data.repaired and (data.occupied or y._mass(data.cargo)>0):
 		return false
-	if data.occupied and (save.phase!="day" or save.get("driving",false) or not Vector2(data.x,data.z).is_equal_approx(Vector2(save.x,save.z))):
+	if data.occupied and not Vector2(data.x,data.z).is_equal_approx(Vector2(save.x,save.z)):
 		return false
 	if data.dump>0 and (not data.occupied or y._mass(data.cargo)==0 or save.mass_pending>0 or minf(Vector2(data.x,data.z).distance_to(y.PREVIOUS_PATIO_SCALE),minf(Vector2(data.x,data.z).distance_to(y.SCALE),Vector2(data.x,data.z).distance_to(y.LEGACY_SCALE)))>2.1):
 		return false
