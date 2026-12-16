@@ -32,10 +32,12 @@ func _initialize() -> void:
 	check(Yard.new().restore(legacy),"Old active-hazard save still loads")
 	var start := Yard.new()
 	var port := Yard.ARMS_PORT
-	check(port.x>18. and Yard.Road.region(port)==0,"East landing on starting coast")
+	check(Yard.Road.region(port)==1 and port.distance_to(Yard.Arch.PORTS[1][1])<4.2,"Separate merchant and player berths share the Vertedero harbour")
+	check(not start.land(port),"Merchant harbour requires the Vertedero bridge")
+	start.zone=1
 	start.cash=950
 	start.position=port
-	check(start.repair_arms_port(),"Visit east port without unlocking a bridge")
+	check(start.repair_arms_port(),"Visit the port after unlocking the Vertedero bridge")
 	check(start.fence_walls().any(func(rect: Rect2): return rect.has_point(Vector2(10.3,12.72))),"Dock repair must not open the old south fence")
 	start.position=Yard.Raids.HOUSE_GATE_CENTER+Vector2.UP
 	var route := Route.new()

@@ -41,12 +41,13 @@ const WEST := [Vector2(0,-1),Vector2(-6,-1),Vector2(-12,1),Vector2(-18,-1),Vecto
 const EAST := [Vector2(.6,-5),Vector2(6,-6),Vector2(13,-4),Vector2(18,-5),Vector2(24,-5),Vector2(30,-5),Vector2(35,-5),Vector2(42,-3),Vector2(48,-6),Vector2(50,-10),Vector2(47,-15),Vector2(44,-18),Vector2(44,-24)]
 const PIER := [Vector2(3.9,-36.4),Vector2(-3.3,-36.4),Vector2(-6.5,-36.6),Vector2(-9.45,-38.2),Vector2(-9.45,-41)]
 const COVE := [Vector2(.6,-28.3),Vector2(-4,-30),Vector2(-11,-28),Vector2(-17,-31),Vector2(-23,-34),Vector2(-28,-37),Vector2(-34,-37),Vector2(-39,-34),Vector2(-39,-29)]
-const PORT := Vector2(24,17)
+const PORT := Vector2(-51.5,14.4)
 const ROUTES := [SPINE,WEST,EAST,PIER,COVE,
-	[Vector2(0,-1),Vector2(10,-1),Vector2(15,-.5),Vector2(15.7,9),Vector2(16.1,13.7),Vector2(20,16.3),PORT],
+	[Vector2(0,-1),Vector2(10,-1),Vector2(15,-.5),Vector2(15.7,9),Vector2(16.1,13.7),Vector2(20,16.3),Vector2(22,19)],
 	[Vector2(16.1,13.7),Vector2(11,15.7),Vector2(0,16.7),Vector2(-7,17),Vector2(-18,17)],
 	[Vector2(-50,-4),Vector2(-56,-4),Vector2(-62,-6),Vector2(-68,-7)],
 	[Vector2(50,-10),Vector2(57,-9),Vector2(62,-10),Vector2(68,-9)],
+	[Vector2(-47,1),Vector2(-48,6),Vector2(-51,10.5),Vector2(-55,12.5),PORT],
 	[Vector2(-34,-37),Vector2(-39,-38),Vector2(-47,-43),Vector2(-53,-43)],
 	[Vector2(36,-58),Vector2(36,-65),Vector2(35,-70),Vector2(33,-76)],
 ]
