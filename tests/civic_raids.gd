@@ -6,6 +6,7 @@ class CivicMock extends RefCounted:
 class YardMock extends RefCounted:
 	const VAULT := Vector2(-4.2,8.35)
 	var civic := CivicMock.new()
+	var projects := {"reinforce":false}
 	var day := 4
 	var zone := 1
 	var night_clock := 0.

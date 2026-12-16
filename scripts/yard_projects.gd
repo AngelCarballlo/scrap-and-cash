@@ -3,13 +3,12 @@ extends RefCounted
 const IDS := ["sorter", "reinforce", "dispatch"]
 const SORTER_SALE_BONUS := 10
 const SORTER_THROUGHPUT := 0.6
-const REINFORCE_DAMAGE_BLOCK := 12
 const REINFORCE_REPAIR_BONUS := 5
 
 # Material IDs are stable and match the yard catalog. Order: label, effect, cash, parts.
 const PROJECTS := {
 	"sorter": ["Separador magnético", "La prensa va 0,6 kg/s más rápido y sus ventas dan un 10 % más.", 2450, {8:4,9:2,2:2}],
-	"reinforce": ["Refuerzo de seguridad", "Mejora la protección del dinero de la caja.", 2250, {10:3,4:2,5:2}],
+	"reinforce": ["Refuerzo de seguridad", "Bloquea la mitad de cada robo nocturno.", 2250, {10:3,4:2,5:2}],
 	"dispatch": ["Muelle de expedición", "Vende chatarra directamente desde Dársena.", 2650, {7:3,9:2,10:1}],
 }
 

@@ -113,6 +113,8 @@ var vault_body: Node3D
 var vault_leds: Array[MeshInstance3D] = []
 var vault_dial: Node3D
 var vault_signal: MeshInstance3D
+var vault_latch := Node3D.new()
+var vault_pulse: MeshInstance3D
 var collision_yard: Yard
 var rest_light: MeshInstance3D
 var vendor_body: Node3D
@@ -1450,6 +1452,25 @@ func _build_vault() -> void:
 	_box(vault_body,Vector3(.34,.935,.17),Vector3(.36,.14,.23),"#2b3639")
 	vault_signal = _box(vault_body,Vector3(.34,.971,.29),Vector3(.27,.105,.055),"#597261")
 	vault_signal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Folded brass straps, bolt and luminous lock, visible from street and overhead.
+	vault_latch.name = "Latch"
+	vault_body.add_child(vault_latch)
+	for side in [-1,1]:
+		_box(vault_latch,Vector3(side*.45,.945,-.04),Vector3(.16,.10,.86),"#fbb04d")
+		_box(vault_latch,Vector3(side*.45,.54,.39),Vector3(.16,.82,.16),"#db8743")
+		_cyl(vault_latch,Vector3(side*.45,1.,-.28),.046,.027,"#3e4641",6)
+	_box(vault_latch,Vector3(0,.27,.49),Vector3(1.13,.14,.10),"#f7b654")
+	_box(vault_latch,Vector3(0,.961,-.07),Vector3(.70,.12,.58),"#1c3442")
+	batches.scenery(vault_latch,0)
+	_cyl(vault_latch,Vector3(0,1.04,-.07),.27,.07,"#6eeaca",6).material_override = _mat("#6eeaca",true)
+	_cyl(vault_latch,Vector3(0,1.085,-.07),.087,.04,"#20364a",8)
+	_box(vault_latch,Vector3(0,1.085,.025),Vector3(.078,.033,.16),"#20364a")
+	_torus(vault_body,Vector3.UP*.13,.91,1.04,"#6eeaca")
+	vault_pulse = vault_body.get_child(-1)
+	vault_pulse.material_override = _mat("#6eeaca",true)
+	vault_pulse.hide()
+	vault_latch.hide()
+
 func _combat_bar(color: String,pips: bool) -> Sprite3D:
 	var bar := Sprite3D.new()
 	bar.pixel_size = .020
@@ -2422,9 +2443,16 @@ func _sync_cargo(yard: Yard) -> void:
 
 func _update_safe(yard: Yard,dt: float) -> void:
 	var robbed := yard.phase=="night" and yard.watch.lost>0
-	vault_signal.material_override = _mat("#ff7d69" if robbed else "#a5e5ad",true)
+	vault_latch.visible = yard.projects.reinforce
+	var since: float = yard.watch.time-yard.watch.last_block
+	vault_pulse.visible = yard.phase=="night" and since<.42 and not yard.reduced and not yard.fast_render
+	if vault_pulse.visible:
+		vault_pulse.scale = Vector3.ONE*(.85+since*2.15)
+	var light := "#ff7d69" if robbed else ("#ffc75e" if yard.cash_claim>0 else "#a5e5ad")
+	vault_signal.material_override = _mat(light,true)
 	var capacity := float(maxi(1,yard.vault_capacity()))
-	var lit := ceili(vault_leds.size()*float(yard.cash)/capacity)
+	var balance := yard.cash-(yard.watch.lost if robbed else 0)
+	var lit := ceili(vault_leds.size()*float(balance)/capacity)
 	for i in range(vault_leds.size()):
 		vault_leds[i].material_override = _mat("#fa9b7c",true) if robbed else (_mat("#bae6af",true) if i < lit else _mat("#394d44"))
 

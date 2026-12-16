@@ -82,6 +82,10 @@ var dog_at := Vector2(-2,9.6)
 var bite := 0.
 var barks := 0
 var lost := 0
+var blocked_cash := 0
+var last_block := -1.
+var _dusk_cash := -1
+var _defense_rules := true
 var stopped := 0
 var entered := 0
 var time := 0.
@@ -321,9 +325,27 @@ func restore_post(index: int) -> bool:
 
 func pack() -> Dictionary:
 	# Restart the fixed-step simulation from dusk on load. Money changes only at dawn.
-	return {"fence_tier":fence_tier,"told":told,"taps":taps.duplicate(true),"arsenal":arsenal.duplicate(),"actions":actions.duplicate(true),"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),"posts":towers.duplicate(),"disabled_posts":_dusk_disabled if planned else disabled_posts,"sabotage_rules":_sabotage_rules,"aurora_rules":_aurora_rules}
+	var data := {
+		"fence_tier":fence_tier,"told":told,"taps":taps.duplicate(true),
+		"arsenal":arsenal.duplicate(),"actions":actions.duplicate(true),
+		"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),
+		"posts":towers.duplicate(),"disabled_posts":_dusk_disabled if planned else disabled_posts,
+		"sabotage_rules":_sabotage_rules,"aurora_rules":_aurora_rules,"defense_rules":_defense_rules,
+	}
+	if _defense_rules and _dusk_cash>=0:
+		data.dusk_cash = _dusk_cash
+	return data
 
-func unpack(data: Dictionary) -> bool:
+func unpack(data: Dictionary, balance := 1000000000) -> bool:
+	if not data.get("defense_rules",false) is bool:
+		return false
+	_defense_rules = data.get("defense_rules",false)
+	_dusk_cash = -1
+	if data.has("dusk_cash"):
+		var amount: Variant = data.dusk_cash
+		if not (amount is int or amount is float) or not is_finite(amount) or amount<0 or amount>balance or int(amount)!=amount:
+			return false
+		_dusk_cash = int(amount)
 	var tier: Variant = data.get("fence_tier",0)
 	if not (tier is int or tier is float) or not is_finite(tier) or tier<0 or tier>2 or int(tier)!=tier:
 		return false
@@ -398,7 +420,14 @@ func _path(a: Vector2,b: Vector2) -> PackedVector2Array:
 	var end := Vector2i((b*4).round()).clamp(grid.region.position,grid.region.end-Vector2i.ONE)
 	return grid.get_point_path(start,end,true)
 
-func begin(y) -> void:
+func begin(y, replaying := false) -> void:
+	# A resumed night keeps its own rules, even during the blackout at t=0.
+	if not replaying:
+		_defense_rules = true
+	if not replaying or _dusk_cash<0:
+		_dusk_cash = y.cash
+	blocked_cash = 0
+	last_block = -1.
 	is_expanded = y.civic.has("expansion")
 	raid_ports.assign(y.civic_ports() if is_expanded else PORTS)
 	_civic_mounts.clear()
@@ -701,7 +730,7 @@ func _advance(e: Dictionary,y) -> void:
 		var dist: float = e.at.distance_to(vault)
 		if dist<.16:
 			e.state = "done"
-			lost += mini(maxi(0,y.cash-lost),40+4*y.day)
+			_steal(y,40+4*y.day)
 			return
 		if e.state=="approach" and e.at.x<18.1:
 			e.state = "inside"
@@ -764,7 +793,19 @@ func _advance(e: Dictionary,y) -> void:
 			_attempt_sabotage(e,y.VAULT+Vector2(0,.91))
 		else:
 			e.state = "done"
-			lost += mini(maxi(0,y.cash-lost),26+4*y.day+(22 if e.big else 0)+(90 if e.has("boss") else 0))
+			_steal(y,26+4*y.day+(22 if e.big else 0)+(90 if e.has("boss") else 0))
+
+func _steal(y, demand: int) -> void:
+	# The press can finish during a blackout. New deposits are outside the
+	# dusk budget, and a coin already locked away cannot be targeted twice.
+	var budget: int = mini(_dusk_cash,y.cash) if _defense_rules else y.cash
+	var exposed := mini(demand,maxi(0,budget-lost-blocked_cash))
+	if _defense_rules and y.projects.reinforce and exposed>0:
+		var retained := ceili(exposed*.5)
+		blocked_cash += retained
+		exposed -= retained
+		last_block = time
+	lost += exposed
 
 func _defend(dog: bool) -> void:
 	for i in towers.size():
@@ -879,7 +920,7 @@ func _defend_civic() -> void:
 
 func advance(y,clock: float,previous_clock := 0.) -> bool:
 	if not planned:
-		begin(y)
+		begin(y,true)
 		if previous_clock>0.:
 			# Restore the saved fixed steps silently. Then process the current
 			# frame separately so new impacts can still be heard immediately.
@@ -931,6 +972,7 @@ func _simulate(y,clock: float) -> bool:
 		var settled := enemies.all(func(e): return e.state=="done" and time-float(e.get("death_time",-10.))>=.65)
 		if settled or time>=LIMIT-.001:
 			planned = false
+			_dusk_cash = -1
 			_sabotage_rules = true
 			initial.clear()
 			taps.clear()

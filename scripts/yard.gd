@@ -1166,6 +1166,8 @@ func tick(dt: float) -> void:
 				item.z = clampf(item.z,4.2,11.8)
 				night_loot.append(item)
 			last_shift = {"shift":day,"kg":day_mass,"stolen":watch.lost,"repelled":watch.stopped,"gaps":watch.gaps(),"crossed":watch.entered}
+			if watch.blocked_cash>0:
+				last_shift.protected = watch.blocked_cash
 			phase = "day"
 			day += 1
 			visit_time = 0.
@@ -2514,7 +2516,7 @@ func restore(data: Dictionary) -> bool:
 		if not item is Dictionary or not _int(item.get("kind"),0,3) or not _int(item.get("cash"),0,10000) or not _finite(item.get("x")) or not _finite(item.get("z")) or absf(item.x)>14. or item.z<3. or item.z>13.:
 			return false
 	var saved_watch := Raids.new()
-	if data.has("watch") and (not data.watch is Dictionary or not saved_watch.unpack(data.watch)):
+	if data.has("watch") and (not data.watch is Dictionary or not saved_watch.unpack(data.watch,int(data.cash))):
 		return false
 	var saved_report: Variant = data.get("last_shift",{})
 	if not saved_report is Dictionary:
@@ -2522,6 +2524,10 @@ func restore(data: Dictionary) -> bool:
 	if not saved_report.is_empty():
 		for key in ["shift","kg","stolen","repelled"]:
 			if not _int(saved_report.get(key),0,1000000000):
+				return false
+		if saved_report.has("protected"):
+			var retained: Variant = saved_report.protected
+			if not saved_projects.reinforce or not _int(retained,0,VAULT_CAPACITY[-1]) or retained<int(saved_report.stolen) or retained>int(saved_report.stolen)+1:
 				return false
 		if saved_report.shift<1 or saved_report.shift>=data.day:
 			return false
@@ -2645,7 +2651,7 @@ func restore(data: Dictionary) -> bool:
 	jobs_done = int(data["jobs_done"])
 	damaged = int(data["damaged"])
 	last_shift.clear()
-	for key in ["shift","kg","stolen","repelled","gaps","crossed"]:
+	for key in ["shift","kg","stolen","repelled","gaps","crossed","protected"]:
 		if saved_report.has(key):
 			last_shift[key] = int(saved_report[key])
 	reduced = data["reduced"]

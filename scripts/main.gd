@@ -49,6 +49,7 @@ var state := Yard.new()
 var world: SubViewportContainer
 var save_path := "user://scrap-yard-v1.json"
 var cash_label: Label
+var vault_note: Label
 var gate_card: Panel
 var gate_skip: Button
 var gate_name: Label
@@ -306,6 +307,10 @@ func _build_hud() -> void:
 	cash_label.add_theme_constant_override("outline_size",3)
 	cash_label.add_theme_color_override("font_shadow_color",Color("#111b18ad"))
 	cash_label.add_theme_constant_override("shadow_offset_y",2)
+	vault_note = _label(top,"",Rect2(154,2,116,40),15,Color("#8effd9"))
+	vault_note.add_theme_color_override("font_outline_color",Color("#122726"))
+	vault_note.add_theme_constant_override("outline_size",3)
+	vault_note.hide()
 	var settings := _button(top,"",Rect2(333,3,45,44),guide)
 	settings.name = "YardSettings"
 	_icon(settings,preload("res://assets/ui/pause-mark.svg"),Rect2(12,11,21,22))
@@ -850,6 +855,9 @@ func _hud() -> void:
 	var bridge_shot: bool = not night and world.bridge_following and overlay_name==""
 	var cinematic: bool = state.blackout_left>0. or bridge_shot or (not night and world.freight_shot>=0 and overlay_name=="")
 	top.visible = not cinematic
+	vault_note.visible = night and state.watch.blocked_cash>0
+	if vault_note.visible:
+		vault_note.text = "%d a salvo" % state.watch.blocked_cash
 	top.get_node("YardSettings").visible = not _story_open()
 	bottom.visible = not night and (not cinematic or bridge_shot)
 	cargo_button.visible = not cinematic and not night and not state.indoors and not state.driving and overlay_name==""
@@ -1661,6 +1669,9 @@ func _event() -> void:
 				shift_notice_time = 5.
 				_play("port_bell")
 			receipt_time = 0.
+			if state.last_shift.get("protected",0)>0:
+				receipt_text = "%s a salvo" % Yard.money(state.last_shift.protected)
+				receipt_time = 3.4
 		"service_jig":
 			receipt_text = "Guía instalada"
 			receipt_time = 1.8
@@ -2409,15 +2420,15 @@ func _drink() -> void:
 
 
 func vault_menu() -> void:
-	var sheet := _sheet("vault","Caja fuerte","Dinero guardado")
+	var sheet := _sheet("vault","Caja fuerte","Refuerzo activo · 50 % protegido" if state.projects.reinforce else "Dinero guardado")
 	_icon(sheet,GLYPHS["safe"],Rect2(40,224,55,55))
 	_label(sheet,"%s / %s" % [Yard.money(state.cash),Yard.money(state.vault_capacity())],Rect2(111,224,239,42),24,YELLOW)
 	if state.cash_claim>0:
 		_label(sheet,"Por ingresar: "+Yard.money(state.cash_claim),Rect2(33,320,323,30),17)
 		_label(sheet,"El dinero pendiente entra al hacer hueco.",Rect2(33,355,323,28),14,MUTED)
-	if state.last_shift.is_empty():
-		_label(sheet,"Amplía el patio para guardar más.",Rect2(33,437,323,27),15,MUTED)
-	else:
+	if state.zone<3:
+		_label(sheet,"Abre otra zona para guardar más.",Rect2(33,277,323,27),15,MUTED)
+	if not state.last_shift.is_empty():
 		var report: Dictionary = state.last_shift
 		var ledger := _panel(sheet,Rect2(30,412,330,160),SHEET,LINE,12)
 		_label(ledger,"Turno %d" % int(report.shift),Rect2(14,9,306,30),18)
@@ -2425,7 +2436,9 @@ func vault_menu() -> void:
 		var loss := int(report.stolen)
 		_label(ledger,"%s robados" % Yard.money(loss) if loss>0 else "Caja intacta",Rect2(14,83,305,27),15,ALARM if loss>0 else YELLOW)
 		_label(ledger,"Intrusos frenados: %d" % int(report.repelled),Rect2(14,115,305,27),14,MUTED)
-		_label(sheet,"Brechas al amanecer   ·   %d" % int(report.get("gaps",0)),Rect2(33,592,321,28),16,MUTED)
+		if report.get("protected",0)>0:
+			_label(sheet,"Refuerzo · %s a salvo" % Yard.money(report.protected),Rect2(33,588,321,32),17,Color("#8effd9")).name = "Protection"
+		_label(sheet,"Brechas al amanecer   ·   %d" % int(report.get("gaps",0)),Rect2(33,632,321,28),16,MUTED)
 
 func jobs() -> void:
 	var dispatch := state.at_dispatch()
