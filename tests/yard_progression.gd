@@ -64,12 +64,13 @@ func _initialize() -> void:
 	check(car.repair_car() and car.cash==600,"Vehicle repair costs pieces only")
 	check(car.board_car() and car.driving,"Board repaired motorcycle")
 	var old_at := car.position
+	car.stock.fill(0)
 	var energy_before := car.energy
 	car.walk_and_collect(Vector2.RIGHT,.2)
-	check(car.bike_speed>0 and car.bike_speed<Yard.CAR_SPEED,"Moto accelerates progressively")
+	check(is_equal_approx(car.bike_speed,Yard.CAR_SPEED),"Full input reaches bike speed immediately")
 	for frame in 35:
 		car.walk_and_collect(Vector2.RIGHT,1./60.)
-	check(car.position.distance_to(old_at)>1.9 and car.position==car.car_position and car.energy==energy_before,"Drive faster without harvesting")
+	check(car.position.distance_to(old_at)>1.9 and car.position==car.car_position and car.energy==energy_before,"Drive faster without spending energy on empty ground")
 	var saved_car := Yard.new()
 	check(saved_car.restore(JSON.parse_string(JSON.stringify(car.snapshot()))) and saved_car.driving and saved_car.car_position==car.position,"Vehicle persists")
 	check(car.exit_car() and not car.driving and car.position.distance_to(car.car_position)>1.5,"Exit safely")

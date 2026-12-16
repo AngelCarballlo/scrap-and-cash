@@ -69,8 +69,12 @@ func _initialize() -> void:
 	var migrated := Yard.new()
 	check(migrated.restore(legacy) and not migrated.driving and migrated.near_car() and migrated.cash==y.cash and migrated.car_repaired,"Legacy driver dismount")
 	check(migrated.board_car(),"Remount")
-	migrated.walk(-Vector2(sin(migrated.car_heading),cos(migrated.car_heading)),.25)
-	check(migrated.bike_speed>=-.75 and migrated.bike_speed<0.,"Walking reverse")
+	migrated.position = Vector2(1.,9.5)
+	migrated.car_position = migrated.position
+	migrated.car_heading = PI
+	var before_turn := migrated.position
+	migrated.walk(Vector2.DOWN,1./60.)
+	check(is_equal_approx(migrated.bike_speed,Yard.CAR_SPEED) and migrated.position.y>before_turn.y and is_zero_approx(migrated.car_heading),"Opposite input turns and moves immediately, including after loading")
 	var path := "user://transitions-%d.json" % OS.get_process_id()
 	check(Save.write(path,migrated) and Save.write(path,migrated),"Atomic writes")
 	var broken := FileAccess.open(path,FileAccess.WRITE)

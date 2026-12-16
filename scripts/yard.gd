@@ -426,6 +426,9 @@ var digger := Recovery.new(false)
 func active_machine() -> Recovery:
 	return boat if boat.occupied else (digger if digger.occupied else null)
 
+func on_bike() -> bool:
+	return driving and not shovel.occupied and active_machine()==null
+
 func on_island() -> bool:
 	return not driving and boat.repaired and Arch.island_at(position)>=0
 
@@ -928,21 +931,16 @@ func _walk_axis(origin: Vector2, axis: int, step: float, barriers: Array[Rect2])
 func _ride(input: Vector2,dt: float) -> Vector2:
 	if shovel.occupied:
 		return shovel.move(input,dt,self)
+	# Match walking: screen-relative movement with no steering inertia or reverse mode.
 	var target := input.limit_length()
-	var moving := target.length_squared()>.001
-	var angle := angle_difference(car_heading,atan2(target.x,target.y)) if moving else 0.
-	steering = clampf(angle,-.75,.75)
-	# Roll back on the first frame of a U-turn, then pivot in place.
-	var turn_rate := lerpf(13.,8.,absf(bike_speed)/CAR_SPEED)
-	car_heading = wrapf(car_heading+clampf(angle,-turn_rate*dt,turn_rate*dt),-PI,PI)
-	var forward := Vector2(sin(car_heading),cos(car_heading))
-	var desired := CAR_SPEED*target.length()*maxf(.14,cos(angle))
-	if absf(angle)>2.85:
-		desired = -.75*target.length()
-	bike_speed = move_toward(bike_speed,desired,dt*(42. if desired>bike_speed else 76.))
+	bike_speed = CAR_SPEED*target.length()
+	steering = 0.
+	if not target.is_zero_approx():
+		var new_heading := atan2(target.x,target.y)
+		steering = clampf(angle_difference(car_heading,new_heading),-.75,.75)
+		car_heading = new_heading
 	var traction := minf(1.,(.95 if bike_grip else .82)+(.08 if has_cache(10) else 0.)) if Loader.MUD.has_point(position) else 1.
-	var travel_dir := target.normalized().lerp(forward,.14).normalized() if moving and bike_speed>0. else forward
-	return travel_dir*bike_speed*dt*traction
+	return target*CAR_SPEED*dt*traction
 
 func walk(direction: Vector2,dt: float) -> void:
 	if phase=="night":
@@ -998,7 +996,7 @@ func walk_and_collect(direction: Vector2,dt: float) -> void:
 	walk(direction,dt)
 	if shovel.occupied:
 		shovel.scoop(self)
-	if driving:
+	if driving and not on_bike():
 		reset_work()
 		return
 	if recover_barge_spares():
@@ -1499,7 +1497,7 @@ func _worker_tick(dt: float, second := false) -> void:
 		worker_clock = clock
 
 func can_work(index: int, reach_check := true) -> bool:
-	if driving or phase != "day" or energy <= 0 or index < 0 or index >= sites.size() or stock[index] <= 0:
+	if (driving and not on_bike()) or phase != "day" or energy <= 0 or index < 0 or index >= sites.size() or stock[index] <= 0:
 		return false
 	var d: Dictionary = sites[index]
 	var item: Array = PARTS[d["part"]]
@@ -1998,7 +1996,7 @@ func drop_piece(part: int) -> bool:
 
 func nearby_drop_indices() -> Array[int]:
 	var result: Array[int] = []
-	if phase!="day" or indoors or driving:
+	if phase!="day" or indoors or (driving and not on_bike()):
 		return result
 	for i in ground_drops.size():
 		if position.distance_squared_to(ground_drops[i].at)<=REACH*REACH:
