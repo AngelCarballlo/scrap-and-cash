@@ -41,6 +41,7 @@ func _land(w, id: int):
 	surface.shader = preload("res://assets/perimeter/ground.gdshader") if id==0 else Ground
 	if id!=0:
 		surface.set_shader_parameter("district",id)
+		w.shift_atmosphere.bind_ground(id,surface)
 	surface.set_shader_parameter("roads",road_mask)
 	surface.set_shader_parameter("shore_rock",shallows)
 	_surface(w.stage,builder,surface)
@@ -79,6 +80,28 @@ static func _service_wear(mask: Image) -> void:
 					if wear>old.b:
 						mask.set_pixel(x,z,Color(old.r,old.g,wear,clampf(absf((p-a).dot(side))/width,0.,1.)))
 
+# Use the outcrops themselves as windbreaks. In the highlands only, the
+# spare alpha outside the road stores how much powder settles downwind.
+const PEAKS := [Vector3(10,4,-58),Vector3(23,6,-65),S2,Vector3(41,7,-65),Vector3(50,5,-61),Vector3(56,6,-54),Vector3(54,4,-42),Vector3(32,4,-36),Vector3(-42,3,-43),Vector3(-20,3,-47),Vector3(-14,2,-10),Vector3(14,2,-11),Vector3(57,3,-17),Vector3(-56,2,-14)]
+
+func _drift_mask(mask: Image) -> void:
+	for peak: Vector3 in PEAKS:
+		var at := Vector2(peak.x,peak.z)
+		if Road.region(at)!=4:
+			continue
+		var radius := minf(4.,peak.y*.48+1.)
+		var center := (at+Vector2(80,86)+Vector2(.86,.50)*radius)*8.
+		var extent := Vector2(1.14,.94)*radius*8.
+		for y in range(floori(center.y-extent.y),ceili(center.y+extent.y)):
+			for x in range(floori(center.x-extent.x),ceili(center.x+extent.x)):
+				var offset := (Vector2(x,y)-center)/extent
+				if offset.length_squared()>=1.:
+					continue
+				var texel := mask.get_pixel(x,y)
+				if texel.r==1.:
+					texel.a = maxf(texel.a,1.-smoothstep(.39,1.,offset.length()))
+					mask.set_pixel(x,y,texel)
+
 func _road_mask() -> ImageTexture:
 	var mask := Image.create(ROAD_SIZE.x,ROAD_SIZE.y,false,Image.FORMAT_RGBA8)
 	mask.fill(Color(1,0,0,0))
@@ -102,6 +125,7 @@ func _road_mask() -> ImageTexture:
 					mask.set_pixel(x,z,Color(d,lane,0.,1.))
 			length+=span.length()
 	_service_wear(mask)
+	_drift_mask(mask)
 	return ImageTexture.create_from_image(mask)
 
 func build(w):
@@ -342,7 +366,7 @@ func _relief(w):
 	var cliffs := SurfaceTool.new()
 	cliffs.begin(Mesh.PRIMITIVE_TRIANGLES)
 	cliffs.set_smooth_group(-1)
-	for peak in [Vector3(10,4,-58),Vector3(23,6,-65),S2,Vector3(41,7,-65),Vector3(50,5,-61),Vector3(56,6,-54),Vector3(54,4,-42),Vector3(32,4,-36),Vector3(-42,3,-43),Vector3(-20,3,-47),Vector3(-14,2,-10),Vector3(14,2,-11),Vector3(57,3,-17),Vector3(-56,2,-14)]:
+	for peak in PEAKS:
 		var radius: float = minf(4.,peak.y*.48+1.)
 		var center := Vector3(peak.x,0,peak.z)
 		w._solid(center,Vector3(radius*1.52,0,radius*1.52))

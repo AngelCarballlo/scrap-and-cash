@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
 uniform int district;
+uniform float coating = 0.;
 uniform sampler2D roads : filter_linear, repeat_disable;
 uniform sampler2D shore_rock : hint_default_white, filter_linear, repeat_disable;
 varying vec2 point;
@@ -136,14 +137,37 @@ void fragment(){
 		float ragged=smoothstep(.19,.68,.63*patches+.31*broad+.06*grain);
 		color=mix(color,rim*(.74+.43*patches+.07*detail*grain),shingle*(.35+.37*ragged));
 	}
-	ALBEDO=color*(.958+.17*aggregate+.093*(patches-.5));
+	// Work with the existing banks, worn service spurs and tyre masks. No
+	// extra layer over the paths, paving or water; no new texture fetches.
+	float wet = 0.;
+	float frost = 0.;
+	if (coating > 0.) {
+		float margin = coating * (1. - max(road, wear));
+		if (district == 4) {
+			float lee = step(.9999, route.r) * route.a;
+			float drift = .42 * broad + .58 * patches + .34 * lee;
+			// Crumble only the rim. The wind-packed core muffles the
+			// pebbles beneath it, leaving the broad blue undulations.
+			float rim = drift + .13 * aggregate * (1. - smoothstep(.35,.53,drift));
+			frost = margin * smoothstep(.34, .52, rim);
+			vec3 powder = vec3(.538,.596,.657) + .09 * broad;
+			vec3 crust = mix(vec3(.276,.248,.229), powder, smoothstep(.43,.57,drift));
+			color = mix(color, crust, .85 * frost);
+		} else if (district == 1) {
+			// The hollows that darken first hold a sliver of the storm sky.
+			wet = margin * smoothstep(.26,.72,.62*damp + .38*patches + .11*aggregate);
+			color *= 1. - .1 * margin;
+			color = mix(color,vec3(.12,.205,.23),.51 * wet);
+		}
+	}
+	ALBEDO=color*(.958+(.17*aggregate+.093*(patches-.5))*(1.-frost));
 	// Small relief catches light without moving the driving plane or pickups.
-	float relief=(.061*patches+.01*grain*detail)*(1.-road*.66);
+	float relief=(.061*patches+.01*grain*detail*(1.-frost))*(1.-road*.66);
 	vec3 raised=VERTEX+NORMAL*relief;
 	vec3 face=cross(dFdx(raised),dFdy(raised));
 	if (dot(face,face)>.00000001) {
 		NORMAL=normalize(face)*sign(dot(face,NORMAL));
 	}
-	ROUGHNESS=.96-.29*damp-.41*standing_water;
-	SPECULAR=.21+.23*standing_water;
+	ROUGHNESS=max(.26,.96-.29*damp-.41*standing_water-.19*wet);
+	SPECULAR=.21+.23*standing_water+.08*wet;
 }
