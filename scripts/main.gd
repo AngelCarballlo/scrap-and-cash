@@ -49,6 +49,7 @@ var world: SubViewportContainer
 var save_path := "user://scrap-yard-v1.json"
 var cash_label: Label
 var gate_card: Panel
+var gate_skip: Button
 var gate_name: Label
 var gate_cost: Label
 var gate_hint: Label
@@ -344,6 +345,9 @@ func _build_hud() -> void:
 
 	gate_card = _panel(self,Rect2(18,560,354,78),Color("#192525e8"),Color("#a688567a"),5)
 	gate_card.visible = false
+	gate_skip = _button(bottom,"Saltar",Rect2(151,778,88,48),_start_action.bind("gate"))
+	gate_skip.name = "GateSkip"
+	gate_skip.hide()
 	gate_name = _label(gate_card,"",Rect2(16,8,207,33),22)
 	gate_cost = _label(gate_card,"",Rect2(223,10,113,29),18,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	gate_hint = _label(gate_card,"",Rect2(17,44,318,27),14,MUTED,false)
@@ -849,11 +853,13 @@ func _show_watch() -> void:
 
 func _hud() -> void:
 	var night := state.phase=="night"
-	var cinematic: bool = state.blackout_left>0. or (not night and world.freight_shot>=0 and overlay_name=="")
+	var bridge_shot: bool = not night and world.bridge_following and overlay_name==""
+	var cinematic: bool = state.blackout_left>0. or bridge_shot or (not night and world.freight_shot>=0 and overlay_name=="")
 	top.visible = not cinematic
 	top.get_node("YardSettings").visible = not _story_open()
-	bottom.visible = not night and not cinematic
-	cargo_button.visible = not night and not state.indoors and not state.driving and overlay_name==""
+	bottom.visible = not night and (not cinematic or bridge_shot)
+	cargo_button.visible = not cinematic and not night and not state.indoors and not state.driving and overlay_name==""
+	_hud_gate()
 	shift_dial.visible = not cinematic and not _story_open() and overlay_name==""
 	shift_dial.set_cycle(night,state.night_clock/Raids.LIMIT if night else state.day_progress(),state.reduced,get_process_delta_time())
 	narrator.visible = not cinematic and _story_open()
@@ -868,7 +874,6 @@ func _hud() -> void:
 		status_panel.hide()
 		intro_card.hide()
 		gain_pill.hide()
-		gate_card.hide()
 		world.set_interaction_highlights([])
 		return
 	if night:
@@ -878,7 +883,6 @@ func _hud() -> void:
 		status_panel.hide()
 		gain_pill.hide()
 		world.set_interaction_highlights([])
-		gate_card.hide()
 		_show_watch()
 		return
 	if freight_hint_pending and overlay_name=="" and not state.indoors:
@@ -952,7 +956,6 @@ func _hud() -> void:
 		status_label.text = "Caja llena · %s pendiente" % Yard.money(state.cash_claim)
 	_hud_guide(night)
 	intro_card.position.y = 93 if status_panel.visible else 58
-	_hud_gate()
 	gain_pill.visible = receipt_time>0 and overlay_name==""
 	gain_pill.position.y = intro_card.position.y+65 if intro_card.visible else (93 if status_panel.visible else 58)
 	gain_pill.modulate.a = 1.0 if state.reduced else minf(1,receipt_time/.28)
@@ -961,18 +964,16 @@ func _hud() -> void:
 	world.set_interaction_highlights(_available_objects())
 
 func _hud_gate() -> void:
-	gate_card.visible = world.freight_shot<0 and overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
+	var available: bool = world.freight_shot<0 and overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
+	gate_card.visible = available and state.construction<=0.
+	gate_skip.visible = available and state.construction>0.
 	if not gate_card.visible:
 		return
 	var edge: Vector2 = _combat_screen(Yard.Road.GATES[state.zone])
 	var left := clampf(edge.x-177,18,maxf(18,size.x-372))
 	var top_y := clampf(edge.y-98,top.position.y+215*top.scale.y,maxf(top.position.y+215*top.scale.y,size.y-110))
 	gate_card.position = Vector2(left,top_y)
-	gate_name.text = "Subestación" if state.zone==1 and state.construction>0. else Yard.WORKS[state.zone]
-	if state.construction>0.:
-		gate_cost.text = "%d%%" % int(100.*(1.-state.construction/Yard.BUILD_SECONDS))
-		gate_hint.text = "Toca para terminar la obra"
-		return
+	gate_name.text = Yard.WORKS[state.zone]
 	gate_cost.text = Yard.money(state.price("zone"))
 	var requirement := state.requirement("zone")
 	gate_hint.text = ("Reparar compuerta y subestación" if state.zone==1 else "Toca para construir") if requirement.is_empty() else requirement
@@ -1262,7 +1263,7 @@ func _input(e: InputEvent) -> void:
 		if e.device == InputEvent.DEVICE_ID_EMULATION:
 			var pause_button := top.get_node("YardSettings") as Button
 			if move_finger==-2:
-				for button in [pause_button,cargo_button]:
+				for button in [pause_button,cargo_button,gate_skip]:
 					if button.is_visible_in_tree() and button.get_global_rect().has_point(e.position):
 						return # Owned by native GUI, not the walking gesture.
 			get_viewport().set_input_as_handled()
@@ -1294,6 +1295,8 @@ func _begin_touch(at: Vector2,finger: int) -> void:
 	jump_armed = false
 	dragged = false
 	pressed_object = _object_at(at)
+	if pressed_object=="" and world.bridge_following:
+		pressed_object = "bridge_view" # Own the release even if the shot ends first.
 	get_viewport().set_input_as_handled()
 
 
@@ -1329,7 +1332,10 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 	if armed and not canceled and aim.length()>=11.:
 		_jump(world.ground_direction(aim.normalized()),clampf(charge/.85+.18*aim.length()/110.,0.,1.))
 	if tapped:
-		if target!="" and _object_at(at)==target:
+		if target=="bridge_view":
+			if world.bridge_following:
+				world.dismiss_work_camera()
+		elif target!="" and _object_at(at)==target:
 			_start_action(target)
 		elif target=="":
 			_walk_to(at)

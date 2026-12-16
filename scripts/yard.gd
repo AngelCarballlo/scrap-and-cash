@@ -101,7 +101,8 @@ const COST_TOOL := [0,86,365,1450]
 const COST_PACK := [0,140,450,1250]
 const COST_BOOTS := [0,INTRO_GOAL,950,1750]
 const COST_BELT := [0,170,600]
-const COST_ZONE := [0,215,1450,7600]
+# Construction order: bridge, floodgate, shipyard walkway, mountain pass.
+const COST_ZONE := [0,215,1450,3600,7600]
 const COST_EFFICIENCY := [0,160,540]
 const BATTERY_CAPACITY := [100,140,200,280]
 const COST_BATTERY := [0,0,570,1450]
@@ -304,6 +305,9 @@ func advance_work(dt: float) -> bool:
 		return false
 	var previous := ceili(construction)
 	construction = maxf(0.,construction-dt)
+	# A sub-frame remainder at sunset must not hold an elapsed build all night.
+	if is_zero_approx(construction):
+		construction = 0.
 	for step in range(previous-1,ceili(construction)-1,-1):
 		construction_changed.emit(WORKS[zone],3-step)
 	if construction==0.:
@@ -1794,7 +1798,7 @@ func price(command: String) -> int:
 		"hold": return COST_VEHICLE_UPGRADE if not boat.upgraded else -1
 		"grab": return COST_VEHICLE_UPGRADE if not digger.upgraded else -1
 		"bucket": return COST_VEHICLE_UPGRADE if not shovel.upgraded else -1
-		"zone": return COST_ZONE[zone+1] if zone < 3 else (COST_ZONE[3] if not ridge_open else -1)
+		"zone": return COST_ZONE[zone+1] if not ridge_open else -1
 		"efficiency": return COST_EFFICIENCY[efficiency+1] if efficiency < 2 else -1
 		"battery": return COST_BATTERY[battery_tier+1] if battery_tier<3 else -1
 		"fence": return COST_FENCE[watch.fence_tier+1] if watch.fence_tier<2 else -1

@@ -105,6 +105,9 @@ func exercise() -> void:
 		check(full.buy("zone") and full.zone == stage, "greedy route legitimately opens zone %d" % stage)
 		stage_times.append(full.elapsed)
 	check(crossed_five and stage_times.size() == 3 and stage_times[2] > 420.0, "final territory is still locked after a five minute optimized expedition")
+	# On foot with no collectors, the shipyard should be a choice between
+	# the second and third boss nights, not a second mountain-sized toll.
+	check(full.day >= 10 and full.day <= 15, "Solo shipyard route reached day %d (target 10–15)" % full.day)
 	check(full.zone == 3 and full.jobs_done == 0, "Production and the port repair open all four areas")
 	if full.zone == 3:
 		if full.capacity() < 12:

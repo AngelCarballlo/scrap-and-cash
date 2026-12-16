@@ -21,21 +21,46 @@ func _initialize() -> void:
 	y.cash = Yard.ARMS_PORT_PRICE
 	check(y.repair_arms_port(),"Repair port before construction")
 	y.day = 4
-	y.tool = 3
-	for i in 3:
+	y.bag[0] = 1
+	y.warehouse[3] = 1
+	for i in 4:
 		var entrance: Vector2 = Yard.Road.GATES[i]
 		var axis: Vector2 = Yard.Road.OUT[i]
 		y.position = entrance-axis*.45
-		y.cash = y.price("zone")+10
-		check(y.begin_work() and y.cash==10,"Single debit")
+		var cost := y.price("zone")
+		y.tool = mini(i,2)
+		y.cash = y.vault_capacity()
+		check(not y.begin_work() and y.cash==y.vault_capacity(),"No debit without the required tool")
+		y.tool = 3
+		y.cash = cost-1
+		check(not y.begin_work() and y.cash==cost-1 and y.construction==0.,"No debit when one coin short")
+		# Keep enough cash to actually catch a second debit where the vault allows it.
+		y.cash = y.vault_capacity()
+		var balance := y.cash-cost
+		check(y.begin_work() and y.cash==balance,"Single debit")
 		for stage in 3:
 			y = reload_yard(y)
 			y.walk(axis,.2)
-			check(y.zone==i and (y.position-entrance).dot(axis)<=0. and not y.begin_work(),"Locked during construction")
+			check(y.zone==i and not y.ridge_open and (y.position-entrance).dot(axis)<=0. and not y.begin_work(),"Locked during construction")
 			y.advance_work(3. if stage==2 else 1.)
-		check(y.zone==i+1 and y.cash==10 and not y.advance_work(3.),"Skip exactly once")
+		check(y.zone==mini(i+1,3) and y.ridge_open==(i==3) and y.cash==balance and not y.advance_work(3.),"Skip exactly once")
+		check(y.bag[0]==1 and y.warehouse[3]==1,"A crossing charges coins, not parts")
 		y.walk(axis,.2)
 		check((y.position-entrance).dot(axis)>0.,"Open after completion")
+	# At 30 Hz a paid three-second build ending at sunset must not wait all night.
+	var dusk := Yard.new()
+	dusk.day = 4
+	dusk.arms_port_day = 2
+	dusk.day_clock = Yard.DAY_LIMIT-3.
+	dusk.tool = 3
+	dusk.mass_total = 600
+	dusk.position = Yard.Road.GATES[0]+Vector2.RIGHT
+	dusk.cash = dusk.price("zone")+10
+	check(dusk.begin_work(),"Pay just before sunset")
+	for frame in 90:
+		dusk.tick(1./30.)
+	dusk = reload_yard(dusk)
+	check(dusk.phase=="night" and dusk.zone==1 and dusk.cash==10 and dusk.construction==0.,"Fully elapsed build is open in the night save")
 	y.cash = 10000
 	y.day = 3
 	y.position = Yard.ARMS_PORT

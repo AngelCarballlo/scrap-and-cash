@@ -2235,9 +2235,9 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		bridge_blend = move_toward(bridge_blend,1. if bridge_following else 0.,dt*(2.45 if bridge_following else 1.65))
 		var blend := smoothstep(0.,1.,bridge_blend)
 		var site: Node3D = island.cranes.get(bridge_camera,island.rigs[bridge_camera])
-		var target := site.global_position
-		if not island.cranes.has(bridge_camera):
-			target.x = Yard.Road.GATES[bridge_camera].x
+		# Follow the local span, not the builder's lateral wobble. At the
+		# substation the span runs east, so locking world X loses the rig.
+		var target := site.get_parent_node_3d().to_global(Vector3(0,0,site.position.z))
 		focus = focus.lerp(target+Vector3.UP*1.02,blend)
 		# Keep the normal walking yaw so the sticks never rotate under the player.
 		offset = offset.lerp(Vector3(1.71,7.0,9.65),blend)
@@ -2254,7 +2254,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var center := link.get_center()
 		var progress: float = 1.-yard.construction/(Yard.BUILD_SECONDS*(1.-island.OUTER_START))
 		focus = Vector3(center.x,0.,center.y+lerpf(1.35,-1.35,progress))
-		offset = Vector3(3.2,8.7,9.3)
+		offset = Vector3(1.65,8.7,9.3) # Preserve walking yaw through the cut.
 		fov = 49. if wide else 62.
 	if freight_shot>=0:
 		var blend := smoothstep(0.,1.,freight_blend)

@@ -1,19 +1,13 @@
-extends SceneTree
+extends "res://tools/test_input.gd"
 
-var game
-var failures := 0
+const Save := preload("res://scripts/local_save.gd")
 
-func _initialize() -> void:
-	exercise.call_deferred()
-
-func check(ok: bool, why: String) -> void:
-	if not ok:
-		failures += 1
-		printerr(why)
-
-func frames(n: int) -> void:
-	for i in n:
-		await process_frame
+func check_shot(node: Node3D, at: Vector3, name_: String) -> void:
+	var w = game.world
+	var pixel: Vector2 = w.cam.unproject_position(at)
+	var screen := Rect2(Vector2.ZERO,Vector2(w.viewport.size))
+	check(node.is_visible_in_tree() and not w.cam.is_position_behind(at) and screen.grow(-10.).has_point(pixel),name_+": builder in portrait frame")
+	check(not game.gate_card.visible and not game.top.visible and not game.cargo_button.is_visible_in_tree(),name_+": no price or progress over the work")
 
 func exercise() -> void:
 	root.size = Vector2i(390,844)
@@ -21,45 +15,80 @@ func exercise() -> void:
 	game.save_path = "user://bridge-camera-%d.json" % Time.get_ticks_usec()
 	root.add_child(game)
 	await frames(5)
-	var y = game.state
+	var y: Yard = game.state
 	var w = game.world
 	y.intro_step = y.Intro.DONE
-	y.arms_port_day = 1
+	y.arms_port_day = 2
+	y.day = 4
 	y.tool = 3
 	y.mass_total = 600
-	y.position = y.Road.GATES[0]+Vector2.RIGHT*.8
-	y.cash = 1000
+	for i in 4:
+		var name_: String = Yard.WORKS[i]
+		y.position = Yard.Road.GATES[i]-Yard.Road.OUT[i]*.8
+		y.cash = y.price("zone")+10
+		w.snap_camera_next = true
+		await frames(6)
+		var ordinary: Vector3 = w.cam.position
+		var walking_yaw: Vector2 = w.ground_direction(Vector2.RIGHT)
+		check(game.gate_card.visible,name_+": repair available")
+		var action: Vector2 = game.gate_card.get_global_rect().get_center()
+		touch(action,2,true)
+		touch(action,2,false)
+		check(y.construction>0. and y.zone==i and y.cash==10,name_+": one debit starts construction")
+		await frames(52)
+		var site: Node3D = w.island.cranes.get(i,w.island.rigs[i])
+		var focus := Vector3.UP*1.15 if w.island.cranes.has(i) else Vector3.ZERO
+		check_shot(site,site.global_position+focus,name_)
+		var early: Vector3 = w.cam.position
+		check(early.distance_to(ordinary)>1.5,name_+": camera moves to the works")
+		await frames(53 if i>=2 else 108)
+		check_shot(site,site.global_position+focus,name_)
+		var travel := Vector2(w.cam.position.x-early.x,w.cam.position.z-early.z)
+		check(travel.dot(Yard.Road.OUT[i])>1.5,name_+": camera follows the build axis")
+		check(w.ground_direction(Vector2.RIGHT).dot(walking_yaw)>.999,name_+": stable steering")
+		if i>=2:
+			await frames(55)
+			var link: Node3D = w.island.links[i-2]
+			check_shot(link,link.global_position,name_+" outer crossing")
+			check(w.showing_outer and w.ground_direction(Vector2.RIGHT).dot(walking_yaw)>.999,name_+": no yaw change at the cut")
+		var resumed := Yard.new()
+		check(Save.read(game.save_path,resumed) and resumed.construction>0. and resumed.cash==10,name_+": paid checkpoint")
+		resumed.tick(Yard.BUILD_SECONDS)
+		check(resumed.land(Yard.Road.LINKS[i].get_center()) and resumed.cash==10,name_+": resume without paying again")
+		var floor_at := Vector2(188,568)
+		await frames(17)
+		touch(floor_at,2,true)
+		await frames(7)
+		touch(floor_at,2,false)
+		check(game.route.path.is_empty(),name_+": releasing a shot tap after completion must not send the player walking")
+		await frames(51)
+		check(y.land(Yard.Road.LINKS[i].get_center()) and y.cash==10,name_+": a single purchase opens the crossing")
+		if i>=2:
+			check(y.land(Yard.Road.LINKS[i+2].get_center()),name_+": outer link opens too")
+		check(w.bridge_camera==-1 and w.cam.position.distance_to(ordinary)<.35,name_+": camera returns to the player")
+		check(Save.read(game.save_path,resumed) and resumed.construction==0. and resumed.cash==10 and resumed.land(Yard.Road.LINKS[i].get_center()),name_+": completed checkpoint")
+
+	# Skip the remote cut while it still owns the camera.
+	y.ridge_open = false
+	y.zone = 2
+	y.position = y.Road.GATES[2]+Vector2.DOWN*.8
+	y.cash = y.price("zone")+10
 	w.snap_camera_next = true
-	await frames(8)
-	var ordinary: Vector3 = w.cam.position
-	var walking_yaw: Vector2 = w.ground_direction(Vector2.RIGHT)
+	await frames(6)
 	game._start_action("gate")
-	check(y.construction>0. and y.zone==0 and y.cash==785,"Buying bridge starts construction once")
-	await frames(58)
-	var early: Vector3 = w.cam.position
-	check(early.distance_to(ordinary)>1.5,"Camera moves into the bridge shot")
-	await frames(75)
-	var late: Vector3 = w.cam.position
-	check(late.x<early.x-2.0,"Camera travels west as the gantry builds the span")
-	check(w.ground_direction(Vector2.RIGHT).dot(walking_yaw)>.999,"Touch steering does not yaw during the shot")
-	var crane: Node3D = w.island.cranes[0]
-	check(crane.visible and not w.cam.is_position_behind(crane.global_position),"Camera faces the working gantry")
-	var pixel: Vector2 = w.cam.unproject_position(crane.global_position+Vector3.UP*2.)
-	check(Rect2(Vector2.ZERO,Vector2(w.viewport.size)).has_point(pixel),"Working gantry fits inside portrait view")
-	await frames(100)
-	check(y.zone==1 and y.cash==785,"A single purchase finishes the bridge")
-	check(w.cam.position.distance_to(ordinary)<.35,"Camera returns naturally to the worker")
+	await frames(145)
+	check(w.showing_outer and game.gate_skip.is_visible_in_tree(),"Can skip the remote link")
+	await _touch_button(game.gate_skip)
+	check(y.zone==3 and y.cash==10 and not w.showing_outer and game.route.path.is_empty(),"Tap finishes both spans without a second charge or walk")
+	await frames(50)
 
 	y.zone = 2
-	y.day = 4
 	y.position = y.Road.GATES[2]+Vector2.DOWN*.8
 	y.cash = 9000
 	w.snap_camera_next = true
 	await frames(6)
-	ordinary = w.cam.position
 	game._start_action("gate")
 	await frames(75)
-	check(y.construction>0. and w.cam.position.distance_to(ordinary)>1.5,"The steel footbridge gets its own camera shot")
 	game.movement = Vector2.RIGHT
 	var before_move: Vector2 = y.position
 	await frames(3)
@@ -67,8 +96,9 @@ func exercise() -> void:
 	check(y.position.distance_to(before_move)>.06,"Walking is never locked by the camera")
 	await frames(49)
 	check(w.bridge_camera==-1 and y.construction>0.,"Walking returns the view before the build ends")
-	game._start_action("gate")
-	check(y.zone==3,"The established tap-to-finish remains available")
+	check(game.gate_skip.is_visible_in_tree(),"Compact skip remains available without the progress card")
+	await _touch_button(game.gate_skip)
+	check(y.zone==3,"Touch ends the work after leaving the shot")
 
 	y.zone = 2
 	y.position = y.Road.GATES[2]+Vector2.DOWN*.8
@@ -76,7 +106,7 @@ func exercise() -> void:
 	y.reduced = true
 	w.snap_camera_next = true
 	await frames(6)
-	ordinary = w.cam.position
+	var ordinary: Vector3 = w.cam.position
 	game._start_action("gate")
 	await frames(70)
 	check(y.construction>0. and w.cam.position.distance_to(ordinary)<.06,"Reduced motion keeps the original camera")
@@ -87,5 +117,5 @@ func exercise() -> void:
 	check(y.zone==3,"Reduced-motion construction can still finish")
 	game.queue_free()
 	await frames(2)
-	print("Bridge camera: ", "PASS" if failures==0 else "FAIL")
-	quit(int(failures>0))
+	print("Bridge camera: ", "FAIL" if failed else "PASS")
+	quit(int(failed))
