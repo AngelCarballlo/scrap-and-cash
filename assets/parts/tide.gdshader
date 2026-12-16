@@ -1,4 +1,5 @@
 shader_type spatial;
+uniform vec2 wreck_center;
 uniform float tide = 0.;
 uniform sampler2D shore : filter_linear, repeat_disable;
 render_mode specular_disabled;
@@ -19,6 +20,19 @@ void fragment() {
 	float foam = 1.-smoothstep(.035,.13,abs(wash-1.42));
 	float glints = smoothstep(1.76,1.94,light);
 	ALBEDO = mix(water,vec3(.75,.99,.91),max(foam*.8,glints*.31));
+	// The swell moves down the hull, breaks into foam, then retreats.
+	vec2 hull = p-wreck_center;
+	if (abs(hull.x)<7. && abs(hull.y)<4.) {
+		float crest = sin(tide*2.35-hull.x*.83);
+		float beam = 1.63-.23*max(hull.x-2.,0.)-.14*max(-hull.x-3.,0.);
+		float edge = abs(hull.y)-beam+.065*ripple;
+		float hit = smoothstep(.5,.99,crest);
+		float width = .24+.54*hit;
+		float band = 1.-smoothstep(.04,width,abs(edge-.1));
+		float retreat = smoothstep(.75,1.,sin(edge*14.-tide*3.4+wave))*(1.-smoothstep(.1,1.45,abs(edge)));
+		float ends = smoothstep(-5.3,-2.8,hull.x)*(1.-smoothstep(5.3,6.45,hull.x));
+		ALBEDO = mix(ALBEDO,vec3(.76,.98,.90),ends*max(retreat*.46,band*(.43+.5*hit)));
+	}
 	// Pump discharge fans south from the impact point.
 	vec2 delta = p-vec2(-63.,8.18);
 	if (dot(delta,delta)<36.) {

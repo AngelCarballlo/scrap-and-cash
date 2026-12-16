@@ -39,6 +39,11 @@ func exercise():
 	cam.global_position = fx.outlet.global_position+Vector3.UP*8
 	fx.sync(cam,.3,false)
 	check(fx.spray[0].emitting and not fx.coil.visible,"Local spray only")
+	cam.global_position = fx.surf.global_position+Vector3.UP*8
+	fx.sync(cam,.8,false)
+	check(fx.breakers[1].emitting and not fx.spray[0].visible,"Crest hits hull, distant spray sleeps")
+	fx.sync(cam,.8,true)
+	check(not fx.breakers[1].visible and not fx.breakers[1].emitting,"Reduced motion disables surf")
 	check(Yard.Arch.water_at(Vector2(-63,8.18)),"Outflow reaches sea")
 	for x in range(26):
 		for z in range(9):

@@ -454,6 +454,7 @@ func _make_site(i: int,yard: Yard) -> Node3D:
 func _terrain() -> void:
 	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(250,.14,212),IRON)
 	water.shader = TIDE
+	water.set_shader_parameter("wreck_center",Yard.Arch.WRECK.get_center())
 	sea.material_override = water
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	island.build(self)
