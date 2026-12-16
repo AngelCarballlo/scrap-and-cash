@@ -19,6 +19,8 @@ var repairs: Node3D
 var sites := {}
 var gates := {}
 var walls: Array[Dictionary] = []
+var armor_meshes := {}
+var displayed_fence_tier := -1
 var additions := {}
 var arms := {}
 var ground_meshes := {}
@@ -100,9 +102,40 @@ func _wall(p: Node3D,id: int,length: float) -> void:
 		w._box(top,Vector3(x,.68,0),Vector3(.22,1.38,.26),"#3b4e56")
 		w._box(top,Vector3(x,1.4,0),Vector3(.31,.09,.33),"#708082")
 	w.batches.scenery(top,0)
+	walls.append({"id":id,"cap":top,"plinth":p,"length":length,"skins":{}})
 	if id>=0:
-		walls.append({"id":id,"cap":top,"plinth":p})
 		w._register_meshes("mend_%d"%id,p)
+
+func _fence_skin(section: Dictionary,tier: int) -> void:
+	var skins: Dictionary = section.skins
+	if tier>0 and not skins.has(tier):
+		var length: float = section.length
+		var key := Vector2(length,tier)
+		if not armor_meshes.has(key):
+			var rib := Node3D.new()
+			var count := maxi(1,ceili(length/1.28))
+			var pitch: float = length/count
+			for i in count:
+				var x: float = -.5*length+(i+.5)*pitch
+				var h := .50 if tier==1 else .68
+				w._box(rib,Vector3(x,.79,0),Vector3(pitch-.047,h,.14),"#8a9b9c" if tier==1 else "#384650")
+				w._box(rib,Vector3(x,.79+h*.5,0),Vector3(pitch-.047,.07,.19),"#b9c5bb" if tier==1 else "#73919c")
+				if tier==2:
+					for side in [-1,1]:
+						w._box(rib,Vector3(x,.74,side*.091),Vector3(pitch*.58,.35,.048),"#536874")
+						for end in [-1,1]:
+							w._box(rib,Vector3(x+end*pitch*.34,.99,side*.085),Vector3(.069,.076,.068),"#e2a454")
+			armor_meshes[key] = w.batches.bake(rib)
+			rib.free()
+		var skin := MeshInstance3D.new()
+		skin.name = "SteelPanels" if tier==1 else "ArmoredPanels"
+		skin.mesh = armor_meshes[key]
+		section.cap.add_child(skin)
+		if section.id>=0:
+			w.register_interaction_mesh("mend_%d" % section.id,skin)
+		skins[tier] = skin
+	for level in skins:
+		skins[level].visible = level==tier
 
 func _gate(p: Node3D,id: int,length: float) -> void:
 	var tint: String = GATE_PAINT[id]
@@ -191,8 +224,12 @@ func sync(y,dt: float) -> void:
 		additions[id].visible = y.civic.has(id)
 	for id in arms:
 		arms[id].visible = y.civic.has(id)
+	if displayed_fence_tier!=y.watch.fence_tier:
+		displayed_fence_tier = y.watch.fence_tier
+		for section in walls:
+			_fence_skin(section,displayed_fence_tier)
 	for section in walls:
-		var hp: int = y.watch.panels[section.id]
+		var hp: int = y.watch.fence_hp() if section.id<0 else y.watch.panels[section.id]
 		section.plinth.visible = hp>0
 		section.cap.scale.y = .58+.42*float(hp)/y.watch.fence_hp()
 	for id in gates:

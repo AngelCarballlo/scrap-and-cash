@@ -79,7 +79,7 @@ var good_save := true
 var overlay: Control
 var overlay_name := ""
 var shop_tab := "tool"
-var audio := AudioStreamPlayer.new()
+var sfx := preload("res://scripts/soundstage.gd").new()
 var pickup_foley := preload("res://scripts/pickup_foley.gd").new()
 var intro_card: Panel
 var intro_icon: TextureRect
@@ -109,7 +109,6 @@ const BED_ART := preload("res://assets/ui/bed.svg")
 const BOOT_ART := preload("res://assets/ui/boots.svg")
 var score := Score.new()
 var biome_audio := preload("res://scripts/biome_audio.gd").new()
-var mute_debounce := 0.0
 const PAUSE_BACKGROUND := 1
 const PAUSE_UNFOCUSED := 2
 var pause_reasons := 0
@@ -127,7 +126,6 @@ var opening_video: VideoStreamPlayer
 var shop_cash_refresh: Array[Callable] = []
 var shop_cash_refresh_pending := false
 var purchase_pointers := {}
-var sounds: Dictionary = {}
 var fitted_text: Array[Control] = []
 
 # Only the money marker is supplied by this bitmap font. Numbers and
@@ -165,12 +163,13 @@ func _ready() -> void:
 	add_child(world)
 	world.setup(state)
 	world.scrap_landed.connect(_on_scrap_landed)
+	world.scoop_landed.connect(_on_scrap_landed.bind(true))
 	state.jump_landed.connect(_on_jump_landed)
-	add_child(audio)
 	add_child(pickup_foley)
-	add_child(engine)
 	add_child(score)
 	add_child(biome_audio)
+	add_child(sfx)
+	state.watch.reconstructed.connect(func(): last_bark = state.watch.barks)
 	_build_hud()
 	resized.connect(_fit)
 	_fit()
@@ -195,9 +194,7 @@ func _play_story_clip(vertical: String,horizontal: String,landscape_ratio := 850
 		return
 	_clear_touch()
 	score.advance(0,0.,false)
-	biome_audio.hush()
-	engine.stop()
-	audio.stop()
+	sfx.hush()
 	opening_layer = Control.new()
 	opening_layer.z_index = 100
 	add_child(opening_layer)
@@ -416,6 +413,8 @@ func _process(dt: float) -> void:
 		var current_position := state.room_position if state.indoors else state.position
 		state.update_action(not current_position.is_equal_approx(previous_position),step)
 		if was_inside!=state.indoors:
+			if state.phase=="day":
+				_play("hatch")
 			_clear_touch()
 			if not state.reduced:
 				world.modulate.a = .15
@@ -438,7 +437,6 @@ func _process(dt: float) -> void:
 				shop_cash_refresh_pending = false
 				for refresh: Callable in shop_cash_refresh:
 					refresh.call()
-	mute_debounce = maxf(0,mute_debounce-dt)
 	if overlay_name=="" or (overlay_name=="arms_port" and world.merchant_scene and pause_reasons==0):
 		var scare_before: float = world.merchant_scare_time
 		world.update_yard(state,dt,-1 if state.indoors else state.nearest_site(),current_dir)
@@ -462,43 +460,11 @@ func _process(dt: float) -> void:
 		combat_canvas.queue_redraw()
 	_fit_all_text()
 	_update_intro_target()
-	if DisplayServer.get_name()!="headless":
-		_engine_sound()
+	if sfx.enabled:
+		sfx.advance(minf(dt,.1))
+	if sfx.enabled and biome_audio.unlocked:
 		biome_audio.advance(state,world.ticker,minf(dt,.1),pause_reasons==0 and overlay_name in ["","arms_port"])
 		score.advance(_music_cue(),minf(dt,.1),pause_reasons==0 and not state.music_muted)
-
-var engine := AudioStreamPlayer.new()
-var motor_kind := -1
-
-func _engine_sound():
-	if state.muted or not state.driving or pause_reasons!=0 or overlay_name!="" or state.phase!="day":
-		if engine.playing:
-			engine.stop()
-		return
-	var kind := 1 if state.shovel.occupied else (2 if state.boat.occupied else (3 if state.digger.occupied else 0))
-	if kind!=motor_kind:
-		motor_kind=kind
-		var loop := AudioStreamWAV.new()
-		loop.mix_rate=16000
-		loop.format=AudioStreamWAV.FORMAT_16_BITS
-		loop.loop_mode=AudioStreamWAV.LOOP_FORWARD
-		loop.loop_end=4000
-		var pcm := PackedByteArray()
-		pcm.resize(loop.loop_end*2)
-		for i in loop.loop_end:
-			var phase := TAU*i/loop.loop_end
-			var pulse: float = phase*[23,14,18,11][kind]
-			var tone := sin(pulse)+.35*sin(2.*pulse)+.16*sin(phase*47.)
-			pcm.encode_s16(i*2,int(10500.*tone*(.78+.22*sin(phase*(kind+2)))))
-		loop.data=pcm
-		engine.stream=loop
-	var speed := absf(state.shovel.speed if kind==1 else state.bike_speed)
-	if kind>=2:
-		speed=state.active_machine().velocity.length()
-	engine.pitch_scale=.88+minf(.86,speed*.112)
-	engine.volume_db=-24.+minf(speed,6.)
-	if not engine.playing:
-		engine.play()
 
 func _music_cue() -> int:
 	return 4 if state.phase=="night" else state.area_at(state.position)
@@ -538,6 +504,8 @@ func _story_frame(dt: float) -> void:
 		_end_story()
 		return
 	var scene := mini(3,int(tale_time/4.))
+	if tale_time-dt<6.2 and tale_time>=6.2:
+		_play("break",0.,.69)
 	world.night_view.story = tale_time
 	line.text = TALE[scene]
 	chapter.text = "LA PRIMERA GUARDIA    /    0%d" % (scene+1)
@@ -591,8 +559,6 @@ var boss_meter: ColorRect
 var boss_name: Label
 var boss_life: Label
 var arm_icons := [preload("res://assets/ui/arm-blade.svg"),preload("res://assets/ui/arm-gun.svg"),preload("res://assets/ui/arm-missile.svg")]
-var weapon_audio: AudioStreamPlayer
-var weapon_sounds: Array[AudioStreamWAV] = []
 var fast_night := false
 var speed_button: Button
 var last_bark := 0
@@ -626,30 +592,6 @@ func _fire_at(a: Vector2,b: Vector2) -> bool:
 	return false
 
 func _weapon_feedback(kind: int) -> void:
-	if not state.muted and DisplayServer.get_name()!="headless":
-		if weapon_sounds.is_empty():
-			for i in 3:
-				var stream := AudioStreamWAV.new()
-				stream.format = AudioStreamWAV.FORMAT_16_BITS
-				stream.mix_rate = 22050
-				var duration: float = [.18,.09,.38][i]
-				var samples := PackedByteArray()
-				var count := int(duration*stream.mix_rate)
-				samples.resize(count*2)
-				for k in count:
-					var f := float(k)/count
-					var t_ := float(k)/stream.mix_rate
-					var noise := sin(k*12.9898)*sin(k*78.233)
-					var tone := sin(TAU*t_*(900.-650.*f)) if i==0 else sin(TAU*t_*(110.-72.*f))
-					var sample := clampf((tone*(.8 if i==0 else .3)+noise*(.2 if i==0 else .7))*pow(1.-f,2.),-1.,1.)
-					samples.encode_s16(k*2,int(sample*12000.))
-				stream.data = samples
-				weapon_sounds.append(stream)
-			weapon_audio=AudioStreamPlayer.new()
-			add_child(weapon_audio)
-			weapon_audio.volume_db = -12.
-		weapon_audio.stream = weapon_sounds[kind]
-		weapon_audio.play()
 	if state.vibration and not state.reduced and OS.get_name() in ["Android","iOS"]:
 		Input.vibrate_handheld([16,8,45][kind])
 
@@ -657,6 +599,8 @@ func _pick_arm(kind: int) -> void:
 	if state.passive_watch:
 		return
 	if state.watch.arsenal[kind]>0:
+		if selected_arm!=kind:
+			_play("switch")
 		selected_arm = kind
 		combat_finger = -2
 		_show_watch()
@@ -981,6 +925,7 @@ func _hud_gate() -> void:
 func _unlock_gate() -> void:
 	if not state.advance_work(Yard.BUILD_SECONDS):
 		if not state.begin_work():
+			_play("refuse")
 			return
 		route.cancel()
 		if not state.reduced:
@@ -1193,7 +1138,7 @@ func _object_at(at: Vector2) -> String:
 func _jump(direction: Vector2, strength: float) -> void:
 	if overlay_name=="" and pause_reasons==0 and state.start_jump(direction,strength):
 		route.cancel()
-		_play("pick")
+		_play("spring",0.,.93+.2*strength)
 
 func _input(e: InputEvent) -> void:
 	if is_instance_valid(opening_video):
@@ -1364,6 +1309,7 @@ func _start_action(target := "") -> void:
 		if state.pickup_drop(int(target.get_slice("_",1))):
 			_flush_event()
 		else:
+			_play("refuse")
 			receipt_text = "No cabe en la mochila"
 			receipt_time = 1.4
 		return
@@ -1412,6 +1358,7 @@ func _start_action(target := "") -> void:
 			if state.dismantle_wreck():
 				_flush_event()
 			else:
+				_play("refuse")
 				receipt_text = "Tienda · Equipo"
 				receipt_time = 1.6
 		"crane":
@@ -1438,6 +1385,7 @@ func _start_action(target := "") -> void:
 				if state.exit_car():
 					_flush_event()
 				else:
+					_play("refuse")
 					receipt_text = "Busca espacio para bajar"
 					receipt_time = 1.5
 			elif state.car_repaired:
@@ -1468,6 +1416,8 @@ func arms_port_menu() -> void:
 		panel.add_theme_stylebox_override("panel",_look(Color("#162a36ed"),LINE,13))
 		_fit()
 	if present and not state.merchant_intro_seen:
+		if merchant_line==0:
+			_play("radio",-3.,.86)
 		var line: String = MERCHANT_BROKEN_GREETING if merchant_line==0 and state.arms_port_day==0 else MERCHANT_LINES[merchant_line]
 		_help_text(sheet,line,Rect2(31,225,329,176),20)
 		var tap := _button(sheet,"",Rect2(31,225,329,176),_advance_merchant_line)
@@ -1509,6 +1459,7 @@ func _advance_merchant_line() -> void:
 	if not state.merchant_present() or state.merchant_intro_seen or world.merchant_scare_time>=0.:
 		return
 	merchant_line += 1
+	_play("radio",-3.,.84+.07*merchant_line)
 	if merchant_line>=MERCHANT_LINES.size():
 		merchant_line = 0
 		state.merchant_intro_seen = true
@@ -1534,6 +1485,7 @@ func _use_freight(index: int) -> void:
 	elif state.begin_freight_repair(index):
 		world.start_freight_shot(index,state)
 	elif state.freight.building<0 and state.cash<Yard.Freight.COSTS[index]:
+		_play("refuse")
 		shift_notice = "Faltan "+Yard.money(Yard.Freight.COSTS[index]-state.cash)
 		shift_notice_time = 2.
 		return
@@ -1550,14 +1502,15 @@ func _buy_arm(kind: int,level: int) -> void:
 
 func _event() -> void:
 	world.event(state)
+	sfx.event(state.state_event)
 	_save()
 	match state.state_event:
 		"civic_built":
-			_play("upgrade")
+			_play("girder")
 		"loader_charged":
 			shift_notice = "Pala · +%d%% de batería" % state.event_value
 			shift_notice_time = 1.5
-			_play("upgrade")
+			_play("charge")
 		"freight_started":
 			_play("freight_repair")
 		"freight_repaired":
@@ -1575,25 +1528,24 @@ func _event() -> void:
 		"cleared":
 			receipt_text = "Paso abierto"
 			receipt_time = 1.35
-			_play("heavy_pick")
+			_play("girder" if state.reduced else "smash")
 		"picked":
 			if recipe_part>=0 and state.event_part==recipe_part and state.bag[recipe_part]+state.warehouse[recipe_part]>=recipe_need:
 				recipe_part = -1
 				recipe_need = 0
-		"scooped":
-			if not state.muted:
-				pickup_foley.collect(state.event_value,true)
 		"cache_opened":
 			receipt_text = "+"+Yard.money(state.event_value) if state.event_value>0 else "Cobro pendiente"
 			receipt_time = 2.4
 			shift_notice = Shore.CACHE_NAMES[state.event_part]+" · "+Shore.CACHE_REWARDS[state.event_part]
 			shift_notice_time = 4.8
-			_play("upgrade")
+			_play("cache")
 		"sold","order","salvage","visitor","cash_arrived":
 			receipt_text = "+"+Yard.money(state.event_value)+("  ·  Venta" if state.state_event=="sold" else "") if state.event_value>0 else "Caja llena · cobro pendiente"
 			receipt_time = 1.9
 			if state.event_value>0:
 				_play("press_cash" if state.state_event=="sold" and state.event_part==Yard.Port.MAIN else "weigh_sale")
+			else:
+				_play("refuse")
 			if state.state_event=="sold" and state.central_awake and not central_was_awake:
 				central_was_awake = true
 				if play_cutscenes:
@@ -1605,7 +1557,7 @@ func _event() -> void:
 		"drink":
 			receipt_text = "+%d energía" % state.event_value
 			receipt_time = 1.5
-			_play("upgrade")
+			_play("fizz")
 		"worker_sale":
 			receipt_text = "Recolector · +%s" % Yard.money(state.event_value)
 			receipt_time = 1.5
@@ -1629,7 +1581,7 @@ func _event() -> void:
 		"mended":
 			receipt_text = "Valla reparada"
 			receipt_time = 1.7
-			_play("upgrade")
+			_play("wrench")
 		"closed":
 			route.cancel()
 			_clear_touch()
@@ -1663,20 +1615,14 @@ func _event() -> void:
 
 func _on_jump_landed(at: Vector2,force: float) -> void:
 	world.landing_dust(state,at,force)
+	_play("land",lerpf(-3.,1.,force),1.1-.22*force)
 
-func _on_scrap_landed(weight: int) -> void:
-	if not state.muted and pause_reasons==0:
-		pickup_foley.collect(weight)
+func _on_scrap_landed(weight: int,scooped := false) -> void:
+	if sfx.can_play() and state.phase=="day":
+		pickup_foley.collect(weight,scooped)
 
-func _play(key: String) -> void:
-	if state.muted or DisplayServer.get_name()=="headless" or (mute_debounce>0 and key not in ["weigh_sale","press_cash","warning","dog_alert","port_bell"]):
-		return
-	if not sounds.has(key):
-		sounds[key] = load("res://assets/foley/"+key+".wav")
-	audio.stream = sounds[key]
-	audio.volume_db = -16.0 if key.begins_with("freight_") else (-17.0 if key=="port_bell" else -5.0 if key in ["weigh_sale","warning","dog_alert","port_bell"] else -9.0)
-	audio.play()
-	mute_debounce = .08
+func _play(key: String, trim := 0., pitch := 1.) -> void:
+	sfx.cue(key,trim,pitch)
 
 func _save() -> void:
 	if is_instance_valid(opening_video):
@@ -1698,9 +1644,8 @@ func _notification(what: int) -> void:
 			cargo_menu.cancel()
 		_clear_touch()
 		if not first_frame:
-			audio.stop()
-			pickup_foley.hush()
-			biome_audio.hush()
+			sfx.hush()
+			score.advance(0,0.,false)
 			_save()
 
 func _clear_touch() -> void:
@@ -1996,6 +1941,7 @@ func _mend(i: int) -> void:
 		if overlay_name=="shop":
 			shop()
 	else:
+		_play("refuse")
 		receipt_text = "Faltan %s" % Yard.money(maxi(0,state.fence_repair_cost(i)-state.cash))
 		receipt_time = 1.8
 
@@ -2301,7 +2247,7 @@ func _project_row(sheet: Control,i: int,id: String) -> void:
 func _install(id: String) -> void:
 	if state.install_project(id):
 		state.settle_cash_claim(false)
-		_save()
+		_flush_event()
 	shop()
 
 func _buy(id: String) -> void:
@@ -2311,7 +2257,7 @@ func _buy(id: String) -> void:
 		# Only a coin purchase makes room for previously earned money.
 		if pays_coins:
 			state.settle_cash_claim(false)
-		_save()
+		_flush_event()
 		if starter:
 			receipt_text = "Encargos en la tienda"
 			receipt_time = 3.2
@@ -2433,7 +2379,7 @@ func _deliver_workshop_order() -> void:
 
 func _stash() -> void:
 	state.stash_all()
-	_save()
+	_flush_event()
 	jobs()
 func moor_menu() -> void:
 	var sheet := _sheet("moor","Amarre",Yard.money(Yard.BARGE_REPAIR_COST))
@@ -2473,6 +2419,7 @@ func crane_return() -> void:
 
 func _take_crane_return() -> void:
 	if state.take_crane_return():
+		_play("freight_cart")
 		world.snap_camera_next = true
 		_close()
 		_save()
@@ -2789,8 +2736,9 @@ func _toggle_music() -> void:
 func _mute() -> void:
 	state.muted = not state.muted
 	if state.muted:
-		pickup_foley.hush()
-		biome_audio.hush()
+		sfx.hush()
+	else:
+		_play("switch")
 	_save()
 	guide()
 func _motion() -> void:

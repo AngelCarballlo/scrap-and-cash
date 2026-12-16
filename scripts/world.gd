@@ -1,6 +1,7 @@
 extends SubViewportContainer
 
 signal scrap_landed(weight: int)
+signal scoop_landed(weight: int)
 
 const Harbor := preload("res://scripts/harbor.gd")
 var contact_ink := Harbor.contact_material()
@@ -994,11 +995,15 @@ func _sync_loader_cargo(yard: Yard) -> void:
 		bucket_pieces.erase(key)
 
 	# Preserve the order of the physical pieces entering the bucket.
+	var first: MeshInstance3D
+	var earliest := INF
+	var weight := 0
 	for arrival: Dictionary in arrivals:
 		var key := Vector2i(arrival.part,arrival.index)
 		if key.y>=bucket_cargo[key.x] or bucket_pieces.has(key):
 			continue
 		var piece := _bucket_piece(key)
+		weight += int(Yard.PARTS[arrival.part][1])
 		if yard.reduced:
 			continue
 		var point: Vector2 = arrival.point
@@ -1021,13 +1026,23 @@ func _sync_loader_cargo(yard: Yard) -> void:
 		piece.set_meta("rest_rotation",end_rotation)
 		var tween := piece.create_tween()
 		piece.set_meta("flight",tween)
+		var flight := .26+.021*(bucket_pieces.size()%5)
+		if flight<earliest:
+			earliest = flight
+			first = piece
 		tween.tween_method(func(t: float):
 			var settle := smoothstep(0.,1.,t)
 			piece.global_position = source.lerp(bucket_load.to_global(target),settle)+Vector3.UP*(sin(t*PI)*.55)
 			piece.rotation = orientation.lerp(end_rotation,settle)+Vector3(sin(t*PI)*.85,0,sin(t*PI)*.4)
 			piece.scale = Vector3.ONE*lerpf(size_,.44,settle)
-		,0.,1.,.26+.021*(bucket_pieces.size()%5))
+		,0.,1.,flight)
 		tween.tween_callback(_finish_scoop.bind(piece))
+	# One pop for the sweep, on the very first actual landing. Counts rebuilt
+	# from a save never come through the transient arrivals list above.
+	if first:
+		first.set_meta("scoop_weight",weight)
+	elif weight>0:
+		scoop_landed.emit(weight)
 	# Existing saves contain counts, so their cargo is shown without replaying a lift.
 	for part in bucket_cargo.size():
 		for i in bucket_cargo[part]:
@@ -1054,6 +1069,9 @@ func _finish_scoop(piece: MeshInstance3D) -> void:
 	piece.position = piece.get_meta("rest")
 	piece.rotation = piece.get_meta("rest_rotation")
 	piece.scale = Vector3.ONE*.44
+	if piece.has_meta("scoop_weight"):
+		scoop_landed.emit(int(piece.get_meta("scoop_weight")))
+		piece.remove_meta("scoop_weight")
 
 func _van(at: Vector3,_usable := true) -> void:
 	# V01. Keep the historical interaction ID for saved routes.

@@ -96,6 +96,7 @@ var arsenal: Array[int] = [1,0,0]
 var actions: Array = []
 signal impact(enemy: Dictionary,source: String,damage: int,killed: bool)
 signal fired(kind: int,tier: int,origin: Vector2,target: Vector2)
+signal reconstructed
 var gesture := 0
 var action_cursor := 0
 var energy_max := 100.0
@@ -762,9 +763,22 @@ func _defend_civic() -> void:
 				_civic_ready[kind] = time+.92
 		civic_shots.append({"kind":kind,"from":origin,"to":point,"height":target.get("height",0.),"end":time+(.65 if kind=="mortar" else .28)})
 
-func advance(y,clock: float) -> bool:
+func advance(y,clock: float,previous_clock := 0.) -> bool:
 	if not planned:
 		begin(y)
+		if previous_clock>0.:
+			# Restore the saved fixed steps silently. Then process the current
+			# frame separately so new impacts can still be heard immediately.
+			var blocked := is_blocking_signals()
+			set_block_signals(true)
+			var finished := _simulate(y,previous_clock)
+			set_block_signals(blocked)
+			reconstructed.emit()
+			if finished:
+				return true
+	return _simulate(y,clock)
+
+func _simulate(y,clock: float) -> bool:
 	if not y.central_awake:
 		return true
 	while time+STEP<=clock+.00001:

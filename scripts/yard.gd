@@ -1157,8 +1157,9 @@ func tick(dt: float) -> void:
 		if blackout_left>0.:
 			blackout_left = maxf(0.,blackout_left-dt)
 			return
+		var previous_clock := night_clock
 		night_clock = minf(Raids.LIMIT,night_clock+dt)
-		if watch.advance(self,night_clock):
+		if watch.advance(self,night_clock,previous_clock):
 			cash -= watch.lost
 			for reward: Dictionary in watch.boss_rewards:
 				var item := reward.duplicate()

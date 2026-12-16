@@ -29,7 +29,7 @@ func cue(now: int, mass: int, scooped: bool) -> int:
 
 func collect(mass: int, scooped := false) -> void:
 	var index := cue(Time.get_ticks_msec(),mass,scooped)
-	if index<0 or DisplayServer.get_name()=="headless":
+	if index<0:
 		return
 	if _players.is_empty():
 		for i in 4:

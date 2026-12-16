@@ -31,6 +31,18 @@ func exercise() -> void:
 	yard.civic._built=3
 	view.update_yard(yard,.05,-1,Vector2.ZERO)
 	check(not view.old_quay.visible and not view.night_view.legacy_fence.visible and civic.district.visible,"Expanded district replaces legacy walls without removing raid view")
+	var original_signature := fence_signature(civic)
+	var initial_hp: int = yard.watch.fence_hp()
+	yard.watch.upgrade_fence()
+	view.update_yard(yard,.05,-1,Vector2.ZERO)
+	var steel_signature := fence_signature(civic)
+	var steel_hp: int = yard.watch.fence_hp()
+	yard.watch.upgrade_fence()
+	view.update_yard(yard,.05,-1,Vector2.ZERO)
+	var armored_signature := fence_signature(civic)
+	print("fence HP = ", initial_hp, "/", steel_hp, "/", yard.watch.fence_hp())
+	print("expanded visual signature = ",original_signature,"/",steel_signature,"/",armored_signature)
+	check(original_signature!=steel_signature and steel_signature!=armored_signature,"Expanded level upgrades change rendered wall meshes")
 	check(civic.additions.foundry.visible==false and civic.sites.foundry.visible,"Unbuilt foundry has construction marker only")
 	check(civic.gates.size()==3 and native!=hash(civic.expanded_mask.get_image().get_data()),"Three gates plus blended road marks")
 	yard.position = yard.civic_gate_center(0)
@@ -61,3 +73,11 @@ func exercise() -> void:
 	await process_frame
 	print("Civic production visuals: ", "PASS" if failures==0 else "FAIL")
 	quit(int(failures>0))
+
+func fence_signature(civic) -> int:
+	var seen: Array = []
+	for section in civic.walls:
+		for node in section.plinth.find_children("*","MeshInstance3D",true,false):
+			if node.is_visible_in_tree():
+				seen.append([node.get_aabb(),node.transform,node.mesh.get_rid(),node.material_override])
+	return hash(seen)

@@ -27,8 +27,9 @@ func exercise() -> void:
 	capture.buffer_length = 3.0
 	AudioServer.add_bus_effect(0,capture)
 	game = (load("res://main.tscn") as PackedScene).instantiate()
-	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
-	game.save_path = "user://scrap-yard-no-write-score-proof.json"
+	game.sfx.enabled = true
+	game.play_cutscenes = false
+	game.save_path = "user://scrap-yard-score-proof-%d.json"%Time.get_ticks_usec()
 	root.add_child(game)
 	root.size = Vector2i(390,844)
 	await process_frame
@@ -39,7 +40,7 @@ func exercise() -> void:
 	await create_timer(1.45).timeout
 	var entry := metric(capture)
 	check(entry.x>.024 and entry.y<.35,"Entry should have room for foley without disappearing; RMS/peak "+str(entry))
-	game.state.position.y = -10
+	game.state.position = Vector2(41,-6)
 	await create_timer(.81).timeout
 	var dock := metric(capture)
 	check(game.score.active_cue==2 and game.score.players[0].playing and game.score.players[1].playing and dock.x>.023,"Muelle must overlap audible entry deck during crossfade")
@@ -53,7 +54,9 @@ func exercise() -> void:
 	await create_timer(.25).timeout
 	check(metric(capture).y<.001,"Muting must silence the real music bus")
 	game.state.music_muted = false
-	game.state.phase = "night"
+	game.state.central_awake = true
+	game.state.watch.told = true
+	game.state._open_night(false)
 	await create_timer(1.1).timeout
 	var night := metric(capture)
 	check(game.score.active_cue==4 and night.x>.023,"Night cue must produce present PCM after unmute")
@@ -61,7 +64,8 @@ func exercise() -> void:
 		[startup.x,entry.x,entry.y,dock.x,combined.y,night.x])
 	AudioServer.remove_bus_effect(0,0)
 	game.score.advance(4,.05,false)
+	game.sfx.hush()
 	game.queue_free()
-	await process_frame
-	await process_frame
+	# Audio drivers retire the streams asynchronously.
+	await create_timer(.2).timeout
 	quit(1 if failed else 0)

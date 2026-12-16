@@ -176,6 +176,8 @@ func route_event(event: InputEvent) -> bool:
 	if success:
 		game._flush_event()
 		_refresh()
+	elif tried:
+		game.sfx.cue("refuse")
 	return tried or moved
 
 func cancel() -> void:
