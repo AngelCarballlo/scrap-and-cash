@@ -5,6 +5,8 @@ const Arch = preload("res://scripts/archipelago.gd")
 const Ground = preload("res://assets/parts/island.gdshader")
 const Shoreland := preload("res://scripts/shoreland.gd")
 const NATURAL_EDGES := [0,4]
+const S2 := Vector3(32,9,-67)
+const S2_LANE := Rect2(26.4,-77.6,11.1,15.0)
 const Landscape := preload("res://scripts/landscape.gd")
 const Workyard := preload("res://scripts/workyard_art.gd")
 const GOLD := "#ffb53d"
@@ -16,6 +18,9 @@ var links: Array[Node3D] = []
 var road_mask: ImageTexture
 var shallows: ImageTexture
 var margin_art := Shoreland.new()
+var cliffs_view: MeshInstance3D
+var shale: StandardMaterial3D
+var shale_reveal: ShaderMaterial
 const ROAD_SIZE := Vector2i(1280,896)
 
 func _surface(parent: Node3D, builder: SurfaceTool, mat: Material):
@@ -131,6 +136,7 @@ const OUTER_START := .66
 var crossing_progress := [-1.,-1.]
 
 func sync(y):
+	_reveal_summit(y)
 	for i in links.size():
 		var root := links[i]
 		var open: bool = y.zone==3 if i==0 else y.ridge_open
@@ -148,6 +154,32 @@ func sync(y):
 			slab.visible = raised>0.
 			slab.position.y = -1.6*(1.-raised)
 			slab.rotation.x = .34*(1.-raised)
+
+# One visual mask on the crest above the quarry lane. Its vertices and
+# the collision keep their original position, even when a face is hidden.
+func _reveal_summit(y) -> void:
+	var covered: bool = y.ridge_open and y.phase=="day" and not y.indoors and y.blackout_left<=0. and S2_LANE.has_point(y.position)
+	if not covered:
+		if shale_reveal!=null and cliffs_view.material_override==shale_reveal:
+			cliffs_view.material_override=shale
+		return
+	if shale_reveal==null:
+		shale_reveal=ShaderMaterial.new()
+		shale_reveal.shader=preload("res://assets/parts/switch_house.gdshader")
+		shale_reveal.set_shader_parameter("shale_only",true)
+	var p: Vector2=y.position
+	var center: float = .92+y.jump_height() if not y.driving else .99
+	var radius := Vector2(1.29,1.41)
+	if y.digger.occupied:
+		radius=Vector2(2.05,1.82)
+	elif y.shovel.occupied:
+		radius=Vector2(2.40,1.87)
+	elif y.driving:
+		radius=Vector2(1.56,1.43)
+	shale_reveal.set_shader_parameter("actor",Vector3(p.x,center,p.y))
+	shale_reveal.set_shader_parameter("radius",radius)
+	if cliffs_view.material_override!=shale_reveal:
+		cliffs_view.material_override=shale_reveal
 
 var rocks: Array[Node3D] = []
 var herbs := preload("res://scripts/herb_layer.gd").new()
@@ -303,25 +335,27 @@ func _relief(w):
 	var rng := RandomNumberGenerator.new()
 	rng.seed=74326
 	# Connected rock skirts and caps instead of stacked cylinder terraces.
-	var shale := StandardMaterial3D.new()
+	shale = StandardMaterial3D.new()
 	shale.vertex_color_use_as_albedo = true
 	shale.vertex_color_is_srgb = true
 	shale.roughness = .92
 	var cliffs := SurfaceTool.new()
 	cliffs.begin(Mesh.PRIMITIVE_TRIANGLES)
 	cliffs.set_smooth_group(-1)
-	for peak in [Vector3(10,4,-58),Vector3(23,6,-65),Vector3(32,9,-67),Vector3(41,7,-65),Vector3(50,5,-61),Vector3(56,6,-54),Vector3(54,4,-42),Vector3(32,4,-36),Vector3(-42,3,-43),Vector3(-20,3,-47),Vector3(-14,2,-10),Vector3(14,2,-11),Vector3(57,3,-17),Vector3(-56,2,-14)]:
+	for peak in [Vector3(10,4,-58),Vector3(23,6,-65),S2,Vector3(41,7,-65),Vector3(50,5,-61),Vector3(56,6,-54),Vector3(54,4,-42),Vector3(32,4,-36),Vector3(-42,3,-43),Vector3(-20,3,-47),Vector3(-14,2,-10),Vector3(14,2,-11),Vector3(57,3,-17),Vector3(-56,2,-14)]:
 		var radius: float = minf(4.,peak.y*.48+1.)
 		var center := Vector3(peak.x,0,peak.z)
 		w._solid(center,Vector3(radius*1.52,0,radius*1.52))
 		var district := maxi(0,Road.region(Vector2(peak.x,peak.z)))
+		cliffs.set_uv(Vector2(1. if peak==S2 else 0.,0.))
 		_outcrop(cliffs,peak,radius,Color(STONE[district]),Color(TOP[district]))
 	cliffs.generate_normals()
 	var terrain_relief := Node3D.new()
 	terrain_relief.name = "TerrainRelief"
 	w.stage.add_child(terrain_relief)
 	_surface(terrain_relief,cliffs,shale)
-	terrain_relief.get_child(0).name = "Cliffs"
+	cliffs_view=terrain_relief.get_child(0) as MeshInstance3D
+	cliffs_view.name = "Cliffs"
 	for id in 5:
 		var poly := Road.contour(id)
 		for i in poly.size():
