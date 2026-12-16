@@ -1183,11 +1183,31 @@ func _build_dispatch() -> void:
 	dispatch_siding.position = Vector3(Shore.DISPATCH.x,0,Shore.DISPATCH.y)
 	dispatch_siding.hide()
 	stage.add_child(dispatch_siding)
-	_box(dispatch_siding,Vector3(0,.028,0),Vector3(1.78,.056,1.42),"#4c6469")
-	for x: float in [-.76,.76]:
-		_box(dispatch_siding,Vector3(x,.065,0),Vector3(.09,.032,1.29),"#a1beaa")
-	for z: float in [-.44,0,.44]:
-		_box(dispatch_siding,Vector3(0,.071,z),Vector3(1.43,.045,.10),"#789398")
+	# A pass-through weigh pan, not a second rail siding. Keep the face of the
+	# dial and the pan inside the old tappable footprint and below boot level.
+	var tray := Node3D.new()
+	_box(tray,Vector3(0,.021,0),Vector3(1.78,.042,1.42),IRON)
+	_box(tray,Vector3(.531,.05,0),Vector3(.638,.021,1.31),"#a75332")
+	for ring in [[.621,.051,IRON],[.568,.064,"#709494"],[.477,.076,"#385769"]]:
+		var rim := _cyl(tray,Vector3(-.282,ring[1],0),ring[0],.014,ring[2],8)
+		rim.rotation.y = PI/8
+		rim.scale.z = 1.074
+	for i in range(-1,2):
+		_box(tray,Vector3(-.282,.086,i*.177),Vector3(.58 if i==0 else .46,.01,.064),"#476777")
+	for x: float in [-.792,.197]:
+		for z: float in [-.603,.603]:
+			_cyl(tray,Vector3(x,.058,z),.059,.035,"#b08254",6)
+	var dial := Vector3(.531,0,-.299)
+	_cyl(tray,dial+Vector3.UP*.067,.278,.018,IRON,12)
+	_cyl(tray,dial+Vector3.UP*.078,.211,.012,OYSTER,12)
+	_box(tray,dial+Vector3(-.038,.089,-.042),Vector3(.048,.009,.258),IRON).rotation.y=.68
+	for i in 3:
+		_box(tray,Vector3(.531,.067,.166+i*.133),Vector3(.403,.016,.062),IRON)
+	var scale_plate := MeshInstance3D.new()
+	scale_plate.name = "WeighPan"
+	scale_plate.mesh = batches.bake(tray)
+	tray.free()
+	dispatch_siding.add_child(scale_plate)
 	var badge := Sprite3D.new()
 	badge.texture = preload("res://assets/ui/jobs.svg")
 	badge.pixel_size = .012
