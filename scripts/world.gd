@@ -48,7 +48,6 @@ var cargo: Node3D
 var machine: Press
 var freight_view: FreightView
 var service_jig: Node3D
-var hazard_marks: Array[MeshInstance3D] = []
 var gate_zones: Array[Node3D] = []
 var power_panel: MeshInstance3D
 var belt_piece: MeshInstance3D
@@ -143,7 +142,15 @@ var fx: Node3D
 var generation := -1
 var capture_anchor := false
 var dog: Node3D
+const DogRoam := preload("res://scripts/dog_roam.gd")
+var dog_roam := DogRoam.new()
 var dog_motion: AnimationPlayer
+var dog_pose := ""
+var dog_pose_age := 0.
+var dog_idle_nodes: Dictionary = {}
+var dog_bark: AudioStreamPlayer3D
+var merchant_scene := false
+var merchant_blend := 0.
 var staff: Array[Node3D] = []
 var staff_loads: Array[Node3D] = []
 var vera: Node3D
@@ -298,11 +305,6 @@ func _build(yard: Yard) -> void:
 	var first_static := stage.get_child_count()
 	_terrain()
 	batches.scenery(stage,first_static)
-	for h in Shore.HAZARDS:
-		var mark := _cyl(stage,Vector3(h[1].x,.06,h[1].y),h[2],.06,"#eab152",18)
-		mark.name = h[0]
-		hazard_marks.append(mark)
-
 	first_static = stage.get_child_count()
 	art.districts(self)
 	batches.scenery(stage,first_static)
@@ -547,7 +549,7 @@ func _landmarks() -> void:
 	for x: float in [-12.1,10.25]:
 		for i in range(3):
 			_barrel(Vector3(x+i*.46,0,11.38),i%2==0)
-	for p: Vector3 in [Vector3(-15,0,-4),Vector3(11,0,2),Vector3(-47,0,6),Vector3(54,0,-8),Vector3(36,0,3)]:
+	for p: Vector3 in [Vector3(-15,0,-4),Vector3(-47,0,6),Vector3(54,0,-8),Vector3(36,0,3)]:
 		_container(p,2.82,RUST)
 	_shed(Vector3(-7.3,0,-6.7),Vector3(3.2,2.15,2.9),"#74786a")
 	_shed(Vector3(38.,0,-14.),Vector3(4.,2.85,3.),"#446d86")
@@ -595,6 +597,7 @@ func _build_arms_port() -> void:
 	arms_dock = Node3D.new()
 	stage.add_child(arms_dock)
 	arms_dock.position = Vector3(Yard.ARMS_PORT.x,0,Yard.ARMS_PORT.y)
+	arms_dock.rotation.y = PI*.5
 	for i in 7:
 		_box(arms_dock,Vector3(0,.01,1.0+i*.25),Vector3(2.2,.18,.23),"#77604b" if i%2==0 else "#a17f57")
 	for side in [-1,1]:
@@ -1940,7 +1943,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var approach := 1.-smoothstep(1.25,3.8,yard.position.distance_to(Yard.ARMS_PORT))
 	if yard.driving or blackout:
 		approach = 0.
-	focus = focus.lerp(Vector3(Yard.ARMS_PORT.x,.85,Yard.ARMS_PORT.y+.56),approach)
+	focus = focus.lerp(arms_dock.position+Vector3(.56,.85,0),approach)
 	var offset := Vector3(2.1,lerpf(12.4,16.0,deck_pitch),11.85).lerp(Vector3(2.6,5.25,8.35),approach)
 	island.sync(yard)
 	island.construction(self,yard,ticker)
@@ -2017,6 +2020,19 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		focus = focus.lerp(freight_shot_focus+Vector3.UP*.8,blend)
 		offset = offset.lerp(Vector3(2.1,10.6,11.85),blend)
 		fov = lerpf(fov,47. if wide else 58.,blend)
+	var portrait := size.x<680.
+	merchant_blend = move_toward(merchant_blend,1. if merchant_scene else 0.,dt*3.2)
+	if merchant_blend>0.:
+		var head_at: Vector3 = art.head.global_position
+		var forward := (Vector3(head_at.x,worker.position.y,head_at.z)-worker.position).normalized()
+		var right := forward.cross(Vector3.UP)
+		var behind := worker.position-forward*2.3+right*.83+Vector3.UP*2.55
+		var stage_focus := head_at+right*(.18 if portrait else 1.85)+Vector3.UP*(.20 if portrait else -.20)
+		var blend := 1. if yard.reduced and merchant_scene else smoothstep(0.,1.,merchant_blend)
+		worker.rotation.y = lerp_angle(worker.rotation.y,atan2(forward.x,forward.z),minf(1.,dt*12.))
+		focus = focus.lerp(stage_focus,blend)
+		offset = offset.lerp(behind-stage_focus,blend)
+		fov = lerpf(fov,54. if portrait else 44.,blend)
 	cam.fov = fov
 	# Yaw is already damped. A second world-space lag pushes the rider sideways.
 	var follow := 1. if jump or yard.reduced else 1.-exp(-dt*10.)
@@ -2027,10 +2043,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	cam.look_at(cam.position-offset,Vector3.UP)
 	if sleeping:
 		_overhead(yard)
-	for i in hazard_marks.size():
-		var status := yard.hazard_state(i)
-		hazard_marks[i].visible = status in ["warning","active"]
-		hazard_marks[i].material_override = _mat("#f55030" if status=="active" else ("#ffce42" if status=="warning" else "#686258"),status!="recovery")
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
 	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(310)
 	for i in range(site_visuals.size()):
@@ -2380,6 +2392,58 @@ func event(yard: Yard) -> void:
 			up.tween_property(chip,"scale",Vector3.ZERO,.42)
 			up.chain().tween_callback(chip.queue_free)
 
+func _dog_action(clip: String,yard: Yard,dt: float) -> void:
+	if dog_idle_nodes.is_empty():
+		for key in ["DogBody","DogHead","DogTail","Front_L","Front_R","Back_L","Back_R"]:
+			var n := dog.find_child(key,true,false) as Node3D
+			if n:
+				dog_idle_nodes[key] = [n,n.transform]
+	if clip!=dog_pose:
+		dog_pose = clip
+		dog_pose_age = 0.
+		if dog_motion:
+			dog_motion.stop()
+		for value: Array in dog_idle_nodes.values():
+			value[0].transform = value[1]
+		if dog_motion and dog_motion.has_animation(clip):
+			dog_motion.play(clip,.10)
+		if clip=="bark" and not yard.muted and not yard.reduced and DisplayServer.get_name()!="headless":
+			if not dog_bark:
+				dog_bark = AudioStreamPlayer3D.new()
+				dog_bark.stream = preload("res://assets/foley/dog_alert.wav")
+				dog_bark.volume_db = -25.
+				dog_bark.pitch_scale = 1.18
+				dog.add_child(dog_bark)
+			dog_bark.play()
+	dog.set_meta("action",clip)
+	dog_pose_age += dt
+	var t := dog_pose_age
+	var ease := 1. if yard.reduced else smoothstep(0.,.28,t)
+	match clip:
+		"sniff":
+			_dog_joint("DogHead",Vector3((.47+.12*sin(t*9.))*ease,0,.07*sin(t*4.)))
+			_dog_joint("DogTail",Vector3(0,.27*sin(t*8.),0))
+		"rest":
+			_dog_joint("DogBody",Vector3.ZERO,Vector3.DOWN*.15*ease)
+			for leg in ["Front_L","Front_R","Back_L","Back_R"]:
+				_dog_joint(leg,Vector3((.9 if leg.begins_with("Front") else -.82)*ease,0,0))
+			_dog_joint("DogHead",Vector3(.17*ease,0,-.16*ease))
+		"bark":
+			var pip := absf(sin(t*12.))*maxf(0.,1.-t*1.35)
+			_dog_joint("DogHead",Vector3(-.48*pip,0,.08))
+			_dog_joint("DogBody",Vector3(-.12*pip,0,0),Vector3.UP*.045*pip)
+		"mark":
+			_dog_joint("Back_R",Vector3(-.48*ease,0,-.92*ease))
+			_dog_joint("DogBody",Vector3(0,0,.12*ease))
+			_dog_joint("DogTail",Vector3(-.25*ease,0,0))
+
+func _dog_joint(key: String,angles: Vector3,shift := Vector3.ZERO) -> void:
+	if not dog_idle_nodes.has(key):
+		return
+	var rig: Array = dog_idle_nodes[key]
+	var base: Transform3D = rig[1]
+	rig[0].transform = Transform3D(base.basis*Basis.from_euler(angles),base.origin+shift)
+
 func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 	if yard.get("dog") == true and not is_instance_valid(dog):
 		var model := load("res://assets/worker/yard-dog.glb") as PackedScene
@@ -2394,30 +2458,33 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 					if dog_motion.has_animation(clip):
 						dog_motion.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
 	if is_instance_valid(dog):
-		var behind := worker.position-Vector3(sin(worker.rotation.y),0,cos(worker.rotation.y))*.75+Vector3(.32,0,.15)
 		var night := yard.phase=="night"
-		dog.visible = yard.dog and (night or not (yard.boat.occupied or yard.on_island()))
+		dog.visible = yard.dog and (night or not (yard.boat.occupied or yard.on_island() or yard.indoors))
 		dog.scale = Vector3.ONE*(2.08 if night and night_view.story<0 else 1.48)
+		var clip := "idle"
 		if night:
-			var spot := yard.watch.dog_at
-			behind = Vector3(spot.x,.095,spot.y)
-		var drift := behind-dog.position
-		if night or drift.length()>7.:
-			dog.position = behind
-		else:
-			dog.position += drift.limit_length(dt*5.7)
-		if drift.length()>.002:
-			dog.rotation.y = lerp_angle(dog.rotation.y,atan2(drift.x,drift.z),minf(1,dt*12))
-		if night_view.story>=0:
-			dog.rotation.y = .3
-		var clip := "trot" if (drift.length()>.001 if night else shifted or drift.length()>.24) else "idle"
-		if night and yard.watch.bite>.57:
-			clip = "alert"
-			if not yard.reduced:
-				dog.position.y += .25*sin((.72-yard.watch.bite)*PI/.15)
-		dog.set_meta("action",clip)
-		if dog_motion and dog_motion.has_animation(clip) and dog_motion.current_animation!=clip:
-			dog_motion.play(clip,.10)
+			dog_roam.at = Vector2.INF
+			var spot := Vector3(yard.watch.dog_at.x,.095,yard.watch.dog_at.y)
+			var drift := spot-dog.position
+			dog.position = spot
+			if drift.length_squared()>.00001:
+				dog.rotation.y = lerp_angle(dog.rotation.y,atan2(drift.x,drift.z),minf(1,dt*12))
+				clip = "trot"
+			if night_view.story>=0:
+				dog.rotation.y = .3
+			if yard.watch.bite>.57:
+				clip = "alert"
+				if not yard.reduced:
+					dog.position.y += .25*sin((.72-yard.watch.bite)*PI/.15)
+		elif dog.visible:
+			var before := dog_roam.at
+			dog_roam.tick(yard,dt,yard.position)
+			dog.position = Vector3(dog_roam.at.x,.04,dog_roam.at.y)
+			var travel := dog_roam.at-before if before.is_finite() else Vector2.ZERO
+			if travel.length_squared()>.00001:
+				dog.rotation.y = lerp_angle(dog.rotation.y,atan2(travel.x,travel.y),minf(1.,dt*8.))
+			clip = dog_roam.action
+		_dog_action(clip,yard,dt)
 	_update_staff(yard,dt)
 	var offer: bool = yard.visitor_available()
 	if offer and vera == null:

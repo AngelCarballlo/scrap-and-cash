@@ -11,7 +11,7 @@ var yard
 var focus_part := -1
 
 func xy(at: Vector2) -> Vector2:
-	return Vector2(size.x*.5,161)+(at+Vector2(0,27))*2.36
+	return Vector2(size.x*.5,161)+(at+Vector2(0,29))*2.04
 
 func pile_points() -> Array[Vector2]:
 	var found: Array[Vector2] = []
@@ -76,6 +76,9 @@ func _draw() -> void:
 		if i==tier and i<Road.GATES.size():
 			draw_circle(xy(point),8.,Color("#ffb735"))
 			draw_string(font,xy(point)+Vector2(-2,5),"!",0,-1,14,Dark)
+	var port := xy(Road.PORT)
+	draw_circle(port,6.,sea)
+	draw_circle(port,3.8,Color("#ffbc50"))
 	if yard.zone==3:
 		draw_circle(xy(yard.Recovery.ISLAND),5.,Paper)
 		draw_circle(xy(yard.boat.at),3.,Dark)

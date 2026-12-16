@@ -11,10 +11,10 @@ func _initialize() -> void:
 	y.position = Yard.ARMS_PORT
 	check(y.repair_arms_port() and y.cash==3600,"Port uses cash")
 	check(not y.merchant_present(),"No immediate visit")
-	y.day=4
+	y.day=3
 	check(not y.buy_weapon(1),"No trade before mooring")
 	y.tick(3.)
-	check(y.merchant_present() and y.buy_weapon(1),"Merchant sells gun after three nights")
+	check(y.merchant_present() and y.buy_weapon(1),"Merchant sells gun on the third day")
 	check(not y.buy_weapon(2),"Missile not affordable")
 	y.day=5
 	y.phase="night"

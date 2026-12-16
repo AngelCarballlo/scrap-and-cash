@@ -55,7 +55,7 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 	var start := from if helper else (y.room_position if inside else y.position)
 	STEP = .20 if inside else .4
 	grid.cell_size = Vector2.ONE*STEP
-	grid.region = Rect2i(-13,-11,27,25) if inside else Rect2i(-165,-180,331,224)
+	grid.region = Rect2i(-13,-11,27,25) if inside else Rect2i(-193,-206,386,267)
 	grid.update()
 	if inside:
 		for rect: Rect2 in [Yard.Cabin.BED,Yard.Cabin.DESK,Yard.Cabin.STOVE]:
@@ -91,8 +91,8 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 		if mounted and y.digger.occupied:
 			var quarry := Yard.Recovery.QUARRY
 			destination=destination.clamp(quarry.position,quarry.end)
-			_wall(grid,Rect2(-66.,quarry.end.y+.15,132.,65.))
-			_wall(grid,Rect2(-66.,-72.,quarry.position.x+66.,90.))
+			_wall(grid,Rect2(-78.,quarry.end.y+.15,156.,80.))
+			_wall(grid,Rect2(-78.,-83.,quarry.position.x+78.,110.))
 	var source := _nearest(grid,start)
 	var goal := _nearest(grid,destination)
 	path = grid.get_point_path(source,goal,true)

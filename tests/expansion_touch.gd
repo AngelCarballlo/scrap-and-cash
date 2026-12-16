@@ -116,7 +116,8 @@ func exercise() -> void:
 	game._close()
 	y.position = Yard.ARMS_PORT
 	y.arms_port_day = 1
-	y.day = 4
+	y.day = 3
+	y.merchant_intro_seen = true
 	y.visit_time = 3.
 	y.cash = 0
 	game.arms_port_menu()

@@ -33,9 +33,10 @@ func _initialize() -> void:
 		y.walk(axis,.2)
 		check((y.position-entrance).dot(axis)>0.,"Open after completion")
 	y.cash = 10000
+	y.day = 1
 	y.position = Yard.ARMS_PORT
 	check(y.repair_arms_port(),"Repair")
-	y.day += 3
+	y.day += 2
 	for phase in ["approaching","mooring","trading"]:
 		y = reload_yard(y)
 		check(y.merchant_state()==phase,"Restore "+phase)
@@ -53,7 +54,7 @@ func _initialize() -> void:
 	y.phase = "night"
 	check(y.merchant_state()=="leaving" and not y.buy_weapon(1),"Departure")
 	y.phase = "day"
-	y.day += 3
+	y.day += 2
 	y.visit_time = 0.
 	y.tick(3.)
 	check(y.featured_arm()==1,"Offer rotates")

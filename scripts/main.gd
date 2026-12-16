@@ -90,6 +90,13 @@ var gain_pill: Panel
 var cash_visible := 0.0
 var receipt_time := 0.0
 var receipt_text := ""
+const MERCHANT_NOTICE := "Algo aguarda en el puerto"
+const MERCHANT_LINES := [
+	"Antes echaba las redes frente a la central. La última noche, la chimenea seguía encendida y ni una sola luz brillaba en el muelle.",
+	"Cuando volvieron a cargar mis placas, mi barco seguía amarrado. Tiré de la red. Solo saqué piezas nuevas, aún tibias.",
+	"Si oyes las sirenas de la fábrica, no es que haya vuelto nadie. Y si vuelves en dos noches, aquí estaré.",
+]
+var merchant_line := 0
 var shift_notice := ""
 var shift_notice_time := 0.0
 var freight_hint_pending := false
@@ -242,6 +249,16 @@ func _fit() -> void:
 			var pause_scale := minf(1.0,minf(size.x/390.0,(size.y-safe_top-safe_bottom)/panel_height))
 			card.scale = Vector2.ONE*pause_scale
 			card.position = Vector2(center-195*pause_scale,safe_top+(size.y-safe_top-safe_bottom-panel_height*pause_scale)*.5)
+		elif overlay_name=="arms_port" and world.merchant_scene:
+			var talk := not state.merchant_intro_seen
+			var compact := .78 if not wide else minf(1.,(size.y-safe_top-safe_bottom)/723.)
+			card.scale = Vector2.ONE*compact
+			if wide:
+				card.position = Vector2(size.x-safe_right-390.*compact-14.,(size.y-844.*compact)*.5)
+			else:
+				var target_bottom := 500. if talk else 634.
+				card.position = Vector2(center-195.*compact,size.y-safe_bottom-24.-target_bottom*compact)
+			_fit_modal_header(card)
 		elif overlay_name=="cargo":
 			var cargo_scale := minf(1.,minf(size.x/390.,(size.y-safe_top-safe_bottom)/723.))
 			card.scale = Vector2.ONE*cargo_scale
@@ -355,8 +372,6 @@ func _process(dt: float) -> void:
 		return
 	if overlay_name=="arms_port" and pause_reasons==0:
 		state.update_visor(dt)
-		world.arms_merchant.set_meta("visor",state.visor)
-		world.art.react(state,Time.get_ticks_msec()*.001)
 	var current_dir := movement
 	if current_dir.length_squared() < .001:
 		current_dir = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
@@ -424,7 +439,7 @@ func _process(dt: float) -> void:
 				for refresh: Callable in shop_cash_refresh:
 					refresh.call()
 	mute_debounce = maxf(0,mute_debounce-dt)
-	if overlay_name=="":
+	if overlay_name=="" or (overlay_name=="arms_port" and world.merchant_scene and pause_reasons==0):
 		world.update_yard(state,dt,-1 if state.indoors else state.nearest_site(),current_dir)
 		world.destination.visible = not route.path.is_empty()
 		if world.destination.visible:
@@ -880,7 +895,7 @@ func _hud() -> void:
 		or state.boat.can_board(state) or state.digger.can_board(state)
 	)
 	status_panel.visible = overlay_name=="" and (shift_notice_time>0 or machine_occupied or (not riding_bike and at_station))
-	status_panel.modulate.a = minf(1.,shift_notice_time/.45) if shift_notice_time>0 and shift_notice==FREIGHT_HINT and not state.reduced else 1.
+	status_panel.modulate.a = minf(1.,shift_notice_time/.45) if shift_notice_time>0 and shift_notice in [FREIGHT_HINT,MERCHANT_NOTICE] and not state.reduced else 1.
 	if shift_notice_time>0:
 		status_label.text = shift_notice
 	elif near_toll>=0:
@@ -1388,19 +1403,35 @@ func _start_action(target := "") -> void:
 		"mend": _mend(state.nearby_panel())
 
 func arms_port_menu() -> void:
-	if state.merchant_present() and state.visor=="neutral":
+	var present := state.merchant_present()
+	if present and state.visor=="neutral":
 		state.react("unsure")
-	var sheet := _sheet("arms_port","Contrabandista","Puerto del desguace")
-	if state.arms_port_day==0:
-		_help_text(sheet,"Repara el embarcadero para que el comerciante pueda atracar. Regresará cada tres noches.",Rect2(31,230,328,90),19)
-		_button(sheet,"Reparar · %s" % Yard.money(Yard.ARMS_PORT_PRICE),Rect2(31,345,328,54),_repair_arms_port,state.cash>=Yard.ARMS_PORT_PRICE).disabled = state.cash<Yard.ARMS_PORT_PRICE
-	elif state.merchant_state() in ["approaching","mooring"]:
+	var sheet := _sheet("arms_port","Contrabandista","Embarcadero del este")
+	world.merchant_scene = present
+	if present:
+		world.set_menu_open(false)
+		overlay.get_node("Shade").color = Color("#07121e24")
+		var panel := sheet.get_node("ModalPanel") as Panel
+		panel.add_theme_stylebox_override("panel",_look(Color("#162a36ed"),LINE,13))
+		_fit()
+	if present and not state.merchant_intro_seen:
+		_help_text(sheet,MERCHANT_LINES[merchant_line],Rect2(31,225,329,176),20)
+		var tap := _button(sheet,"",Rect2(31,225,329,176),_advance_merchant_line)
+		tap.accessibility_name = "Avanzar conversación"
+		for style in ["normal","hover","pressed","focus"]:
+			tap.add_theme_stylebox_override(style,StyleBoxEmpty.new())
+		var next := _button(sheet,"Seguir  ›" if merchant_line<MERCHANT_LINES.size()-1 else "Ver la tienda  ›",Rect2(31,419,328,53),_advance_merchant_line,true)
+		next.name = "MerchantNext"
+		return
+	if state.merchant_state() in ["approaching","mooring"]:
 		_label(sheet,"Lancha en maniobra de amarre",Rect2(31,250,328,55),19)
-	elif not state.merchant_present():
-		var remaining := 3-(state.day-state.arms_port_day)%3
-		_label(sheet,"Próxima visita en %d noches" % remaining,Rect2(31,250,328,55),20)
+	elif not present:
+		var remaining := maxi(0,3-state.day) if state.day<3 else (1 if state.day%2==0 else 2)
+		_label(sheet,"Próxima visita en %d noches" % remaining,Rect2(31,231,328,55),20)
+		if state.arms_port_day==0:
+			_help_text(sheet,"Puedes reparar el embarcadero. La lancha viene cada dos noches.",Rect2(31,286,328,72),17)
+			_button(sheet,"Reparar · %s" % Yard.money(Yard.ARMS_PORT_PRICE),Rect2(31,370,328,54),_repair_arms_port,state.cash>=Yard.ARMS_PORT_PRICE).disabled = state.cash<Yard.ARMS_PORT_PRICE
 	else:
-		world.art.portrait(sheet)
 		for i in 3:
 			var yy := 218+130*i
 			var row := _panel(sheet,Rect2(29,yy,332,120),Color("#304e60"),Color("#172737"),12)
@@ -1414,6 +1445,19 @@ func arms_port_menu() -> void:
 			var b := _button(row,"Máximo" if price<0 else ("Comprar" if level==0 else "Mejorar")+" · %s" % Yard.money(price),Rect2(14,77,304,35),_buy_arm.bind(i,level),price>=0 and state.cash>=price,15)
 			b.disabled = price<0
 			b.button_down.connect(state.react.bind("unsure"))
+
+func _advance_merchant_line() -> void:
+	if not state.merchant_present() or state.merchant_intro_seen:
+		return
+	merchant_line += 1
+	if merchant_line>=MERCHANT_LINES.size():
+		merchant_line = 0
+		state.merchant_intro_seen = true
+		_save()
+		state.react("happy")
+	else:
+		state.react("angry" if merchant_line==1 else "unsure")
+	arms_port_menu()
 
 func _repair_arms_port() -> void:
 	if state.repair_arms_port():
@@ -1528,6 +1572,10 @@ func _event() -> void:
 		"dawn":
 			shift_notice = "%d frenados · −%s" % [state.last_shift.repelled,Yard.money(state.event_value)]
 			shift_notice_time = 4.5
+			if state.merchant_day():
+				shift_notice = MERCHANT_NOTICE
+				shift_notice_time = 5.
+				_play("port_bell")
 			receipt_time = 0.
 		"service_jig":
 			receipt_text = "Guía instalada"
@@ -1541,12 +1589,12 @@ func _event() -> void:
 			_play("gate")
 
 func _play(key: String) -> void:
-	if state.muted or DisplayServer.get_name()=="headless" or (mute_debounce>0 and key not in ["weigh_sale","warning","dog_alert"]):
+	if state.muted or DisplayServer.get_name()=="headless" or (mute_debounce>0 and key not in ["weigh_sale","warning","dog_alert","port_bell"]):
 		return
 	if not sounds.has(key):
 		sounds[key] = load("res://assets/foley/"+key+".wav")
 	audio.stream = sounds[key]
-	audio.volume_db = -16.0 if key.begins_with("freight_") else (-5.0 if key in ["weigh_sale","warning","dog_alert"] else -9.0)
+	audio.volume_db = -16.0 if key.begins_with("freight_") else (-17.0 if key=="port_bell" else -5.0 if key in ["weigh_sale","warning","dog_alert","port_bell"] else -9.0)
 	audio.play()
 	mute_debounce = .08
 
@@ -1631,7 +1679,10 @@ func _fit_modal_header(card: Control) -> void:
 	close.size = Vector2.ONE*hit
 	var panel := card.get_node("ModalPanel") as Panel
 	panel.position.y = minf(101.0,header_y-6.0)
-	panel.size.y = 807.0-panel.position.y
+	var panel_bottom := 807.
+	if overlay_name=="arms_port" and world.merchant_scene:
+		panel_bottom = 497. if not state.merchant_intro_seen else 627.
+	panel.size.y = panel_bottom-panel.position.y
 	close.set_meta("fit_box",Vector2.ONE*hit)
 	close.set_meta("fit_font",roundi(hit*.59))
 	close.add_theme_font_size_override("font_size",roundi(hit*.59))
@@ -1648,6 +1699,8 @@ func _fit_modal_header(card: Control) -> void:
 		title.add_theme_font_size_override("font_size",point)
 
 func _close() -> void:
+	if is_instance_valid(world):
+		world.merchant_scene = false
 	overlay_name = ""
 	shop_cash_refresh_pending = false
 	shop_cash_refresh.clear()
@@ -2373,7 +2426,7 @@ const HELP_SECTIONS := [
 		["night","Vuelve a la cama","Toca la cama para descansar aunque te quede batería. Si te pilla la noche fuera, solo actúan tus defensas."],
 		["energy","Al amanecer","Si te apagaste, despiertas donde caíste, con tu carga. Recuperas toda la batería y puedes consultar lo ocurrido en la caja."]]],
 	["shield","Defensa nocturna","Protege el dinero",[
-		["hit","Ataca con el dedo","Desliza el dedo para cortar con la cuchilla. La batería nocturna se regenera. El puerto vende nuevas armas cada tres noches."],
+		["hit","Ataca con el dedo","Desliza el dedo para cortar con la cuchilla. La batería nocturna se regenera. El puerto vende nuevas armas cada dos noches."],
 		["deter","Tipos de enemigos","Hay ladrones normales, brutos, velocistas con impulsos, saboteadores que dañan más la valla y enemigos con escudo."],
 		["repair","Vallas","Repara pagando dinero en la tienda o tocando un tramo dañado. Mejora a acero y blindada: aguantan más, pero reparar cuesta más."],
 		["paw","Defensas automáticas","Los saboteadores pueden inutilizar un puesto. Repáralo con dinero en Guardia sin volver a comprar el dispositivo."]]],

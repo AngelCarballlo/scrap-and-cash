@@ -29,7 +29,7 @@ func light(w,p,at,size,color=ICE):
 	return part
 
 func merchant(w,boat):
-	var body := pivot(boat,"C01",Vector3(.99,.04,-.78))
+	var body := pivot(boat,"C01",Vector3(.35,.27,2.7))
 	head = pivot(body,"Visor",Vector3(0,1.52,0))
 	w._box(head,Vector3.ZERO,Vector3(.60,.44,.49),IRON)
 	w._box(head,Vector3(0,0,.24),Vector3(.55,.32,.08),GLASS)
@@ -83,13 +83,12 @@ func merchant(w,boat):
 func react(y,t):
 	for id in faces:
 		faces[id].visible = id==y.visor
-	var ashore := 1. if y.reduced else (1.-smoothstep(0.,.77,y.night_clock) if y.phase=="night" else smoothstep(2.,3.,y.visit_time))
 	var captain := head.get_parent() as Node3D
-	captain.position = Vector3(.99*ashore,.04+.18*absf(sin(ashore*PI*4.)),lerpf(2.9,-.78,ashore))
-	captain.rotation.y = .12*sin(ashore*TAU) if ashore<1. else (-.22 if y.visor=="angry" else 0.)
-	head.rotation.x = -.35
+	captain.position = Vector3(.35,.27+(0. if y.reduced else .018*sin(t*2.7)),2.7)
+	captain.rotation.y = PI+(.18 if y.visor=="angry" else 0.)
+	head.rotation.x = .18 if y.visor=="unsure" else .05
 	head.rotation.z = 0. if y.reduced else (.21 if y.visor=="unsure" else .035*sin(t*2))
-	arm.rotation.x = 0. if y.reduced else (-2.32+.24*sin(t*9) if y.visit_time<3. or y.visor=="happy" else -.12)
+	arm.rotation.x = 0. if y.reduced else (-1.6+.25*sin(t*8) if y.visor=="happy" else -.12)
 
 func tuerca(w,dog):
 	for mesh in dog.find_children("*","MeshInstance3D",true,false):
@@ -164,13 +163,6 @@ func districts(w):
 		w._cyl(wreck,Vector3(0,3.76,-3),.52,1.9,IRON)
 		for k in 6:
 			w._cyl(wreck,Vector3(-1.57*side,.6,k*1.3-3),.23,.09,IRON).rotation.z=PI/2
-	for i in w.hazard_marks.size():
-		var marker = w.hazard_marks[i]
-		var radius: float = marker.mesh.top_radius
-		w._torus(marker,Vector3(0,.045,0),radius*.87,radius,[ "#bcf252",ICE,TRIM,"#cc774a"][i])
-		for k in 8:
-			var angle := k*PI/4
-			w._box(marker,Vector3(sin(angle),0,cos(angle))*radius*.8+Vector3.UP*.045,Vector3(.17,.032,.29),IRON).rotation.y = angle+.42
 
 func animate(y,t):
 	for fan in fans:
@@ -244,12 +236,12 @@ func preview(w,row: Control,index: int,level: int):
 	icon.size = Vector2(62,62)
 	row.add_child(icon)
 
-# One ambient emitter per district. Stop simulation outside the camera area.
+# The press and the shipwreck retain ambient effects, without battery hazards.
 var emitters: Array[CPUParticles3D] = []
 
 func atmosphere(w):
-	var origins := [Vector3(-2.8,1.55,7),Vector3(-45,.12,-6),Vector3(53,.12,-5),Vector3(-14.65,-.42,-42),Vector3(31,.09,-49)]
-	var colors := ["#e6c6a9","#b8ea58","#daf7ff","#8ff2ff","#fab977"]
+	var origins := [Vector3(-2.8,1.55,7),Vector3(-14.65,-.42,-42)]
+	var colors := ["#e6c6a9","#8ff2ff"]
 	for i in origins.size():
 		var puff := CPUParticles3D.new()
 		puff.emitting = false
@@ -270,7 +262,7 @@ func atmosphere(w):
 		mesh.material = w._mat(colors[i])
 		puff.mesh = mesh
 		puff.scale_amount_min = .05
-		puff.scale_amount_max = .14 if i!=2 else .25
+		puff.scale_amount_max = .14
 		puff.scale_amount_curve = Curve.new()
 		puff.scale_amount_curve.add_point(Vector2.ZERO)
 		puff.scale_amount_curve.add_point(Vector2(.38,1))
@@ -282,12 +274,8 @@ func weather(y):
 	for i in emitters.size():
 		var p := emitters[i]
 		var active: bool = not y.reduced and not y.indoors and y.phase=="day" and y.position.distance_squared_to(Vector2(p.position.x,p.position.z))<100.
-		if active:
-			match i:
-				0: active = y.process_left>0.
-				1: active = y.hazard_state(0)=="active"
-				2: active = y.hazard_state(2)=="active"
-				4: active = y.hazard_state(3) in ["warning","active"]
+		if i==0:
+			active = active and y.process_left>0.
 		p.emitting = active
 		p.visible = active
 

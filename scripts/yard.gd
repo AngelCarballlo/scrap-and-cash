@@ -47,7 +47,7 @@ const DISMANTLE_ENERGY := 6
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
 const VERSION := 6
-const ARMS_PORT := Vector2(12.1,12.0)
+const ARMS_PORT := Road.PORT
 const ARMS_PORT_PRICE := 900
 const CAR_HOME := Vector2(-8.9,7.15)
 const COST_VEHICLE_UPGRADE := 450
@@ -185,6 +185,7 @@ func movement_speed() -> float:
 var belt := 0
 var watch := Raids.new()
 var arms_port_day := 0
+var merchant_intro_seen := false
 var watch_modules: Array[int] = [0,0,0]
 var vibration := true
 var show_blood := true
@@ -198,41 +199,16 @@ signal construction_changed(id: String,stage: int)
 const WORKS := ["Puente","Compuerta","Pasarela","Derrumbe"]
 const BUILD_SECONDS := 3.0
 var ridge_open := false
-var hazard_cycle := 0.
-var last_exposure := -1
-
-func hazard_state(i: int) -> String:
-	if zone<COAST.HAZARDS[i][3] or (i==3 and not ridge_open):
-		return "off"
-	var t := fposmod(hazard_cycle+1.5*i,8.)
-	return "warning" if t<2. else ("active" if t<4. else "recovery")
-
-func exposure() -> int:
-	if indoors or phase!="day":
-		return -1
-	for i in COAST.HAZARDS.size():
-		var hazard: Array = COAST.HAZARDS[i]
-		if position.distance_to(hazard[1])<=hazard[2] and hazard_state(i)!="off":
-			return i
-	return -1
-
-func _hazards(dt: float) -> void:
-	hazard_cycle = fposmod(hazard_cycle+dt,8.)
-	var index := exposure()
-	if index<0 or hazard_state(index)!="active":
-		last_exposure = -1
-	elif last_exposure!=index:
-		last_exposure = index
-		energy = maxi(0,energy-(2 if driving else 4))
-		_emit("hazard",index)
-
 var construction := 0.0
 var visit_time := 0.0
 var visor := "neutral"
 var expression_left := 0.0
 
+func merchant_day() -> bool:
+	return day>=3 and day%2==1
+
 func merchant_state() -> String:
-	if arms_port_day<=0 or day<=arms_port_day or (day-arms_port_day)%3!=0:
+	if not merchant_day():
 		return "absent"
 	if phase=="night":
 		return "leaving" if night_clock<2. else "absent"
@@ -244,7 +220,7 @@ func merchant_present() -> bool:
 	return merchant_state()=="trading"
 
 func featured_arm() -> int:
-	return (int((day-arms_port_day)/3.)-1)%3 if merchant_present() else -1
+	return int((day-3)/2.)%3 if merchant_present() else -1
 
 func react(expression: String) -> void:
 	visor = expression
@@ -781,7 +757,7 @@ func automatic_gate_open(index: int, planning := false) -> bool:
 	return not indoors and position.distance_squared_to(Raids.gate_center(index))<=3.65*3.65
 
 func fence_walls(planning := false) -> Array[Rect2]:
-	var mask := 1<<Raids.PORTS.size() if arms_port_day==0 or phase=="night" else 0
+	var mask := 0
 	if automatic_gate_open(Raids.PRESS_GATE,planning):
 		mask |= 1<<(Raids.PORTS.size()+1)
 	if automatic_gate_open(Raids.HOUSE_GATE,planning):
@@ -797,8 +773,6 @@ func fence_walls(planning := false) -> Array[Rect2]:
 		var a:Vector2 = span[0]
 		var b:Vector2 = span[1]
 		var index:int = span[2]
-		if index==Raids.DOCK_SPAN and arms_port_day>0 and phase=="day":
-			continue
 		if automatic_gate_open(index,planning):
 			continue
 		if index>=0 and watch.panels[index]==0:
@@ -1029,7 +1003,6 @@ func tick(dt: float) -> void:
 	update_visor(dt)
 	if phase == "day":
 		advance_work(dt)
-		_hazards(dt)
 		if merchant_state() in ["approaching","mooring"]:
 			visit_time = minf(3.,visit_time+dt)
 		collect_night_loot()
@@ -2010,9 +1983,9 @@ func snapshot() -> Dictionary:
 	for i in field.points.size():
 		field.sync(i,stock[i])
 	return {
-		"island_layout":1,"ridge":ridge_open,"hazard_cycle":hazard_cycle,"exposure":last_exposure,
+		"island_layout":1,"ridge":ridge_open,
 		"construction":construction,"visit_time":visit_time,
-		"arms_port_day":arms_port_day,"vibration":vibration,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
+		"arms_port_day":arms_port_day,"merchant_intro_seen":merchant_intro_seen,"vibration":vibration,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
 		"conveyor":conveyor.pack(),"freight":freight.pack(),
 		"V03":boat.pack(),"V04":digger.pack(),
 		"loader":shovel.pack(),
@@ -2067,9 +2040,7 @@ func restore(data: Dictionary) -> bool:
 				return false
 			data[key] = original + extra
 	var ridge: Variant = data.get("ridge",false)
-	var cycle: Variant = data.get("hazard_cycle",0.)
-	var exposed: Variant = data.get("exposure",-1)
-	if not ridge is bool or (ridge and data.get("zone")!=3) or not _finite(cycle) or cycle<0 or cycle>=8 or not _int(exposed,-1,COAST.HAZARDS.size()-1):
+	if not ridge is bool or (ridge and data.get("zone")!=3):
 		return false
 	var saved_car: Variant = data.get("car_repaired",false)
 	var saved_driving: Variant = data.get("driving",false)
@@ -2078,7 +2049,7 @@ func restore(data: Dictionary) -> bool:
 	var saved_car_heading: Variant = data.get("car_heading",-.28)
 	if not saved_car is bool or not saved_driving is bool or (saved_driving and (not saved_car or data["phase"]!="day")):
 		return false
-	if not _finite(saved_car_x) or not _finite(saved_car_z) or not _finite(saved_car_heading) or absf(saved_car_x)>66. or absf(saved_car_z)>72.:
+	if not _finite(saved_car_x) or not _finite(saved_car_z) or not _finite(saved_car_heading):
 		return false
 	var saved_intro: Variant = data.get("intro_step",Intro.DONE)
 	if not _int(saved_intro,Intro.PICK,Intro.DONE):
@@ -2250,6 +2221,9 @@ func restore(data: Dictionary) -> bool:
 	if not _finite(visit) or visit<0 or visit>3.:
 		return false
 	var saved_port_day: Variant = data.get("arms_port_day",0)
+	var seen_merchant: Variant = data.get("merchant_intro_seen",false)
+	if not seen_merchant is bool:
+		return false
 	var saved_modules: Variant = data.get("watch_modules",[0,0,0])
 	var saved_loot: Variant = data.get("night_loot",[])
 	if not _int(saved_port_day,0,int(data.day)) or not saved_modules is Array or saved_modules.size()!=3 or not saved_loot is Array or saved_loot.size()>100:
@@ -2287,13 +2261,12 @@ func restore(data: Dictionary) -> bool:
 	barge_state = int(saved_barge)
 	watch = saved_watch
 	ridge_open = ridge
-	hazard_cycle = cycle
-	last_exposure = exposed
 	construction = float(build)
 	visit_time = float(visit)
 	visor = "neutral"
 	expression_left = 0.
 	arms_port_day = int(saved_port_day)
+	merchant_intro_seen = seen_merchant
 	show_blood = data.get("show_blood",true) if data.get("show_blood",true) is bool else true
 	watch_modules.assign(saved_modules)
 	night_loot.assign(saved_loot)
@@ -2420,12 +2393,11 @@ func _restock_at_dawn() -> void:
 			stock[i] = mini(limit,stock[i]+ceili(limit*.5))
 func _emit(event: String,value := 0,part := -1) -> void:
 	match event:
-		"picked","cache_opened","fed","hazard","car_boarded","loader_boarded","car_exited","machine":
+		"picked","cache_opened","fed","car_boarded","loader_boarded","car_exited","machine":
 			reaction_left = .24
 			match event:
 				"picked","cache_opened": _action("pickup")
 				"fed": _action("unload")
-				"hazard": _action("react")
 				"machine": _action("mount" if driving else "idle")
 				"car_exited": _action("dismount")
 				_: _action("mount")

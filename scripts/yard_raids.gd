@@ -4,7 +4,6 @@ extends RefCounted
 const PORTS := [Vector2(-14.45,5.65),Vector2(-14.45,9),Vector2(-7,12.72),Vector2(0,12.72),Vector2(8,12.72),Vector2(14.45,9),Vector2(14.45,5)]
 const FENCE_HALF_SPAN := 1.2
 const TORN_END := .39
-const DOCK_SPAN := -2
 const HOUSE_GATE := -3
 const PRESS_GATE := 0
 const NORTH_FENCE_Z := 1.45
@@ -36,7 +35,7 @@ static func fence_spans() -> Array[Array]:
 		var x:float = PORTS[i].x
 		_spans.append([Vector2(left,12.72),Vector2(x-FENCE_HALF_SPAN,12.72),-1])
 		left = x+FENCE_HALF_SPAN
-	_spans.append([Vector2(left,12.72),Vector2(14.45,12.72),DOCK_SPAN])
+	_spans.append([Vector2(left,12.72),Vector2(14.45,12.72),-1])
 	_spans.append([Vector2(-14.45,NORTH_FENCE_Z),HOUSE_GATE_CENTER-Vector2.RIGHT*HOUSE_GATE_HALF,-1])
 	_spans.append([HOUSE_GATE_CENTER-Vector2.RIGHT*HOUSE_GATE_HALF,HOUSE_GATE_CENTER+Vector2.RIGHT*HOUSE_GATE_HALF,HOUSE_GATE])
 	_spans.append([HOUSE_GATE_CENTER+Vector2.RIGHT*HOUSE_GATE_HALF,Vector2(14.45,NORTH_FENCE_Z),-1])

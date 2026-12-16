@@ -2,12 +2,6 @@ extends RefCounted
 
 const RIDGE := Rect2(4.,-57.,10.,15.35)
 const PASS := Vector2(8.,-41.65)
-const HAZARDS := [
-	["toxic",Vector2(-45,-6.),1.3,1],
-	["electric",Vector2(41,-11.),1.2,2],
-	["steam",Vector2(53,-5.),1.4,2],
-	["rockfall",Vector2(31,-49.),1.65,3],
-]
 const WIDTH := 14.2
 const SOUTH := 12.25
 const CRANE := Vector2(-4.3,-38.5)

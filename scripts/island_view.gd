@@ -10,7 +10,7 @@ const STONE := ["#87553b","#556347","#486070","#97624a","#8e4432"]
 const TOP := ["#daa269","#91a04f","#849ba8","#cda274","#c27547"]
 var links: Array[Node3D] = []
 var road_mask: ImageTexture
-const ROAD_SIZE := Vector2i(1120,800)
+const ROAD_SIZE := Vector2i(1280,896)
 
 func _surface(parent: Node3D, builder: SurfaceTool, mat: Material):
 	var node := MeshInstance3D.new()
@@ -61,11 +61,11 @@ func _road_mask() -> ImageTexture:
 			var a: Vector2 = route[i-1]
 			var b: Vector2 = route[i]
 			var span := b-a
-			var low := (Vector2(minf(a.x,b.x),minf(a.y,b.y))+Vector2(70,76)-Vector2.ONE*2.2)*8.
-			var high := (Vector2(maxf(a.x,b.x),maxf(a.y,b.y))+Vector2(70,76)+Vector2.ONE*2.2)*8.
+			var low := (Vector2(minf(a.x,b.x),minf(a.y,b.y))+Vector2(80,86)-Vector2.ONE*2.2)*8.
+			var high := (Vector2(maxf(a.x,b.x),maxf(a.y,b.y))+Vector2(80,86)+Vector2.ONE*2.2)*8.
 			for z in range(maxi(0,floori(low.y)),mini(ROAD_SIZE.y,ceili(high.y))):
 				for x in range(maxi(0,floori(low.x)),mini(ROAD_SIZE.x,ceili(high.x))):
-					var p := Vector2(x,z)/8.-Vector2(70,76)
+					var p := Vector2(x,z)/8.-Vector2(80,86)
 					var along := clampf((p-a).dot(span)/span.length_squared(),0.,1.)
 					var d := p.distance_to(a+span*along)/2.2
 					var old := mask.get_pixel(x,z)
@@ -252,15 +252,15 @@ func construction(w,y,t):
 # Rasterise just the narrow strip around each shore. The water reads a single
 # filtered distance per fragment, independent of the number of headlands.
 func _shallows(w):
-	var map := Image.create(560,400,false,Image.FORMAT_R8)
+	var map := Image.create(640,448,false,Image.FORMAT_R8)
 	map.fill(Color.WHITE)
 	for id in 5+Road.BLUFFS.size():
 		var poly := Road.contour(id) if id<5 else Road.bluff(id-5)
 		for i in poly.size():
-			var a := (poly[i-1]+Vector2(70,76))*4.
-			var b := (poly[i]+Vector2(70,76))*4.
-			for x in range(int(minf(a.x,b.x))-16,int(maxf(a.x,b.x))+17):
-				for y in range(int(minf(a.y,b.y))-16,int(maxf(a.y,b.y))+17):
+			var a := (poly[i-1]+Vector2(80,86))*4.
+			var b := (poly[i]+Vector2(80,86))*4.
+			for x in range(maxi(0,int(minf(a.x,b.x))-16),mini(map.get_width(),int(maxf(a.x,b.x))+17)):
+				for y in range(maxi(0,int(minf(a.y,b.y))-16),mini(map.get_height(),int(maxf(a.y,b.y))+17)):
 					var p := Vector2(x,y)
 					var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p,a,b))*.0625
 					if d<map.get_pixel(x,y).r:
