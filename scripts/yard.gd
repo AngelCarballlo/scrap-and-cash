@@ -172,6 +172,7 @@ var jump_boots := 0
 const JUMP_TIME := .58
 # Clears even the 1.73 m posts without changing ground or raid collision.
 const JUMP_FENCE_CLEARANCE := 1.79
+signal jump_landed(at: Vector2, force: float)
 var jump_left := 0.
 var jump_top := 0.
 var jump_vector := Vector2.ZERO
@@ -230,6 +231,7 @@ func _advance_jump(dt: float) -> void:
 			jump_safe_at = position
 	if jump_left<.00001:
 		jump_left = 0.
+		jump_landed.emit(position,inverse_lerp(1.05,3.8,jump_vector.length()))
 
 var belt := 0
 var watch := Raids.new()
@@ -342,6 +344,9 @@ func collect_night_loot() -> void:
 
 var vending := false
 var dog := false
+const CollectorOrder := preload("res://scripts/collector_order.gd")
+var collectors: Array[CollectorOrder] = [CollectorOrder.new(),CollectorOrder.new()]
+var collector_distance := [0.,0.]
 var worker_cargo: Array[int] = [-1,-1]
 var worker_paths := [PackedVector2Array(),PackedVector2Array()]
 var route_keys := ["",""]
@@ -1083,7 +1088,7 @@ func tick(dt: float) -> void:
 		stock[0] = 3
 	if phase == "day" and workers > 0:
 		_worker_tick(minf(dt,.25))
-		if workers==2 and (second_focus!=WORKER_SUPPORT or worker_has_freight(true)):
+		if workers==2 and (collectors[1].area>=0 or second_focus!=WORKER_SUPPORT or worker_has_freight(true)):
 			_worker_tick(minf(dt,.25),true)
 	var press_was_busy := mass_pending>0
 	_tick_press(dt)
@@ -1150,7 +1155,7 @@ func _tick_press(dt: float) -> void:
 			_emit("sold",credited,origin)
 
 func can_assign_worker(part: int, second := false) -> bool:
-	if worker_cargo[int(second)]>=0 or part not in [-1,1,2]:
+	if collectors[int(second)].area>=0 or worker_cargo[int(second)]>=0 or part not in [-1,1,2]:
 		return false
 	if workers<(2 if second else 1) or phase!="day" or energy<=0 or not near(SHOP):
 		return false
@@ -1182,7 +1187,7 @@ func worker_has_freight(second := false) -> bool:
 	return worker_freight>=0 and worker_freight_second==second
 
 func request_worker_freight(part: int, second := false) -> bool:
-	if worker_cargo[int(second)]>=0 or not can_dispatch_worker() or (second and workers!=2) or worker_freight>=0 or not freight_problem(part).is_empty():
+	if collectors[int(second)].area>=0 or worker_cargo[int(second)]>=0 or not can_dispatch_worker() or (second and workers!=2) or worker_freight>=0 or not freight_problem(part).is_empty():
 		return false
 	var old_interval := worker_interval()
 	worker_freight_site = freight_source(part)
@@ -1273,14 +1278,110 @@ static func freight_duration(source: int) -> float:
 	var distance := LEGACY_SCALE.distance_to(Vector2(-.15,4.2)) + absf(pile.y-4.2) + minf(.72,pile.distance_to(approach))
 	return maxf(14.0,2.0*distance/3.0)
 
+func worker_zone(second := false) -> int:
+	var order := collectors[int(second)]
+	return order.next_area if order.next_area>=0 else order.area
+
+func worker_filter(second := false) -> int:
+	var order := collectors[int(second)]
+	return order.next_filter if order.next_area>=0 else order.filter
+
+func can_order_worker(area: int,part: int,second := false) -> bool:
+	var slot := int(second)
+	if slot>=workers or phase!="day" or indoors or driving or area<0 or area>zone or part< -1 or part>=PARTS.size():
+		return false
+	if worker_cargo[slot]>=0 or worker_has_freight(second):
+		return false
+	return part<0 or sites.any(func(site): return site.zone==area and site.part==part)
+
+func order_worker(area: int,part: int,second := false) -> bool:
+	if not can_order_worker(area,part,second):
+		return false
+	var slot := int(second)
+	var order := collectors[slot]
+	if worker_zone(second)==area and worker_filter(second)==part:
+		return false
+	if order.count>0:
+		order.next_area = -1 if order.area==area and order.filter==part else area
+		order.next_filter = -1 if order.next_area<0 else part
+		_emit("collector_order")
+		return true
+	order.area = area
+	order.filter = part
+	order.reset_trip()
+	order.retry = 0.
+	worker_paths[slot] = PackedVector2Array()
+	route_keys[slot] = ""
+	if second:
+		second_focus = WORKER_SUPPORT
+		second_clock = 0.
+	else:
+		worker_focus = -1
+		worker_clock = 0.
+	_emit("collector_order")
+	return true
+
+func worker_order_status(second := false) -> String:
+	var order := collectors[int(second)]
+	if order.next_area>=0:
+		return "Nueva orden tras descargar"
+	if worker_has_freight(second):
+		return "Termina el encargo actual"
+	return order.status(self)
+
+func worker_upgrade_level(id: String,second := false) -> int:
+	return collectors[int(second)].levels.get(id,0)
+
+func worker_upgrade_recipe(id: String,second := false) -> Dictionary:
+	return collectors[int(second)].recipe(id)
+
+func can_upgrade_worker(id: String,second := false) -> bool:
+	if workers<=int(second) or phase!="day" or indoors or driving or not near(SHOP):
+		return false
+	var recipe := worker_upgrade_recipe(id,second)
+	return not recipe.is_empty() and recipe.keys().all(func(part): return parts_available(part)>=recipe[part])
+
+func upgrade_worker(id: String,second := false) -> bool:
+	if not can_upgrade_worker(id,second):
+		return false
+	var recipe := worker_upgrade_recipe(id,second)
+	for part: int in recipe:
+		var stored_parts := mini(warehouse[part],recipe[part])
+		warehouse[part] -= stored_parts
+		bag[part] -= recipe[part]-stored_parts
+	collectors[int(second)].levels[id] += 1
+	_emit("upgrade")
+	return true
+
+func worker_load_count(second := false) -> int:
+	var order := collectors[int(second)]
+	return order.count if order.area>=0 else int(worker_cargo[int(second)]>=0)
+
+func worker_is_charging(second := false) -> bool:
+	return collectors[int(second)].charging>0.
+
+func worker_returning(second := false) -> bool:
+	var order := collectors[int(second)]
+	return order.leg==CollectorOrder.Leg.BACK if order.area>=0 else worker_cargo[int(second)]>=0
+
+func worker_progress(second := false) -> float:
+	var order := collectors[int(second)]
+	return order.visual_progress() if order.area>=0 else clampf((second_clock if second else worker_clock)/worker_interval(second),0.,1.)
+
+func worker_depot(second := false) -> Vector2:
+	var order := collectors[int(second)]
+	return order.depot(self) if order.area>=0 else SCALE+Vector2(.58,.55)*int(second)
+
 func worker_interval(second := false) -> float:
 	if worker_has_freight(second):
 		return freight_duration(freight_source(worker_freight))
-	return 8.5 if not second and workers==2 and second_focus==WORKER_SUPPORT and not worker_has_freight(true) else 14.0
+	return 8.5 if not second and workers==2 and collectors[1].area<0 and second_focus==WORKER_SUPPORT and not worker_has_freight(true) else 14.0
 
 func worker_site(second := false) -> int:
 	if phase!="day" or workers<(2 if second else 1):
 		return -1
+	if collectors[int(second)].area>=0:
+		return collectors[int(second)].job
 	if worker_cargo[int(second)]>=0:
 		return worker_cargo[int(second)]
 	if worker_has_freight(second):
@@ -1307,6 +1408,9 @@ func worker_site(second := false) -> int:
 
 func _worker_tick(dt: float, second := false) -> void:
 	var slot := int(second)
+	if collectors[slot].area>=0:
+		collectors[slot].tick(self,slot,dt)
+		return
 	var interval := worker_interval(second)
 	var job := worker_site(second)
 	var clock := second_clock if second else worker_clock
@@ -2076,6 +2180,7 @@ func snapshot() -> Dictionary:
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
 		"energy":energy,"battery_tier":battery_tier,"efficiency":efficiency,"vending":vending,"workers":workers,
+		"collector_orders":[collectors[0].pack(),collectors[1].pack()],
 		"worker_cargo":worker_cargo.duplicate(),"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_freight_second":worker_freight_second,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"salvage":salvage,"crane":crane,"crane_repair_hold":crane_repair_hold,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
 	}
 
@@ -2286,6 +2391,16 @@ func restore(data: Dictionary) -> bool:
 			var hauling: bool = saved_freight>=0 and saved_freight_second==bool(i)
 			if i>=saved_workers or (carried[i]!=saved_source if hauling else carried[i]>=6) or (i==1 and not hauling and saved_second==WORKER_SUPPORT):
 				return false
+	var saved_collectors: Array[CollectorOrder] = [CollectorOrder.new(),CollectorOrder.new()]
+	if data.has("collector_orders"):
+		var rows: Variant = data["collector_orders"]
+		if not rows is Array or rows.size()!=2:
+			return false
+		for i in 2:
+			if not saved_collectors[i].unpack(self,rows[i],int(data["zone"]),i<saved_workers):
+				return false
+			if saved_collectors[i].area>=0 and (carried[i]>=0 or (saved_freight>=0 and saved_freight_second==bool(i))):
+				return false
 	var line := Conveyor.new()
 	if data.has("conveyor") and not line.unpack(self,data.conveyor,data):
 		return false
@@ -2356,6 +2471,9 @@ func restore(data: Dictionary) -> bool:
 	energy = int(saved_energy)
 	efficiency = int(saved_efficiency)
 	vending = data.get("vending",false)
+	collectors.assign(saved_collectors)
+	worker_paths = [PackedVector2Array(),PackedVector2Array()]
+	collector_distance = [0.,0.]
 	worker_cargo.assign(carried)
 	route_keys.fill("")
 	workers = int(saved_workers)
@@ -2418,7 +2536,7 @@ func restore(data: Dictionary) -> bool:
 	# Move legacy saves clear of newly placed scenery before the first sailing step.
 	for obstacle:Rect2 in Arch.OBSTACLES:
 		if obstacle.grow(.37).has_point(boat.at):
-			boat.at.y = obstacle.position.y-1. if obstacle==Arch.WRECK else obstacle.end.y+1.
+			boat.at.y = obstacle.end.y+1. if obstacle==Arch.OUTLET else obstacle.position.y-1.
 			if boat.occupied:
 				position = boat.at
 	digger = saved_digger

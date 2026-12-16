@@ -5,6 +5,7 @@ on:
       - 'scripts/**'
       - 'tests/**'
       - 'Scrappyard-Cinematicas.zip'
+      - 'Scrappyard-Moto.zip'
       - 'tools/prepare_cinematics.sh'
       - '.github/workflows/passive-magnet-check.yml'
 permissions:
@@ -48,7 +49,13 @@ jobs:
           if grep -q "SCRIPT ERROR:" /tmp/explore.log; then exit 1; fi
           /tmp/godot --headless --path . --script res://tests/cache_rewards.gd 2>&1 | tee /tmp/cache_rewards.log
           if grep -q "SCRIPT ERROR:" /tmp/cache_rewards.log; then exit 1; fi
-          for suite in transitions loader loader_cells fence_collision ridge recovery conveyor crew_cycle expansion_touch blueprints port_mission east_port_schedule central_wake loader_scoop; do
+          for suite in transitions loader loader_cells fence_collision ridge recovery conveyor crew_cycle expansion_touch blueprints port_mission east_port_schedule central_wake loader_scoop moto_cinematic collector_orders collector_scene; do
             /tmp/godot --headless --fixed-fps 60 --path . --script "res://tests/$suite.gd" 2>&1 | tee "/tmp/$suite.log"
             if grep -q 'SCRIPT ERROR:' "/tmp/$suite.log"; then exit 1; fi
+          done
+          /tmp/godot --headless --fixed-fps 60 --path . --script res://tests/jump_dust.gd 2>&1 | tee /tmp/jump_dust.log
+          if grep -q 'SCRIPT ERROR:' /tmp/jump_dust.log; then exit 1; fi
+          for suite in industrial_rows offshore_wrecks; do
+            /tmp/godot --headless --fixed-fps 60 --path . --script "res://tests/$suite.gd" 2>&1 | tee "/tmp/$suite.log"
+            if grep -Eq 'SCRIPT ERROR:|^ERROR:' "/tmp/$suite.log"; then exit 1; fi
           done
