@@ -55,7 +55,7 @@ jobs:
           done
           /tmp/godot --headless --fixed-fps 60 --path . --script res://tests/jump_dust.gd 2>&1 | tee /tmp/jump_dust.log
           if grep -q 'SCRIPT ERROR:' /tmp/jump_dust.log; then exit 1; fi
-          for suite in industrial_rows offshore_wrecks; do
+          for suite in industrial_rows offshore_wrecks civic_progress civic_integration civic_raids civic_visual_fixture; do
             /tmp/godot --headless --fixed-fps 60 --path . --script "res://tests/$suite.gd" 2>&1 | tee "/tmp/$suite.log"
             if grep -Eq 'SCRIPT ERROR:|^ERROR:' "/tmp/$suite.log"; then exit 1; fi
           done

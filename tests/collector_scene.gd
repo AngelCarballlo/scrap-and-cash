@@ -15,6 +15,12 @@ func exercise() -> void:
 	yard.workers = 2
 	yard.intro_step = Yard.Intro.DONE
 	yard.position = Yard.SHOP
+	for id: String in ["warehouse","expansion","robotics"]:
+		yard.position = Yard.Civic.site(id)
+		for part: int in yard.civic.recipe(id):
+			yard.bag[part] = yard.civic.recipe(id)[part]
+		check(yard.civic.build(yard,id),"Build "+id+" in the real world")
+	yard.position = Yard.Civic.ROBOTICS
 	for part: int in yard.worker_upgrade_recipe("shovel"):
 		yard.warehouse[part] = yard.worker_upgrade_recipe("shovel")[part]
 	world.update_yard(yard,.05,-1,Vector2.ZERO)

@@ -25,6 +25,10 @@ func exercise() -> void:
 	check(not y.near_stockroom(),"Shop does not handle stockroom transfers")
 	for point in [Vector2(Yard.SHOP.x,5.91),Vector2(Yard.SCALE.x,5.91),Yard.SCALE,Vector2(Yard.SCALE.x,5.91),Vector2(Yard.STOCKROOM.x,5.91),Yard.STOCKROOM]:
 		check(reach(y,point),"Yard route reaches "+str(point))
+	y.intro_step = Yard.Intro.DONE
+	for part: int in y.civic.recipe("warehouse"):
+		y.bag[part] = y.civic.recipe("warehouse")[part]
+	check(y.civic.build(y,"warehouse"),"Warehouse entrance permits its real repair")
 	y.bag[0] = 1
 	check(y.move_warehouse_piece(0,true) and y.warehouse[0]==1 and y.move_warehouse_piece(0,false),"Existing warehouse transfer is reversible")
 	y.position = Yard.REST_EXIT

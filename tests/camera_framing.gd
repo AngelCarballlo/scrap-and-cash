@@ -36,15 +36,17 @@ func exercise() -> void:
 		var wide := bounds.x>bounds.y
 		var old_walk := 39. if wide else 46.
 		settle(w,y)
-		check(is_equal_approx(view_scale(w,old_walk),1.10),"Walking covers 10% more ground at "+str(bounds))
+		check(is_equal_approx(view_scale(w,old_walk),1.28),"Walking shows a wider field than the old 1.10 scale at "+str(bounds))
+		var foot_offset := w.cam.position-Vector3(y.position.x,0.,y.position.y)
 		var direction := w.ground_direction(Vector2.RIGHT)
 		check(y.board_car(),"Mount the repaired bike")
 		settle(w,y)
-		check(is_equal_approx(view_scale(w,54. if wide else 64.),1.05),"Bike covers 5% more without moving the orbit at "+str(bounds))
-		check(w.cam.position.z<y.position.y-3.,"Bike still follows behind the rider")
+		check(is_equal_approx(view_scale(w,old_walk),1.28),"Bike shares the wider walking lens at "+str(bounds))
+		check((w.cam.position-Vector3(y.position.x,0.,y.position.y)).distance_to(foot_offset)<.01,"Bike uses walking height, angle and framing")
+		check(w.ground_direction(Vector2.RIGHT).is_equal_approx(direction),"Bike retains walking steering axes")
 		check(y.exit_car(),"Dismount the bike")
 		settle(w,y)
-		check(is_equal_approx(view_scale(w,old_walk),1.10) and w.ground_direction(Vector2.RIGHT).is_equal_approx(direction),"Dismount restores the walking lens and heading")
+		check(is_equal_approx(view_scale(w,old_walk),1.28) and w.ground_direction(Vector2.RIGHT).is_equal_approx(direction),"Dismount keeps the shared lens and heading")
 		y.position = y.shovel.at
 		check(y.use_loader(),"Mount the repaired loader")
 		settle(w,y)

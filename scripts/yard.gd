@@ -5,6 +5,12 @@ const COAST := preload("res://scripts/coast.gd")
 const Projects := preload("res://scripts/yard_projects.gd")
 const Energy := preload("res://scripts/yard_energy.gd")
 const Raids := preload("res://scripts/yard_raids.gd")
+const Civic := preload("res://scripts/civic_progress.gd")
+const CIVIC_PORTS := [Vector2(-18.3,6.35),Vector2(-18.3,10.75),Vector2(-7,15.25),Vector2(0,15.25),Vector2(9.2,15.25),Vector2(18.1,10.4),Vector2(18.1,4.6)]
+const CIVIC_HOUSE_GATE := Vector2(0,-.15)
+const CIVIC_AUTO_GATES := [0,4,Raids.HOUSE_GATE]
+static var _civic_spans: Array[Array] = []
+var civic := Civic.new()
 
 const LEGACY_SCALE := Vector2(-2.8,8.0) # Preserve in-progress pre-layout shipments.
 const PREVIOUS_PATIO_SCALE := Vector2(-5.65,7.23)
@@ -502,6 +508,7 @@ func _init() -> void:
 		stock.append(d[3])
 
 func begin_intro() -> void:
+	civic.start_new()
 	intro_step = Intro.PICK
 	central_awake = false
 
@@ -571,7 +578,7 @@ func nearby_panel() -> int:
 	if phase!="day" or indoors:
 		return -1
 	for i in Raids.PORTS.size():
-		if watch.panels[i]<watch.fence_hp() and position.distance_to(Raids.PORTS[i])<1.88:
+		if watch.panels[i]<watch.fence_hp() and position.distance_to(civic_ports()[i])<1.88:
 			return i
 	return -1
 
@@ -587,7 +594,7 @@ func can_mend(i := -1) -> bool:
 func mend(i: int) -> bool:
 	if i<0 or i>=watch.panels.size() or phase!="day" or indoors or not can_mend(i):
 		return false
-	if position.distance_to(Raids.PORTS[i])>=1.88 and not near(SHOP):
+	if position.distance_to(civic_ports()[i])>=1.88 and not near(SHOP):
 		return false
 	cash -= fence_repair_cost(i)
 	watch.panels[i] = watch.fence_hp()
@@ -595,7 +602,7 @@ func mend(i: int) -> bool:
 	return true
 
 func can_rewire() -> bool:
-	return day>=2 and phase=="day" and not indoors and near(SHOP) and watch.towers[0]==0 and cash>=COIL_REPAIR_COST
+	return not civic.has("expansion") and day>=2 and phase=="day" and not indoors and near(SHOP) and watch.towers[0]==0 and cash>=COIL_REPAIR_COST
 
 func rewire() -> bool:
 	if not can_rewire():
@@ -606,7 +613,7 @@ func rewire() -> bool:
 	return true
 
 func can_mend_post(site: int) -> bool:
-	return phase=="day" and not indoors and near(SHOP) and watch.post_disabled(site) and cash>=watch.post_repair_cost(site)
+	return not civic.has("expansion") and phase=="day" and not indoors and near(SHOP) and watch.post_disabled(site) and cash>=watch.post_repair_cost(site)
 
 func mend_post(site: int) -> bool:
 	if not can_mend_post(site):
@@ -619,7 +626,7 @@ func mend_post(site: int) -> bool:
 	return true
 
 func install(site: int, kind: int) -> bool:
-	if day<2 or phase!="day" or indoors or not near(SHOP) or site<=0 or site>=watch.towers.size() or kind<1 or kind>3:
+	if civic.has("expansion") or day<2 or phase!="day" or indoors or not near(SHOP) or site<=0 or site>=watch.towers.size() or kind<1 or kind>3:
 		return false
 	if watch.towers[site]!=0 or cash<Raids.COST[kind]:
 		return false
@@ -671,6 +678,8 @@ func add_solid(footprint: Rect2, unlock: StringName = &"") -> void:
 	solid_unlocks.append(unlock)
 
 func solid_active(i: int) -> bool:
+	if String(solid_unlocks[i]).begins_with("civic_"):
+		return civic.has(String(solid_unlocks[i]).trim_prefix("civic_"))
 	var key := String(solid_unlocks[i])
 	if key.begins_with("cache_closed_"):
 		return not has_cache(int(key.trim_prefix("cache_closed_")))
@@ -805,19 +814,53 @@ func parked_bounds(helper := false) -> Array[Rect2]:
 var _fence_mask := -1
 var _fence_walls: Array[Rect2] = []
 
+func civic_ports() -> Array:
+	return CIVIC_PORTS if civic.has("expansion") else Raids.PORTS
+
+func civic_gate_center(index: int) -> Vector2:
+	if not civic.has("expansion"):
+		return Raids.gate_center(index)
+	return CIVIC_HOUSE_GATE if index==Raids.HOUSE_GATE else CIVIC_PORTS[index]
+
+func civic_fence_spans() -> Array[Array]:
+	if not civic.has("expansion"):
+		return Raids.fence_spans()
+	if not _civic_spans.is_empty():
+		return _civic_spans
+	_civic_add_side(Vector2(-18.3,-.15),Vector2(-18.3,15.25),[0,1])
+	_civic_add_side(Vector2(-18.3,15.25),Vector2(18.1,15.25),[2,3,4])
+	_civic_add_side(Vector2(18.1,-.15),Vector2(18.1,15.25),[6,5])
+	_civic_add_side(Vector2(-18.3,-.15),Vector2(18.1,-.15),[Raids.HOUSE_GATE])
+	return _civic_spans
+
+func _civic_add_side(start: Vector2,finish: Vector2,posts: Array) -> void:
+	var along := start.direction_to(finish)
+	var a := start
+	for id: int in posts:
+		var mid: Vector2 = CIVIC_HOUSE_GATE if id==Raids.HOUSE_GATE else CIVIC_PORTS[id]
+		var span := 1.6 if id in CIVIC_AUTO_GATES else Raids.FENCE_HALF_SPAN
+		var b := mid-along*span
+		_civic_spans.append([a,b,-1])
+		a = mid+along*span
+		_civic_spans.append([b,a,id])
+	_civic_spans.append([a,finish,-1])
+
 func automatic_gate_open(index: int, planning := false) -> bool:
-	if phase!="day" or index not in Raids.AUTO_GATES:
+	var gates := CIVIC_AUTO_GATES if civic.has("expansion") else Raids.AUTO_GATES
+	if phase!="day" or index not in gates:
 		return false
 	if planning:
 		return true
-	return not indoors and position.distance_squared_to(Raids.gate_center(index))<=3.65*3.65
+	return not indoors and position.distance_squared_to(civic_gate_center(index))<=3.65*3.65
 
 func fence_walls(planning := false) -> Array[Rect2]:
-	var mask := 0
+	var mask := 1<<14 if civic.has("expansion") else 0
 	if automatic_gate_open(Raids.PRESS_GATE,planning):
 		mask |= 1<<(Raids.PORTS.size()+1)
 	if automatic_gate_open(Raids.HOUSE_GATE,planning):
 		mask |= 1<<(Raids.PORTS.size()+2)
+	if civic.has("expansion") and automatic_gate_open(4,planning):
+		mask |= 1<<(Raids.PORTS.size()+3)
 	for i in watch.panels.size():
 		if watch.panels[i]>0:
 			mask |= 1<<i
@@ -825,7 +868,7 @@ func fence_walls(planning := false) -> Array[Rect2]:
 		return _fence_walls
 	_fence_mask = mask
 	_fence_walls.clear()
-	for span in Raids.fence_spans():
+	for span in civic_fence_spans():
 		var a:Vector2 = span[0]
 		var b:Vector2 = span[1]
 		var index:int = span[2]
@@ -838,6 +881,12 @@ func fence_walls(planning := false) -> Array[Rect2]:
 		else:
 			_fence_walls.append(Rect2(a,b-a).grow(.19))
 	return _fence_walls
+
+func _register_civic_solids() -> void:
+	for id: String in ["foundry","robotics"]:
+		var tag := StringName("civic_"+id)
+		if civic.has(id) and tag not in solid_unlocks:
+			add_solid(Rect2(Civic.site(id)-Vector2(2.16,3.26),Vector2(4.32,2.52)),tag)
 
 func _walk_axis(origin: Vector2, axis: int, step: float, barriers: Array[Rect2]) -> Vector2:
 	if is_zero_approx(step):
@@ -1336,7 +1385,9 @@ func worker_upgrade_recipe(id: String,second := false) -> Dictionary:
 	return collectors[int(second)].recipe(id)
 
 func can_upgrade_worker(id: String,second := false) -> bool:
-	if workers<=int(second) or phase!="day" or indoors or driving or not near(SHOP):
+	if workers<=int(second) or phase!="day" or indoors or driving:
+		return false
+	if civic.enabled and (not civic.has("robotics") or not near(Civic.ROBOTICS)) or not civic.enabled and not near(SHOP):
 		return false
 	var recipe := worker_upgrade_recipe(id,second)
 	return not recipe.is_empty() and recipe.keys().all(func(part): return parts_available(part)>=recipe[part])
@@ -1887,7 +1938,7 @@ func order_payout() -> int:
 	return int(order()[2])
 
 func _can_use_warehouse() -> bool:
-	return phase=="day" and energy>0 and near(SHOP)
+	return (not civic.enabled or civic.has("warehouse")) and phase=="day" and energy>0 and near(SHOP)
 
 func at_dispatch() -> bool:
 	return zone==3 and projects["dispatch"] and phase=="day" and energy>0 and near(COAST.DISPATCH)
@@ -1896,7 +1947,7 @@ func near_stockroom() -> bool:
 	return phase=="day" and not indoors and not driving and near(STOCKROOM)
 
 func can_move_warehouse_piece(part: int, into_storage: bool) -> bool:
-	if not near_stockroom() or part<0 or part>=PARTS.size():
+	if not near_stockroom() or (civic.enabled and not civic.has("warehouse")) or part<0 or part>=PARTS.size():
 		return false
 	var weight: int = PARTS[part][1]
 	return (bag[part]>0 and stored()+weight<=storage_capacity()) if into_storage else (warehouse[part]>0 and kg()+weight<=capacity())
@@ -2179,7 +2230,7 @@ func snapshot() -> Dictionary:
 		"dog":dog,"watch":watch.pack(),"day":day,"phase":phase,"night":night_clock,"day_clock":day_clock,"passive_watch":passive_watch,"blackout_left":blackout_left,"last_shift":last_shift.duplicate(),"integrity":integrity,"wear_kg":wear_kg,"elapsed":elapsed,
 		"x":position.x,"z":position.y,"mass_total":mass_total,"day_mass":day_mass,"mass_pending":mass_pending,
 		"money_pending":money_pending,"batch_port":batch_port,"process_left":process_left,"jobs_done":jobs_done,"damaged":damaged,"reduced":reduced,"muted":muted,"projects":projects.duplicate(),
-		"energy":energy,"battery_tier":battery_tier,"efficiency":efficiency,"vending":vending,"workers":workers,
+		"energy":energy,"battery_tier":battery_tier,"efficiency":efficiency,"vending":vending,"workers":workers,"civic":civic.pack(),
 		"collector_orders":[collectors[0].pack(),collectors[1].pack()],
 		"worker_cargo":worker_cargo.duplicate(),"worker_clock":worker_clock,"worker_freight":worker_freight,"worker_freight_site":worker_freight_site,"worker_freight_second":worker_freight_second,"worker_focus":worker_focus,"second_focus":second_focus,"second_clock":second_clock,"visitor_done":visitor_done,"service_jig":service_jig,"workshop_order_done":workshop_order_done,"salvage":salvage,"crane":crane,"crane_repair_hold":crane_repair_hold,"barge_state":barge_state,"music_muted":music_muted,"fast_render":fast_render,
 	}
@@ -2370,6 +2421,11 @@ func restore(data: Dictionary) -> bool:
 	var max_worker_clock := 14.0 if saved_freight_second else freight_clock
 	if not _int(saved_energy,0,BATTERY_CAPACITY[int(saved_battery)]) or not _int(saved_efficiency,0,2) or not _int(saved_workers,0,2) or not _finite(saved_worker_clock) or saved_worker_clock < 0 or saved_worker_clock > max_worker_clock:
 		return false
+	var saved_civic := Civic.new()
+	if not saved_civic.unpack(self,data.get("civic"),int(saved_workers),int(data.day),int(data.zone)):
+		return false
+	if saved_civic.enabled and not saved_civic.has("warehouse") and _mass(data.warehouse)>0:
+		return false
 	var saved_second: Variant = data.get("second_focus",WORKER_SUPPORT)
 	var saved_second_clock: Variant = data.get("second_clock",0.0)
 	if not _int(saved_second,WORKER_SUPPORT,WORKER_ORDER) or int(saved_second) not in SECOND_FOCUS or not _finite(saved_second_clock) or saved_second_clock<0 or saved_second_clock>(freight_clock if saved_freight_second else 14.0):
@@ -2442,7 +2498,7 @@ func restore(data: Dictionary) -> bool:
 		if saved_report.shift<1 or saved_report.shift>=data.day:
 			return false
 		for key in ["gaps","crossed"]:
-			if not _int(saved_report.get(key,0),0,12):
+			if not _int(saved_report.get(key,0),0,24 if key=="crossed" and saved_civic.has("expansion") else 12):
 				return false
 	for entry: Array in [["cash_claim",0,1000000000],["wear_kg",0,17]]:
 		if not _int(data.get(entry[0],entry[1]),0,entry[2]):
@@ -2455,6 +2511,9 @@ func restore(data: Dictionary) -> bool:
 	crane = saved_crane
 	barge_state = int(saved_barge)
 	watch = saved_watch
+	civic = saved_civic
+	_register_civic_solids()
+	_fence_mask = -1
 	ridge_open = ridge
 	construction = float(build)
 	visit_time = float(visit)
@@ -2595,6 +2654,17 @@ func _restock_at_dawn() -> void:
 			var limit: int = sites[i]["limit"]
 			stock[i] = mini(limit,stock[i]+ceili(limit*.5))
 func _emit(event: String,value := 0,part := -1) -> void:
+	if event=="civic_built":
+		if Civic.IDS[value]=="expansion":
+			var refund := COIL_REPAIR_COST if watch.towers[0]>0 else 0
+			for i in range(1,watch.towers.size()):
+				refund += Raids.COST[watch.towers[i]]
+			watch.towers.fill(0)
+			watch.panels.fill(watch.fence_hp())
+			field.clear_civic_paths(self)
+			watch.disabled_posts = 0
+			_credit(refund)
+		_register_civic_solids()
 	match event:
 		"picked","cache_opened","fed","car_boarded","loader_boarded","car_exited","machine":
 			reaction_left = .24
