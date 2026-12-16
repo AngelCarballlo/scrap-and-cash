@@ -46,13 +46,33 @@ func replay(y:Yard,old := false,vault_only := false)->Yard:
 
 func _initialize() -> void:
 	var patrol := create(7,3,false,true)
-	for i in range(1,5):
+	for i in Raids.PADS.size():
 		var fixed := false
 		for span in patrol.civic_fence_spans():
 			if span[2]==-1 and Geometry2D.get_closest_point_to_segment(Raids.PADS[i],span[0],span[1]).distance_to(Raids.PADS[i])<.01:
 				fixed = true
-		check(fixed,"A secondary defense must ride a fixed span, not a lane or gate: %d"%i)
-	check(Raids.PADS[0].distance_to(Yard.VAULT)<2.,"Starter coil guards the safe")
+		check(fixed,"Every defense must ride a fixed span, not a lane or gate: %d"%i)
+	check(Raids.PADS[0].distance_to(Yard.VAULT)<Raids.RANGE[1],"Starter mount still covers the safe")
+	for i in Raids.PADS.size():
+		check(patrol.watch.post_at(i)==Raids.PADS[i],"New raid uses the visible wall seat")
+		for j in i:
+			check(Raids.PADS[i].distance_to(Raids.PADS[j])>1.1,"Seats never overlap")
+	# Before all five moved up, only the four optional posts were on rails.
+	# Resume a mid-watch save twice: no changed outcome, replacement or fee.
+	var previous := create(10,3,false,true)
+	previous.tick(10.)
+	var data: Dictionary = JSON.parse_string(JSON.stringify(previous.snapshot()))
+	data.watch.erase("wall_starter")
+	var resumed := Yard.new()
+	check(resumed.restore(data),"Load wall-era save")
+	resumed.watch.advance(resumed,resumed.night_clock)
+	var again := replay(resumed)
+	check(again.watch.post_at(0)==Vector2(-5.65,9.54) and again.watch.post_at(2)==Raids.PADS[2],"Legacy night keeps its original rules")
+	again.tick(42.)
+	check(again.cash==4822 and again.last_shift.repelled==12 and again.last_shift.crossed==11 and again.last_shift.gaps==3,"Legacy night matches pre-move receipt")
+	check(again.watch.towers==[1,1,3,2,1] and again.watch.post_at(0)==Raids.PADS[0],"Owned posts move to the wall at dawn")
+	data.watch.wall_starter = 1
+	check(not Yard.new().restore(data),"Reject invalid seat history")
 	for day in [4,7,10,15]:
 		for expanded in [false,true]:
 			var bare := create(day,3,expanded,false)

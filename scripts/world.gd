@@ -2113,7 +2113,7 @@ func _overhead(yard: Yard) -> void:
 	if night_view.story>=0:
 		var t: float = night_view.story
 		var shot := mini(3,int(t/4.))
-		target = [Vector3(2.75,.8,11.),Vector3(-15.9+smoothstep(4.,7.5,t)*1.5,.9,9.),Vector3(-5.65,1.,9.54),Vector3(-12.4,.7,9.)][shot]
+		target = [Vector3(2.75,.8,11.),Vector3(-15.9+smoothstep(4.,7.5,t)*1.5,.9,9.),night_view.towers[0].position+Vector3.UP*.65,Vector3(-12.4,.7,9.)][shot]
 		offset = [Vector3(3,6,9),Vector3(-5,3.4,6.6),Vector3(-4,4,7),Vector3(3,5,5)][shot]
 		cam.size = maxf(3.3,(4.5)/aspect)*(1. if yard.reduced else 1.06-fmod(t,4.)*.041)
 		target.y -= .18

@@ -10,6 +10,21 @@ func exercise() -> void:
 		await frames(2)
 		var y: Yard = game.state
 		y.intro_step = Yard.Intro.DONE
+		var starter: Node3D = game.world.night_view.towers[0]
+		check(starter.has_node("Outage") and starter.position.y>1.3 and not y.rewire(),"First shift: unpowered starter on the rail")
+		check(not y.dog and y.watch.towers.count(0)==5,"No free guard")
+		y.central_awake = true
+		y.position = Yard.REST
+		y.energy = 0
+		check(y.close_shift(),"Opening night")
+		game._story_frame(9.7)
+		await frames(2)
+		var cam: Camera3D = game.world.cam
+		var focus := cam.unproject_position(starter.position+Vector3.UP*.75)/Vector2(game.world.viewport.size)
+		check(focus.distance_to(Vector2(.5,.5))<.18 and starter.has_node("Outage"),"Third shot shows the broken mount, not the empty plaza")
+		game._end_story()
+		y.tick(42.)
+		check(y.day==2 and y.watch.stopped==0 and y.watch.told,"Skipping the tale does not provide guards")
 		y.zone = 3
 		y.day = 7
 		y.central_awake = true
@@ -20,9 +35,10 @@ func exercise() -> void:
 			check(y.install(i+1,[1,3,2,1][i]),"Install wall post")
 		await frames(2)
 		var view = game.world.night_view
-		for i in range(1,5):
+		for i in Yard.Raids.PADS.size():
 			var post: Node3D = view.towers[i]
 			check(post.position.y>1.3 and Vector2(post.position.x,post.position.z)==Yard.Raids.PADS[i],"Wall seat matches gameplay")
+		check(not starter.has_node("Outage"),"A paid repair removes the outage marker")
 		y.watch.disabled_posts = 4
 		y.reduced = true
 		await frames(2)

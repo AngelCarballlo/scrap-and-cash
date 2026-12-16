@@ -42,11 +42,11 @@ static func fence_spans() -> Array[Array]:
 	return _spans
 
 const NAMES := ["Oeste · naves","Oeste · barriles","Sur · caja","Sur · vías","Sur · tienda","Este · muelle","Este · camiones"]
-# Keep the original close guard at the vault. Each secondary post clamps to
-# the *fixed* bridge between two repairable panels, never to a moving gate.
-const PADS := [Vector2(-5.65,9.54),Vector2(-14.45,7.325),Vector2(-3.5,12.72),Vector2(4,12.72),Vector2(14.45,7.)]
-const OLD_PADS := [PADS[0],Vector2(-10.25,7.44),Vector2(-.96,10.96),Vector2(6.65,7.32),Vector2(11.9,6.45)]
-const SITES := ["Caja","Oeste","Sur O.","Sur E.","Este"]
+# The starter shares the fixed south rail facing the safe. Seat indices
+# are persistent: old purchases and disabled posts must keep their slots.
+const PADS := [Vector2(-5.05,12.72),Vector2(-14.45,7.325),Vector2(-3.5,12.72),Vector2(4,12.72),Vector2(14.45,7.)]
+const OLD_PADS := [Vector2(-5.65,9.54),Vector2(-10.25,7.44),Vector2(-.96,10.96),Vector2(6.65,7.32),Vector2(11.9,6.45)]
+const SITES := ["Bobina","Oeste","Sur O.","Sur E.","Este"]
 const TYPES := ["Libre","Bobina","Foco","Sirena"]
 const COST := [0,320,180,255]
 const RANGE := [0.,4.7,5.6,4.0]
@@ -92,6 +92,9 @@ var _defense_rules := true
 # Refuerzo shipped before the wall update. An active raid may use the
 # protected budget with the old field positions, waves and damage.
 var _wall_rules := true
+# The first wall release left only the starter in the yard. Keep that
+# night's simulation until dawn, even if it is saved again mid-replay.
+var _wall_starter := true
 var _late_watch := false
 var stopped := 0
 var entered := 0
@@ -157,7 +160,7 @@ func civic_origin(kind: String) -> Vector2:
 	return CIVIC_MOUNTS.get(kind,Vector2.INF)
 
 func post_at(index: int) -> Vector2:
-	return PADS[index] if _wall_rules else OLD_PADS[index]
+	return PADS[index] if _wall_rules and (index!=0 or _wall_starter) else OLD_PADS[index]
 
 func post_range(kind: int) -> float:
 	return 4.75 if _wall_rules and kind==3 else RANGE[kind]
@@ -349,7 +352,7 @@ func pack() -> Dictionary:
 		"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),
 		"posts":towers.duplicate(),"disabled_posts":_dusk_disabled if planned else disabled_posts,
 		"sabotage_rules":_sabotage_rules,"aurora_rules":_aurora_rules,"defense_rules":_defense_rules,
-		"wall_rules":_wall_rules,
+		"wall_rules":_wall_rules,"wall_starter":_wall_starter,
 	}
 	if _defense_rules and _dusk_cash>=0:
 		data.dusk_cash = _dusk_cash
@@ -358,6 +361,9 @@ func pack() -> Dictionary:
 func unpack(data: Dictionary, balance := 1000000000) -> bool:
 	if not data.get("defense_rules",false) is bool or not data.get("wall_rules",false) is bool:
 		return false
+	if not data.get("wall_starter",false) is bool:
+		return false
+	_wall_starter = data.get("wall_starter",false)
 	_defense_rules = data.get("defense_rules",false)
 	_wall_rules = _defense_rules and data.get("wall_rules",false)
 	_dusk_cash = -1
@@ -445,6 +451,7 @@ func begin(y, replaying := false) -> void:
 	if not replaying:
 		_defense_rules = true
 		_wall_rules = true
+		_wall_starter = true
 	if not replaying or _dusk_cash<0:
 		_dusk_cash = y.cash
 	_late_watch = _wall_rules and y.day>=4
@@ -1016,6 +1023,7 @@ func _simulate(y,clock: float) -> bool:
 			_sabotage_rules = true
 			_defense_rules = true
 			_wall_rules = true
+			_wall_starter = true
 			initial.clear()
 			taps.clear()
 			actions.clear()

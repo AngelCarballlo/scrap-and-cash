@@ -36,7 +36,8 @@ func exercise() -> void:
 	enemy.max=8
 	var p: Vector2=game._combat_screen(enemy.at)
 	check(not game.world.worker.is_visible_in_tree(),"Day worker is not the night player")
-	check(game.world.night_view.towers[0].get_child_count()>0,"The separate ground coil remains")
+	var starter: Node3D = game.world.night_view.towers[0]
+	check(starter.get_child_count()>0 and starter.position.y>1.3 and starter.position.z==game.state.Raids.PADS[0].y,"The starter is on the rail, never a ground avatar")
 	for weapon_name in ["A01","A02","A03"]:
 		check(not game.world.night_view.night_only.has_node(weapon_name),"No player weapon model on the battlefield: "+weapon_name)
 	check(not game.night_top.get_global_rect().has_point(p) and not game.night_bottom.get_global_rect().has_point(p),"Target is in playable area")

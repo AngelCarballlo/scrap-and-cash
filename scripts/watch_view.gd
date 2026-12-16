@@ -144,10 +144,13 @@ func build(world) -> void:
 	night_only.add_child(legacy_night)
 	for span in Raid.fence_spans():
 		_span(span[0],span[1],span[2])
-	for p: Vector2 in Raid.PADS:
+	# Save compatibility can change the replay simulation, never the artwork.
+	for i in Raid.PADS.size():
 		var pad := Node3D.new()
 		legacy_posts.add_child(pad)
-		pad.position = _at(p)
+		pad.position = _at(Raid.PADS[i],1.55)
+		if i in [1,4]:
+			pad.rotation.y = -PI*.5 if i==1 else PI*.5
 		towers.append(pad)
 	_glow(night_only,Vector3(-4.2,2.4,8.35),"#ffbf57",4.6,3.)
 	_glow(night_only,Vector3(3.2,2.1,8.0),"#ff9b48",3.9,1.7)
@@ -165,57 +168,12 @@ func _post(pad: Node3D,kind: int,disabled := false) -> void:
 	for old in pad.get_children():
 		pad.remove_child(old)
 		old.queue_free()
-	if pad.has_meta("post_light"):
-		var previous_light: Node3D = pad.get_meta("post_light")
-		if is_instance_valid(previous_light):
-			previous_light.hide()
-			previous_light.queue_free()
-		pad.remove_meta("post_light")
-	pad.set_meta("wall",pad.position.y>1.)
 	pad.set_meta("type",kind)
 	pad.set_meta("disabled",disabled)
-	var broken: bool = pad==towers[0] and kind==0
-	if not kind and not broken:
+	if kind==0 and pad!=towers[0]:
 		return
-	var tint: String = "#8b6352" if disabled else Raid.TINT[kind]
-	if pad.position.y>1.:
-		_wall_post(pad,kind,tint,disabled)
-		return
-	w._cyl(pad,Vector3.UP*.13,.5,.26,"#263546",8)
-	w._cyl(pad,Vector3.UP*.29,.41,.09,"#b9743a",8)
-	w._cyl(pad,Vector3.UP*.74,.23,.96,"#334456",10)
-	for i in 4:
-		w._cyl(pad,Vector3.UP*(.46+.16*i),.32,.081,"#c87239",12)
-	if broken:
-		for i in 3:
-			w._torus(pad,Vector3.UP*(1.1+.13*i),.23,.32,"#714431")
-			pad.get_child(-1).rotation.z = .14+i*.19
-		w._box(pad,Vector3(0,.82,.29),Vector3(.32,.43,.09),"#352923")
-		for side in [-1,1]:
-			w._box(pad,Vector3(0,.82,.35),Vector3(.05,.35,.04),"#ff6944").rotation.z = side*.64
-		return
-	match kind:
-		1:
-			for i in 3:
-				w._torus(pad,Vector3.UP*(1.12+.17*i),.23-i*.04,.32-i*.04,tint)
-				pad.get_child(-1).material_override = w._mat(tint,not disabled)
-		2:
-			w._box(pad,Vector3.UP*1.3,Vector3(.86,.61,.45),"#34313b")
-			w._box(pad,Vector3(0,1.32,.24),Vector3(.69,.45,.06),tint).material_override = w._mat(tint,not disabled)
-		3:
-			for side in [-1,1]:
-				w._cyl(pad,Vector3(side*.32,1.32,0),.29,.19,tint).rotation.z = PI/2.
-	w._cyl(pad,Vector3.UP*1.59,.135,.2,tint).material_override = w._mat(tint,not disabled)
-	if disabled:
-		w._box(pad,Vector3(0,.82,.35),Vector3(.34,.075,.05),"#e68c57").rotation.z = -.48
-		return
-	var aura := Node3D.new()
-	pad.set_meta("post_light",aura)
-	legacy_night.add_child(aura)
-	aura.position = pad.position
-	_glow(aura,Vector3.UP*1.76,tint,3.25,1.65)
-
-func _wall_post(pad: Node3D,kind: int,tint: String,disabled: bool) -> void:
+	var unpowered := disabled or kind==0
+	var tint: String = "#8b6352" if unpowered else Raid.TINT[kind]
 	# Two jaws grip the upper rail; the signal is on top for the overhead camera.
 	var steel := Node3D.new()
 	w._box(steel,Vector3(0,.12,0),Vector3(.94,.24,.84),"#303e4d")
@@ -227,6 +185,12 @@ func _wall_post(pad: Node3D,kind: int,tint: String,disabled: bool) -> void:
 			w._cyl(steel,Vector3(side*.47,.39,end*.29),.058,.09,"#384e55",6)
 	w._cyl(steel,Vector3.UP*.31,.43,.20,"#152536",10)
 	match kind:
+		0:
+			# The unpaid starter is a dead, buckled coil, not a free guard.
+			w._cyl(steel,Vector3.UP*.60,.22,.47,"#493e39",10)
+			for i in 3:
+				w._torus(steel,Vector3.UP*(.48+i*.16),.22,.38,"#a9633b")
+				steel.get_child(-1).rotation.z = .12+i*.18
 		1:
 			w._cyl(steel,Vector3.UP*.68,.23,.69,"#364359",10)
 			for i in 3:
@@ -251,8 +215,8 @@ func _wall_post(pad: Node3D,kind: int,tint: String,disabled: bool) -> void:
 	shell.mesh = w.batches.bake(steel)
 	steel.free()
 	pad.add_child(shell)
-	if disabled:
-		var mark := _joint(pad,Vector3.UP*1.24)
+	if unpowered:
+		var mark := _joint(pad,Vector3.UP*(1.01 if kind==0 else 1.24))
 		mark.name = "Outage"
 		for sign_ in [-1,1]:
 			var bar = w._box(mark,Vector3.ZERO,Vector3(1.13,.09,.16),"#ff6844")
@@ -463,7 +427,7 @@ func _cast(shot: Dictionary) -> Node3D:
 	var trail := Node3D.new()
 	night_only.add_child(trail)
 	var pad: Node3D = towers[shot.post]
-	var origin := pad.position+Vector3.UP*(.99 if pad.position.y>1. else 1.52)
+	var origin := pad.position+Vector3.UP*.99
 	var to := _at(shot.at,.86)
 	var color: String = Raid.TINT[shot.kind]
 	if shot.kind==3:
@@ -561,11 +525,7 @@ func update(y,dt: float) -> void:
 	if not expanded:
 		for i in towers.size():
 			var pad: Node3D = towers[i]
-			var p: Vector2 = watch.post_at(i) if active else Raid.PADS[i]
-			var wall: bool = i!=0 and p==Raid.PADS[i]
-			pad.position = _at(p,1.55 if wall else 0.)
-			pad.rotation.y = (-PI*.5 if i==1 else PI*.5) if wall and i in [1,4] else 0.
-			if pad.get_meta("type",-1)!=watch.towers[i] or pad.get_meta("disabled",false)!=watch.post_disabled(i) or pad.get_meta("wall",false)!=wall:
+			if pad.get_meta("type",-1)!=watch.towers[i] or pad.get_meta("disabled",false)!=watch.post_disabled(i):
 				_post(pad,watch.towers[i],watch.post_disabled(i))
 	if not active:
 		if previous_night:

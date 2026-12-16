@@ -2201,7 +2201,7 @@ func _watch_shop(sheet: Control) -> void:
 		_help_text(sheet,"Construye las defensas nuevas en la Fundición.",Rect2(31,286,328,62),16)
 	else:
 		_label(sheet,"Puestos de guardia",Rect2(30,249,324,30),19)
-		_label(sheet,"Primera noche a mano · Abre al amanecer" if state.day==1 else "Elige la caja o un tramo de la valla.",Rect2(31,278,330,24),13,MUTED,false)
+		_label(sheet,"Primera noche a mano · Abre al amanecer" if state.day==1 else "Elige un puesto de la valla.",Rect2(31,278,330,24),13,MUTED,false)
 		for i in range(5):
 			var x := 30+67*i
 			var btn := _button(sheet,Raids.SITES[i],Rect2(x,312,63,44),_select_post.bind(i),chosen_post==i,13)
@@ -2213,7 +2213,7 @@ func _watch_shop(sheet: Control) -> void:
 			_panel(sheet,Rect2(30,366,330,81),SHEET,LINE,9)
 			_icon(sheet,GLYPHS.energy,Rect2(41,380,22,22)).modulate = YELLOW
 			_label(sheet,"Bobina activa" if installed and not broken else "Bobina averiada",Rect2(72,378,172,26),16)
-			_label(sheet,("3 de daño desde la noche 4" if state.day>=4 else "Protege la caja") if installed and not broken else "Reparación con dinero",Rect2(43,410,193,23),13,MUTED)
+			_label(sheet,("Valla sur · 3 de daño" if state.day>=4 else "Valla sur · frente a la caja") if installed and not broken else "Valla sur · Reparar",Rect2(43,410,193,23),13,MUTED)
 			var price: int = w.post_repair_cost(0) if broken else Yard.COIL_REPAIR_COST
 			var repair := _button(sheet,"Lista" if installed and not broken else Yard.money(price),Rect2(249,383,101,46),_mend_post.bind(0) if broken else _rewire,true,14)
 			_watch_shop_cash(func():
