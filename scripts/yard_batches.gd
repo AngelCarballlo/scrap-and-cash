@@ -11,7 +11,7 @@ func _init():
 	paint.vertex_color_use_as_albedo = true
 	paint.vertex_color_is_srgb = true
 	paint.roughness = .78
-	contact.size = Vector2(.94,.74)
+	contact.size = Vector2.ONE
 
 func _append(builder: SurfaceTool, node: MeshInstance3D, pose: Transform3D):
 	var normal_matrix := pose.basis.inverse().transposed()
@@ -56,7 +56,7 @@ func bake(root: Node3D) -> Mesh:
 
 func part(w, kind: int) -> Mesh:
 	if not parts.has(kind):
-		var template: Node3D = w._part(kind)
+		var template := preload("res://scripts/scrap_parts.gd").new(w).build(kind)
 		parts[kind] = bake(template)
 		template.free()
 	return parts[kind]
@@ -74,13 +74,17 @@ func instances(holder: Node3D, id: String, mesh: Mesh) -> MultiMeshInstance3D:
 func sync(holder: Node3D, mask: int):
 	var models: MultiMesh = holder.get_node("Parts").multimesh
 	var shadows: MultiMesh = holder.get_node("Contacts").multimesh
+	var size := models.mesh.get_aabb().size
 	var count := 0
 	for i in holder.get_child_count():
 		var pivot := holder.get_child(i) as Node3D
 		pivot.visible = bool(mask & (1<<i))
 		if pivot.visible:
 			models.set_instance_transform(count,pivot.transform)
-			shadows.set_instance_transform(count,Transform3D(Basis.IDENTITY,Vector3(pivot.position.x,.013,pivot.position.z)))
+			var width := size.y if absf(pivot.rotation.z)>1. else size.x
+			var span := Vector3(width,1.,size.z)*pivot.scale.x*1.53
+			var basis := Basis(Vector3.UP,pivot.rotation.y).scaled_local(span)
+			shadows.set_instance_transform(count,Transform3D(basis,Vector3(pivot.position.x,.013,pivot.position.z)))
 			count += 1
 	models.visible_instance_count = count
 	shadows.visible_instance_count = count

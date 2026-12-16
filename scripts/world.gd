@@ -30,8 +30,6 @@ const FreightView := preload("res://scripts/freight_view.gd")
 const Shore := preload("res://scripts/coast.gd")
 const STONE := preload("res://assets/parts/stone.gdshader")
 const TIDE := preload("res://assets/parts/tide.gdshader")
-const PART_COLORS := ["#b9d4c8","#c47755","#d99b58","#749eaa","#dd784f","#414747","#b18b5d","#907ab4","#74ad91","#508e8c","#aab4ae"]
-const PART_MODELS := ["","coil","","fan","","","motor","shell","relay","",""]
 const RUST := "#ce573b"
 const IRON := "#22354a"
 const OYSTER := "#ffe0a4"
@@ -450,17 +448,27 @@ func _make_site(i: int,yard: Yard) -> Node3D:
 	site_visuals[i] = holder
 	var rng := RandomNumberGenerator.new()
 	rng.seed = yard.field.seed_value+i
+	var mesh := batches.part(self,kind)
+	var bounds := mesh.get_aabb()
 	for point: Vector2 in yard.field.points[i]:
 		var pivot := Node3D.new()
 		holder.add_child(pivot)
-		pivot.position = Vector3(point.x-at.x,.013,point.y-at.y)
-		pivot.position.y += .036
-		if kind==0 and rng.randf()<.58:
-			pivot.rotation.z = PI*.5
-			pivot.position.y = .171
-		pivot.rotation = Vector3(rng.randf_range(-.12,.12),rng.randf()*TAU,pivot.rotation.z+rng.randf_range(-.14,.14))
-		pivot.scale = Vector3.ONE*rng.randf_range(.61,.86)
-	batches.instances(holder,"Parts",batches.part(self,kind))
+		var rolled := (kind==0 and rng.randf()<.58) or (kind==4 and (i+holder.get_child_count())%4==0)
+		var factor := rng.randf_range(.72,.86)
+		# Keep crowded, pre-existing slots distinct without changing their centres.
+		var span := maxf(bounds.size.x,bounds.size.z)
+		for other: Vector2 in yard.field.points[i]:
+			if point!=other:
+				factor = minf(factor,maxf(.60,point.distance_to(other)/span))
+		var yaw := rng.randf()*TAU
+		if kind in [6,7,20,23] and holder.get_child_count()%3!=0:
+			# Bias exposed rotors towards the open side of the pile, never billboard them.
+			yaw = yaw*.36-1.13+(.98 if kind==6 else (-1.05 if kind!=23 else 0.))
+		var foot := bounds.position.x if rolled else bounds.position.y
+		pivot.position = Vector3(point.x-at.x,.006-foot*factor,point.y-at.y)
+		pivot.rotation = Vector3(0,yaw,PI*.5 if rolled else 0.)
+		pivot.scale = Vector3.ONE*factor
+	batches.instances(holder,"Parts",mesh)
 	var shadows := batches.instances(holder,"Contacts",batches.contact)
 	shadows.material_override = contact_ink
 	shadows.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -999,7 +1007,8 @@ func _bucket_piece(key: Vector2i) -> MeshInstance3D:
 	piece.mesh = batches.part(self,key.x)
 	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bucket_load.add_child(piece)
-	piece.position = Vector3((i%5-2)*.275,.09+.48*(1.-exp(-floorf(i/10.)*.45)),(-.13 if i%10<5 else .12))
+	var floor_y := .09+.48*(1.-exp(-floorf(i/10.)*.45))
+	piece.position = Vector3((i%5-2)*.275,floor_y-.44*piece.mesh.get_aabb().position.y,-.13 if i%10<5 else .12)
 	piece.rotation = Vector3(.35*sin(i*1.1),fmod(i*2.39,TAU),.25*cos(i*1.7))
 	piece.scale = Vector3.ONE*.44
 	bucket_pieces[key] = piece
@@ -1408,10 +1417,13 @@ func _sync_ground_drops(yard: Yard) -> void:
 				part.mesh = batches.part(self,item.part)
 				var point := Yard.Loader.drop_point(item.at,j)
 				pile.add_child(part)
-				part.position = Vector3(point.x,.24,point.y)
+				var bottom := part.mesh.get_aabb().position.y
+				part.position = Vector3(point.x,.01-bottom*.85,point.y)
 				part.rotation.y = float((i+j)%11)*.4
 				part.scale = Vector3.ONE*.85
 				register_interaction_mesh("drop_%d" % i,part)
+			var span := .88 if item.count==1 else 1.48
+			_contact(pile,Vector3(item.at.x,0,item.at.y),Vector2.ONE*span)
 	for part in drop_nodes:
 		part.visible = yard.phase=="day" and not yard.indoors
 
@@ -1654,162 +1666,15 @@ func _asset(id: String) -> Node3D:
 		return res.instantiate() as Node3D
 	return Node3D.new()
 
+# The exact same mesh as the field, with a floor-level attachment point
+# for the carry socket, crew tray and inventory portrait pass.
 func _part(i: int) -> Node3D:
 	var root := Node3D.new()
-	var name_: String = PART_MODELS[i] if i < PART_MODELS.size() else ""
-	if i==1:
-		for j in 3:
-			_torus(root,Vector3(.028*j,.055+j*.084,0),.145,.256,"#d76230" if j!=1 else "#ffa356")
-		for side: float in [-1,1]:
-			_box(root,Vector3(side*.214,.14,0),Vector3(.134,.297,.102),IRON)
-		_cyl(root,Vector3(.11,.065,.285),.043,.39,"#e17d3d",8).rotation.z = 1.45
-	elif name_ != "":
-		var model := _asset(name_)
-		root.add_child(model)
-		model.position.y = -.63
-		_tone_scrap(model)
-	else:
-		match i:
-			0:
-				_cyl(root,Vector3(0,.17,0),.21,.33,"#c8472e")
-				_cyl(root,Vector3(0,.30,0),.214,.073,"#c2ced2")
-				_cyl(root,Vector3(0,.055,0),.208,.10,"#e3994c")
-				_cyl(root,Vector3(.065,.343,0),.067,.017,IRON,8)
-			2:
-				var pipe := _cyl(root,Vector3(0,.18,0),.12,.74,"#ba8250")
-				pipe.rotation_degrees.z = 82
-				_cyl(root,Vector3(.26,.20,0),.13,.13,"#734e3d").rotation_degrees.z = 90
-			4:
-				_cyl(root,Vector3(0,.24,0),.23,.42,"#c18a57",12)
-				for k in 12:
-					var a := k*TAU/12.
-					_box(root,Vector3(sin(a)*.23,.24,cos(a)*.23),Vector3(.055,.37,.045),"#865136").rotation.y = a
-				for h in [.045,.45]:
-					_cyl(root,Vector3(0,h,0),.26,.075,"#697579",12)
-				_cyl(root,Vector3(0,.49,0),.11,.025,IRON,10)
-			5:
-				_cyl(root,Vector3(0,.135,0),.51,.27,"#354349",20)
-				_cyl(root,Vector3(0,.273,0),.35,.04,"#9fafa9",16)
-				_cyl(root,Vector3(0,.307,0),.11,.055,"#4f5c5b",12)
-				for k in range(5):
-					var t := TAU*k/5.0
-					_cyl(root,Vector3(cos(t)*.24,.311,sin(t)*.24),.036,.025,"#596760",8)
-			9:
-				_box(root,Vector3(0,.09,0),Vector3(.77,.14,.56),PART_COLORS[i])
-				_cyl(root,Vector3(0,.32,0),.24,.79,"#508e8c",18).rotation_degrees.z = 90
-				_cyl(root,Vector3(-.40,.32,0),.19,.10,"#e3bc76").rotation_degrees.z = 90
-				_box(root,Vector3(.21,.57,0),Vector3(.18,.23,.22),"#c88955")
-			10:
-				_box(root,Vector3(0,.24,0),Vector3(.89,.40,.65),PART_COLORS[i])
-				for x: float in [-.27,0.0,.27]:
-					_cyl(root,Vector3(x,.46,0),.115,.10,"#283e42")
-				for z: float in [-.35,.35]:
-					_box(root,Vector3(0,.22,z),Vector3(.78,.08,.15),"#87745c")
-			11:
-				for j in range(3):
-					_box(root,Vector3((j-1)*.11,.085+j*.065,0),Vector3(.65,.039,.41),"#9b9e8d").rotation.y = j*.33
-			12:
-				for j in range(3):
-					_cyl(root,Vector3((j-1)*.13,.14+j*.04,0),.055,.56,"#c18656").rotation.z = 1.24+j*.10
-			13:
-				_cyl(root,Vector3(0,.24,0),.09,.45,"#516759")
-				for j in range(4):
-					_cyl(root,Vector3(0,.10+j*.077,0),.18-j*.016,.045,"#d1c5a4")
-			14:
-				_cyl(root,Vector3(0,.19,0),.17,.54,SAGE).rotation.z = PI*.5
-				_cyl(root,Vector3(0,.36,0),.048,.30,IRON)
-				_torus(root,Vector3(0,.51,0),.10,.15,RUST)
-			15:
-				for j in range(5):
-					_torus(root,Vector3(0,.05+j*.07,0),.115,.15,"#66675a")
-			16:
-				_cyl(root,Vector3(0,.13,0),.24,.15,"#797a6b")
-				for j in range(10):
-					var rad := j*TAU/10
-					_box(root,Vector3(cos(rad)*.25,.13,sin(rad)*.25),Vector3(.105,.14,.10),"#797a6b").rotation.y = -rad
-				_cyl(root,Vector3(0,.23,0),.10,.067,IRON)
-			17:
-				_cyl(root,Vector3(0,.19,0),.115,.26,"#b79b66")
-				for j in range(3):
-					var rad := j*TAU/3
-					_box(root,Vector3(cos(rad)*.21,.12,sin(rad)*.21),Vector3(.35,.07,.17),"#b79b66").rotation.y = -rad-.26
-			18:
-				_torus(root,Vector3(0,.13,0),.14,.233,"#9caaa8")
-				for j in range(7):
-					var rad := j*TAU/7
-					_cyl(root,Vector3(cos(rad)*.149,.16,sin(rad)*.149),.033,.067,IRON,8)
-			19:
-				_cyl(root,Vector3(0,.22,0),.22,.39,"#875f47")
-				for j in range(5):
-					_torus(root,Vector3(0,.095+j*.055,0),.20,.235,"#c28353")
-				_cyl(root,Vector3(0,.44,0),.25,.065,IRON)
-			20:
-				_cyl(root,Vector3(0,.24,0),.28,.78,"#777c70").rotation.z = PI*.5
-				for j in range(4):
-					_cyl(root,Vector3(-.23+j*.15,.25,0),.303,.042,IRON).rotation.z = PI*.5
-				_cyl(root,Vector3(.405,.24,0),.20,.06,"#c3a87c").rotation.z = PI*.5
-			21:
-				_box(root,Vector3(0,.13,.11),Vector3(.10,.17,.77),IRON)
-				for side in [-1,1]:
-					_box(root,Vector3(side*.22,.14,-.24),Vector3(.35,.13,.13),RUST).rotation.y = side*.34
-				_torus(root,Vector3(0,.19,.52),.06,.105,IRON)
-			22:
-				_torus(root,Vector3(0,.12,0),.26,.34,"#53665d")
-				for j in range(3):
-					_box(root,Vector3(0,.12,0),Vector3(.54,.075,.075),"#53665d").rotation.y = TAU*j/6
-				_cyl(root,Vector3(0,.16,0),.095,.13,ORANGE)
-			23:
-				# Pump rotor on a cast shoe; a broken casing reveals the copper vanes.
-				_box(root,Vector3(0,.055,0),Vector3(.80,.11,.61),"#31454b")
-				var drum := Node3D.new()
-				root.add_child(drum)
-				drum.position = Vector3(0,.39,0)
-				drum.rotation = Vector3(-.18,.44,0)
-				for spec in [[0.,.32,.48,"#238f86"],[-.25,.25,.10,"#6bcec2"],[.21,.34,.12,"#ffc25e"],[.275,.277,.04,"#263944"],[.30,.122,.11,"#ef9833"],[.359,.060,.06,"#fff0b0"]]:
-					_cyl(drum,Vector3(0,0,spec[0]),spec[1],spec[2],spec[3],16).rotation.x=PI*.5
-				for j in 8:
-					var a := j*TAU/8
-					_box(drum,Vector3(.192*cos(a),.192*sin(a),.305),Vector3(.138,.072,.052),"#fd8635" if j%2 else "#ffd26e").rotation.z=a+.30
-				for j in 3:
-					_box(drum,Vector3(0,.296,-.18+j*.124),Vector3(.38,.072,.055),"#69cec0")
-			24:
-				# A violet capacitor with ceramic feet, polarity paint and brass tabs.
-				_cyl(root,Vector3(0,.33,0),.28,.56,"#8353b3",14)
-				for h in [.054,.58]:
-					_cyl(root,Vector3(0,h,0),.298,.091,"#42355f",14)
-				_cyl(root,Vector3(0,.632,0),.268,.065,"#ddd9ba",14)
-				_cyl(root,Vector3(0,.203,0),.283,.078,"#deb8fc",14)
-				for side in [-1,1]:
-					_cyl(root,Vector3(side*.127,.69,0),.094,.091,"#ab4732" if side==1 else "#35475b",10)
-					_cyl(root,Vector3(side*.127,.78,0),.061,.12,"#ffbe57",8)
-				for j in 4:
-					var axis := j*PI*.5+.71
-					var p := Vector3(sin(axis)*.277,.399,cos(axis)*.277)
-					_box(root,p,Vector3(.19,.049,.026),"#fff0b8").rotation.y=axis
-					if j%2==0:
-						_box(root,p,Vector3(.05,.178,.026),"#fff0b8").rotation.y=axis
+	var piece := MeshInstance3D.new()
+	piece.mesh = batches.part(self,i)
+	root.add_child(piece)
+	piece.position.y = -piece.mesh.get_aabb().position.y
 	return root
-
-func _tone_scrap(root: Node) -> void:
-	if root is MeshInstance3D:
-		var model := root as MeshInstance3D
-		for i in range(model.mesh.get_surface_count()):
-			var mat := model.get_active_material(i) as StandardMaterial3D
-			if mat == null:
-				continue
-			var key := str(mat.get_instance_id())
-			if not mats.has(key):
-				var replacement := mat.duplicate() as StandardMaterial3D
-				var c := mat.albedo_color
-				var v := c.get_luminance()
-				var muted := c.lerp(Color(v,v,v,c.a),.54)
-				replacement.albedo_color = muted.darkened(.19)
-				replacement.emission_enabled = false
-				replacement.roughness = .86
-				mats[key] = replacement
-			model.set_surface_override_material(i,mats[key])
-	for child in root.get_children():
-		_tone_scrap(child)
 
 func _torus(parent: Node3D, at: Vector3, inner: float, outer: float, tint: String) -> void:
 	var m := MeshInstance3D.new()
