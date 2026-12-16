@@ -313,6 +313,10 @@ func _relief(w):
 					continue
 				var base := Vector3(pos.x,0,pos.y)
 				var h := rng.randf_range(.65,1.8)
+				# Keep foliage and loose stone out of the landing. Consume the same
+				# seeded sample so the rest of the coast stays in place.
+				if id==0 and preload("res://scripts/coast.gd").CORRAL.grow(.80).has_point(pos):
+					continue
 				if id==1:
 					for n in 5:
 						w._box(w.stage,base+Vector3(.1*n,h*.24,.13*sin(n*3.)),Vector3(.065,h*.52,.06),"#c1aa49" if n%2 else "#69934c").rotation.z=.28*sin(n+pos.x)

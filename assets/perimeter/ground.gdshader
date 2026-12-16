@@ -54,6 +54,18 @@ void fragment(){
 		ground=mix(ground,clinker,1.-smoothstep(.17,1.41,dust));
 	}
 
+	// The loading skip once slid in from the right, leaving twin drags
+	// along the grass, not another road to drive into.
+	if (p.x < -16. && p.y > 11.) {
+		vec2 local=p-vec2(-21.,15.);
+		float pad=length(max(abs(local)-vec2(1.34,1.28),vec2(0.)));
+		float dirt=1.-smoothstep(.06,1.08,pad+.53*(patches-.5)+.22*(grit-.5));
+		float grooves=1.-smoothstep(.05,.2,abs(abs(local.y-.13*local.x)-.83));
+		grooves*=smoothstep(1.2,1.45,local.x)*(1.-smoothstep(1.7,3.8,local.x))*patches;
+		ground=mix(ground,vec3(.317,.194,.121)*(.72+.6*grit),max(dirt,grooves));
+		ground*=1.-grooves*.36;
+	}
+
 	// One distance channel for the entire track network: no raised strips,
 	// stacked corners or textures chosen by order of construction.
 	float d=texture(roads,(p+vec2(80.,86.)+.0625)/vec2(160.,112.)).r*2.2;

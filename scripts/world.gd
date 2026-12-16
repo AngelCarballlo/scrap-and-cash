@@ -378,16 +378,11 @@ func _build(yard: Yard) -> void:
 		stage.add_child(crate)
 		crate.position = Vector3(at.x,.025+yard.raised_level(at),at.y)
 		if i==Shore.FIRST_JUMP_CACHE:
+			preload("res://scripts/salvage_pen.gd").new().build(self,Shore.CORRAL)
 			for panel: Rect2 in Shore.CORRAL_PANELS:
 				var p := panel.get_center()
 				var center := Vector3(p.x,Shore.PLATFORM_HEIGHT*.5,p.y)
 				var dims := Vector3(panel.size.x,Shore.PLATFORM_HEIGHT,panel.size.y)
-				_box(stage,center,dims,"#857b69")
-				_box(stage,center+Vector3.UP*(dims.y*.48),Vector3(dims.x+.05,.065,dims.z+.05),"#c18848")
-				var along := Vector3.RIGHT if dims.x>dims.z else Vector3.BACK
-				var length := maxf(dims.x,dims.z)
-				for k in range(-2,3):
-					_box(stage,center+along*k*length*.18,Vector3(.069,.69,.069),"#514c42")
 				_solid(center,dims,&"jump_platform")
 		elif i==Shore.FIRST_JUMP_CACHE+1:
 			var deck: Rect2 = Shore.JUMP_PLATFORM
