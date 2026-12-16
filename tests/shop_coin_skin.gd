@@ -79,7 +79,8 @@ func exercise() -> void:
 		await process_frame
 		expect(y.cash==414 and y.tool==1,"Actual tap charges base price, buys Palanca once")
 	y.arms_port_day = 1
-	y.day = 4
+	y.day = 3
+	y.merchant_intro_seen = true
 	y.visit_time = 3.0
 	y.cash = 1200
 	game.arms_port_menu()

@@ -11,7 +11,7 @@ var yard
 var focus_part := -1
 
 func xy(at: Vector2) -> Vector2:
-	return Vector2(size.x*.5,161)+(at+Vector2(0,27))*2.36
+	return Vector2(size.x*.5,161)+(at+Vector2(0,27))*1.81
 
 func pile_points() -> Array[Vector2]:
 	var found: Array[Vector2] = []
@@ -76,9 +76,21 @@ func _draw() -> void:
 		if i==tier and i<Road.GATES.size():
 			draw_circle(xy(point),8.,Color("#ffb735"))
 			draw_string(font,xy(point)+Vector2(-2,5),"!",0,-1,14,Dark)
+	var port := xy(Road.PORT)
+	draw_circle(port,6.,sea)
+	draw_circle(port,3.8,Color("#ffbc50"))
 	if yard.zone==3:
-		draw_circle(xy(yard.Recovery.ISLAND),5.,Paper)
-		draw_circle(xy(yard.boat.at),3.,Dark)
+		for i in yard.Arch.CENTERS.size():
+			var ring := PackedVector2Array()
+			for p in yard.Arch.island_polygon(i):
+				ring.append(xy(p))
+			draw_colored_polygon(ring,Paper)
+		for i in yard.Arch.PORTS.size():
+			if yard.Arch.available(i,yard):
+				var berth := xy(yard.Arch.PORTS[i][2])
+				draw_circle(berth,4.,sea)
+				draw_circle(berth,2.6,Color("#8de2dc"))
+		draw_circle(xy(yard.boat.at),4.,Color("#f2c469"))
 	if yard.barge_state>0:
 		draw_line(xy(Shore.BARGE_MOOR),xy(Shore.BARGE_LOCKER),Paper,3.)
 	for i in 5:

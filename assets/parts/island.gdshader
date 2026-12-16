@@ -63,7 +63,7 @@ void fragment(){
 		track=mix(vec3(.380,.257,.142),vec3(.493,.346,.204),patches);
 	}
 
-	vec2 route=texture(roads,(p+vec2(70.,76.)+.0625)/vec2(140.,100.)).rg;
+	vec2 route=texture(roads,(p+vec2(80.,86.)+.0625)/vec2(160.,112.)).rg;
 	float d=route.r*2.2;
 	float shoulder=d+(patches-.5)*.49+(grain-.5)*.15*detail;
 	float road=1.-smoothstep(1.05,1.93,shoulder);

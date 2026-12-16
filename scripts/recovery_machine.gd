@@ -1,6 +1,7 @@
 extends RefCounted
 
-const WATER := Rect2(-14.,-56.,8.,13.)
+const Arch := preload("res://scripts/archipelago.gd")
+const WATER := Arch.SEA
 const ISLAND := Vector2(-11.,-54.)
 const PIER := Vector2(-9.,-41.)
 const CHANNEL := Rect2(-14.,-51.,8.,3.)
@@ -48,11 +49,15 @@ func state() -> String:
 func at_base() -> bool:
 	return at.distance_to(Vector2(-9.,-43.) if marine else Vector2(12.,-47.))<=1.65
 
+func dock_index(y) -> int:
+	return Arch.dock_near(at,y) if marine else -1
+
 func can_board(y) -> bool:
 	if y.phase!="day" or y.driving or y.indoors or y.zone!=3:
 		return false
 	if marine:
-		return (at_base() and y.position.distance_to(PIER)<1.9) or (at.distance_to(ISLAND)<2. and y.position.distance_to(ISLAND)<1.6)
+		var dock := dock_index(y)
+		return dock>=0 and y.position.distance_to(Arch.PORTS[dock][1])<1.95 and (repaired or dock==Arch.BASE)
 	return y.ridge_open and y.position.distance_to(at)<2.4
 
 func use(y) -> bool:
@@ -68,10 +73,15 @@ func use(y) -> bool:
 			cargo = 0
 			y._begin_feed(y.Port.MAIN,mass,value,false,false)
 			return true
-		if marine and not at_base() and at.distance_to(ISLAND)>=2.:
-			return false
 		if marine:
-			y.position = PIER if at_base() else ISLAND
+			var dock := dock_index(y)
+			if dock<0:
+				return false
+			at = Arch.PORTS[dock][2]
+			var landing: Vector2 = Arch.PORTS[dock][1]
+			var direction := at-landing
+			heading = atan2(direction.x,direction.y)
+			y.position = landing
 		else:
 			var exit: Vector2 = y.free_exit(at)
 			if not exit.is_finite():
@@ -86,7 +96,7 @@ func use(y) -> bool:
 		occupied = true
 		y.driving = true
 		y.position = at
-		y.boost_left = 0.
+		y.jump_left = 0.
 		y.reset_work()
 	else:
 		return false
@@ -127,8 +137,10 @@ func tick(y,input: Vector2,dt: float) -> void:
 	var flow := Vector2.RIGHT*.44*desired.length() if marine and CHANNEL.has_point(at) else Vector2.ZERO
 	var area := WATER if marine else QUARRY
 	var next := (at+(velocity+flow)*dt).clamp(area.position,area.end)
-	if marine and next.distance_to(ISLAND)<1.25:
-		next = ISLAND+(at-ISLAND).normalized()*1.25
+	if marine and not Arch.navigable(next):
+		var x := Vector2(next.x,at.y)
+		var z := Vector2(at.x,next.y)
+		next = x if Arch.navigable(x) else (z if Arch.navigable(z) else at)
 	if not marine and y.Road.region(next)!=4:
 		next = at
 	velocity = (next-at)/maxf(.001,dt)
@@ -156,9 +168,10 @@ func unpack(y,d: Variant,save: Dictionary) -> bool:
 	if not d.repaired and (d.occupied or d.extracted!=0):
 		return false
 	at = Vector2(d.x,d.z)
-	if not (WATER if marine else QUARRY).grow(.001).has_point(at) or (marine and at.distance_to(ISLAND)<1.24):
+	if (marine and not Arch.water_at(at)) or (not marine and not QUARRY.grow(.001).has_point(at)):
 		return false
-	if d.occupied and (save.phase!="day" or not at.is_equal_approx(Vector2(save.x,save.z))):
+	var allowed_night: bool = marine and save.get("passive_watch",false)
+	if d.occupied and ((save.phase!="day" and not allowed_night) or not at.is_equal_approx(Vector2(save.x,save.z))):
 		return false
 	extracted = int(d.extracted)
 	if d.cargo>int(bool(extracted&1))+int(bool(extracted&2))+int(bool(extracted&4)):

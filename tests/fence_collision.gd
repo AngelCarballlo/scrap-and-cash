@@ -34,7 +34,7 @@ func _initialize() -> void:
 	var dock := Vector2(10.3,12.72)
 	expect(move(y,dock+Vector2.UP*.55,Vector2.DOWN,14).y<dock.y,"The dock span blocks before repairs")
 	y.arms_port_day=2
-	expect(move(y,dock+Vector2.UP*.55,Vector2.DOWN,14).y>dock.y,"The dock opening is walkable when its mesh is hidden")
+	expect(move(y,dock+Vector2.UP*.55,Vector2.DOWN,14).y<dock.y,"Moving the port leaves the south fence sealed")
 	expect(move(y,at,Vector2.RIGHT).x > at.x+.9,"An old save inside the fence may walk out")
 	var press := Yard.Raids.gate_center(Yard.Raids.PRESS_GATE)
 	var house := Yard.Raids.gate_center(Yard.Raids.HOUSE_GATE)

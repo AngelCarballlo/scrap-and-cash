@@ -4,7 +4,7 @@ const Yard := preload("res://scripts/yard.gd")
 
 func _init() -> void:
 	var y := Yard.new()
-	y.zone = 1
+	y.zone = 2
 	y.tool = 1
 	y.shovel.repaired = true
 	y.position = y.shovel.at

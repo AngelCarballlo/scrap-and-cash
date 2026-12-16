@@ -74,6 +74,7 @@ func exercise() -> void:
 	check(y.construction>0. and y.zone==0,"Touch begins work")
 	await tap("gate",true)
 	check(y.zone==1 and y.cash==785,"Mouse skips without second debit")
+	y.zone = 2 # The loader is parked in the Central, beyond the second crossing.
 	y.position = y.shovel.at+Vector2.RIGHT
 	y.bag[2] = 1
 	y.warehouse[3] = 1
@@ -116,7 +117,8 @@ func exercise() -> void:
 	game._close()
 	y.position = Yard.ARMS_PORT
 	y.arms_port_day = 1
-	y.day = 4
+	y.day = 3
+	y.merchant_intro_seen = true
 	y.visit_time = 3.
 	y.cash = 0
 	game.arms_port_menu()

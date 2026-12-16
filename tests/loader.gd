@@ -9,7 +9,7 @@ func check(ok: bool, message: String) -> void:
 
 func _initialize() -> void:
 	var y := Yard.new()
-	y.zone = 1
+	y.zone = 2
 	y.cash = 1000
 	y.position = y.shovel.at
 	y.bag[0] = 1

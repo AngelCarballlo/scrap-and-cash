@@ -1,6 +1,6 @@
 extends RefCounted
 
-const HOME := Vector2(-39.,-5.)
+const HOME := Vector2(46.,3.8)
 # One service battery per district, replenished at dawn.
 const CELLS := [Vector2(-17.,-2.6),Vector2(-41.,-.6),Vector2(35.,-6.6),Vector2(-11.,-29.6),Vector2(20.,-52.5)]
 const CELL_CHARGE := 40.
@@ -174,7 +174,7 @@ func unpack(data: Variant,y,save: Dictionary) -> bool:
 			return false
 	if y._mass(data.cargo)>capacity() or data.dump<0 or data.dump>DUMP_SECONDS or data.wait<0 or data.wait>.45:
 		return false
-	if not y.Road.open(Vector2(data.x,data.z),4 if save.get("ridge",false) else maxi(1,int(save.zone))):
+	if data.repaired and not y.Road.open(Vector2(data.x,data.z),4 if save.get("ridge",false) else int(save.zone)):
 		return false
 	if data.repaired and save.zone<1 or not data.repaired and (data.occupied or y._mass(data.cargo)>0):
 		return false
@@ -182,7 +182,7 @@ func unpack(data: Variant,y,save: Dictionary) -> bool:
 		return false
 	if data.dump>0 and (not data.occupied or y._mass(data.cargo)==0 or save.mass_pending>0 or minf(Vector2(data.x,data.z).distance_to(y.PREVIOUS_PATIO_SCALE),minf(Vector2(data.x,data.z).distance_to(y.SCALE),Vector2(data.x,data.z).distance_to(y.LEGACY_SCALE)))>2.1):
 		return false
-	at = Vector2(data.x,data.z)
+	at = Vector2(data.x,data.z) if data.repaired else HOME
 	repaired = data.repaired
 	occupied = data.occupied
 	heading = data.heading

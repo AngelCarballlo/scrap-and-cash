@@ -32,16 +32,4 @@ func _initialize() -> void:
 	check(not y.buy("bucket"),"Broken machine")
 	y.shovel.repaired = true
 	check(y.buy("bucket") and not y.buy("bucket") and y.shovel.capacity()==60,"Capacity upgrade")
-	for i in 4:
-		y.position = Yard.COAST.HAZARDS[i][1]
-		y.hazard_cycle = fposmod(-1.5*i,8.)
-		var before := y.energy
-		y.tick(1.)
-		check(y.hazard_state(i)=="warning" and y.energy==before,"Telegraph")
-		y.tick(1.1)
-		check(y.energy==before-4 and fresh.restore(y.snapshot()),"One exposure")
-		fresh.tick(.2)
-		check(fresh.energy==y.energy,"Reload does not repeat exposure")
-		y.tick(2.)
-		check(y.hazard_state(i)=="recovery","Safe interval")
 	quit(int(failures>0))

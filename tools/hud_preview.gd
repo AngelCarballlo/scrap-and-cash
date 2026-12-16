@@ -124,7 +124,8 @@ func exercise() -> void:
 	game.state.position=game.state.Road.GATES[0]+Vector2.RIGHT
 	await capture("20-transicion-zona")
 	game.state.phase = "day"
-	game.state.day = 4
+	game.state.day = 3
+	game.state.merchant_intro_seen = true
 	game.state.arms_port_day = 1
 	game.state.tick(3.)
 	game.state.position = game.state.ARMS_PORT
@@ -216,10 +217,12 @@ func exercise() -> void:
 	assert(game.state.recover()==4,"Optional chest must open explicitly")
 	game._flush_event()
 	await capture("33-cofre-abierto")
-	game.state.zone = 1
+	game.state.zone = 2
 	game.state.position = game.state.shovel.at+Vector2.RIGHT*1.7
 	game.state.cash = 1000
 	await capture("34-pala")
+	for part in game.state.VEHICLE_REPAIR_PARTS["loader"]:
+		game.state.warehouse[part] = game.state.VEHICLE_REPAIR_PARTS["loader"][part]
 	assert(game.state.use_loader() and game.state.use_loader())
 	await capture("35-pala-conduccion")
 	assert(game.state.exit_car())
@@ -227,6 +230,8 @@ func exercise() -> void:
 	game.state.cash = 18000
 	game.state.tool = 3
 	game.state.position = game.state.Recovery.PIER
+	for part in game.state.VEHICLE_REPAIR_PARTS["V03"]:
+		game.state.warehouse[part] = game.state.VEHICLE_REPAIR_PARTS["V03"][part]
 	assert(game.state.boat.use(game.state) and game.state.boat.use(game.state))
 	await capture("36-barco")
 	assert(game.state.boat.use(game.state))
@@ -235,6 +240,8 @@ func exercise() -> void:
 	await capture("37-derrumbe")
 	game.state.advance_work(3.)
 	game.state.position = game.state.digger.at+Vector2.RIGHT
+	for part in game.state.VEHICLE_REPAIR_PARTS["V04"]:
+		game.state.warehouse[part] = game.state.VEHICLE_REPAIR_PARTS["V04"][part]
 	assert(game.state.digger.use(game.state) and game.state.digger.use(game.state))
 	await capture("38-excavadora")
 	game.state.digger.use(game.state)

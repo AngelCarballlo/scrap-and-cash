@@ -10,7 +10,6 @@ var story_debris := Node3D.new()
 var towers := []
 var agents := []
 var effects := {}
-var dock_fence: Node3D
 var automatic_gates := {}
 var night_only := Node3D.new()
 var clock := 0.
@@ -136,8 +135,6 @@ func build(world) -> void:
 	add_child(night_only)
 	for span in Raid.fence_spans():
 		_span(span[0],span[1],span[2])
-		if span[2]==Raid.DOCK_SPAN:
-			dock_fence = get_child(-1)
 	for p: Vector2 in Raid.PADS:
 		var pad := Node3D.new()
 		add_child(pad)
@@ -448,7 +445,6 @@ func update(y,dt: float) -> void:
 			if armor.visible:
 				armor.mesh = _reinforced(variants[2],watch.fence_tier)
 	night_only.visible = active
-	dock_fence.visible = active or y.arms_port_day==0
 	for index: int in automatic_gates.keys():
 		var gate: Array = automatic_gates[index]
 		var opened: bool = y.automatic_gate_open(index)
