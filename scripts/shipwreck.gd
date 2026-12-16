@@ -28,12 +28,13 @@ func build(world):
 		var beam: float = (widths[i]+widths[i+1])*.5
 		var taper: float = widths[i+1]-widths[i]
 		var deck := .48 + maxf(0,x-3)*.18
-		plate(Vector3(x,deck-.11,0),Vector3(1.02,.18,beam*1.94),"#775540")
+		plate(Vector3(x,deck-.11,0),Vector3(.998,.18,beam*1.94),"#775540")
 		for side in [-1,1]:
 			var edge := Vector3(x,deck,side*beam)
-			var length := sqrt(1.+taper*taper)+.045
+			var length := sqrt(1.+taper*taper)-.012
 			var turn := -atan(taper*side)
-			for band in [[-1.42,1.26,MOSS],[-.6,.67,RUST if i%3 else "#87412f"],[-.17,.23,IRON],[0,.12,SALT]]:
+			# Meet at each seam instead of overlapping coplanar rust/paint faces.
+			for band in [[-1.495,1.11,MOSS],[-.6125,.655,RUST if i%3 else "#87412f"],[-.1715,.227,IRON],[.0015,.119,SALT]]:
 				plate(edge+Vector3.UP*band[0],Vector3(length,band[1],.15),band[2]).rotation.y=turn
 			if i in [3,4,8] and side==1:
 				continue

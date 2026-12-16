@@ -93,6 +93,9 @@ var moored_barge: Node3D
 var barge_spares: Node3D
 var snap_camera_next := false
 var night_view := preload("res://scripts/watch_view.gd").new()
+var field_layout_revision := 0
+var civic_view := preload("res://scripts/civic_view.gd").new()
+var old_quay: Node3D
 var site_visuals: Array[Node3D] = []
 var sprite_counts := PackedInt32Array()
 var menu_open := false
@@ -144,6 +147,7 @@ var ticker := 0.0
 var is_setup := false
 var flash := 0.0
 var fx: Node3D
+var landing_cloud: GradientTexture2D
 var generation := -1
 var capture_anchor := false
 var dog: Node3D
@@ -260,6 +264,7 @@ func setup(yard: Yard) -> void:
 	if socket==worker:
 		cargo.position = Vector3(0,1.08,.46)
 	night_view.build(self)
+	civic_view.setup(self,yard)
 	aim = Node3D.new()
 	stage.add_child(aim)
 	var ring := MeshInstance3D.new()
@@ -315,6 +320,7 @@ func _build(yard: Yard) -> void:
 	batches.scenery(stage,first_static)
 	preload("res://scripts/industrial_rows.gd").new().build(self)
 	preload("res://scripts/shipwreck.gd").new().build(self)
+	preload("res://scripts/drowned_sloop.gd").new().build(self,Yard.Arch.DROWNED.get_center())
 	district_effects.build(self)
 	first_static = stage.get_child_count()
 	art.districts(self)
@@ -455,25 +461,29 @@ func _terrain() -> void:
 	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(250,.14,212),IRON)
 	water.shader = TIDE
 	water.set_shader_parameter("wreck_center",Yard.Arch.WRECK.get_center())
+	water.set_shader_parameter("drowned_center",Yard.Arch.DROWNED.get_center())
 	sea.material_override = water
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	island.build(self)
-	# Quay coping, rubber fenders and paired mooring bitts.
+	# Keep the original quay trim separate from terrain batches so it can retire with the expansion.
+	old_quay = Node3D.new()
+	old_quay.name = "OriginalQuayLine"
+	stage.add_child(old_quay)
 	for i in range(-7,8):
 		var x := i*1.92
-		_box(stage,Vector3(x,.043,13.04),Vector3(1.88,.12,.32),"#c1c8bb")
-		_box(stage,Vector3(x,.11,13.04),Vector3(.86,.018,.22),ORANGE if i%2==0 else IRON)
+		_box(old_quay,Vector3(x,.043,13.04),Vector3(1.88,.12,.32),"#c1c8bb")
+		_box(old_quay,Vector3(x,.11,13.04),Vector3(.86,.018,.22),ORANGE if i%2==0 else IRON)
 		if i%2!=0:
-			_box(stage,Vector3(x,-.24,13.24),Vector3(.66,.62,.27),IRON)
+			_box(old_quay,Vector3(x,-.24,13.24),Vector3(.66,.62,.27),IRON)
 			for offset: float in [-.16,.16]:
-				_cyl(stage,Vector3(x+offset,.19,13.01),.092,.23,IRON,10)
-				_cyl(stage,Vector3(x+offset,.32,13.01),.124,.07,"#ffb341",10)
+				_cyl(old_quay,Vector3(x+offset,.19,13.01),.092,.23,IRON,10)
+				_cyl(old_quay,Vector3(x+offset,.32,13.01),.124,.07,"#ffb341",10)
 	quay_line(Vector3(0,-.35,13.07),28.3)
 
 func quay_line(at: Vector3,width: float) -> void:
-	_box(stage,at,Vector3(width,.58,.32),"#59645c")
+	_box(old_quay,at,Vector3(width,.58,.32),"#59645c")
 	for i in range(20):
-		_box(stage,at+Vector3(-13.2+i*1.4,.03,.19),Vector3(.91,.34,.09),"#464c46")
+		_box(old_quay,at+Vector3(-13.2+i*1.4,.03,.19),Vector3(.91,.34,.09),"#464c46")
 
 func _puddle(at: Vector3,r: float) -> void:
 	var wet := _cyl(stage,at,r,.017,"#596660",9)
@@ -1612,6 +1622,26 @@ func interaction_at(pixel: Vector2,keys: Array[String]) -> String:
 					result = key
 	return result
 
+# Pixel belongs to the world viewport, just like interaction_at().
+func collector_at_screen(pixel: Vector2) -> int:
+	if not is_instance_valid(cam):
+		return -1
+	var closest := INF
+	var result := -1
+	for i in staff.size():
+		var bot := staff[i]
+		var body := bot.to_global(Vector3(0,.35,0))
+		if not bot.is_visible_in_tree() or cam.is_position_behind(body):
+			continue
+		var from := cam.unproject_position(body)
+		var edge := cam.unproject_position(body+cam.global_transform.basis.x*.49)
+		var radius := maxf(20.,from.distance_to(edge))
+		var square := pixel.distance_squared_to(from)
+		if square<=radius*radius and square<closest:
+			closest = square
+			result = i
+	return result
+
 func _asset(id: String) -> Node3D:
 	if not loaded.has(id):
 		loaded[id] = load(ASSETS+id+".glb")
@@ -2044,6 +2074,9 @@ func _overhead(yard: Yard) -> void:
 	var aspect := size.x/maxf(1.,size.y)
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.size = maxf(48.,15.4/aspect) if portrait else maxf(18.5,36.4/aspect)
+	if yard.civic.has("expansion"):
+		target.z = 10.1
+		cam.size = maxf(51.,24./aspect) if portrait else maxf(27.,41./aspect)
 	if night_view.story>=0:
 		var t: float = night_view.story
 		var shot := mini(3,int(t/4.))
@@ -2059,6 +2092,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	current_interaction_yard = yard
 	if not is_setup:
 		return
+	civic_view.sync(yard,dt)
+	old_quay.visible = not (yard.civic.enabled and yard.civic.has("expansion"))
 	_sync_ground_drops(yard)
 	ticker += dt
 	district_effects.sync(cam,ticker,yard.reduced)
@@ -2278,6 +2313,13 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if sleeping:
 		_overhead(yard)
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
+	if field_layout_revision!=yard.field.layout_revision:
+		field_layout_revision = yard.field.layout_revision
+		for i in site_visuals.size():
+			if is_instance_valid(site_visuals[i]):
+				site_visuals[i].get_parent().queue_free()
+				site_visuals[i] = null
+		sprite_counts.fill(-1)
 	var region := Rect2(Vector2.ZERO,Vector2(viewport.size)).grow(310)
 	for i in range(site_visuals.size()):
 		var at: Vector2 = yard.sites[i]["at"]
@@ -2584,6 +2626,46 @@ func _sell_batch(port: int,yard: Yard) -> void:
 		,0.0,1.0,.48)
 		tween.tween_callback(coin.queue_free)
 
+func landing_dust(yard: Yard,at: Vector2,force: float) -> void:
+	if yard.reduced:
+		return
+	if landing_cloud==null:
+		var edge := Gradient.new()
+		edge.offsets = PackedFloat32Array([0.,.50,1.])
+		edge.colors = PackedColorArray([Color.WHITE,Color(1,1,1,.65),Color(1,1,1,0)])
+		landing_cloud = GradientTexture2D.new()
+		landing_cloud.width = 32
+		landing_cloud.height = 32
+		landing_cloud.gradient = edge
+		landing_cloud.fill = GradientTexture2D.FILL_RADIAL
+		landing_cloud.fill_from = Vector2(.5,.5)
+		landing_cloud.fill_to = Vector2(.5,0.)
+	var burst := Node3D.new()
+	burst.name = "JumpDust"
+	burst.position = Vector3(at.x,yard.raised_level(at)+.15,at.y)
+	fx.add_child(burst,true)
+	var count := roundi(lerpf(6.,12.,force)) if not yard.fast_render else 5
+	var dust_colors := [Color("#e7cca0"),Color("#cdbca3"),Color("#d6c6b8"),Color("#dfc6a9"),Color("#eaeeeb")]
+	var tint: Color = dust_colors[clampi(Yard.Road.region(at),0,4)]
+	var life := lerpf(.33,.51,force)
+	var scatter := create_tween().set_parallel(true)
+	for i in count:
+		var angle := TAU*float(i)/count + .17*sin(float(i)*2.3)
+		var outward := Vector3(cos(angle),0.,sin(angle))
+		var mote := Sprite3D.new()
+		mote.texture = landing_cloud
+		mote.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		mote.pixel_size = .029 + .003*(i%3)
+		mote.position = outward*(.30+.055*(i%4))
+		mote.scale = Vector3(.56,.39,.56)
+		mote.modulate = Color(tint,.86)
+		burst.add_child(mote)
+		var end := mote.position+outward*(lerpf(.43,1.20,force)+.085*(i%3))+Vector3.UP*(.20+.075*(i%4))
+		scatter.tween_property(mote,"position",end,life).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		scatter.tween_property(mote,"scale",Vector3(1.02,.68,1.02),life).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		scatter.tween_property(mote,"modulate:a",0.,life).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	scatter.chain().tween_callback(burst.queue_free)
+
 func event(yard: Yard) -> void:
 	match yard.state_event:
 		"cleared":
@@ -2759,67 +2841,126 @@ func _scrap_helper(second: bool) -> Node3D:
 		_cyl(wheel,Vector3(0,-side*.09,0),.10,.04,art.TRIM if second else art.GOLD,8)
 		_box(wheel,Vector3(0,-side*.12,0),Vector3(.14,.02,.025),art.IRON)
 		wheel.add_to_group("collector_wheels")
+	_collector_modules(bot,socket,second)
 	return bot
+
+func _collector_modules(bot: Node3D,socket: Node3D,second: bool) -> void:
+	var accent: String = art.TRIM if second else art.GOLD
+	var shovel := art.pivot(bot,"Scoop",Vector3(0,.13,.32))
+	_box(shovel,Vector3(0,-.045,.22),Vector3(.68,.075,.39),art.STEEL).rotation.x = -.15
+	_box(shovel,Vector3(0,-.065,.421),Vector3(.70,.048,.095),accent)
+	for side in [-1,1]:
+		_box(shovel,Vector3(.31*side,.026,.23),Vector3(.065,.14,.31),art.IRON).rotation.x = -.15
+		_box(shovel,Vector3(.225*side,.069,.10),Vector3(.10,.096,.27),accent).rotation.x = .33
+		for i in 2:
+			_box(shovel,Vector3((.08+.14*i)*side,-.066,.47),Vector3(.054,.045,.089),art.IRON)
+	shovel.hide()
+
+	for side in [-1,1]:
+		var hub := art.pivot(bot,"DriveL" if side<0 else "DriveR",Vector3(side*.397,.20,-.11))
+		_box(hub,Vector3.ZERO,Vector3(.116,.17,.27),art.IRON)
+		_box(hub,Vector3(side*.070,0,-.025),Vector3(.032,.119,.23),accent)
+		var vane := art.pivot(hub,"Vane",Vector3(0,.018,-.13))
+		_box(vane,Vector3(0,0,-.046),Vector3(.11,.12,.17),art.STEEL)
+		for slat in 2:
+			_box(vane,Vector3(side*.065,0,-.022-.048*slat),Vector3(.027,.08,.019),"#74ded0")
+		hub.hide()
+
+	var battery := art.pivot(bot,"Cell",Vector3(0,.36,-.37))
+	_box(battery,Vector3.ZERO,Vector3(.40,.27,.15),art.IRON)
+	_box(battery,Vector3(0,0,-.075),Vector3(.33,.21,.045),accent)
+	for side in [-1,1]:
+		var bank := art.pivot(battery,"Bank" if side<0 else "Expansion",Vector3(side*.085,0,-.103))
+		_box(bank,Vector3.ZERO,Vector3(.14,.134,.027),art.GLASS)
+		art.light(self,bank,Vector3(0,0,-.02),Vector3(.09,.038,.023))
+	battery.hide()
+	var charge: MeshInstance3D = art.light(self,bot,Vector3(0,.68,-.36),Vector3(.128,.051,.056))
+	charge.name = "ChargeLamp"
+	charge.hide()
+
+	var rack := art.pivot(socket,"RackExtension",Vector3.ZERO)
+	_box(rack,Vector3(0,.03,0),Vector3(.91,.065,.75),art.STEEL)
+	var top := art.pivot(rack,"TopCage",Vector3.ZERO)
+	for side in [-1,1]:
+		_box(rack,Vector3(side*.43,.105,0),Vector3(.052,.126,.75),accent)
+		_box(top,Vector3(side*.43,.23,0),Vector3(.05,.07,.72),art.IRON)
+		for end in [-1,1]:
+			_box(top,Vector3(side*.43,.17,end*.32),Vector3(.064,.245,.067),accent)
+	rack.hide()
+
+func _show_collector_modules(bot: Node3D,yard: Yard,second: bool) -> void:
+	bot.get_node("Scoop").visible = yard.worker_upgrade_level("shovel",second)>0
+	var speed := yard.worker_upgrade_level("speed",second)
+	for path in ["DriveL","DriveR"]:
+		bot.get_node(path).visible = speed>0
+		bot.get_node(path+"/Vane").visible = speed>1
+	var cell := yard.worker_upgrade_level("battery",second)
+	bot.get_node("Cell").visible = cell>0
+	bot.get_node("Cell/Expansion").visible = cell>1
+	bot.get_node("ChargeLamp").visible = yard.worker_is_charging(second)
+	var load_level := yard.worker_upgrade_level("load",second)
+	bot.get_node("carry_socket/RackExtension").visible = load_level>0
+	bot.get_node("carry_socket/RackExtension/TopCage").visible = load_level>1
+
+func _collector_cargo(rack: Node3D,kind: int,count: int) -> void:
+	rack.visible = count>0 and kind>=0 and kind<Yard.PARTS.size()
+	if not rack.visible:
+		return
+	rack.set_meta("part_kind",kind)
+	count = mini(count,3)
+	for index in count:
+		var key := "Part%d_%d" % [kind,index]
+		var piece := rack.get_node_or_null(key) as Node3D
+		if not piece:
+			piece = _part(kind)
+			piece.name = key
+			piece.set_meta("part_kind",kind)
+			piece.set_meta("stack",index)
+			rack.add_child(piece)
+		piece.scale = Vector3.ONE*(.52 if count==1 else .38)
+		piece.position = Vector3(0,.04,0) if count==1 else [Vector3(-.21,.06,-.12),Vector3(.21,.06,-.09),Vector3(0,.08,.19)][index]
+		piece.rotation.y = index*1.1
+	for piece in rack.get_children():
+		piece.visible = piece.get_meta("part_kind")==kind and piece.get_meta("stack")<count
 
 func _update_staff(yard: Yard,dt: float) -> void:
 	while staff.size()<yard.workers:
 		var hand := _scrap_helper(not staff.is_empty())
 		stage.add_child(hand)
 		staff.append(hand)
-		var rack := hand.find_child("carry_socket",true,false) as Node3D
-		if not rack:
-			rack = hand
 		var load_rack := Node3D.new()
-		rack.add_child(load_rack)
-		if rack==hand:
-			load_rack.position = Vector3(0,.92,.26)
-		for kind in range(3):
-			var piece := _part(kind)
-			load_rack.add_child(piece)
-			piece.set_meta("part_kind",kind)
-			piece.scale = Vector3.ONE*.52
+		hand.get_node("carry_socket").add_child(load_rack)
 		staff_loads.append(load_rack)
-	for i in range(staff.size()):
+	for i in staff.size():
 		var loader := staff[i]
 		var second := i==1
+		loader.visible = i<yard.workers and yard.phase=="day"
+		if not loader.visible:
+			continue
+		_show_collector_modules(loader,yard,second)
 		var waiting := yard.freight_waits_for_space(second)
 		var job := yard.freight_source(yard.worker_freight) if waiting else yard.worker_site(second)
-		var clock := yard.second_clock if second else yard.worker_clock
-		var progress := clampf(clock/yard.worker_interval(second),0.0,1.0)
-		var carrying := yard.worker_cargo[i]>=0
+		var progress := yard.worker_progress(second)
+		var count := yard.worker_load_count(second)
 		var load_rack := staff_loads[i]
-		load_rack.visible = carrying
-		if carrying:
-			var kind: int = yard.sites[job].part
-			load_rack.set_meta("part_kind",kind)
-			if kind>=3 and not load_rack.has_node("Freight%d" % kind):
-				var freight := _part(kind)
-				freight.name = "Freight%d" % kind
-				freight.set_meta("part_kind",kind)
-				freight.scale = Vector3.ONE*.44
-				load_rack.add_child(freight)
-			for piece: Node3D in load_rack.get_children():
-				piece.visible = piece.get_meta("part_kind")==kind
-		var clip := "idle"
-		var depot := Vector3(Yard.SCALE.x+.58*i,.04,Yard.SCALE.y+.55*i)
-		var pos := depot
+		var kind: int = yard.sites[job].part if job>=0 and job<yard.sites.size() else -1
+		_collector_cargo(load_rack,kind,count)
+		var depot := yard.worker_depot(second)
+		var pos := Vector3(depot.x+.48*i,.04,depot.y+.42*i)
 		var route: PackedVector2Array = yard.worker_paths[i]
 		if job>=0 and not route.is_empty():
 			var pose := _freight_pose(route,1.0-absf(2.0*progress-1.0))
 			pos = Vector3(pose[0].x,.04,pose[0].y)
-			var heading: Vector2 = -pose[1] if carrying else pose[1]
-			loader.rotation.y = lerp_angle(loader.rotation.y,atan2(heading.x,heading.y),minf(1,dt*14))
-			clip = "idle" if waiting else ("carry" if carrying else "walk")
-		if not yard.reduced:
+			var heading: Vector2 = -pose[1] if yard.worker_returning(second) else pose[1]
+			if heading.length_squared()>.0001 and not waiting:
+				loader.rotation.y = lerp_angle(loader.rotation.y,atan2(heading.x,heading.y),minf(1,dt*14))
+		var travel := loader.position.distance_to(pos)
+		if not yard.reduced and travel<3.:
 			for part in loader.get_children():
 				if part.is_in_group("collector_wheels"):
-					part.rotate_object_local(Vector3.UP,loader.position.distance_to(pos)/.19)
-		load_rack.get_parent().rotation.x = 0. if yard.reduced or not carrying else smoothstep(.91,1.,progress)
+					part.rotate_object_local(Vector3.UP,travel/.19)
+		load_rack.get_parent().rotation.x = 0. if yard.reduced or count==0 or progress>=1. else .7*smoothstep(.91,1.,progress)
 		loader.position = pos
-		loader.visible = i<yard.workers and yard.phase=="day"
-		var motor := loader.find_child("AnimationPlayer",true,false) as AnimationPlayer
-		if motor and motor.current_animation!=clip and motor.has_animation(clip):
-			motor.play(clip,.13)
 
 func _freight_pose(route: PackedVector2Array,t: float) -> Array[Vector2]:
 	var distance := 0.0

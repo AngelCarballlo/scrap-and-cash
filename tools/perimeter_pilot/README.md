@@ -1,6 +1,6 @@
 # Piloto: un desguace con dos frentes
 
-El piloto no modifica el juego normal ni el guardado. Usa el mapa, el almacén, los materiales y los modelos del juego, con un recinto de prueba mayor (36,4 × 15,4 m frente a 28,9 × 11,27 m en el original). Las defensas son un montaje de prueba, sin economía ni progresión definitivas.
+Esta escena de pruebas no modifica el juego normal ni el guardado. La rama también contiene la ampliación definitiva: entra en el juego normal para probar sus recetas, desbloqueos y guardado. Usa el mapa, el almacén, los materiales y los modelos del juego, con un recinto de prueba mayor (36,4 × 15,4 m frente a 28,9 × 11,27 m en el original). Las defensas son un montaje de prueba, sin economía ni progresión definitivas.
 
 1. Desde este directorio de proyecto: `godot --path . --script res://tools/perimeter_pilot/preview.gd`.
 2. Repara el almacén. En Defensas puedes montar las tres piezas del piloto; en Robótica puedes montar un mini robot de muestra.

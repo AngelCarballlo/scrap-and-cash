@@ -4,7 +4,7 @@ const Yard := preload("res://scripts/yard.gd")
 class PilotWorld extends "res://scripts/world.gd":
 	func _terrain() -> void:
 		super._terrain()
-		preload("res://tools/perimeter_pilot/perimeter_pilot_roads.gd").paint(self)
+		preload("res://scripts/civic_roads.gd").paint(self)
 		for node in stage.get_children():
 			if not node is MeshInstance3D or not node.material_override is ShaderMaterial:
 				continue
@@ -12,16 +12,16 @@ class PilotWorld extends "res://scripts/world.gd":
 			if ground.shader!=preload("res://assets/parts/island.gdshader") or ground.get_shader_parameter("district")!=0:
 				continue
 			var pilot_ground := ShaderMaterial.new()
-			pilot_ground.shader = preload("res://tools/perimeter_pilot/perimeter_pilot_ground.gdshader")
+			pilot_ground.shader = preload("res://assets/perimeter/ground.gdshader")
 			pilot_ground.set_shader_parameter("district",0)
 			pilot_ground.set_shader_parameter("roads",island.road_mask)
 			node.material_override = pilot_ground
+	func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
+		super.update_yard(yard,dt,selection,movement)
 		# The original quay decoration becomes an internal line after expansion.
-		for child in stage.get_children():
-			if child is MeshInstance3D and absf(child.position.x)<=14.1 and absf(child.position.z-13.06)<.21:
-				child.free()
-const Defenses := preload("res://tools/perimeter_pilot/perimeter_pilot_models.gd")
-const Workshops := preload("res://tools/perimeter_pilot/perimeter_pilot_workshops.gd")
+		old_quay.hide()
+const Defenses := preload("res://scripts/civic_models.gd")
+const Workshops := preload("res://scripts/civic_workshops.gd")
 const Wave := preload("res://tools/perimeter_pilot/perimeter_pilot_wave.gd")
 const FONT := preload("res://assets/fonts/SpaceGrotesk_700Bold.ttf")
 const LEFT := -18.3

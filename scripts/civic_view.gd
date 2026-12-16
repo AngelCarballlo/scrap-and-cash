@@ -1,0 +1,207 @@
+extends Node3D
+
+const Models := preload("res://scripts/civic_models.gd")
+const Workshops := preload("res://scripts/civic_workshops.gd")
+const Roads := preload("res://scripts/civic_roads.gd")
+const GROUND := preload("res://assets/parts/island.gdshader")
+const CIVIC_GROUND := preload("res://assets/perimeter/ground.gdshader")
+const GATES := [0,-3,4]
+const FOUNDRY := Vector2(5.35,1.35)
+const ROBOTICS := Vector2(11.25,1.35)
+const DOCK := Vector2(10.92,21.32)
+const RAMP_X := 9.2
+const ANCHORS := ["expansion","foundry","robotics","ramp"]
+const GATE_PAINT := {0:"#f4af53",-3:"#888b79",4:"#62d2d6"}
+
+var w
+var district: Node3D
+var repairs: Node3D
+var sites := {}
+var gates := {}
+var walls: Array[Dictionary] = []
+var additions := {}
+var arms := {}
+var ground_meshes := {}
+var expanded_mask: ImageTexture
+var ground_marked := false
+
+func setup(world,y) -> void:
+	w = world
+	name = "CivicPerimeter"
+	w.stage.add_child(self)
+	repairs = Node3D.new()
+	repairs.name = "WarehouseRepair"
+	add_child(repairs)
+	# Repairs reuse the original warehouse silhouette; only the obstruction disappears.
+	for i in 3:
+		var board: MeshInstance3D = w._box(repairs,Vector3(-9.72,1.00+.225*i,4.35),Vector3(.99,.16,.09),"#876046")
+		board.rotation.z = .07*(i-1)
+	for id in ANCHORS:
+		var station: Vector2 = y.Civic.site(id)
+		var base := Node3D.new()
+		base.name = str(id).capitalize()+"Site"
+		base.position = _at(station)
+		add_child(base)
+		var tint := "#64c4c0" if id in ["robotics","ramp"] else "#dda760"
+		w._box(base,Vector3(0,.35,0),Vector3(.12,.7,.13),"#354955")
+		w._box(base,Vector3(0,.78,0),Vector3(.60,.28,.18),"#354955")
+		w._box(base,Vector3(0,.79,.099),Vector3(.43,.11,.022),tint).material_override = w._mat(tint,true)
+		w._register_meshes("civic_"+id,base)
+		sites[id]=base
+	hide()
+
+func _at(p: Vector2,y := 0.) -> Vector3:
+	return Vector3(p.x,y,p.y)
+
+func _create_district(y) -> void:
+	district = Node3D.new()
+	district.name = "ExpandedPerimeter"
+	add_child(district)
+	for span in y.civic_fence_spans():
+		var a: Vector2 = span[0]
+		var b: Vector2 = span[1]
+		var id: int = span[2]
+		var pivot := Node3D.new()
+		pivot.position = _at((a+b)*.5)
+		pivot.rotation.y = -(b-a).angle()
+		district.add_child(pivot)
+		if id in GATES:
+			_gate(pivot,id,a.distance_to(b))
+		else:
+			_wall(pivot,id,a.distance_to(b))
+	additions.foundry = Workshops.mount(w,"foundry",_at(FOUNDRY))
+	additions.robotics = Workshops.mount(w,"robot_garage",_at(ROBOTICS))
+	for id in ["foundry","robotics"]:
+		additions[id].reparent(district,true)
+		w._register_meshes("civic_"+id,additions[id])
+	additions.ramp = _ramp()
+	w._register_meshes("civic_ramp",additions.ramp)
+	var models := Models.new()
+	arms.tower = models.mount(w,"tower",Vector3(-18.3,0,8.20),-PI*.5)
+	arms.mortar = models.mount(w,"mortar",Vector3(-19.06,0,13.05),-PI*.5)
+	arms.coil = models.mount(w,"coil",_at(DOCK,-.05),0.)
+	arms.flak = models.mount(w,"flak",Vector3(18.1,0,5.25),PI*.5)
+	for model in arms.values():
+		model.reparent(district,true)
+
+func _wall(p: Node3D,id: int,length: float) -> void:
+	w._box(p,Vector3(0,.27,0),Vector3(length,.54,.39),"#465754")
+	w._box(p,Vector3(0,.56,0),Vector3(length,.09,.43),"#777f72")
+	var top := Node3D.new()
+	p.add_child(top)
+	w._box(top,Vector3(0,1.1,0),Vector3(length,.095,.25),"#647577")
+	var n := maxi(2,roundi(length/.42))
+	for i in n:
+		var x := -.5*length+(i+.5)*length/n
+		w._box(top,Vector3(x,.82,0),Vector3(.037,.53,.06),"#586e70")
+	var spans := maxi(1,ceili(length/2.75))
+	for i in spans+1:
+		var x := -.5*length+float(i)*length/spans
+		w._box(top,Vector3(x,.68,0),Vector3(.22,1.38,.26),"#3b4e56")
+		w._box(top,Vector3(x,1.4,0),Vector3(.31,.09,.33),"#708082")
+	w.batches.scenery(top,0)
+	if id>=0:
+		walls.append({"id":id,"cap":top,"plinth":p})
+		w._register_meshes("mend_%d"%id,p)
+
+func _gate(p: Node3D,id: int,length: float) -> void:
+	var tint: String = GATE_PAINT[id]
+	var half := length*.5
+	var leaves: Array[Node3D] = []
+	for side in [-1,1]:
+		w._box(p,Vector3(side*(half+.04),.82,0),Vector3(.36,1.65,.53),"#30404c")
+		w._box(p,Vector3(side*(half+.04),1.70,0),Vector3(.42,.11,.58),tint)
+		var hinge := Node3D.new()
+		p.add_child(hinge)
+		hinge.position.x = side*(half-.13)
+		leaves.append(hinge)
+		var x: float = -side*(half-.13)*.5
+		w._box(hinge,Vector3(x,.66,0),Vector3(half-.13,1.24,.15),"#4c646b")
+		for row in 4:
+			w._box(hinge,Vector3(x,.29+row*.23,.088),Vector3(half-.20,.065,.037),"#6b8181")
+		for z in [-.10,.10]:
+			var brace: MeshInstance3D = w._box(hinge,Vector3(x,.65,z),Vector3(half-.04,.11,.075),"#303f49")
+			brace.rotation.z = side*.59
+		w._box(hinge,Vector3(x,1.05,.112),Vector3(.38,.115,.033),tint)
+		w.batches.scenery(hinge,0)
+	w._box(p,Vector3(0,1.60,0),Vector3(length+.29,.18,.42),"#465854")
+	for i in 7:
+		w._box(p,Vector3((i-3)*length*.118,1.61,.224),Vector3(.17,.068,.025),tint).material_override = w._mat(tint,true)
+	gates[id]={"leaves":leaves,"progress":0.}
+	if id>=0:
+		w._register_meshes("mend_%d"%id,p)
+
+func _ramp() -> Node3D:
+	var pivot := Node3D.new()
+	pivot.name = "SouthMarineRamp"
+	district.add_child(pivot)
+	for i in 10:
+		var z := 19.65+i*.37
+		w._box(pivot,Vector3(RAMP_X,.055,z),Vector3(2.55,.14,.355),"#856356" if i%2 else "#a58367")
+	for side: int in [-1,1]:
+		for z in [19.9,21.25,22.58]:
+			w._box(pivot,Vector3(RAMP_X+1.14*side,-.23,z),Vector3(.17,.95,.18),"#354955")
+	for a in [Vector2(7.7,23.72),Vector2(10.7,23.72),Vector2(7.8,25.9),Vector2(10.67,25.9)]:
+		w._cyl(pivot,_at(a,-.47),.13,.22,"#526b67",9).material_override = w._mat("#579eaa",true)
+	return pivot
+
+func muzzle(id: String) -> Node3D:
+	var model := arms.get(id) as Node3D
+	return model.get_node("Muzzle") as Node3D if is_instance_valid(model) and model.is_visible_in_tree() else null
+
+func _roads(on: bool) -> void:
+	if ground_marked==on:
+		return
+	var mask: ImageTexture = w.island.road_mask
+	if mask==null:
+		return
+	ground_marked = on
+	if on and expanded_mask==null:
+		expanded_mask = ImageTexture.create_from_image(mask.get_image())
+		Roads.paint_texture(expanded_mask)
+		for node in w.stage.get_children():
+			if node is MeshInstance3D and node.material_override is ShaderMaterial:
+				var ground: ShaderMaterial = node.material_override
+				if ground.shader==GROUND and ground.get_shader_parameter("district")==0:
+					var expanded := ShaderMaterial.new()
+					expanded.shader = CIVIC_GROUND
+					expanded.set_shader_parameter("district",0)
+					expanded.set_shader_parameter("roads",expanded_mask)
+					ground_meshes[node]=[ground,expanded]
+	for node in ground_meshes:
+		node.material_override = ground_meshes[node][int(on)]
+
+func sync(y,dt: float) -> void:
+	var enabled: bool = y.civic.enabled
+	var expanded: bool = enabled and y.civic.has("expansion")
+	visible = enabled
+	repairs.visible = not y.civic.has("warehouse")
+	sites.expansion.visible = y.civic.has("warehouse") and not expanded and y.day>=2
+	for id in ["foundry","robotics","ramp"]:
+		sites[id].visible = expanded and not y.civic.has(id)
+	if expanded and district==null:
+		_create_district(y)
+	_roads(expanded)
+	if district==null:
+		return
+	district.visible = expanded
+	if not expanded:
+		return
+	for id in additions:
+		additions[id].visible = y.civic.has(id)
+	for id in arms:
+		arms[id].visible = y.civic.has(id)
+	for section in walls:
+		var hp: int = y.watch.panels[section.id]
+		section.plinth.visible = hp>0
+		section.cap.scale.y = .58+.42*float(hp)/y.watch.fence_hp()
+	for id in gates:
+		var gate: Dictionary = gates[id]
+		var open: bool = y.phase=="day" and y.automatic_gate_open(id)
+		var target := 1. if open else 0.
+		gate.progress = target if y.reduced or not open and y.phase!="day" else move_toward(gate.progress,target,dt*4.5)
+		var angle := smoothstep(0.,1.,gate.progress)*1.61
+		gate.leaves[0].rotation.y = angle
+		gate.leaves[1].rotation.y = -angle
+		for leaf in gate.leaves:
+			leaf.visible = id<0 or y.watch.panels[id]>0

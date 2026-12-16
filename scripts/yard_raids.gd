@@ -111,6 +111,21 @@ var boss_rewards: Array[Dictionary] = []
 var jammed: Array[float] = [0.,0.,0.,0.,0.]
 var reinforcements: Array[Dictionary] = []
 
+const CIVIC_MOUNTS := {
+	"tower":Vector2(-18.3,8.20),
+	"mortar":Vector2(-19.06,13.05),
+	"coil":Vector2(10.92,21.32),
+	"flak":Vector2(18.1,5.25),
+}
+var is_expanded := false
+var raid_ports: Array[Vector2] = []
+var civic_shots: Array[Dictionary] = []
+var _civic_mounts := {}
+var _civic_ready := {}
+
+static func civic_origin(kind: String) -> Vector2:
+	return CIVIC_MOUNTS.get(kind,Vector2.INF)
+
 func tap(index: int) -> bool:
 	if not planned or index<0 or index>=enemies.size() or enemies[index].state in ["waiting","done"]:
 		return false
@@ -303,6 +318,16 @@ func _path(a: Vector2,b: Vector2) -> PackedVector2Array:
 	return grid.get_point_path(start,end,true)
 
 func begin(y) -> void:
+	is_expanded = y.civic.has("expansion")
+	raid_ports.assign(y.civic_ports() if is_expanded else PORTS)
+	_civic_mounts.clear()
+	_civic_ready.clear()
+	civic_shots.clear()
+	if is_expanded:
+		for kind: String in CIVIC_MOUNTS:
+			if y.civic.has(kind):
+				_civic_mounts[kind] = civic_origin(kind)
+				_civic_ready[kind] = 0.
 	# The opening story creates these breaches; they are also applied when skipped.
 	if y.central_awake and y.day==1 and not told:
 		panels[1] = 0
@@ -345,7 +370,7 @@ func begin(y) -> void:
 	cooldown.fill(0.)
 	if not y.central_awake:
 		return
-	grid.region = Rect2i(-56,14,113,36)
+	grid.region = Rect2i(-76,-2,152,66) if is_expanded else Rect2i(-56,14,113,36)
 	grid.cell_size = Vector2.ONE*.25
 	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	grid.update()
@@ -359,22 +384,24 @@ func begin(y) -> void:
 		if area.has_area():
 			grid.fill_solid_region(area,true)
 	for i in PORTS.size():
-		var entry: Vector2 = PORTS[i]-normal(i)*.52
+		var entry: Vector2 = raid_ports[i]-normal(i)*.52
 		lanes.append(_path(entry,y.VAULT+Vector2(0,.91)))
 	var count := 5+mini(7,y.day-1+y.zone)
+	if is_expanded:
+		count = 10+mini(2,y.zone)
 	var assigned_sapper := false
 	for i in count:
 		var group := mini(2,floori(i*3./count))
 		var tough := i==count-1 or (group==2 and i%3==0)
 		var kind := "brute" if tough else "runner"
-		if y.day>=2 and not tough and i%3==1:
+		if (y.zone>=1 if is_expanded else y.day>=2) and not tough and i%3==1:
 			kind = "dasher"
-		if y.day>=3 and not tough and i%4==2:
+		if (y.zone>=2 if is_expanded else y.day>=3) and not tough and i%4==2:
 			kind = "sapper"
-		if y.day>=4 and not tough and i%5==3:
+		if (y.zone>=3 if is_expanded else y.day>=4) and not tough and i%5==3:
 			kind = "shield"
 		var hp := (5 if tough else 3)+mini(9,int((y.day-1)*.86))+(3 if kind=="shield" else 0)
-		enemies.append({"spawn":1.+group*5.7+(i-ceili(group*count/3.))*(1.85 if y.day<=3 else .96),
+		enemies.append({"spawn":1.+group*5.7+(i-ceili(group*count/3.))*(.67 if is_expanded else (1.85 if y.day<=3 else .96)),
 			"wave":group+1,"hp":hp,"max":hp,"big":tough,"kind":kind,"dash_clock":0.,"dash":0.,"shield":2 if kind=="shield" else 0,"panel":-1,"at":Vector2.ZERO,
 			"state":"waiting","next":0,"delay":0.,"flash":0.,"slow":0.,"speed":(1.95 if tough else 2.4) if y.day<=3 else (2.35 if tough else 3.2)})
 		if kind=="sapper" and _sabotage_rules and not assigned_sapper:
@@ -385,7 +412,44 @@ func begin(y) -> void:
 		var life: int = 20+mini(30,y.day)
 		enemies.append({"spawn":16.,"wave":3,"hp":life,"max":life,"big":true,"kind":["boss_hammer","boss_spider","boss_king"][boss],"boss":boss,"dash_clock":0.,"dash":0.,"shield":6 if boss==2 else 0,"panel":-1,"at":Vector2.ZERO,"state":"waiting","next":0,"delay":0.,"flash":0.,"slow":0.,"speed":[1.45,3.8,1.9][boss]})
 
+	if is_expanded and y.zone>=1 and y.civic.has("ramp"):
+		for i in 3:
+			var hp: int = 6+mini(7,y.zone*2)
+			enemies.append({"spawn":4.05+i*.72,"wave":mini(3,i+1),"hp":hp,"max":hp,
+				"big":false,"kind":"amphibian","marine":true,"on_water":true,"approach_next":0,
+				"dash_clock":0.,"dash":0.,"shield":0,"panel":-1,"at":Vector2.ZERO,"state":"waiting",
+				"next":0,"delay":0.,"flash":0.,"slow":0.,"speed":2.65})
+
+	if is_expanded and y.zone>=2:
+		for i in 2:
+			var hp: int = 6+y.zone
+			enemies.append({"spawn":8.4+5.1*i,"wave":i+2,"hp":hp,"max":hp,
+				"big":false,"kind":"skimmer","height":2.8,"shield":0,"panel":-1,"at":Vector2.ZERO,
+				"state":"waiting","next":0,"delay":0.,"flash":0.,"slow":0.,"speed":3.55})
+
 func _spawn(e: Dictionary,i: int,day: int) -> void:
+	if is_expanded:
+		if e.kind=="skimmer":
+			e.at = Vector2(23.6,2.4+i%2*4.2)
+			e.panel = 6
+			e.state = "approach"
+			wave = maxi(wave,e.wave)
+			return
+		var aquatic: bool = e.get("marine",false)
+		var id := 4 if aquatic else (0 if e.wave<=2 or i%3!=0 else 1)
+		var port: Vector2 = raid_ports[id]
+		e.panel = id
+		e.approach_next = 0
+		if aquatic:
+			e.at = Vector2(port.x+((i%3)-1)*1.45,27.7)
+			e.approach = PackedVector2Array([Vector2(port.x-.6,24.),Vector2(port.x,19.5),port+Vector2.DOWN*.39])
+		else:
+			e.at = Vector2(-24.4,float(1.+((i%3)-1)*.52))
+			var outer_z := port.y-.62 if id==0 else port.y-1.1
+			e.approach = PackedVector2Array([Vector2(-22.2,3.8),Vector2(port.x-2.6,outer_z),port+normal(id)*.39])
+		e.state = "approach"
+		wave = maxi(wave,e.wave)
+		return
 	var choices: Array[int] = []
 	for k in panels.size():
 		if panels[k]==0:
@@ -516,8 +580,21 @@ func _advance(e: Dictionary,y) -> void:
 		e.stun = maxf(0.,float(e.stun)-STEP)
 		var knock: Vector2 = e.get("knock",Vector2.ZERO)
 		e.at += knock*STEP
-		e.at = Vector2(clampf(e.at.x,-17.5,17.5),clampf(e.at.y,3.3,15.5))
+		e.at = Vector2(clampf(e.at.x,-25.,22.),clampf(e.at.y,-1.,28.5)) if is_expanded else Vector2(clampf(e.at.x,-17.5,17.5),clampf(e.at.y,3.3,15.5))
 		e.knock = knock.move_toward(Vector2.ZERO,STEP*12.)
+		return
+	if e.kind=="skimmer":
+		var vault: Vector2 = y.VAULT+Vector2(0,.91)
+		var dist: float = e.at.distance_to(vault)
+		if dist<.16:
+			e.state = "done"
+			lost += mini(maxi(0,y.cash-lost),40+4*y.day)
+			return
+		if e.state=="approach" and e.at.x<18.1:
+			e.state = "inside"
+			entered += 1
+		e.height = lerpf(.55,2.8,clampf(dist/3.5,0.,1.))
+		e.at = e.at.move_toward(vault,e.speed*STEP)
 		return
 	_boss_ability(e)
 	e.delay -= STEP
@@ -530,7 +607,16 @@ func _advance(e: Dictionary,y) -> void:
 	var speed: float = e.speed*STEP*(.38 if e.slow>0 else 1.)*(2.5 if e.dash>0 else (.84 if e.kind=="shield" else 1.))
 	var at: Vector2 = e.at
 	if e.state=="approach":
-		var gate: Vector2 = PORTS[id]+normal(id)*.39
+		var approach: PackedVector2Array = e.get("approach",PackedVector2Array())
+		if is_expanded and int(e.get("approach_next",0))<approach.size()-1:
+			var approach_goal: Vector2 = approach[e.approach_next]
+			e.at = at.move_toward(approach_goal,speed)
+			if Vector2(e.at).distance_to(approach_goal)<.035:
+				e.approach_next += 1
+			return
+		var gate: Vector2 = raid_ports[id]+normal(id)*.39
+		if e.get("marine",false):
+			e.on_water = false
 		e.at = at.move_toward(gate,speed)
 		if at.distance_to(gate)<.08:
 			e.state = "cross" if e.kind=="boss_spider" else "breach"
@@ -546,7 +632,7 @@ func _advance(e: Dictionary,y) -> void:
 				_hurt(e,2)
 				e.slow = 2.
 	elif e.state=="cross":
-		var inside: Vector2 = PORTS[id]-normal(id)*.52
+		var inside: Vector2 = raid_ports[id]-normal(id)*.52
 		e.at = at.move_toward(inside,speed)
 		if at.distance_to(inside)<.07:
 			e.state = "inside"
@@ -600,7 +686,7 @@ func _defend(dog: bool) -> void:
 	var nearest := INF
 	var prey := {}
 	for e in enemies:
-		if e.state=="inside" and dog_at.distance_to(e.at)<nearest:
+		if e.state=="inside" and e.kind!="skimmer" and dog_at.distance_to(e.at)<nearest:
 			nearest = dog_at.distance_to(e.at)
 			prey = e
 	if nearest<1.08 and bite<=0:
@@ -616,6 +702,65 @@ func _defend(dog: bool) -> void:
 			dog_path.remove_at(0)
 		if not dog_path.is_empty():
 			dog_at = dog_at.move_toward(dog_path[0],STEP*(2.5 if prey.is_empty() else 6.7))
+
+func _defend_civic() -> void:
+	for kind: String in _civic_mounts:
+		if time<_civic_ready[kind]:
+			continue
+		var origin: Vector2 = _civic_mounts[kind]
+		var candidates: Array[Dictionary] = []
+		for unit: Dictionary in enemies:
+			if not _active(unit) or unit.hp<=0:
+				continue
+			var distance := origin.distance_to(Vector2(unit.at))
+			var marine: bool = unit.get("marine",false)
+			var flying: bool = unit.kind=="skimmer"
+			match kind:
+				"tower":
+					if not marine and not flying and unit.state in ["approach","breach"] and unit.at.x<=raid_ports[0].x+.45 and distance<=8.4:
+						candidates.append(unit)
+				"mortar":
+					if not marine and not flying and unit.state=="approach" and unit.at.x<=raid_ports[0].x-.2 and distance>=5. and distance<=19.:
+						candidates.append(unit)
+				"coil":
+					if marine and unit.state=="approach" and distance<=5.4:
+						candidates.append(unit)
+				"flak":
+					if flying and distance<=10.5:
+						candidates.append(unit)
+		if candidates.is_empty():
+			continue
+		var target := candidates[0]
+		var cluster: Array[Dictionary] = []
+		if kind=="mortar":
+			for candidate: Dictionary in candidates:
+				var neighbors: Array[Dictionary] = []
+				for unit: Dictionary in candidates:
+					if Vector2(unit.at).distance_to(candidate.at)<=3.2:
+						neighbors.append(unit)
+				if neighbors.size()>cluster.size():
+					cluster = neighbors
+					target = candidate
+			if cluster.size()<2:
+				continue
+		var point: Vector2 = target.at
+		match kind:
+			"tower":
+				_hurt(target,3,"tower")
+				_civic_ready[kind] = time+.66
+			"mortar":
+				for unit in cluster:
+					_hurt(unit,3,"mortar")
+				_civic_ready[kind] = time+2.25
+			"coil":
+				for unit in candidates:
+					unit.slow = maxf(unit.slow,1.42)
+					_hurt(unit,2,"coil")
+				_civic_ready[kind] = time+1.65
+			"flak":
+				_hurt(target,3,"flak")
+				_civic_ready[kind] = time+.92
+		civic_shots.append({"kind":kind,"from":origin,"to":point,"height":target.get("height",0.),"end":time+(.65 if kind=="mortar" else .28)})
 
 func advance(y,clock: float) -> bool:
 	if not planned:
@@ -636,6 +781,11 @@ func advance(y,clock: float) -> bool:
 			enemies.append_array(reinforcements)
 			reinforcements.clear()
 		_defend(y.dog)
+		if is_expanded:
+			for i in range(civic_shots.size()-1,-1,-1):
+				if civic_shots[i].end<time:
+					civic_shots.remove_at(i)
+			_defend_civic()
 		_arm_tick(y)
 		while action_cursor<actions.size() and actions[action_cursor][0]<=roundi(time/STEP):
 			var hit: Array = actions[action_cursor]

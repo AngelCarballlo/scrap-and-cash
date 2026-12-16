@@ -41,8 +41,8 @@ func exercise() -> void:
 	var y=game.state
 	y.intro_step=y.Intro.DONE
 	y.position=y.STOCKROOM
-	y.bag[1]=3
-	y.warehouse[0]=1
+	for part: int in y.civic.recipe("warehouse"):
+		y.bag[part] = y.civic.recipe("warehouse")[part]
 	await frames()
 	var rect: Rect2=game.cargo_button.get_global_rect()
 	check(rect.end.x<=game.size.x and rect.end.y<=game.size.y and rect.position.x>game.size.x*.65,"Backpack icon is in the portrait phone safe canvas")
@@ -52,6 +52,17 @@ func exercise() -> void:
 	var target: Vector2=game.world.cam.unproject_position(door.to_global(Vector3(0,0,.06)))
 	target*=game.world.size/Vector2(game.world.viewport.size)
 	check(game._object_at(target)=="stockroom","The physical warehouse door is tappable from the yard")
+	tap(target)
+	await frames()
+	var fix := game.overlay.find_child("CivicBuild_warehouse",true,false) as Button
+	check(fix!=null and not fix.disabled,"Tapping the broken warehouse shows its repair recipe")
+	if not is_instance_valid(fix): quit(1);return
+	tap(fix.get_global_rect().get_center())
+	await frames()
+	check(y.civic.has("warehouse"),"Screen tap repairs the warehouse")
+	y.bag[1] = 3
+	y.warehouse[0] = 1
+	game._close()
 	tap(target)
 	await frames()
 	var menu=game.cargo_menu

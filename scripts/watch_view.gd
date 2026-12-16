@@ -10,8 +10,12 @@ var story_debris := Node3D.new()
 var towers := []
 var agents := []
 var effects := {}
+var civic_effects := {}
 var automatic_gates := {}
 var night_only := Node3D.new()
+var legacy_fence := Node3D.new()
+var legacy_posts := Node3D.new()
+var legacy_night := Node3D.new()
 var clock := 0.
 var actor
 var story_crew: Array = []
@@ -78,7 +82,7 @@ func _fence(parent: Node3D,length: float):
 
 func _span(a: Vector2,b: Vector2,index := -1) -> void:
 	var root := Node3D.new()
-	add_child(root)
+	legacy_fence.add_child(root)
 	root.position = _at((a+b)*.5)
 	root.rotation.y = -(b-a).angle()
 	var length := a.distance_to(b)
@@ -119,7 +123,7 @@ func _span(a: Vector2,b: Vector2,index := -1) -> void:
 	panels.append([section,tear,marker,bar])
 	w._register_meshes("mend_%d" % index,root)
 	var plank := Node3D.new()
-	night_only.add_child(plank)
+	legacy_night.add_child(plank)
 	plank.position = root.position+_at(Raid.normal(index)*1.57,-.16)
 	plank.rotation.y = root.rotation.y
 	for k in range(10):
@@ -133,11 +137,14 @@ func build(world) -> void:
 	w = world
 	w.stage.add_child(self)
 	add_child(night_only)
+	add_child(legacy_fence)
+	add_child(legacy_posts)
+	night_only.add_child(legacy_night)
 	for span in Raid.fence_spans():
 		_span(span[0],span[1],span[2])
 	for p: Vector2 in Raid.PADS:
 		var pad := Node3D.new()
-		add_child(pad)
+		legacy_posts.add_child(pad)
 		pad.position = _at(p)
 		towers.append(pad)
 	_glow(night_only,Vector3(-4.2,2.4,8.35),"#ffbf57",4.6,3.)
@@ -198,7 +205,7 @@ func _post(pad: Node3D,kind: int,disabled := false) -> void:
 		return
 	var aura := Node3D.new()
 	pad.set_meta("post_light",aura)
-	night_only.add_child(aura)
+	legacy_night.add_child(aura)
 	aura.position = pad.position
 	_glow(aura,Vector3.UP*1.76,tint,3.25,1.65)
 
@@ -214,7 +221,7 @@ func _agent(big: bool,kind := "runner") -> Array:
 	model.name = "Raider_"+kind
 	var boss := kind.begins_with("boss_")
 	var archetype: String = {"boss_hammer":"brute","boss_spider":"dasher","boss_king":"shield"}.get(kind,kind)
-	var color: String = {"runner":"#bd634c","brute":"#905773","dasher":"#d4a449","sapper":"#729363","shield":"#577f9f"}.get(archetype,"#bd634c")
+	var color: String = {"runner":"#bd634c","brute":"#905773","dasher":"#d4a449","sapper":"#729363","shield":"#577f9f","amphibian":"#4d8c92","skimmer":"#785fa1"}.get(archetype,"#bd634c")
 	var dark := "#253044"
 	var steel := "#667c83"
 	var edge := "#d4b28b"
@@ -277,6 +284,21 @@ func _agent(big: bool,kind := "runner") -> Array:
 				w._cyl(equipment,Vector3(side*.14,.12,-.26),.09,.39,"#c0aa74",8)
 			w._box(arms[1],Vector3(0,-.48,.23),Vector3(.15,.54,.13),edge).rotation.x = .65
 			w._box(arms[1],Vector3(0,-.30,.46),Vector3(.37,.19,.19),steel)
+		"amphibian":
+			for side in [-1,1]:
+				w._box(equipment,Vector3(side*.37,.02,-.16),Vector3(.26,.26,.88),"#37676e")
+				w._box(legs[0 if side<0 else 1],Vector3(0,-.55,.13),Vector3(.31,.10,.55),"#d0a56a")
+			w._box(head,Vector3(0,.43,.13),Vector3(.72,.12,.58),"#526f74")
+		"skimmer":
+			for limb in legs+arms:
+				limb.hide()
+			head.position.y = .34
+			head.scale = Vector3.ONE*.82
+			for side in [-1,1]:
+				w._box(body,Vector3(side*.48,.30,-.03),Vector3(.56,.07,.28),"#a07eaa")
+				w._cyl(body,Vector3(side*.70,.39,-.06),.21,.17,dark,12)
+				w._torus(body,Vector3(side*.70,.44,-.06),.16,.22,"#805797")
+				w._cyl(body,Vector3(side*.70,.27,-.06),.09,.06,"#e7b5ff",10).material_override = w._mat("#e7b5ff",true)
 		"shield":
 			shield = _joint(arms[0],Vector3(0,-.33,.22))
 			w._box(shield,Vector3(-.08,0,.03),Vector3(.60,.78,.14),steel)
@@ -433,6 +455,35 @@ func _cast(shot: Dictionary) -> Node3D:
 			last = point
 	return trail
 
+func _civic_cast(shot: Dictionary) -> Node3D:
+	var trace := Node3D.new()
+	night_only.add_child(trace)
+	var marker: Node3D = w.civic_view.muzzle(shot.kind)
+	var from := marker.global_position if is_instance_valid(marker) else _at(shot.from,1.45)
+	var to := _at(shot.to,.46+float(shot.get("height",0.)))
+	var color: String = {"tower":"#ffda82","mortar":"#ffa660","coil":"#65eff7","flak":"#d4a3ff"}.get(shot.kind,"#ffeab4")
+	var steps: int = {"tower":1,"mortar":7,"coil":6}.get(shot.kind,1)
+	var last := from
+	for index in range(1,steps+1):
+		var t := float(index)/steps
+		var point := from.lerp(to,t)
+		if shot.kind=="mortar":
+			point.y += sin(t*PI)*1.32
+		elif shot.kind=="coil" and index<steps:
+			point.y += .24 if index%2 else -.15
+			point.x += -.12 if index%2 else .16
+		var delta := point-last
+		if delta.length_squared()>.0001:
+			var width := .073 if shot.kind=="coil" else .042
+			var beam: MeshInstance3D = w._box(trace,(last+point)*.5,Vector3(width,width,delta.length()),color)
+			beam.material_override = w._mat(color,true)
+			beam.look_at(point,Vector3.RIGHT if absf(delta.normalized().y)>.94 else Vector3.UP)
+		last = point
+	if shot.kind=="mortar":
+		w._torus(trace,_at(shot.to,.12),.55,.65,color)
+		trace.get_child(-1).material_override = w._mat(color,true)
+	return trace
+
 func update(y,dt: float) -> void:
 	var active: bool = y.phase=="night"
 	var watch = y.watch
@@ -445,6 +496,10 @@ func update(y,dt: float) -> void:
 			if armor.visible:
 				armor.mesh = _reinforced(variants[2],watch.fence_tier)
 	night_only.visible = active
+	var expanded: bool = y.civic.enabled and y.civic.has("expansion")
+	legacy_fence.visible = not expanded
+	legacy_posts.visible = not expanded
+	legacy_night.visible = not expanded
 	for index: int in automatic_gates.keys():
 		var gate: Array = automatic_gates[index]
 		var opened: bool = y.automatic_gate_open(index)
@@ -456,6 +511,11 @@ func update(y,dt: float) -> void:
 		if not active or key<watch.time or y.reduced:
 			effects[key].queue_free()
 			effects.erase(key)
+	for key in civic_effects.keys():
+		var entry: Array = civic_effects[key]
+		if not active or not expanded or entry[0]<watch.time or y.reduced:
+			entry[1].queue_free()
+			civic_effects.erase(key)
 	for i in panels.size():
 		var hp: int = watch.panels[i]
 		# The intro stages the same two scripted starting breaches before play begins.
@@ -467,11 +527,11 @@ func update(y,dt: float) -> void:
 		section[0].scale.y = .58+.42*float(hp)/max_hp
 		section[1].visible = hp==0
 		section[2].material_override = w._mat("#ff593a" if hp==0 else ("#f7bd4c" if hp<max_hp else "#6cddbc"),true)
-		section[3].visible = hp>0 and hp<max_hp and (active or y.position.distance_to(Raid.PORTS[i])<6.)
+		section[3].visible = not expanded and hp>0 and hp<max_hp and (active or y.position.distance_to(Raid.PORTS[i])<6.)
 		if section[3].visible:
 			w._paint_bar(section[3],float(hp)/max_hp)
 	for i in towers.size():
-		if towers[i].get_meta("type",-1)!=watch.towers[i] or towers[i].get_meta("disabled",false)!=watch.post_disabled(i):
+		if not expanded and (towers[i].get_meta("type",-1)!=watch.towers[i] or towers[i].get_meta("disabled",false)!=watch.post_disabled(i)):
 			_post(towers[i],watch.towers[i],watch.post_disabled(i))
 	if not active:
 		if previous_night:
@@ -500,7 +560,10 @@ func update(y,dt: float) -> void:
 		a[3].visible = visible_now and not dying
 		if not visible_now:
 			continue
-		var point := _at(e.at,.04)
+		var height: float = e.get("height",-.23 if e.get("on_water",false) else .04)
+		if dying and e.kind=="skimmer":
+			height = maxf(.04,height-pow((watch.time-float(e.death_time))*2.4,2.))
+		var point := _at(e.at,height)
 		var drift := point-model.position
 		if drift.length()>.001:
 			model.rotation.y = atan2(drift.x,drift.z)
@@ -511,6 +574,8 @@ func update(y,dt: float) -> void:
 		model.rotation.x = 0.
 		var action := "idle" if e.get("stun",0.)>0. else ("strike" if (e.state=="breach" or e.has("sabotage_until")) else ("dash" if e.get("dash",0.)>0 else "walk"))
 		_pose_agent(a,clock+i*.39,action,y.reduced,e.flash)
+		if e.kind=="skimmer" and not y.reduced:
+			model.position.y += .10*sin(clock*8.+i)
 		if e.get("slam_pending",false):
 			var rig: Dictionary = a[1]
 			rig.arms[1].rotation.x = -2.35
@@ -519,7 +584,7 @@ func update(y,dt: float) -> void:
 		else:
 			model.rotation.z = 0.
 		if e.kind=="boss_spider" and e.state=="cross" and not y.reduced:
-			model.position.y = .04+.65*sin(clampf((e.at.distance_to(Raid.PORTS[e.panel])+.05)/.60,0.,1.)*PI)
+			model.position.y = .04+.65*sin(clampf((e.at.distance_to(watch.raid_ports[e.panel])+.05)/.60,0.,1.)*PI)
 		if a[1].shield!=null:
 			a[1].shield.visible = e.get("shield",0)>0
 		a[2].position = point+Vector3.UP*.1
@@ -532,6 +597,11 @@ func update(y,dt: float) -> void:
 			var key: float = shot.end+shot.post*.0001
 			if not effects.has(key):
 				effects[key] = _cast(shot)
+		if expanded:
+			for shot in watch.civic_shots:
+				var key := "%s@%.6f"%[shot.kind,shot.end]
+				if not civic_effects.has(key):
+					civic_effects[key] = [shot.end,_civic_cast(shot)]
 	story_debris.visible = story>=6.2 and story<7.8
 	if story_debris.visible:
 		var elapsed := story-6.2

@@ -13,8 +13,22 @@ const ROUTES := [
 	[1.37,[Vector2(9.35,3.47),Vector2(10.03,4.0),Vector2(10.39,4.84),Vector2(10.49,6.2),Vector2(10.39,8.35),Vector2(10.14,10.09),Vector2(9.53,12.12),Vector2(9.23,13.43),Vector2(9.2,15.25),Vector2(9.2,17.04),Vector2(9.2,19.82)]],
 ]
 
+# Workshop aprons stay open, as do the extended roads and the outside ramp queue.
+static func reserved(p: Vector2) -> bool:
+	if Rect2(2.9,-.08,11.0,5.94).has_point(p):
+		return true
+	for entry: Array in ROUTES:
+		var route: Array = entry[1]
+		var width: float = DISTANCE_RANGE*.88/entry[0]
+		for index in range(1,route.size()):
+			if p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,route[index-1],route[index]))<width*width:
+				return true
+	return false
+
 static func paint(world) -> void:
-	var mask: ImageTexture = world.island.road_mask
+	paint_texture(world.island.road_mask)
+
+static func paint_texture(mask: ImageTexture) -> void:
 	if mask == null:
 		return
 	var image := mask.get_image()
