@@ -161,6 +161,7 @@ func _ready() -> void:
 	add_child(world)
 	world.setup(state)
 	world.scrap_landed.connect(_on_scrap_landed)
+	state.jump_landed.connect(_on_jump_landed)
 	add_child(audio)
 	add_child(pickup_foley)
 	add_child(engine)
@@ -1649,6 +1650,9 @@ func _event() -> void:
 			receipt_text = "Paso de montaña abierto" if state.ridge_open else Yard.AREAS[state.zone]+" abierto"
 			receipt_time = 1.8
 			_play("gate")
+
+func _on_jump_landed(at: Vector2,force: float) -> void:
+	world.landing_dust(state,at,force)
 
 func _on_scrap_landed(weight: int) -> void:
 	if not state.muted and pause_reasons==0:

@@ -172,6 +172,7 @@ var jump_boots := 0
 const JUMP_TIME := .58
 # Clears even the 1.73 m posts without changing ground or raid collision.
 const JUMP_FENCE_CLEARANCE := 1.79
+signal jump_landed(at: Vector2, force: float)
 var jump_left := 0.
 var jump_top := 0.
 var jump_vector := Vector2.ZERO
@@ -230,6 +231,7 @@ func _advance_jump(dt: float) -> void:
 			jump_safe_at = position
 	if jump_left<.00001:
 		jump_left = 0.
+		jump_landed.emit(position,inverse_lerp(1.05,3.8,jump_vector.length()))
 
 var belt := 0
 var watch := Raids.new()
