@@ -154,8 +154,10 @@ func event(key: String) -> void:
 			was_riding = y.driving
 			previous_energy = -1
 		"scooped": cue("scoop",-7.)
-		"dumping","extracting": cue("ram")
-		"extracted","inventory_dropped": cue("drop")
+		"extracting": cue("winch" if y.boat.occupied else "ram")
+		"extracted": cue("hold" if y.boat.occupied else "drop")
+		"dumping": cue("ram")
+		"inventory_dropped": cue("drop")
 		"stored": cue("weigh_sale")
 		"inventory_moved","withdrawn": cue("socket",-2.,1.16 if y.event_part in [0,1] else .9)
 		"collector_order": cue("radio")

@@ -115,21 +115,13 @@ func tuerca(w,dog):
 			w._box(hip,Vector3(0,-.088,0),Vector3(.085,.17,.1),STEEL)
 			w._box(hip,Vector3(0,-.164,.032),Vector3(.122,.075,.16),IRON)
 
-func fleet(w,model,turret,grab,marine):
+func digger(w,model,turret,grab):
 	for s in [-1,1]:
-		if marine:
-			w._box(model,Vector3(s*.66,.5,0),Vector3(.105,.25,2.1),"#b35439")
-			for z in [-.67,0,.67]:
-				w._cyl(model,Vector3(s*.74,.5,z),.19,.1,IRON).rotation.z=PI/2
-			if s==1:
-				w._cyl(grab,Vector3(0,-.25,0),.34,.16,IRON)
-				w._cyl(grab,Vector3(0,-.33,0),.32,.04,AMBER)
-		else:
-			w._box(model,Vector3(s*.65,.22,0),Vector3(.4,.44,2.22),IRON)
-			for k in range(-2,3):
-				w._cyl(model,Vector3(s*.86,.22,k*.4),.174,.055,STEEL,10).rotation.z=PI/2
-			w._box(grab,Vector3(s*.215,-.21,0),Vector3(.1,.45,.18),GOLD).rotation.z = s*.54
-			w._box(grab,Vector3(s*.237,-.54,0),Vector3(.09,.36,.15),IRON).rotation.z = -s*.54
+		w._box(model,Vector3(s*.65,.22,0),Vector3(.4,.44,2.22),IRON)
+		for k in range(-2,3):
+			w._cyl(model,Vector3(s*.86,.22,k*.4),.174,.055,STEEL,10).rotation.z=PI/2
+		w._box(grab,Vector3(s*.215,-.21,0),Vector3(.1,.45,.18),GOLD).rotation.z = s*.54
+		w._box(grab,Vector3(s*.237,-.54,0),Vector3(.09,.36,.15),IRON).rotation.z = -s*.54
 		w._box(turret,Vector3(s*.12,1.43,.77),Vector3(.063,.07,1.43),TRIM)
 	w._box(turret,Vector3(0,1.22,-.13),Vector3(.83,.12,.87),GOLD)
 	w._box(turret,Vector3(0,.93,-.365),Vector3(.52,.32,.045),"#78adc1")

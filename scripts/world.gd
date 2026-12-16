@@ -57,6 +57,7 @@ var gate_zones: Array[Node3D] = []
 var power_panel: MeshInstance3D
 var belt_piece: MeshInstance3D
 var recovery_models := {}
+var salvage_boat := preload("res://scripts/salvage_boat.gd").new()
 var loader_cells: Array[Node3D] = []
 var loader_gauge: MeshInstance3D
 var loader_hubs: Array[Node3D] = []
@@ -764,26 +765,28 @@ func _build_recovery(yard: Yard) -> void:
 	belt_piece = _box(stage,Vector3(panel.x,.36,panel.y),Vector3(.25,.25,.25),"#c59549")
 	_build_marinas()
 	var capstan := maritime.capstan(self)
-	for k in 6:
-		for side in [-1,1]:
-			var wake := _box(stage,Vector3(-13.25+1.3*k,-.50,-49.5+side*1.35),Vector3(.68,.025,.085),"#a1f2de")
-			wake.rotation.y = side*.34
+	salvage_boat.channel(self)
 	for machine in [yard.boat,yard.digger]:
 		var model := Node3D.new()
 		model.name = machine.id()
 		stage.add_child(model)
-		_box(model,Vector3(0,.29,0),Vector3(1.3,.55,2.),"#457487" if machine.marine else "#cf8832")
 		var pivot := Node3D.new()
-		pivot.name = "Turret"
-		model.add_child(pivot)
-		_box(pivot,Vector3(0,.88,0),Vector3(.68,.66,.72),"#2b4248")
-		_box(pivot,Vector3(0,1.3,.77),Vector3(.18,.22,1.65),"#eeae54")
-		var hook := _box(pivot,Vector3(0,.92,1.52),Vector3(.3,.52,.33),"#515458")
-		hook.name = "Grab"
-		art.fleet(self,model,pivot,hook,machine.marine)
-		_box(pivot,Vector3(0,1.1,1.52),Vector3(.045,.5,.045),art.IRON).name="Cable"
-		for k in 3:
-			_box(model,Vector3(.35*(k-1),.68,-.72),Vector3(.31,.28,.36),art.LEATHER).name="Cargo%d"%k
+		var hook: Node3D
+		if machine.marine:
+			hook = Node3D.new()
+			salvage_boat.build(self,model,pivot,hook,capstan)
+		else:
+			_box(model,Vector3(0,.29,0),Vector3(1.3,.55,2.),"#cf8832")
+			pivot.name = "Turret"
+			model.add_child(pivot)
+			_box(pivot,Vector3(0,.88,0),Vector3(.68,.66,.72),"#2b4248")
+			_box(pivot,Vector3(0,1.3,.77),Vector3(.18,.22,1.65),"#eeae54")
+			hook = _box(pivot,Vector3(0,.92,1.52),Vector3(.3,.52,.33),"#515458")
+			hook.name = "Grab"
+			art.digger(self,model,pivot,hook)
+			_box(pivot,Vector3(0,1.1,1.52),Vector3(.045,.5,.045),art.IRON).name="Cable"
+			for k in 3:
+				_box(model,Vector3(.35*(k-1),.68,-.72),Vector3(.31,.28,.36),art.LEATHER).name="Cargo%d"%k
 		_register_meshes(machine.id(),model)
 		var nodes: Array[Node3D] = []
 		for i in machine.sources().size():
@@ -821,10 +824,14 @@ func _sync_recovery(yard: Yard) -> void:
 		var model: Node3D = parts[0]
 		model.visible = yard.zone==3 and (machine.marine or yard.ridge_open)
 		model.position = Vector3(machine.at.x,0.,machine.at.y)
-		if machine.marine:
-			# Keep the visual keel submerged at the top of the bob (sea at -.58).
-			model.position.y = -.71 if yard.reduced else -.71+.055*sin(ticker*2.)
 		model.rotation.y = machine.heading
+		model.set_meta("state",machine.state())
+		for i in parts[3].size():
+			parts[3][i].visible = model.visible and not machine.extracted & (1<<i)
+		if machine.marine:
+			model.position.y = -.71
+			salvage_boat.sync(machine,parts,-1. if yard.reduced else ticker)
+			continue
 		parts[1].rotation.y = machine.turret
 		parts[2].position.y = .92 if yard.reduced else .92-.68*sin(machine.remaining*PI*.5)
 		var cord := parts[1].get_node("Cable") as Node3D
@@ -832,13 +839,7 @@ func _sync_recovery(yard: Yard) -> void:
 		cord.scale.y=(1.34-parts[2].position.y)*2.
 		for k in 3:
 			model.get_node("Cargo%d"%k).visible=k<machine.cargo
-		if machine.occupied and not yard.reduced:
-			model.rotation.z=sin(ticker*(3. if machine.marine else 24.))*(.034 if machine.marine else .01)
-		else:
-			model.rotation.z=0.
-		model.set_meta("state",machine.state())
-		for i in parts[3].size():
-			parts[3][i].visible = model.visible and not machine.extracted & (1<<i)
+		model.rotation.z = sin(ticker*24.)*.01 if machine.occupied and not yard.reduced else 0.
 
 func _build_loader() -> void:
 	for point: Vector2 in Yard.Loader.CELLS:

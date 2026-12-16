@@ -217,6 +217,19 @@ def waterwheel():
     bed("wheel", a)
 
 
+def salvage_boat():
+    # Keep these two samples reproducible independently of other vehicles.
+    rng.bit_generator.state = np.random.default_rng(303).bit_generator.state
+    c = Cue("winch", .82).knock(0, 182, .047).knock(.042, 344, .029, .48)
+    c.tone(.018, 109, .21, .29, 249, .075).hiss(.013, 681, .16, .14, .093)
+    for i, t in enumerate([.088, .168, .230, .279, .32, .36, .399, .44, .491, .566]):
+        c.knock(t, 576 if i%2 else 439, .012, .29)
+    c.knock(.61, 257, .038, .59).tone(.61, 321, .041, .17, 91).save()
+    c = Cue("hold", .46).knock(0, 145, .053).knock(.042, 243, .062, .79)
+    c.knock(.119, 540, .032, .37).knock(.188, 734, .018, .21)
+    c.hiss(.021, 844, .07, .19, .035).bubbles(.068, .244, 22, .14).save()
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True, parents=True)
     gestures()
@@ -224,3 +237,4 @@ if __name__ == "__main__":
     night()
     loops()
     waterwheel()
+    salvage_boat()
