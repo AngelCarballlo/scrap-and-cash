@@ -601,9 +601,12 @@ func _landmarks() -> void:
 	for x: float in [-12.1,10.25]:
 		for i in range(3):
 			_barrel(Vector3(x+i*.46,0,11.38),i%2==0)
-	for p: Vector3 in [Vector3(-15,0,-4),Vector3(-47,0,6),Vector3(54,0,-8),Vector3(36,0,3)]:
+	var depot := preload("res://scripts/salvage_depot.gd").new()
+	depot.build(self)
+	rows.machines.append(depot)
+	for p: Vector3 in [Vector3(-47,0,6),Vector3(54,0,-8),Vector3(36,0,3)]:
 		_container(p,2.82,RUST)
-	_shed(Vector3(-7.3,0,-6.7),Vector3(3.2,2.15,2.9),"#74786a")
+	_solid(depot.BAY,Vector3(3.2,0,2.9)) # Keep the original order of the two footprints.
 	_shed(Vector3(38.,0,-14.),Vector3(4.,2.85,3.),"#446d86")
 	for i in range(3):
 		_container(Vector3(-24,0,-50+i*2.93),2.6,SAGE if i==0 else RUST)

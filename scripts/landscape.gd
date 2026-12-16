@@ -36,7 +36,15 @@ static func _margin(p: Vector2,ward: int,yard: Yard) -> bool:
 			return false
 	return true
 
+# Keep the existing RNG stream across all biomes; the grass that would
+# grow through the machine-shop bend belongs on its eastern bank.
+static func _bank(p: Vector2) -> Vector2:
+	if Rect2(7.5,2.5,4.7,10.).has_point(p):
+		return Vector2(12.38+.27*(p.x-7.5),p.y+.8)
+	return p
+
 static func _tuft(mesh: SurfaceTool,p: Vector2,id: int,rng: RandomNumberGenerator,flower: bool) -> void:
+	p = _bank(p)
 	var position := Vector3(p.x,.012,p.y)
 	var grass := Color(GRASS[id]).lightened(rng.randf_range(-.10,.14))
 	for i in rng.randi_range(4,7):
@@ -60,6 +68,7 @@ static func _tuft(mesh: SurfaceTool,p: Vector2,id: int,rng: RandomNumberGenerato
 			_triangle(mesh,head+perp*.025,head+ray*.074+Vector3.UP*.032,head-perp*.025,petal.darkened(.12),petal)
 
 static func _stone(mesh: SurfaceTool,p: Vector2,id: int,rng: RandomNumberGenerator) -> void:
+	p = _bank(p)
 	var center := Vector3(p.x,.014,p.y)
 	var radius := rng.randf_range(.095,.24)
 	var skew := rng.randf_range(0.,TAU)

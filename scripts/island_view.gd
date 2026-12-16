@@ -28,8 +28,9 @@ func _land(w, id: int):
 		builder.set_normal(Vector3.UP)
 		builder.add_vertex(Vector3(poly[i].x,0,poly[i].y))
 	var surface := ShaderMaterial.new()
-	surface.shader = Ground
-	surface.set_shader_parameter("district",id)
+	surface.shader = preload("res://assets/perimeter/ground.gdshader") if id==0 else Ground
+	if id!=0:
+		surface.set_shader_parameter("district",id)
 	surface.set_shader_parameter("roads",road_mask)
 	_surface(w.stage,builder,surface)
 	for i in poly.size():

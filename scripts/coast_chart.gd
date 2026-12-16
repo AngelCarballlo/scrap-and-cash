@@ -62,7 +62,15 @@ func _draw() -> void:
 		draw_polyline(coast,Color("#68a9ac"),4.,true)
 		coast.remove_at(coast.size()-1)
 		draw_colored_polygon(coast,Color(palette[id]) if tier>=id else Color("#517175"))
-	for route in Road.ROUTES:
+	var routes: Array = Road.ROUTES
+	if yard.civic.has("expansion"):
+		# Crop only the old starter-yard branches. Neighbouring road sections
+		# and the new Southern fork meet at the same bridge endpoints.
+		routes = [Road.SPINE.slice(5),Road.WEST.slice(4),Road.EAST.slice(4),Road.PIER,Road.COVE]
+		routes.append_array(Road.ROUTES.slice(8))
+		for entry: Array in preload("res://scripts/civic_roads.gd").ROUTES:
+			routes.append(entry[1])
+	for route in routes:
 		var points := PackedVector2Array()
 		for p in route:
 			points.append(xy(p))

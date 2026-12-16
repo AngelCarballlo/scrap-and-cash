@@ -3,7 +3,6 @@ extends Node3D
 const Models := preload("res://scripts/civic_models.gd")
 const Workshops := preload("res://scripts/civic_workshops.gd")
 const Roads := preload("res://scripts/civic_roads.gd")
-const GROUND := preload("res://assets/parts/island.gdshader")
 const CIVIC_GROUND := preload("res://assets/perimeter/ground.gdshader")
 const GATES := [0,-3,4]
 const FOUNDRY := Vector2(5.35,1.35)
@@ -202,10 +201,9 @@ func _roads(on: bool) -> void:
 		for node in w.stage.get_children():
 			if node is MeshInstance3D and node.material_override is ShaderMaterial:
 				var ground: ShaderMaterial = node.material_override
-				if ground.shader==GROUND and ground.get_shader_parameter("district")==0:
+				if ground.shader==CIVIC_GROUND:
 					var expanded := ShaderMaterial.new()
 					expanded.shader = CIVIC_GROUND
-					expanded.set_shader_parameter("district",0)
 					expanded.set_shader_parameter("roads",expanded_mask)
 					ground_meshes[node]=[ground,expanded]
 	for node in ground_meshes:
