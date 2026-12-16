@@ -315,6 +315,7 @@ func _build(yard: Yard) -> void:
 	batches.scenery(stage,first_static)
 	preload("res://scripts/industrial_rows.gd").new().build(self)
 	preload("res://scripts/shipwreck.gd").new().build(self)
+	preload("res://scripts/drowned_sloop.gd").new().build(self,Yard.Arch.DROWNED.get_center())
 	district_effects.build(self)
 	first_static = stage.get_child_count()
 	art.districts(self)
@@ -455,6 +456,7 @@ func _terrain() -> void:
 	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(250,.14,212),IRON)
 	water.shader = TIDE
 	water.set_shader_parameter("wreck_center",Yard.Arch.WRECK.get_center())
+	water.set_shader_parameter("drowned_center",Yard.Arch.DROWNED.get_center())
 	sea.material_override = water
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	island.build(self)

@@ -2418,7 +2418,7 @@ func restore(data: Dictionary) -> bool:
 	# Move legacy saves clear of newly placed scenery before the first sailing step.
 	for obstacle:Rect2 in Arch.OBSTACLES:
 		if obstacle.grow(.37).has_point(boat.at):
-			boat.at.y = obstacle.position.y-1. if obstacle==Arch.WRECK else obstacle.end.y+1.
+			boat.at.y = obstacle.end.y+1. if obstacle==Arch.OUTLET else obstacle.position.y-1.
 			if boat.occupied:
 				position = boat.at
 	digger = saved_digger
