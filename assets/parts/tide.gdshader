@@ -19,4 +19,15 @@ void fragment() {
 	float foam = 1.-smoothstep(.035,.13,abs(wash-1.42));
 	float glints = smoothstep(1.76,1.94,light);
 	ALBEDO = mix(water,vec3(.75,.99,.91),max(foam*.8,glints*.31));
+	// Pump discharge fans south from the impact point.
+	vec2 delta = p-vec2(-63.,8.18);
+	if (dot(delta,delta)<36.) {
+		float spread = 1.+.32*max(delta.y,0.);
+		float plume = length(vec2((delta.x+.15*wave)/spread,(delta.y-1.25)*.46));
+		float sludge = 1.-smoothstep(.42,1.38,plume+.095*ripple);
+		ALBEDO = mix(ALBEDO,vec3(.27,.34,.075)+.032*wave,.89*sludge);
+		float ring = length(delta)+.045*ripple;
+		float bubbles = smoothstep(.67,.96,sin(18.*ring-4.*tide));
+		ALBEDO = mix(ALBEDO,vec3(.69,.75,.32),bubbles*(1.-smoothstep(.22,1.26,ring)));
+	}
 }

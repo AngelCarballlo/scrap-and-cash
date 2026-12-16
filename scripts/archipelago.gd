@@ -2,6 +2,9 @@ extends RefCounted
 
 const Road := preload("res://scripts/road.gd")
 const SEA := Rect2(-88.,-91.,176.,131.)
+const WRECK := Rect2(-54.25,-56.05,12.5,3.8)
+const OUTLET := Rect2(-63.55,5.75,1.1,1.25)
+const OBSTACLES := [WRECK,OUTLET]
 # Name, landing, berth, land tier (-1 = offshore).
 const PORTS := [
 	["Desguace",Vector2(22,19),Vector2(23.4,23.1),0],
@@ -50,6 +53,9 @@ static func water_at(p: Vector2) -> bool:
 	return true
 
 static func navigable(p: Vector2) -> bool:
+	for obstacle:Rect2 in OBSTACLES:
+		if obstacle.grow(.37).has_point(p):
+			return false
 	for offset in [Vector2.ZERO,Vector2(.37,0),Vector2(-.37,0),Vector2(0,.37),Vector2(0,-.37)]:
 		if not water_at(p+offset):
 			return false

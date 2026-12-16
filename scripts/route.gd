@@ -76,6 +76,8 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 			_close_shore(grid,Yard.Arch.island_polygon(i))
 		for link: Rect2 in Yard.Road.LINKS:
 			_wall(grid,link.grow(.54))
+		for obstacle:Rect2 in Yard.Arch.OBSTACLES:
+			_wall(grid,obstacle.grow(.8))
 		destination = Yard.Arch.berth_target(destination,y)
 	else:
 		# Fill horizontal spans instead of testing every cell against every coastline.

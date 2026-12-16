@@ -2415,6 +2415,12 @@ func restore(data: Dictionary) -> bool:
 	shovel = loaded
 	conveyor = line
 	boat = saved_boat
+	# Move legacy saves clear of newly placed scenery before the first sailing step.
+	for obstacle:Rect2 in Arch.OBSTACLES:
+		if obstacle.grow(.37).has_point(boat.at):
+			boat.at.y = obstacle.position.y-1. if obstacle==Arch.WRECK else obstacle.end.y+1.
+			if boat.occupied:
+				position = boat.at
 	digger = saved_digger
 	driving = driving or shovel.occupied or active_machine()!=null
 	crane_repair_hold = saved_crane_hold and crane and kg()>0 and _crane_intake()
