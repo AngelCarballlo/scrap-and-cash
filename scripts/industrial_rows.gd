@@ -13,6 +13,7 @@ const PAINT := ["#49847b","#657f98","#b45339","#966040"]
 const TRIM := ["#edb554","#f38b38","#eed6a2","#e9ac41"]
 const HEIGHTS := [[1.8,2.4,1.65],[2.65,3.2,2.15],[2.8,2.1,1.7],[1.8,2.65,2.2]]
 
+var machines: Array[RefCounted] = []
 var world
 var row: Node3D
 var trim: String
@@ -27,6 +28,11 @@ static func on_apron(p: Vector2) -> bool:
 func build(w):
 	world = w
 	for i in CENTERS.size():
+		if i==3:
+			var mill := preload("res://scripts/ore_mill.gd").new()
+			mill.build(w,CENTERS[i],NAMES[i])
+			machines.append(mill)
+			continue
 		row = Node3D.new()
 		trim = TRIM[i]
 		var at: Vector2 = CENTERS[i]
@@ -44,7 +50,6 @@ func build(w):
 			0: pumps()
 			1: switchgear()
 			2: loft()
-			3: mill()
 		var block := MeshInstance3D.new()
 		block.name = NAMES[i]
 		block.mesh = w.batches.bake(row)
@@ -54,6 +59,16 @@ func build(w):
 		if FRONT[i]<0:
 			block.rotation.y = PI
 		w._contact(w.stage,origin,Vector2(11,5))
+
+	# Island buildings share the mechanical clock; the atlas owns their banks and docks.
+	for blueprint in [
+		preload("res://scripts/steam_bank.gd"),preload("res://scripts/watch_light.gd"),
+		preload("res://scripts/weather_hut.gd"),preload("res://scripts/salt_windmill.gd"),
+		preload("res://scripts/reed_mill.gd"),
+	]:
+		var station = blueprint.new()
+		station.build(w)
+		machines.append(station)
 
 func box(x,y,z,width,height,depth,color):
 	return world._box(row,Vector3(x,y,z),Vector3(width,height,depth),color)
@@ -128,25 +143,6 @@ func loft():
 		drum(2.9+side*.81,2.38,0,.6,.11,STEEL).rotation.z=PI/2
 		box(2.9+side*.96,2.12,0,.17,.77,.34,trim)
 
-func mill():
-	ladder(1.68,2.2,1.32)
-	for k in 6:
-		box(-3.89+k*.39,.51,1.24,.2,.39,.09,trim).rotation.z=-.42
-	for side in [-1,1]:
-		box(0,3.52,side*.67,1.98,.11,.12,STEEL).rotation.z=side*.58
-	# Headframe with splayed legs, sheave and sloping enclosed ore chute.
-	for side in [-1,1]:
-		for z in [-.63,.63]:
-			box(side*.74,3.92,z,.18,2.59,.18,trim).rotation.z=side*.29
-		box(0,4.32,side*.63,1.33,.16,.16,STEEL)
-	box(0,5.16,0,1.5,.17,1.85,trim)
-	drum(0,4.56,0,.49,1.52,STEEL).rotation.x=PI/2
-	for z in [-.8,.8]:
-		drum(0,4.56,z,.28,.09,trim).rotation.x=PI/2
-	box(-2,3.22,0,4.35,.39,.86,STEEL).rotation.z=.56
-	for k in 8:
-		box(-3.54+k*.43,2.52+k*.27,0,.12,.1,.97,trim).rotation.z=.56
-	for x in [2.31,3.49]:
-		drum(x,2.97,0,.54,1.46,"#ad6943")
-		for y in [2.47,3.49,3.72]:
-			drum(x,y,0,.56,.11,STEEL)
+func sync(camera: Camera3D,time: float,yard):
+	for machine in machines:
+		machine.sync(camera,time,yard)

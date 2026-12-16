@@ -22,6 +22,7 @@ static func barge_lane(x: float) -> bool:
 
 # Point, territory, payout. First four carry the parts for the crane.
 const FIRST_JUMP_CACHE := 12
+enum MarineCache { GOVERNOR=14, BEACON, VANE, KEEL, FILTER }
 const PLATFORM_HEIGHT := .72
 const CORRAL := Rect2(-22.2,13.85,2.4,2.3)
 const CORRAL_PANELS := [Rect2(-22.34,13.71,2.68,.14), Rect2(-22.34,16.15,2.68,.14), Rect2(-22.34,13.85,.14,2.3), Rect2(-19.8,13.85,.14,2.3)]
@@ -41,13 +42,23 @@ const CACHES := [
 	[Vector2(48.,-56.),3,404],
 	[Vector2(-21.,15.),0,75],
 	[Vector2(67.6,-11.8),2,210],
+	# Append only: the bits in salvage are also the permanent boat upgrades.
+	[Vector2(-40.55,30.75),3,104],
+	[Vector2(57.9,31.9),3,104],
+	[Vector2(-9.1,-73.8),3,104],
+	[Vector2(-40.25,-73.55),3,135],
+	[Vector2(-10.8,32.4),3,135],
 ]
 # Stable cache indexes double as permanent discovery flags in old and new saves.
-const CACHE_NAMES := ["Pieza de la grúa","Pieza de la grúa","Relé del muelle","Pieza de la grúa","Servomotor ligero","Núcleo magnético","Celda de guardia","Reactor auxiliar","Plano de pala","Plano naval","Plano de moto","Plano de pinza","Reserva cercada","Alijo de la torre de carga"]
-const CACHE_REWARDS := ["Pieza de grúa · +0,15 m/s a pie","Pieza de grúa · +10% trituración","Relé y pieza de grúa · −10% tiempo de extracción","Pieza de grúa · +0,10 m de imán","+0,35 m/s a pie","+0,16 m de alcance del imán","+2 energía/s por la noche","−8% de consumo de armas","−15% consumo de pala · plano de cucharón","+15% extracción naval · plano de bodega","+8 puntos de tracción en barro · plano de agarre","+15% extracción de excavadora · plano de carga","Válvula recuperada","Alijo de altura"]
-const CACHE_COLORS := ["#e6b35b","#e6b35b","#e6b35b","#e6b35b","#79b1a3","#78cbd0","#aa92da","#dc8b67","#bd81db","#78cbd0","#aa92da","#bd81db","#ebbc70","#ebbc70"]
-const CACHE_FAMILY := ["basic","industrial","tech","industrial","basic","industrial","tech","rare","rare","tech","tech","rare","industrial","tech"]
-const CACHE_TOOL := [0,0,0,0,0,0,0,0,3,3,2,3,0,0]
+const CACHE_NAMES := ["Pieza de la grúa","Pieza de la grúa","Relé del muelle","Pieza de la grúa","Servomotor ligero","Núcleo magnético","Celda de guardia","Reactor auxiliar","Plano de pala","Plano naval","Plano de moto","Plano de pinza","Reserva cercada","Alijo de la torre de carga",
+	"Regulador de caldera","Baliza de recalada","Veleta de deriva","Quilla de salina","Filtro de juncos"]
+const CACHE_REWARDS := ["Pieza de grúa · +0,15 m/s a pie","Pieza de grúa · +10% trituración","Relé y pieza de grúa · −10% tiempo de extracción","Pieza de grúa · +0,10 m de imán","+0,35 m/s a pie","+0,16 m de alcance del imán","+2 energía/s por la noche","−8% de consumo de armas","−15% consumo de pala · plano de cucharón","+15% extracción naval · plano de bodega","+8 puntos de tracción en barro · plano de agarre","+15% extracción de excavadora · plano de carga","Válvula recuperada","Alijo de altura",
+	"+20% aceleración del barco","+12% venta naval","+20% giro del barco","La carga frena la mitad","+10% velocidad del barco"]
+const CACHE_COLORS := ["#e6b35b","#e6b35b","#e6b35b","#e6b35b","#79b1a3","#78cbd0","#aa92da","#dc8b67","#bd81db","#78cbd0","#aa92da","#bd81db","#ebbc70","#ebbc70",
+	"#e99651","#dbe0c6","#7bc4c8","#df95b3","#79b1a3"]
+const CACHE_FAMILY := ["basic","industrial","tech","industrial","basic","industrial","tech","rare","rare","tech","tech","rare","industrial","tech",
+	"industrial","tech","tech","rare","industrial"]
+const CACHE_TOOL := [0,0,0,0,0,0,0,0,3,3,2,3,0,0,0,0,0,0,0]
 const PARTS := [
 	["Chapa plegada",2,9,0,.24],["Cobre pelado",2,14,0,.32],["Aislador",1,7,0,.25],
 	["Válvula",4,36,1,.62],["Muelle",3,24,1,.53],["Engranaje",4,35,1,.64],

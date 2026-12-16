@@ -472,10 +472,5 @@ func _landmarks(w):
 				w._cyl(w.stage,base+Vector3.UP*1.06,.36,1.33,"#829c9e",9)
 				w.art.light(w,w.stage,base+Vector3.UP*1.84,Vector3(.34,.32,.34),GOLD)
 			4:
+				# The elevated feed and its hopper share the backing mill mesh.
 				w._solid(base,Vector3(2.1,0,1.8))
-				for side in [-1,1]:
-					w._box(w.stage,base+Vector3(side*.87,1.32,0),Vector3(.23,2.7,.43),DARK)
-					w._box(w.stage,base+Vector3(side*.87,1.22,.13),Vector3(.13,2.5,.16),STEEL).rotation.x=.39*side
-				w._box(w.stage,base+Vector3.UP*2.67,Vector3(2.27,.28,.57),GOLD)
-				w._box(w.stage,base+Vector3.UP*1.12,Vector3(.07,2.86,.07),DARK)
-				w._box(w.stage,base+Vector3.UP*.31,Vector3(1.36,.41,.81),"#bd7f41")

@@ -53,6 +53,7 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 	var inside := y.indoors and not helper
 	var mounted := y.driving and not helper
 	var start := from if helper else (y.room_position if inside else y.position)
+	var island := -1 if inside or mounted else Yard.Arch.island_at(start)
 	STEP = .20 if inside else (.65 if mounted and y.boat.occupied else .4)
 	grid.cell_size = Vector2.ONE*STEP
 	grid.region = Rect2i(-13,-11,27,25) if inside else Rect2i(-193,-206,386,267)
@@ -61,6 +62,11 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 		var first := Vector2i((sea.position/STEP).ceil())
 		var end := Vector2i((sea.end/STEP).floor())
 		grid.region = Rect2i(first,end-first)
+	elif island>=0:
+		# A disembarked walk stays on its island. Two southern landings lie
+		# beyond the mainland grid, which need not grow with the archipelago.
+		var bounds := Yard.Arch.island_bounds(island).grow(1.)
+		grid.region = Rect2i(Vector2i((bounds.position/STEP).floor()),Vector2i((bounds.size/STEP).ceil())+Vector2i.ONE)
 	grid.update()
 	if inside:
 		for rect: Rect2 in [Yard.Cabin.BED,Yard.Cabin.DESK,Yard.Cabin.STOVE]:
@@ -82,17 +88,17 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 	else:
 		# Fill horizontal spans instead of testing every cell against every coastline.
 		grid.fill_solid_region(grid.region,true)
-		var island := Yard.Arch.island_at(start)
 		if island>=0:
 			_open_polygon(grid,Yard.Arch.island_polygon(island))
-		var tier := 4 if y.ridge_open else y.zone
-		for i in tier+1:
-			_open_polygon(grid,Yard.Road.contour(i))
-		for i in Yard.Road.LINKS.size():
-			if Yard.Road.TIERS[i]<=tier:
-				_open_rect(grid,Yard.Road.LINKS[i])
-		if y.barge_state>0 and not mounted:
-			_open_rect(grid,Rect2(-4.,Yard.COAST.BARGE_END,1.8,4.2))
+		else:
+			var tier := 4 if y.ridge_open else y.zone
+			for i in tier+1:
+				_open_polygon(grid,Yard.Road.contour(i))
+			for i in Yard.Road.LINKS.size():
+				if Yard.Road.TIERS[i]<=tier:
+					_open_rect(grid,Yard.Road.LINKS[i])
+			if y.barge_state>0 and not mounted:
+				_open_rect(grid,Rect2(-4.,Yard.COAST.BARGE_END,1.8,4.2))
 		for i in y.solids.size():
 			if y.solid_active(i):
 				_wall(grid,y.solids[i].grow(.42) if mounted else y.solids[i])

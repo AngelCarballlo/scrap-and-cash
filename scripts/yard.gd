@@ -954,17 +954,8 @@ func walk(direction: Vector2,dt: float) -> void:
 	if active_machine()!=null:
 		active_machine().tick(self,direction,minf(dt,.25))
 		return
-	if on_island():
-		var here := Arch.island_at(position)
-		var future := position+direction.limit_length()*speed()*minf(dt,.25)
-		if Arch.island_at(future)==here:
-			position = future
-		else:
-			for slide in [Vector2(position.x,future.y),Vector2(future.x,position.y)]:
-				if Arch.island_at(slide)==here:
-					position = slide
-					break
-		return
+	# Islands use the same short, solid-aware steps as the mainland. land()
+	# already requires a repaired boat and never accepts open water on foot.
 	var old_position := position
 	var travel := _ride(direction,minf(dt,.25)) if driving else direction.limit_length() * speed() * minf(dt,.25)
 	# Sweep each axis in short steps so diagonals slide without cutting across corners.
@@ -1025,16 +1016,20 @@ func nearby_cache() -> int:
 	for i in COAST.CACHES.size():
 		var entry: Array = COAST.CACHES[i]
 		var distance := position.distance_to(entry[0])
-		if tool<COAST.CACHE_TOOL[i] or (i in [8,11] and not ridge_open) or (i==9 and (not on_island() or Arch.island_at(position)!=0)):
+		if distance>closest or entry[1]>zone or has_cache(i):
 			continue
-		if i>=COAST.FIRST_JUMP_CACHE:
+		if tool<COAST.CACHE_TOOL[i] or (i in [8,11] and not ridge_open):
+			continue
+		if i==9 or i>=COAST.MarineCache.GOVERNOR:
+			if not on_island() or Arch.island_at(position)!=Arch.island_at(entry[0]):
+				continue
+		elif i>=COAST.FIRST_JUMP_CACHE:
 			if jump_left>0. or not (COAST.CORRAL if i==COAST.FIRST_JUMP_CACHE else COAST.JUMP_PLATFORM).has_point(position):
 				continue
 			if i==COAST.FIRST_JUMP_CACHE and kg()+PARTS[3][1]>capacity() and ground_drops.size()>=DROP_LIMIT:
 				continue
-		if not has_cache(i) and entry[1]<=zone and distance<=closest:
-			chosen = i
-			closest = distance
+		chosen = i
+		closest = distance
 	return chosen
 
 func recover() -> int:
@@ -2593,6 +2588,8 @@ func restore(data: Dictionary) -> bool:
 	shovel = loaded
 	conveyor = line
 	boat = saved_boat
+	if boat.occupied:
+		position = boat.at # unpack() may have moved an old crossing to the nearest island berth.
 	# Move legacy saves clear of newly placed scenery before the first sailing step.
 	for obstacle:Rect2 in Arch.OBSTACLES:
 		if obstacle.grow(.37).has_point(boat.at):

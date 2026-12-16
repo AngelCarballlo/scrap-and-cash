@@ -13,33 +13,68 @@ const PORTS := [
 	["Central",Vector2(66,4.8),Vector2(69.7,8.2),2],
 	["Cementerio de barcos",Vector2(-9,-41),Vector2(-9,-43),3],
 	["Montaña de hierro",Vector2(55,-66),Vector2(59.3,-68.5),4],
-	["Islote del Ancla",Vector2(-11,-54),Vector2(-9.12,-54),-1],
+	["Islote del Ancla",Vector2(-10.18,-54.54),Vector2(-9.12,-54),-1],
 	["Banco de las Calderas",Vector2(-43,25.9),Vector2(-43,22.2),-1],
 	["Punta del Faro",Vector2(60,26.8),Vector2(60,23.3),-1],
 	["Peñas del Norte",Vector2(-10,-69.15),Vector2(-9,-66.2),-1],
+	["Salinas del Poniente",Vector2(-30,-67.95),Vector2(-30,-64.7),-1],
+	["Marisma del Junco",Vector2(-15,25.9),Vector2(-15,22.95),-1],
 ]
 const BASE := 3
 const OLD_ISLAND := 5
-const CENTERS := [Vector2(-11,-54),Vector2(-43,29.3),Vector2(60,30.5),Vector2(-11,-72.2)]
+const CENTERS := [Vector2(-11,-54),Vector2(-43,29.3),Vector2(60,30.5),Vector2(-11,-72.2),Vector2(-33,-74),Vector2(-16,30.3)]
+# Keep the old coastlines exact. New shores share this outline for walking,
+# route planning, surf, the chart and the cliff mesh. Points are X / Z.
+const SALT := 4
+const MARSH := 5
+const SHORES := [
+	[[-44.6,-77.2],[-43.2,-80.2],[-39.4,-81.3],[-36,-80.8],[-33.5,-82.7],[-28.9,-82.05],[-26.1,-80],[-24,-79.8],[-21.8,-77.6],[-22.6,-74.75],[-25,-74.6],[-25.4,-72.3],[-23.75,-70.2],[-26.6,-67.8],[-29.6,-67.2],[-32.3,-67.2],[-35.3,-68.4],[-37.5,-70],[-40.3,-69.6],[-43.8,-72],[-44.9,-73.8]],
+	[[-26.4,29.3],[-24.6,26.8],[-21,25.25],[-18,25.7],[-16.5,25],[-13.4,25],[-10.6,26.85],[-7.6,27.05],[-5.65,29.6],[-6.3,31.7],[-8.15,32.5],[-8.1,34.65],[-10.9,36.1],[-13.8,35.6],[-15.7,37.3],[-19.2,36.65],[-21.25,34.7],[-24.25,34.4],[-25.3,32.65],[-24.15,31.2]]
+]
 const RADII := [Vector2(1.25,1.25),Vector2(5.2,4.15),Vector2(5.35,4.4),Vector2(4.05,3.8)]
 static var _coast: Array[PackedVector2Array] = []
+static var _bounds: Array[Rect2] = []
 static var _bluffs: Array[PackedVector2Array] = []
 
 static func island_polygon(i: int) -> PackedVector2Array:
 	if _coast.is_empty():
 		for n in CENTERS.size():
 			var points := PackedVector2Array()
-			for j in 14:
-				var p: Vector2 = Vector2.from_angle(TAU*j/14.)*RADII[n]
-				var uneven := 1. if n==0 else .96+.09*cos(j*2.7+n)
-				points.append(CENTERS[n]+p*uneven)
+			if n>=SALT:
+				for p in SHORES[n-SALT]:
+					points.append(Vector2(p[0],p[1]))
+			else:
+				for j in 14:
+					var p: Vector2 = Vector2.from_angle(TAU*j/14.)*RADII[n]
+					var uneven := 1. if n==0 else .96+.09*cos(j*2.7+n)
+					points.append(CENTERS[n]+p*uneven)
 			_coast.append(points)
+			var box := Rect2(points[0],Vector2.ZERO)
+			for p in points:
+				box = box.expand(p)
+			_bounds.append(box.grow(.01))
 	return _coast[i]
 
+static func island_bounds(i: int) -> Rect2:
+	if _bounds.is_empty():
+		island_polygon(i)
+	return _bounds[i]
+
 static func island_at(p: Vector2) -> int:
-	for i in CENTERS.size():
-		if p.distance_squared_to(CENTERS[i])<36. and Geometry2D.is_point_in_polygon(p,island_polygon(i)):
+	if _bounds.is_empty():
+		island_polygon(0)
+	for i in _bounds.size():
+		if _bounds[i].has_point(p) and Geometry2D.is_point_in_polygon(p,_coast[i]):
 			return i
+	return -1
+
+# Only points that used to be open sea qualify for the migration, including
+# the boat's clearance ring. No other invalid save is moved to a free port.
+static func former_water(p: Vector2) -> int:
+	for offset in [Vector2.ZERO,Vector2(.37,0),Vector2(-.37,0),Vector2(0,.37),Vector2(0,-.37)]:
+		var id := island_at(p+offset)
+		if id>=SALT:
+			return OLD_ISLAND+id
 	return -1
 
 static func water_at(p: Vector2) -> bool:

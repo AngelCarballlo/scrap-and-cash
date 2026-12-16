@@ -39,6 +39,7 @@ const SAGE := "#338e91"
 const ORANGE := "#ff851f"
 var viewport: SubViewport
 var stage: Node3D
+var rows := preload("res://scripts/industrial_rows.gd").new()
 var cam: Camera3D
 var env: Environment
 var sun: DirectionalLight3D
@@ -89,6 +90,7 @@ var van_travel := 0.0
 var van_velocity := 0.0
 var van_last := Vector2.INF
 var dispatch_siding: Node3D
+var maritime := preload("res://scripts/offshore_view.gd").new()
 var mooring: Node3D
 var moored_barge: Node3D
 var barge_spares: Node3D
@@ -319,7 +321,7 @@ func _build(yard: Yard) -> void:
 	var first_static := stage.get_child_count()
 	_terrain()
 	batches.scenery(stage,first_static)
-	preload("res://scripts/industrial_rows.gd").new().build(self)
+	rows.build(self)
 	preload("res://scripts/shipwreck.gd").new().build(self)
 	preload("res://scripts/drowned_sloop.gd").new().build(self,Yard.Arch.DROWNED.get_center())
 	district_effects.build(self)
@@ -461,6 +463,7 @@ func _make_site(i: int,yard: Yard) -> Node3D:
 func _terrain() -> void:
 	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(250,.14,212),IRON)
 	water.shader = TIDE
+	water.set_shader_parameter("surf_field",preload("res://assets/parts/surf.res"))
 	water.set_shader_parameter("wreck_center",Yard.Arch.WRECK.get_center())
 	water.set_shader_parameter("drowned_center",Yard.Arch.DROWNED.get_center())
 	sea.material_override = water
@@ -738,66 +741,10 @@ func _build_marinas() -> void:
 	var islands := Node3D.new()
 	islands.name = "MaritimeIslands"
 	stage.add_child(islands)
-	var ocean_colors := ["#d9b685","#af9468","#cbbb83","#ad8d7a"]
-	for i in Yard.Arch.CENTERS.size():
-		var coast := Yard.Arch.island_polygon(i)
-		var land := SurfaceTool.new()
-		land.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for index in Geometry2D.triangulate_polygon(coast):
-			land.set_normal(Vector3.UP)
-			land.add_vertex(Vector3(coast[index].x,0.,coast[index].y))
-		var tile := MeshInstance3D.new()
-		tile.mesh = land.commit()
-		tile.material_override = _mat(ocean_colors[i])
-		islands.add_child(tile)
-		for j in coast.size():
-			var a := coast[j]
-			var b := coast[(j+1)%coast.size()]
-			var edge := _box(islands,Vector3((a.x+b.x)*.5,-.13,(a.y+b.y)*.5),Vector3(a.distance_to(b),.26,.24),"#b18965")
-			edge.rotation.y = -atan2(b.y-a.y,b.x-a.x)
-		if i>0:
-			var center: Vector2 = Yard.Arch.CENTERS[i]
-			for j in 8:
-				var p: Vector2 = center+Vector2.from_angle(j*2.39+i)*[1.6,2.45,3.2][j%3]
-				var col: String = ["#9b7955","#79776a","#967564"][i-1]
-				_cyl(islands,Vector3(p.x,.17,p.y),.36+(j%3)*.10,.35+(j%3)*.12,col,6).rotation.z = .27*sin(j)
-			if i==2:
-				# Broken signal tower at the lighthouse islet.
-				_cyl(islands,Vector3(center.x+1.9,1.3,center.y+1.2),.48,2.6,"#d4c2a1",10)
-				_box(islands,Vector3(center.x+1.9,2.55,center.y+1.2),Vector3(.88,.52,.86),"#596f70")
-			elif i==1:
-				for j in 3:
-					_barrel(Vector3(center.x-1.6+j*.86,0,center.y+1.5),j%2==0)
+	maritime.build(self,islands)
 	for i in Yard.Arch.PORTS.size():
-		var port: Array = Yard.Arch.PORTS[i]
-		var land: Vector2 = port[1]
-		var berth: Vector2 = port[2]
-		var line := (berth-land).normalized()
-		var end := berth-line*.45
-		var length := land.distance_to(end)
-		var center := (land+end)*.5
-		var pier := Node3D.new()
-		pier.name = "PlayerBerth%d" % i
+		var pier := maritime.pier(self,i)
 		stage.add_child(pier)
-		pier.position = Vector3(center.x,0,center.y)
-		pier.rotation.y = atan2(line.x,line.y)
-		for j in maxi(4,ceili(length/.4)):
-			var z := -length*.5+(j+.5)*.37
-			_box(pier,Vector3(0,-.05,z),Vector3(1.75,.14,.35),"#a78d65" if j%2==0 else "#806e56")
-			if j%2==0:
-				for side in [-1,1]:
-					_cyl(pier,Vector3(side*.74,-.27,z),.095,.56,"#514c40",7)
-		for side in [-1,1]:
-			_cyl(pier,Vector3(side*.66,.24,length*.5-.25),.11,.48,"#417f89",10)
-		var sign := _box(pier,Vector3(.68,.78,-length*.5),Vector3(.50,.37,.075),"#30515b")
-		var marker := Label3D.new()
-		marker.text = "⚓"
-		marker.font_size = 34
-		marker.pixel_size = .008
-		marker.modulate = Color("#d6e8df")
-		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		sign.add_child(marker)
-		marker.position.y = .32
 		_register_meshes("dock_%d" % i,pier)
 
 func _build_recovery(yard: Yard) -> void:
@@ -807,6 +754,7 @@ func _build_recovery(yard: Yard) -> void:
 	_box(stage,Vector3(panel.x+1.6,.12,panel.y),Vector3(3.2,.23,.5),"#454a51")
 	belt_piece = _box(stage,Vector3(panel.x,.36,panel.y),Vector3(.25,.25,.25),"#c59549")
 	_build_marinas()
+	var capstan := maritime.capstan(self)
 	for k in 6:
 		for side in [-1,1]:
 			var wake := _box(stage,Vector3(-13.25+1.3*k,-.50,-49.5+side*1.35),Vector3(.68,.025,.085),"#a1f2de")
@@ -827,20 +775,19 @@ func _build_recovery(yard: Yard) -> void:
 		_box(pivot,Vector3(0,1.1,1.52),Vector3(.045,.5,.045),art.IRON).name="Cable"
 		for k in 3:
 			_box(model,Vector3(.35*(k-1),.68,-.72),Vector3(.31,.28,.36),art.LEATHER).name="Cargo%d"%k
-		for side in [-1,1]:
-			var wake := _box(model,Vector3(side*.84,.12,-.87),Vector3(.095,.023,1.54),"#a2f6ec")
-			wake.name="Wake"+str(side)
-			wake.rotation.y=-side*.33
 		_register_meshes(machine.id(),model)
 		var nodes: Array[Node3D] = []
 		for i in machine.sources().size():
 			var source: Vector2 = machine.sources()[i]
-			var node := _box(stage,Vector3(source.x,-.4 if machine.marine else .36,source.y),Vector3(1.,.75,1.),"#619598" if machine.marine else "#91593f")
+			var node := MeshInstance3D.new()
+			stage.add_child(node)
 			if machine.marine:
-				node.rotation.z=.35*(i-1)
-				_box(node,Vector3(0,.35,0),Vector3(1.1,.12,.17),art.LEATHER)
-				_box(node,Vector3(.32,.23,0),Vector3(.18,.58,.77),art.IRON)
+				node.mesh = capstan
+				node.position = Vector3(source.x,-.565,source.y)
+				node.rotation = Vector3(.09,.47*sin(i*1.4),.15*cos(i))
 			else:
+				node.position = Vector3(source.x,.36,source.y)
+				node.material_override = _mat("#91593f")
 				var ore := CylinderMesh.new()
 				ore.height = 1.04
 				ore.top_radius = .48
@@ -854,6 +801,7 @@ func _build_recovery(yard: Yard) -> void:
 		recovery_models[machine.id()] = [model,pivot,hook,nodes]
 
 func _sync_recovery(yard: Yard) -> void:
+	maritime.sync(0.0 if yard.reduced else ticker)
 	power_panel.material_override = _mat("#72eaba" if yard.conveyor.enabled else "#614e3a")
 	power_panel.set_meta("state",yard.conveyor.state())
 	belt_piece.visible = yard.conveyor.source>=0
@@ -864,7 +812,8 @@ func _sync_recovery(yard: Yard) -> void:
 		model.visible = yard.zone==3 and (machine.marine or yard.ridge_open)
 		model.position = Vector3(machine.at.x,0.,machine.at.y)
 		if machine.marine:
-			model.position.y = -.48 if yard.reduced else -.48+.055*sin(ticker*2.)
+			# Keep the visual keel submerged at the top of the bob (sea at -.58).
+			model.position.y = -.71 if yard.reduced else -.71+.055*sin(ticker*2.)
 		model.rotation.y = machine.heading
 		parts[1].rotation.y = machine.turret
 		parts[2].position.y = .92 if yard.reduced else .92-.68*sin(machine.remaining*PI*.5)
@@ -873,8 +822,6 @@ func _sync_recovery(yard: Yard) -> void:
 		cord.scale.y=(1.34-parts[2].position.y)*2.
 		for k in 3:
 			model.get_node("Cargo%d"%k).visible=k<machine.cargo
-		for side in [-1,1]:
-			model.get_node("Wake"+str(side)).visible=machine.marine and not yard.reduced and machine.velocity.length()>.65
 		if machine.occupied and not yard.reduced:
 			model.rotation.z=sin(ticker*(3. if machine.marine else 24.))*(.034 if machine.marine else .01)
 		else:
@@ -2131,6 +2078,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	_sync_loader(yard)
 	_sync_recovery(yard)
 	_update_arms_port(yard)
+	rows.sync(cam,ticker,yard)
 	if not sleeping and night_view.previous_night:
 		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 		snap_camera_next = true
@@ -2450,6 +2398,16 @@ func _update_safe(yard: Yard,dt: float) -> void:
 	for i in range(vault_leds.size()):
 		vault_leds[i].material_override = _mat("#fa9b7c",true) if robbed else (_mat("#bae6af",true) if i < lit else _mat("#394d44"))
 
+# Bright wash peaks in the 19.25 s surf loop (tools/biome_audio.py).
+# The next front rolls in more slowly between the more widely spaced sets.
+const SURF_PEAKS := [.49,3.89,6.64,11.07,13.66,17.14,19.74]
+func _breaker_phase(seconds: float) -> float:
+	var t := fposmod(seconds-SURF_PEAKS[0],19.25)+SURF_PEAKS[0]
+	for i in range(1,SURF_PEAKS.size()):
+		if t<SURF_PEAKS[i]:
+			return inverse_lerp(SURF_PEAKS[i-1],SURF_PEAKS[i],t)
+	return 0.
+
 func _night(yard: Yard,dt: float) -> void:
 	var active := yard.phase=="night" and yard.blackout_left==0.
 	var time := yard.day_progress()
@@ -2459,6 +2417,17 @@ func _night(yard: Yard,dt: float) -> void:
 		biome = -1
 	var sheltered_shot := freight_shot>=0 or bridge_camera>=0 or (yard.position.distance_to(Yard.ARMS_PORT)<2. and not active)
 	shift_atmosphere.sync(dt,time,active,yard.night_clock/Yard.Raids.LIMIT,biome,cam,yard.reduced,yard.fast_render,sheltered_shot)
+	var sunset := 0. if active else smoothstep(.56,.90,time)
+	var phase := 0. if yard.reduced else _breaker_phase(ticker)
+	var speed := 0.
+	var vessel := Vector4.ZERO
+	if yard.zone==3:
+		var boat := yard.boat
+		vessel = Vector4(boat.at.x,boat.at.y,sin(boat.heading),cos(boat.heading))
+		if boat.occupied and not yard.reduced and not active:
+			speed = smoothstep(.15,4.6,boat.velocity.length())
+	water.set_shader_parameter("boat_wake",vessel)
+	water.set_shader_parameter("sea_state",Vector4(sunset,shift_atmosphere.cloud_cover,phase,speed))
 	if not sheltered_shot:
 		var height := sin(PI*time)
 		var heading := Vector3(lerpf(-24.,-59.,height),lerpf(-21.,-72.,time),-8.)

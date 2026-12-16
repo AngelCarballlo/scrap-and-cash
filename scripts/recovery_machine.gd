@@ -1,12 +1,15 @@
 extends RefCounted
 
 const Arch := preload("res://scripts/archipelago.gd")
+const MarineCache := preload("res://scripts/coast.gd").MarineCache
 const WATER := Arch.SEA
 const ISLAND := Vector2(-11.,-54.)
 const PIER := Vector2(-9.,-41.)
 const CHANNEL := Rect2(-14.,-51.,8.,3.)
 const QUARRY := Rect2(5.5,-69.,55.,23.)
-const SUBMERGED := [Vector2(-12.,-46.),Vector2(-8.,-50.),Vector2(-9.,-53.)]
+const SUBMERGED := [Vector2(-12.,-46.),Vector2(-8.,-50.),Vector2(-9.,-53.),
+	Vector2(-48.7,23.),Vector2(54.3,23.8),Vector2(-14.35,-66.6),
+	Vector2(-36.4,-65.7),Vector2(-8.9,23.55)]
 const DEPOSITS := [Vector2(16.,-50.),Vector2(29.,-62.),Vector2(48.,-47.)]
 const LIFT := ["lower","magnet","raise","release"]
 const DIG := ["reach","grip","dismantle","release"]
@@ -70,6 +73,8 @@ func use(y) -> bool:
 			var item: Array = y.PARTS[part()]
 			var mass: int = cargo*item[1]
 			var value: int = y._sale_amount(y.Port.MAIN,cargo*item[2])
+			if marine and y.has_cache(MarineCache.BEACON):
+				value = roundi(value*1.12)
 			cargo = 0
 			y._begin_feed(y.Port.MAIN,mass,value,false,false)
 			return true
@@ -128,12 +133,21 @@ func tick(y,input: Vector2,dt: float) -> void:
 			y._emit("extracted",cargo,part())
 		return
 	var desired := input.limit_length()
+	var turn := 6.4 if marine else 5.6
+	var acceleration := 15. if marine else 19.
+	var cruise := 5.0 if marine else 3.65
+	var drag := .08
+	if marine:
+		if y.has_cache(MarineCache.GOVERNOR): acceleration *= 1.20
+		if y.has_cache(MarineCache.VANE): turn *= 1.20
+		if y.has_cache(MarineCache.KEEL): drag *= .5
+		if y.has_cache(MarineCache.FILTER): cruise *= 1.10
 	if desired.length()>.01:
-		heading = rotate_toward(heading,atan2(input.x,input.y),dt*(6.4 if marine else 5.6))
+		heading = rotate_toward(heading,atan2(input.x,input.y),dt*turn)
 	var forward := Vector2(sin(heading),cos(heading))
-	var speed := (5.0 if marine else 3.65)/(1.+.08*cargo)
+	var speed := cruise/(1.+drag*cargo)
 	var travel := desired.normalized().lerp(forward,.19).normalized()
-	velocity = velocity.move_toward(travel*speed*desired.length(),dt*(15. if marine else 19.))
+	velocity = velocity.move_toward(travel*speed*desired.length(),dt*acceleration)
 	var flow := Vector2.RIGHT*.44*desired.length() if marine and CHANNEL.has_point(at) else Vector2.ZERO
 	var area := WATER if marine else QUARRY
 	var next := (at+(velocity+flow)*dt).clamp(area.position,area.end)
@@ -148,7 +162,7 @@ func tick(y,input: Vector2,dt: float) -> void:
 	y.position = at
 
 func pack() -> Dictionary:
-	return {"upgraded":upgraded,"x":at.x,"z":at.y,"heading":heading,"turret":turret,"repaired":repaired,"occupied":occupied,"extracted":extracted,"cargo":cargo,"target":target,"remaining":remaining}
+	return {"chart":2,"upgraded":upgraded,"x":at.x,"z":at.y,"heading":heading,"turret":turret,"repaired":repaired,"occupied":occupied,"extracted":extracted,"cargo":cargo,"target":target,"remaining":remaining}
 
 func unpack(y,d: Variant,save: Dictionary) -> bool:
 	if not d is Dictionary or not d.get("occupied") is bool or not d.get("repaired") is bool:
@@ -161,20 +175,29 @@ func unpack(y,d: Variant,save: Dictionary) -> bool:
 	upgraded = d.get("upgraded",false)
 	if upgraded and (not d.repaired or not (int(save.get("salvage",0))&(1<<(9 if marine else 11)))):
 		return false
-	if not y._int(d.get("extracted"),0,7) or not y._int(d.get("cargo"),0,capacity()) or not y._int(d.get("target"),-1,2):
+	var count := sources().size()
+	if not y._int(d.get("extracted"),0,(1<<count)-1) or not y._int(d.get("cargo"),0,capacity()) or not y._int(d.get("target"),-1,count-1):
 		return false
 	if d.repaired and (save.zone!=3 or (not marine and not save.get("ridge",false))):
 		return false
 	if not d.repaired and (d.occupied or d.extracted!=0):
 		return false
 	at = Vector2(d.x,d.z)
-	if (marine and not Arch.water_at(at)) or (not marine and not QUARRY.grow(.001).has_point(at)):
-		return false
 	var allowed_night: bool = marine and save.get("passive_watch",false)
 	if d.occupied and ((save.phase!="day" and not allowed_night) or not at.is_equal_approx(Vector2(save.x,save.z))):
 		return false
+	if marine and d.occupied and not d.has("chart"):
+		var berth := Arch.former_water(at)
+		if berth>=0:
+			at = Arch.PORTS[berth][2]
+	if (marine and not Arch.water_at(at)) or (not marine and not QUARRY.grow(.001).has_point(at)):
+		return false
 	extracted = int(d.extracted)
-	if d.cargo>int(bool(extracted&1))+int(bool(extracted&2))+int(bool(extracted&4)):
+	var recovered := 0
+	for i in count:
+		if extracted&(1<<i):
+			recovered += 1
+	if d.cargo>recovered:
 		return false
 	target = int(d.target)
 	if d.remaining<0. or d.remaining>2. or (target>=0)!=(d.remaining>0.):

@@ -84,7 +84,10 @@ func _draw() -> void:
 			var ring := PackedVector2Array()
 			for p in yard.Arch.island_polygon(i):
 				ring.append(xy(p))
-			draw_colored_polygon(ring,Paper)
+			var tint: Color = Color(["#dfbb7d","#bc8254","#95b361","#b7cfda","#efa6a2","#70ab83"][i])
+			draw_colored_polygon(ring,tint)
+			ring.append(ring[0])
+			draw_polyline(ring,Paper,1.,true)
 		for i in yard.Arch.PORTS.size():
 			if yard.Arch.available(i,yard):
 				var berth := xy(yard.Arch.PORTS[i][2])
