@@ -79,6 +79,7 @@ var overlay: Control
 var overlay_name := ""
 var shop_tab := "tool"
 var audio := AudioStreamPlayer.new()
+var pickup_foley := preload("res://scripts/pickup_foley.gd").new()
 var intro_card: Panel
 var intro_icon: TextureRect
 var intro_title: Label
@@ -152,7 +153,9 @@ func _ready() -> void:
 	world.size = size
 	add_child(world)
 	world.setup(state)
+	world.scrap_landed.connect(_on_scrap_landed)
 	add_child(audio)
+	add_child(pickup_foley)
 	add_child(engine)
 	add_child(score)
 	_build_hud()
@@ -1527,7 +1530,9 @@ func _event() -> void:
 			if recipe_part>=0 and state.event_part==recipe_part and state.bag[recipe_part]+state.warehouse[recipe_part]>=recipe_need:
 				recipe_part = -1
 				recipe_need = 0
-			_play("heavy_pick" if state.event_value>=4 else "pick")
+		"scooped":
+			if not state.muted:
+				pickup_foley.collect(state.event_value,true)
 		"cache_opened":
 			receipt_text = "+"+Yard.money(state.event_value) if state.event_value>0 else "Cobro pendiente"
 			receipt_time = 2.4
@@ -1538,7 +1543,7 @@ func _event() -> void:
 			receipt_text = "+"+Yard.money(state.event_value)+("  ·  Venta" if state.state_event=="sold" else "") if state.event_value>0 else "Caja llena · cobro pendiente"
 			receipt_time = 1.9
 			if state.event_value>0:
-				_play("weigh_sale")
+				_play("press_cash" if state.state_event=="sold" and state.event_part==Yard.Port.MAIN else "weigh_sale")
 		"repaired":
 			receipt_text = "+%d%% integridad" % state.event_value
 			receipt_time = 1.5
@@ -1599,8 +1604,12 @@ func _event() -> void:
 			receipt_time = 1.8
 			_play("gate")
 
+func _on_scrap_landed(weight: int) -> void:
+	if not state.muted and pause_reasons==0:
+		pickup_foley.collect(weight)
+
 func _play(key: String) -> void:
-	if state.muted or DisplayServer.get_name()=="headless" or (mute_debounce>0 and key not in ["weigh_sale","warning","dog_alert","port_bell"]):
+	if state.muted or DisplayServer.get_name()=="headless" or (mute_debounce>0 and key not in ["weigh_sale","press_cash","warning","dog_alert","port_bell"]):
 		return
 	if not sounds.has(key):
 		sounds[key] = load("res://assets/foley/"+key+".wav")
@@ -1630,6 +1639,7 @@ func _notification(what: int) -> void:
 		_clear_touch()
 		if not first_frame:
 			audio.stop()
+			pickup_foley.hush()
 			_save()
 
 func _clear_touch() -> void:
@@ -2535,6 +2545,8 @@ func _toggle_music() -> void:
 
 func _mute() -> void:
 	state.muted = not state.muted
+	if state.muted:
+		pickup_foley.hush()
 	_save()
 	guide()
 func _motion() -> void:
