@@ -168,9 +168,12 @@ var boots := 0
 var maul := 0
 var jump_boots := 0
 const JUMP_TIME := .58
+# Clears even the 1.73 m posts without changing ground or raid collision.
+const JUMP_FENCE_CLEARANCE := 1.79
 var jump_left := 0.
 var jump_top := 0.
 var jump_vector := Vector2.ZERO
+var jump_safe_at := Vector2.ZERO
 var heading := Vector2.UP
 
 func raised_level(at: Vector2) -> float:
@@ -184,7 +187,8 @@ func start_jump(direction: Vector2, charge: float) -> bool:
 		return false
 	var strength := clampf(charge,0.,1.)
 	jump_vector = direction.normalized() * lerpf(1.05,3.8,strength)
-	jump_top = lerpf(.51,1.42,strength)+.06*(jump_boots-1)
+	jump_top = lerpf(.51,2.18,strength*strength)+.06*(jump_boots-1)
+	jump_safe_at = position
 	jump_left = JUMP_TIME
 	heading = direction.normalized()
 	reset_work()
@@ -208,11 +212,20 @@ func _advance_jump(dt: float) -> void:
 		var delta := jump_vector*step/JUMP_TIME
 		jump_left = maxf(0.,jump_left-step)
 		var barriers := parked_bounds()
-		barriers.append_array(fence_walls())
+		var fences := fence_walls()
+		var clears := jump_height()>=JUMP_FENCE_CLEARANCE
+		if not clears:
+			# A grazing jump may still be over the span as its feet descend.
+			# Put it on the last clear side rather than land inside a fence.
+			if fences.any(func(wall: Rect2): return wall.has_point(position)) and not fences.any(func(wall: Rect2): return wall.has_point(jump_safe_at)):
+				position = jump_safe_at
+			barriers.append_array(fences)
 		for axis in 2:
 			var candidate := _walk_axis(position,axis,delta[axis],barriers)
 			if land(candidate,false):
 				position = candidate
+		if not fences.any(func(wall: Rect2): return wall.has_point(position)):
+			jump_safe_at = position
 	if jump_left<.00001:
 		jump_left = 0.
 

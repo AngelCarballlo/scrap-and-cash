@@ -79,6 +79,7 @@ var overlay: Control
 var overlay_name := ""
 var shop_tab := "tool"
 var audio := AudioStreamPlayer.new()
+var pickup_foley := preload("res://scripts/pickup_foley.gd").new()
 var intro_card: Panel
 var intro_icon: TextureRect
 var intro_title: Label
@@ -153,6 +154,7 @@ func _ready() -> void:
 	add_child(world)
 	world.setup(state)
 	add_child(audio)
+	add_child(pickup_foley)
 	add_child(engine)
 	add_child(score)
 	_build_hud()
@@ -1527,7 +1529,11 @@ func _event() -> void:
 			if recipe_part>=0 and state.event_part==recipe_part and state.bag[recipe_part]+state.warehouse[recipe_part]>=recipe_need:
 				recipe_part = -1
 				recipe_need = 0
-			_play("heavy_pick" if state.event_value>=4 else "pick")
+			if not state.muted:
+				pickup_foley.collect(state.event_value)
+		"scooped":
+			if not state.muted:
+				pickup_foley.collect(state.event_value,true)
 		"cache_opened":
 			receipt_text = "+"+Yard.money(state.event_value) if state.event_value>0 else "Cobro pendiente"
 			receipt_time = 2.4
@@ -1630,6 +1636,7 @@ func _notification(what: int) -> void:
 		_clear_touch()
 		if not first_frame:
 			audio.stop()
+			pickup_foley.hush()
 			_save()
 
 func _clear_touch() -> void:
@@ -2535,6 +2542,8 @@ func _toggle_music() -> void:
 
 func _mute() -> void:
 	state.muted = not state.muted
+	if state.muted:
+		pickup_foley.hush()
 	_save()
 	guide()
 func _motion() -> void:

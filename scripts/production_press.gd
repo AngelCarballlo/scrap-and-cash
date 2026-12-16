@@ -306,7 +306,7 @@ func sync(y,dt: float) -> void:
 			did_impact = true
 			sound_variant = (sound_variant+1)%COMPRESS.size()
 			if loaded_once:
-				_sound(y,COMPRESS[sound_variant],-18.5,1.01 if sound_variant==0 else .96)
+				_sound(y,COMPRESS[sound_variant],-16.5,1.01 if sound_variant==0 else .96)
 	loaded_once = true
 	_pose(phase,busy,remote,y.reduced,dt)
 	previous_progress = phase
