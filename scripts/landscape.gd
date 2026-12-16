@@ -23,7 +23,7 @@ static func _triangle(mesh: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,base: C
 	mesh.add_vertex(c)
 
 static func _margin(p: Vector2,ward: int,yard: Yard) -> bool:
-	if Road.region(p)!=ward or Road.reserved(p) or Yard.starter_paving_contains(p):
+	if preload("res://scripts/industrial_rows.gd").on_apron(p) or Road.region(p)!=ward or Road.reserved(p) or Yard.starter_paving_contains(p):
 		return false
 	for zone in [Yard.HOME,Yard.SHOP,Yard.ARMS_PORT,Yard.SCALE]:
 		if p.distance_squared_to(zone)<7.:

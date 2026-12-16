@@ -122,6 +122,7 @@ var crate_open: Array[float] = []
 var crate_contents: Array[Node3D] = []
 var west_cache_approach: Node3D
 var batches := preload("res://scripts/yard_batches.gd").new()
+var district_effects := preload("res://scripts/district_effects.gd").new()
 var island := preload("res://scripts/island_view.gd").new()
 var art := preload("res://scripts/scrappyard.gd").new()
 var mats: Dictionary = {}
@@ -312,6 +313,9 @@ func _build(yard: Yard) -> void:
 	var first_static := stage.get_child_count()
 	_terrain()
 	batches.scenery(stage,first_static)
+	preload("res://scripts/industrial_rows.gd").new().build(self)
+	preload("res://scripts/shipwreck.gd").new().build(self)
+	district_effects.build(self)
 	first_static = stage.get_child_count()
 	art.districts(self)
 	batches.scenery(stage,first_static)
@@ -450,6 +454,7 @@ func _make_site(i: int,yard: Yard) -> Node3D:
 func _terrain() -> void:
 	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(250,.14,212),IRON)
 	water.shader = TIDE
+	water.set_shader_parameter("wreck_center",Yard.Arch.WRECK.get_center())
 	sea.material_override = water
 	sea.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	island.build(self)
@@ -2055,6 +2060,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		return
 	_sync_ground_drops(yard)
 	ticker += dt
+	district_effects.sync(cam,ticker,yard.reduced)
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
 	var blackout := yard.blackout_left>0.
 	var sleeping := yard.phase=="night" and not blackout
