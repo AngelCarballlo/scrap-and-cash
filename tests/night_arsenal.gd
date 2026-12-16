@@ -7,6 +7,7 @@ func check(ok: bool, message: String) -> void:
 		printerr(message)
 func _initialize() -> void:
 	var y := Yard.new()
+	y.zone=1
 	y.cash = 4500
 	y.position = Yard.ARMS_PORT
 	check(y.repair_arms_port() and y.cash==3600,"Port uses cash")

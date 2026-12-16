@@ -11,7 +11,8 @@ func traverse(y, points: Array) -> bool:
 	var start_energy: int = y.energy
 	var stock: Array = y.stock.duplicate()
 	for p in points:
-		for frame in 220:
+		var frames := maxi(220,ceili(y.position.distance_to(p)*60.0/1.4)+145)
+		for frame in frames:
 			var delta: Vector2 = p-y.position
 			if delta.length()<.14:
 				break
@@ -39,8 +40,8 @@ func run():
 			assert(not Road.reserved(p) and y.field.clear_of_props(p,y))
 	var route = preload("res://scripts/route.gd").new()
 	for i in y.COAST.CACHES.size():
-		if i==9:
-			continue # Reached by boat in recovery.gd.
+		if i==9 or i>=y.COAST.FIRST_JUMP_CACHE:
+			continue # Requires the boat or the jump; neither is a walking route.
 		var chest: Vector2 = y.COAST.CACHES[i][0]
 		route.plan(y,chest)
 		assert(not route.path.is_empty() and route.path[-1].distance_to(chest)<1.65,"Unreachable cache %d"%i)

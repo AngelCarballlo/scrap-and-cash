@@ -43,14 +43,20 @@ func exercise() -> void:
 	check(w.cam.position.distance_to(early)>13. and w.freight_shot_focus.distance_to(w.machine.position)<24.,"Camera follows the line, not merely a fixed station")
 	await frames(89)
 	check(y.freight.repaired(0) and not game.status_panel.visible,"The first hint waits until the shot ends")
-	await frames(98)
+	for i in 120:
+		if w.freight_shot==-1:
+			break
+		await process_frame
 	check(w.freight_shot==-1 and w.cam.position.distance_to(original)<1.9,"Shot releases naturally back to the robot")
 	check(game.status_panel.visible and game.status_label.text=="Ya puedes enviar chatarra desde aquí."
-		and game.shift_notice_time>4.3,"The first hint is readable for five seconds after the shot")
+		and game.shift_notice_time>=4.94,"The first hint starts with five seconds after the shot")
 	y.bag[0]=4
 	game._start_action("freight_0")
 	check(y.cash==680 and y.kg()==0 and y.freight.jobs.size()==1,"Sending via the world uses the hopper with no second charge")
-	await frames(261)
+	for i in 300:
+		if game.shift_notice_time<=.35:
+			break
+		await process_frame
 	check(game.status_panel.visible and game.status_panel.modulate.a<1.
 		and game.status_panel.modulate.a>0.,"The first hint fades rather than cutting")
 	await frames(61)

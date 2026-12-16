@@ -40,6 +40,15 @@ func _initialize():
 		if i==6:
 			copy._open_night(true)
 			check(Yard.new().restore(copy.snapshot()),"Can save at night aboard the boat")
+	var open_sea := Yard.new()
+	open_sea.zone=3
+	open_sea.boat.repaired=true
+	open_sea.boat.occupied=true
+	open_sea.driving=true
+	for sea in [Vector2(0,30), Vector2(63,19)]:
+		open_sea.boat.at=sea
+		open_sea.position=sea
+		check(not open_sea.boat.use(open_sea) and open_sea.boat.occupied and open_sea.position==sea,"No disembarking at sea or a shore without a berth")
 	var locked := Yard.new()
 	locked.zone=3
 	locked.boat.repaired=true

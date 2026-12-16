@@ -619,7 +619,7 @@ func _build_arms_port() -> void:
 	arms_dock = Node3D.new()
 	stage.add_child(arms_dock)
 	arms_dock.position = Vector3(Yard.ARMS_PORT.x,0,Yard.ARMS_PORT.y)
-	arms_dock.rotation.y = PI*.5
+	arms_dock.rotation.y = .22
 	for i in 7:
 		_box(arms_dock,Vector3(0,.01,1.0+i*.25),Vector3(2.2,.18,.23),"#77604b" if i%2==0 else "#a17f57")
 	for side in [-1,1]:
@@ -2028,7 +2028,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var approach := 1.-smoothstep(1.25,3.8,yard.position.distance_to(Yard.ARMS_PORT))
 	if yard.driving or blackout:
 		approach = 0.
-	focus = focus.lerp(arms_dock.position+Vector3(.56,.85,0),approach)
+	focus = focus.lerp(arms_dock.to_global(Vector3(0,.85,.56)),approach)
 	var offset := Vector3(2.1,lerpf(12.4,16.0,deck_pitch),11.85).lerp(Vector3(2.6,5.25,8.35),approach)
 	island.sync(yard)
 	island.construction(self,yard,ticker)

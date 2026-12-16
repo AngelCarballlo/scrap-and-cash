@@ -15,6 +15,7 @@ func run():
 	var y = game.state
 	y.intro_step = y.Intro.DONE
 	y.day = 3
+	y.zone = 1
 	y.position = y.ARMS_PORT
 	y.visit_time = 3.
 	game.arms_port_menu()
@@ -34,7 +35,7 @@ func run():
 	var cam: Camera3D = game.world.cam
 	var pos: Vector3 = game.world.worker.position
 	var merchant: Node3D = game.world.art.head
-	check(cam.position.x<pos.x and pos.x<merchant.global_position.x,"Over-the-shoulder view faces the deck")
+	check((cam.position-pos).dot(merchant.global_position-pos)<0.,"Over-the-shoulder view faces the deck")
 	check(not cam.is_position_behind(merchant.global_position),"Merchant stays in front of camera")
 	game._close()
 	check(not game.world.merchant_scene,"Closing restores roaming camera")

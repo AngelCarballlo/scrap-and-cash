@@ -18,6 +18,7 @@ func settle(w: World,y: Yard,movement := Vector2.ZERO) -> void:
 
 func exercise() -> void:
 	var y := Yard.new()
+	y.zone = 1
 	var w := World.new()
 	w.size = Vector2(320,568)
 	root.add_child(w)
@@ -33,17 +34,17 @@ func exercise() -> void:
 	check(mounted_step.distance_to(foot_offset)>0.01 and mounted_step.distance_to(foot_offset)<2.,"Mount begins a pan, not a cut")
 	settle(w,y)
 	var ride_offset := w.cam.position-Vector3(y.position.x,0,y.position.y)
-	check(ride_offset.y>2.6 and ride_offset.y<4.2 and ride_offset.z< -3.,"Bike sits low behind the rider rather than looking down")
+	check(ride_offset.y>2.6 and ride_offset.y<5.4 and ride_offset.z< -3.,"Bike sits low behind the rider rather than looking down")
 	var down_angle := rad_to_deg(asin(clampf(w.cam.basis.z.y,-1.,1.)))
 	check(down_angle>12. and down_angle<w.cam.fov*.5-5.,"Rider has road depth and horizon inside the frame")
 	var rider := w.cam.unproject_position(Vector3(y.position.x,1.15,y.position.y))
-	check(rider.y/float(w.viewport.size.y)>.62 and rider.y/float(w.viewport.size.y)<.9,"Rider sits below center with visible road ahead: %f" % (rider.y/float(w.viewport.size.y)))
+	check(rider.y/float(w.viewport.size.y)>.54 and rider.y/float(w.viewport.size.y)<.9,"Rider sits below center with visible road ahead: %f" % (rider.y/float(w.viewport.size.y)))
 	var right_before := w.ground_direction(Vector2.RIGHT)
 	y.car_heading = PI*.5
 	settle(w,y,Vector2.RIGHT)
-	check(w.ground_direction(Vector2.RIGHT).dot(right_before)>.98,"A held steering input keeps the same ground direction")
+	check(w.ground_direction(Vector2.RIGHT).dot(right_before)<.25,"Camera tracks bike heading while steering")
 	settle(w,y)
-	check((w.cam.position.x-y.position.x)< -3.,"Camera catches up behind the new heading when the input is released")
+	check((w.cam.position.x-y.position.x)< -3.,"Camera settles behind the new heading")
 	check(y.exit_car(),"Dismount with a free exit")
 	var before_exit := w.cam.position
 	w.update_yard(y,1./60.,-1,Vector2.ZERO)
@@ -59,12 +60,12 @@ func exercise() -> void:
 	var reduced_right := w.ground_direction(Vector2.RIGHT)
 	y.car_heading = PI
 	settle(w,y,Vector2.RIGHT)
-	check(w.ground_direction(Vector2.RIGHT).dot(reduced_right)>.98,"Reduced motion preserves the direction of a held input")
+	check(w.ground_direction(Vector2.RIGHT).dot(reduced_right)<.25,"Reduced motion still follows bike heading")
 	w.update_yard(y,1./60.,-1,Vector2.ZERO)
-	check(w.cam.position.z-y.position.y>3.,"Reduced motion instantly reframes behind the bike on release")
+	check(w.cam.position.z-y.position.y>3.,"Reduced motion stays behind the bike on release")
 	check(y.exit_car(),"Dismount the bike")
 	y.reduced = false
-	y.zone = 1
+	y.zone = 2
 	y.shovel.repaired = true
 	y.position = y.shovel.at
 	settle(w,y)

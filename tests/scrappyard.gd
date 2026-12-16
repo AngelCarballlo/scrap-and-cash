@@ -31,7 +31,7 @@ func run():
 	for zone in 4:
 		y.zone=zone
 		w.update_yard(y,.016,-1,Vector2.ZERO)
-		assert(w.loader_root.visible==(zone>0))
+		assert(w.loader_root.visible==(zone>=2))
 		assert(w.island.decks[0].get_child(8).visible==(zone>0))
 		assert(w.island.decks[2].get_child(8).visible==(zone>2))
 	assert(w.island.links[0].visible)

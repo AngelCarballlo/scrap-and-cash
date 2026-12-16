@@ -1417,7 +1417,7 @@ func arms_port_menu() -> void:
 	var present := state.merchant_present()
 	if present and state.visor=="neutral":
 		state.react("unsure")
-	var sheet := _sheet("arms_port","Contrabandista","Embarcadero del este")
+	var sheet := _sheet("arms_port","Contrabandista","Embarcadero del Vertedero")
 	world.merchant_scene = present
 	if present:
 		world.set_menu_open(false)
