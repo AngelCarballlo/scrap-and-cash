@@ -21,6 +21,7 @@ var pickup_left := 0.0
 var trips := 0
 var charging := 0.0
 var retry := 0.0
+var route_blocked := false
 
 func recipe(id: String) -> Dictionary:
 	if not RECIPES.has(id) or levels[id]>=RECIPES[id].size():
@@ -35,18 +36,41 @@ func depot(y) -> Vector2:
 		return y.STOCKROOM
 	return y.SCALE if area<=0 else y.Freight.STATIONS[area-1]
 
+func _claimed_site(y) -> int:
+	# A pile is free again as soon as the other robot turns back.
+	for other in y.collectors:
+		if other!=self and other.leg!=Leg.BACK:
+			return other.job
+	return -1
+
+func _room(y) -> int:
+	if filter<0:
+		return capacity()
+	var free_kg: int = y.storage_capacity()-y.stored()
+	# Reserve one piece on departure, then only actual cargo. Derive this
+	# from current orders so a reload or reassignment never leaves a lock.
+	for other in y.collectors:
+		if other==self or other.filter<0 or other.job<0:
+			continue
+		var pieces: int = other.count
+		if other.leg!=Leg.BACK and y.stock[other.job]>0:
+			pieces = maxi(1,pieces)
+		free_kg -= pieces*int(y.PARTS[other.filter][1])
+	return clampi(free_kg,0,capacity())
+
 func choose(y,skipped: Array) -> int:
 	if filter<0 and area>0 and not y.freight.repaired(area-1):
 		return -1
-	var room: int = mini(capacity(),y.storage_capacity()-y.stored()) if filter>=0 else capacity()
+	var room := _room(y)
 	var chosen := -1
+	var claimed := _claimed_site(y)
 	var nearest := INF
 	var origin := depot(y)
 	for i in y.sites.size():
 		var site: Dictionary = y.sites[i]
 		var part: int = site.part
 		# Do not send early helpers past the player's tool progression.
-		if i in skipped or site.zone!=area or y.stock[i]<=0 or (filter>=0 and part!=filter):
+		if i==claimed or i in skipped or site.zone!=area or y.stock[i]<=0 or (filter>=0 and part!=filter):
 			continue
 		if y.PARTS[part][3]>y.tool or y.PARTS[part][1]>room:
 			continue
@@ -70,18 +94,32 @@ func status(y) -> String:
 		return "Sin orden asignada"
 	if filter<0 and area>0 and not y.freight.repaired(area-1):
 		return "Tolva por reparar"
+	if leg==Leg.BACK and progress>=1.:
+		return "Haz sitio en el almacén" if filter>=0 else "Esperando descarga"
+	if next_area>=0:
+		return "Nueva orden tras descargar"
 	if leg==Leg.BACK:
-		if progress>=1.:
-			return "Almacén lleno" if filter>=0 else "Esperando descarga"
+		if count==0:
+			return "Volviendo sin carga"
 		return "De vuelta con chatarra"
 	if leg==Leg.PICK:
 		return "Recogiendo"
 	if job>=0:
 		return "De camino"
-	return "Esperando chatarra"
+	if filter>=0 and y.PARTS[filter][3]>y.tool:
+		return "Necesitas palanca N%d" % y.PARTS[filter][3]
+	if filter>=0 and _room(y)<y.PARTS[filter][1]:
+		return "Haz sitio en el almacén"
+	if choose(y,[])>=0:
+		return "Ruta bloqueada · cambia de bioma" if route_blocked else "Buscando ruta"
+	var claimed := _claimed_site(y)
+	if claimed>=0 and y.stock[claimed]>0 and y.sites[claimed].zone==area and (filter<0 or y.sites[claimed].part==filter):
+		return "Otro robot va a recogerlo"
+	return "Sin piezas · cambia la orden"
 
 func reset_trip() -> void:
 	job = -1
+	route_blocked = false
 	count = 0
 	leg = Leg.OUT
 	progress = 0.
@@ -99,6 +137,7 @@ func tick(y,slot: int,dt: float) -> void:
 		while true:
 			job = choose(y,skipped)
 			if job<0:
+				route_blocked = not skipped.is_empty()
 				retry = 1.
 				return
 			if _route(y,slot):
@@ -111,6 +150,10 @@ func tick(y,slot: int,dt: float) -> void:
 		# Preserve a saved load even if a parked vehicle temporarily blocks its former route.
 		leg = Leg.BACK
 		progress = 1.
+	if leg==Leg.OUT and y.stock[job]==0:
+		# Reverse on the same path without teleporting or counting an empty trip.
+		leg = Leg.BACK
+		progress = 1.-progress
 	if leg==Leg.OUT or leg==Leg.BACK:
 		var length: float = y.collector_distance[slot]
 		var speed: float = 3.65 + float(levels.speed)*1.20
@@ -143,11 +186,7 @@ func tick(y,slot: int,dt: float) -> void:
 		return
 	var part: int = y.sites[job].part
 	@warning_ignore("integer_division")
-	var limit: int = capacity()/int(y.PARTS[part][1])
-	if filter>=0:
-		@warning_ignore("integer_division")
-		var storage_limit: int = (y.storage_capacity()-y.stored())/int(y.PARTS[part][1])
-		limit = mini(limit,storage_limit)
+	var limit: int = _room(y)/int(y.PARTS[part][1])
 	var grabbed: int = mini(maxi(0,limit-count),mini(y.stock[job],3 if levels.shovel else 1))
 	if grabbed>0:
 		y.stock[job] -= grabbed

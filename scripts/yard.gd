@@ -1370,8 +1370,6 @@ func order_worker(area: int,part: int,second := false) -> bool:
 
 func worker_order_status(second := false) -> String:
 	var order := collectors[int(second)]
-	if order.next_area>=0:
-		return "Nueva orden tras descargar"
 	if worker_has_freight(second):
 		return "Termina el encargo actual"
 	return order.status(self)
