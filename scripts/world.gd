@@ -275,6 +275,7 @@ func setup(yard: Yard) -> void:
 		cargo.position = Vector3(0,1.08,.46)
 	night_view.build(self)
 	civic_view.setup(self,yard)
+	island.herbs.bake(stage,yard,island.SERVICE_WEAR)
 	aim = Node3D.new()
 	stage.add_child(aim)
 	var ring := MeshInstance3D.new()
@@ -498,11 +499,6 @@ func _puddle(at: Vector3,r: float) -> void:
 	var wet := _cyl(stage,at,r,.017,"#596660",9)
 	wet.scale.z = .58
 	wet.rotation.y = at.x*.73
-
-func _tuft(at: Vector3,j: int) -> void:
-	for i in range(3):
-		var reed := _box(stage,at+Vector3((i-1)*.08,.15,i*.075),Vector3(.035,.29+i*.043,.025),"#88916c" if (j+i)%2==0 else "#536a56")
-		reed.rotation.z = .31*(i-1)
 
 func _paved_precinct(name_: String, outline: Array, tint: String, height := .014) -> Node3D:
 	var root := Node3D.new()
@@ -2151,6 +2147,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	ticker += dt
 	district_effects.sync(cam,ticker,yard.reduced,yard)
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
+	island.herbs.wind(0. if yard.reduced or yard.fast_render else ticker)
 	var blackout := yard.blackout_left>0.
 	var sleeping := yard.phase=="night" and not blackout
 	env.background_mode = Environment.BG_SKY if yard.phase=="day" and not yard.indoors else Environment.BG_COLOR

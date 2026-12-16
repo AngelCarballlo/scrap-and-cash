@@ -3,9 +3,8 @@ extends RefCounted
 const Yard := preload("res://scripts/yard.gd")
 const Road := Yard.Road
 const Workyard := preload("res://scripts/workyard_art.gd")
-const GRASS := ["#527946","#668044","#53755b","#70804b","#7c824d"]
+const Herbs := preload("res://scripts/herb_layer.gd")
 const ROCK := ["#a28770","#7c7b5c","#829391","#a09075","#a88764"]
-const FLOWER := ["#f1deb2","#f1cf75","#e6e9c2","#ded3ad","#efd393"]
 
 static func _color_mesh() -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -44,29 +43,13 @@ static func _bank(p: Vector2) -> Vector2:
 		return Vector2(12.38+.27*(p.x-7.5),p.y+.8)
 	return p
 
-static func _tuft(mesh: SurfaceTool,p: Vector2,id: int,rng: RandomNumberGenerator,flower: bool) -> void:
-	p = _bank(p)
-	var position := Vector3(p.x,.012,p.y)
-	var grass := Color(GRASS[id]).lightened(rng.randf_range(-.10,.14))
-	for i in rng.randi_range(4,7):
-		var angle := rng.randf_range(0.,TAU)
-		var direct := Vector3(cos(angle),0,sin(angle))
-		var across := Vector3(direct.z,0,-direct.x)
-		var a := position+direct*rng.randf_range(.018,.19)
-		var tip := a+direct*rng.randf_range(.10,.24)+Vector3.UP*rng.randf_range(.17,.43)
-		var bend := a.lerp(tip,.42)-direct*.039
-		var width := rng.randf_range(.027,.073)
-		_triangle(mesh,a-across*width,bend+across*width*.58,a+across*width,grass.darkened(.17),grass)
-		_triangle(mesh,a-across*width,bend-across*width*.58,bend+across*width*.58,grass.darkened(.10),grass)
-		_triangle(mesh,bend-across*width*.58,tip,bend+across*width*.58,grass,grass.lightened(.19))
-	if flower:
-		var head := position+Vector3(.035,rng.randf_range(.30,.46),-.06)
-		_triangle(mesh,position-Vector3(.011,0,0),head,position+Vector3(.011,0,0),grass,grass.lightened(.12))
-		var petal := Color(FLOWER[id])
-		for i in 4:
-			var ray := Vector3(cos(i*PI*.5),0,sin(i*PI*.5))
-			var perp := Vector3(ray.z,0,-ray.x)
-			_triangle(mesh,head+perp*.025,head+ray*.074+Vector3.UP*.032,head-perp*.025,petal.darkened(.12),petal)
+static func _tuft(herbs: Herbs,p: Vector2,id: int,rng: RandomNumberGenerator,tall: bool) -> void:
+	var shade := rng.randf_range(-.10,.14)
+	var leaves := Herbs.sprigs(rng)
+	if tall:
+		# The former flower-height sample keeps subsequent rocks on the same seed stream.
+		rng.randf_range(.30,.46)
+	herbs.verge(_bank(p),id,shade,leaves,tall)
 
 static func _stone(mesh: SurfaceTool,p: Vector2,id: int,rng: RandomNumberGenerator) -> void:
 	p = _bank(p)
@@ -80,12 +63,11 @@ static func _stone(mesh: SurfaceTool,p: Vector2,id: int,rng: RandomNumberGenerat
 		var b := Vector2.from_angle(skew+TAU*(i+1)/5.)
 		_triangle(mesh,center+Vector3(a.x,0,a.y*.65)*radius,ridge,center+Vector3(b.x,0,b.y*.65)*radius,tone,tone.lightened(.12))
 
-static func verge(parent: Node3D,yard: Yard) -> void:
+static func verge(parent: Node3D,yard: Yard,herbs: Herbs) -> void:
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	mesh.set_smooth_group(-1)
-	# Suppress shoots inside the drainage casting without advancing a
-	# different RNG sequence for the next verge.
+	# Stones suppressed by the drainage casting still use their RNG sample.
 	var occluded := SurfaceTool.new()
 	occluded.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
@@ -113,7 +95,7 @@ static func verge(parent: Node3D,yard: Yard) -> void:
 						if (district in [2,3,4] and rng.randf()<.51) or q==0:
 							_stone(draw,point,district,rng)
 						else:
-							_tuft(draw,point,district,rng,q in [1,4] and rng.randf()<.57 and district!=2)
+							_tuft(herbs,point,district,rng,q in [1,4] and rng.randf()<.57 and district!=2)
 	mesh.generate_normals()
 	var group := Node3D.new()
 	group.name = "LandscapeDetails"

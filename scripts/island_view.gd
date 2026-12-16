@@ -126,7 +126,7 @@ func build(w):
 	_relief(w)
 	_watershed(w)
 	margin_art.finish(w.stage.get_node("TerrainRelief"))
-	Landscape.verge(w.stage,w.collision_yard)
+	Landscape.verge(w.stage,w.collision_yard,herbs)
 	_landmarks(w)
 	for i in Road.SHAPES.size():
 		_land(w,i)
@@ -171,6 +171,7 @@ func sync(y):
 			slab.rotation.x = .34*(1.-raised)
 
 var rocks: Array[Node3D] = []
+var herbs := preload("res://scripts/herb_layer.gd").new()
 var piers := {}
 var decks := {}
 var cranes := {}
@@ -364,8 +365,7 @@ func _relief(w):
 				if w.collision_yard.Wrecks.reserved(pos) or Workyard.bank_floor(pos):
 					continue
 				if id==1:
-					for n in 5:
-						w._box(w.stage,base+Vector3(.1*n,h*.24,.13*sin(n*3.)),Vector3(.065,h*.52,.06),"#c1aa49" if n%2 else "#69934c").rotation.z=.28*sin(n+pos.x)
+					herbs.reeds(pos,h)
 				elif id in NATURAL_EDGES:
 					if j%2==0:
 						margin_art.tree(base,h,id,true)
@@ -543,9 +543,8 @@ func _landmarks(w):
 					w._cyl(w.stage,base+Vector3.UP*(.27+k*.26),.81,.22,"#35383a",12)
 			1:
 				w._cyl(w.stage,base+Vector3.DOWN*.045,1.63,.105,"#4f7839",14)
-				for k in 9:
-					var reed := base+Vector3(sin(k*2.39),.18,cos(k*2.39))*1.36
-					w._box(w.stage,reed,Vector3(.058,.49,.06),"#b9a761").rotation.z=.22*sin(k)
+				for k in 6:
+					herbs.reeds(at+Vector2.from_angle(k*2.39+id)*(1.19+.13*sin(k)),.84+.27*cos(k))
 			2:
 				w._solid(base,Vector3(2.38,0,1.43))
 				w._box(w.stage,base+Vector3.UP*.23,Vector3(2.48,.46,1.51),DARK)
