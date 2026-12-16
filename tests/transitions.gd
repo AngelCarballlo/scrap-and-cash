@@ -16,6 +16,10 @@ func reload_yard(y: Yard) -> Yard:
 func _initialize() -> void:
 	var y := Yard.new()
 	y.mass_total = 500
+	y.day = 2
+	y.position = Yard.ARMS_PORT
+	y.cash = Yard.ARMS_PORT_PRICE
+	check(y.repair_arms_port(),"Repair port before construction")
 	y.day = 4
 	y.tool = 3
 	for i in 3:
@@ -33,10 +37,8 @@ func _initialize() -> void:
 		y.walk(axis,.2)
 		check((y.position-entrance).dot(axis)>0.,"Open after completion")
 	y.cash = 10000
-	y.day = 1
+	y.day = 3
 	y.position = Yard.ARMS_PORT
-	check(y.repair_arms_port(),"Repair")
-	y.day += 2
 	for phase in ["approaching","mooring","trading"]:
 		y = reload_yard(y)
 		check(y.merchant_state()==phase,"Restore "+phase)

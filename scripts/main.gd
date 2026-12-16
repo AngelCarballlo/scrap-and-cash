@@ -93,10 +93,12 @@ var receipt_time := 0.0
 var receipt_text := ""
 const MERCHANT_NOTICE := "Algo aguarda en el puerto"
 const MERCHANT_LINES := [
-	"Antes echaba las redes frente a la central. La última noche, la chimenea seguía encendida y ni una sola luz brillaba en el muelle.",
-	"Cuando volvieron a cargar mis placas, mi barco seguía amarrado. Tiré de la red. Solo saqué piezas nuevas, aún tibias.",
-	"Si oyes las sirenas de la fábrica, no es que haya vuelto nadie. Y si vuelves en dos noches, aquí estaré.",
+	"¿Has arreglado tú el puerto? No contaba con poder amarrar aquí.",
+	"¿No vas a intentar matarme y venderme por piezas? Qué raro. Desde que volvió el sol, eres el primero que no lo intenta.",
+	"Llevo días bordeando la costa. Al oeste vi una motillo vieja, en el Vertedero. Igual consigues que arranque.",
+	"Anda, acércate. A ver si te sirve algo de lo que traigo.",
 ]
+const MERCHANT_BROKEN_GREETING := "Ojo con esa tabla. Casi me voy al agua al amarrar."
 var merchant_line := 0
 var shift_notice := ""
 var shift_notice_time := 0.0
@@ -441,7 +443,14 @@ func _process(dt: float) -> void:
 					refresh.call()
 	mute_debounce = maxf(0,mute_debounce-dt)
 	if overlay_name=="" or (overlay_name=="arms_port" and world.merchant_scene and pause_reasons==0):
+		var scare_before: float = world.merchant_scare_time
 		world.update_yard(state,dt,-1 if state.indoors else state.nearest_site(),current_dir)
+		if scare_before>=0. and overlay_name=="arms_port":
+			if scare_before<.97 and world.merchant_scare_time>=.97:
+				_play("heavy_pick")
+			if world.merchant_scare_time<0.:
+				overlay.get_node("Card").show()
+				state.react("unsure")
 		world.destination.visible = not route.path.is_empty()
 		if world.destination.visible:
 			var end := route.path[-1]
@@ -984,6 +993,9 @@ func _unlock_gate() -> void:
 	_flush_event()
 	_hud_gate()
 
+func _port_objective() -> bool:
+	return state.day>=2 and state.arms_port_day==0 and (state.day==2 or state.zone==0)
+
 func _hud_guide(night: bool) -> void:
 	if state.indoors:
 		status_panel.hide()
@@ -996,7 +1008,7 @@ func _hud_guide(night: bool) -> void:
 			intro_line.text = "Descansando…" if state.can_close() else ("Esperando a la prensa…" if state.mass_pending>0 else "Toca la cama para descansar.")
 		return
 	var tired := state.energy<=0 and not night
-	intro_card.visible = not night and (tired or state.intro_step<Yard.Intro.DONE) and overlay_name==""
+	intro_card.visible = not night and (tired or state.intro_step<Yard.Intro.DONE or _port_objective()) and overlay_name==""
 	intro_meter.visible = not tired and state.intro_step==Yard.Intro.BOOTS
 	intro_meter.size.x = minf(341,float(state.cash)/Yard.INTRO_GOAL*341.0)
 	if tired:
@@ -1008,6 +1020,11 @@ func _hud_guide(night: bool) -> void:
 			intro_line.text = "Aún puedes vender lo que llevas en el saco."
 		elif state.mass_pending>0:
 			intro_line.text = "La prensa sigue procesando tu última carga."
+		return
+	if state.intro_step==Yard.Intro.DONE and _port_objective():
+		intro_icon.texture = GLYPHS.repair
+		intro_title.text = "Día 2 · Repara el puerto" if state.day==2 else "Repara el puerto"
+		intro_line.text = "En la costa este · " + Yard.money(Yard.ARMS_PORT_PRICE)
 		return
 	match state.intro_step:
 		Yard.Intro.PICK:
@@ -1056,11 +1073,13 @@ func _update_intro_target() -> void:
 	elif state.energy<=0:
 		var usable := state.vending and state.cash>=Yard.DRINK_COST
 		target = Yard.VEND if usable and state.position.distance_squared_to(Yard.VEND)<state.position.distance_squared_to(Yard.REST) else Yard.REST
+	elif state.intro_step==Yard.Intro.DONE and _port_objective() and state.cash>=Yard.ARMS_PORT_PRICE:
+		target = Yard.ARMS_PORT
 	elif state.intro_step == Yard.Intro.BOOTS and state.cash>=Yard.INTRO_GOAL:
 		target = Yard.SHOP
 	elif state.mass_pending>0 and state.boots_funded_by_sale():
 		return
-	elif state.mass_pending==0 and state.kg()>0 and (state.intro_step == Yard.Intro.SELL or (state.intro_step == Yard.Intro.BOOTS and (state.kg()>=state.capacity()-1 or state.boots_funded_by_sale()))):
+	elif state.mass_pending==0 and state.kg()>0 and (state.intro_step == Yard.Intro.SELL or (state.intro_step==Yard.Intro.DONE and _port_objective() and state.kg()>=state.capacity()-1) or (state.intro_step == Yard.Intro.BOOTS and (state.kg()>=state.capacity()-1 or state.boots_funded_by_sale()))):
 		target = Yard.SCALE
 	else:
 		var site := -1
@@ -1420,7 +1439,7 @@ func arms_port_menu() -> void:
 	var present := state.merchant_present()
 	if present and state.visor=="neutral":
 		state.react("unsure")
-	var sheet := _sheet("arms_port","Contrabandista","Embarcadero del Vertedero")
+	var sheet := _sheet("arms_port","Contrabandista","Embarcadero del Desguace")
 	world.merchant_scene = present
 	if present:
 		world.set_menu_open(false)
@@ -1429,7 +1448,8 @@ func arms_port_menu() -> void:
 		panel.add_theme_stylebox_override("panel",_look(Color("#162a36ed"),LINE,13))
 		_fit()
 	if present and not state.merchant_intro_seen:
-		_help_text(sheet,MERCHANT_LINES[merchant_line],Rect2(31,225,329,176),20)
+		var line: String = MERCHANT_BROKEN_GREETING if merchant_line==0 and state.arms_port_day==0 else MERCHANT_LINES[merchant_line]
+		_help_text(sheet,line,Rect2(31,225,329,176),20)
 		var tap := _button(sheet,"",Rect2(31,225,329,176),_advance_merchant_line)
 		tap.accessibility_name = "Avanzar conversación"
 		for style in ["normal","hover","pressed","focus"]:
@@ -1443,8 +1463,13 @@ func arms_port_menu() -> void:
 		var remaining := maxi(0,3-state.day) if state.day<3 else (1 if state.day%2==0 else 2)
 		_label(sheet,"Próxima visita en %d noches" % remaining,Rect2(31,231,328,55),20)
 		if state.arms_port_day==0:
-			_help_text(sheet,"Puedes reparar el embarcadero. La lancha viene cada dos noches.",Rect2(31,286,328,72),17)
-			_button(sheet,"Reparar · %s" % Yard.money(Yard.ARMS_PORT_PRICE),Rect2(31,370,328,54),_repair_arms_port,state.cash>=Yard.ARMS_PORT_PRICE).disabled = state.cash<Yard.ARMS_PORT_PRICE
+			var can_start := state.day>=2 and state.intro_step==Yard.Intro.DONE
+			var hint := "Vuelve el día 2." if state.day<2 else ("Primero, las botas." if not can_start else "Repara el muelle para abrir paso al oeste.")
+			_help_text(sheet,hint,Rect2(31,286,328,72),17)
+			var ready := can_start and state.cash>=Yard.ARMS_PORT_PRICE
+			var repair := _button(sheet,"Reparar · %s" % Yard.money(Yard.ARMS_PORT_PRICE),Rect2(31,370,328,54),_repair_arms_port,ready)
+			repair.name = "RepairPort"
+			repair.disabled = not ready
 	else:
 		for i in 3:
 			var yy := 218+130*i
@@ -1461,7 +1486,7 @@ func arms_port_menu() -> void:
 			b.button_down.connect(state.react.bind("unsure"))
 
 func _advance_merchant_line() -> void:
-	if not state.merchant_present() or state.merchant_intro_seen:
+	if not state.merchant_present() or state.merchant_intro_seen or world.merchant_scare_time>=0.:
 		return
 	merchant_line += 1
 	if merchant_line>=MERCHANT_LINES.size():
@@ -1472,6 +1497,9 @@ func _advance_merchant_line() -> void:
 	else:
 		state.react("angry" if merchant_line==1 else "unsure")
 	arms_port_menu()
+	if merchant_line==1 and not state.merchant_intro_seen and not state.reduced:
+		world.merchant_scare_time = 0.
+		overlay.get_node("Card").hide()
 
 func _repair_arms_port() -> void:
 	if state.repair_arms_port():
@@ -1724,6 +1752,7 @@ func _fit_modal_header(card: Control) -> void:
 func _close() -> void:
 	if is_instance_valid(world):
 		world.merchant_scene = false
+		world.end_merchant_scare()
 	overlay_name = ""
 	shop_cash_refresh_pending = false
 	shop_cash_refresh.clear()

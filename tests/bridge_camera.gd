@@ -24,6 +24,7 @@ func exercise() -> void:
 	var y = game.state
 	var w = game.world
 	y.intro_step = y.Intro.DONE
+	y.arms_port_day = 1
 	y.tool = 3
 	y.mass_total = 600
 	y.position = y.Road.GATES[0]+Vector2.RIGHT*.8

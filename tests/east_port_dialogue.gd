@@ -14,6 +14,7 @@ func run():
 	await process_frame
 	var y = game.state
 	y.intro_step = y.Intro.DONE
+	y.reduced = true
 	y.day = 3
 	y.zone = 1
 	y.position = y.ARMS_PORT

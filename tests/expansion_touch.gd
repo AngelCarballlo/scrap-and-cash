@@ -66,6 +66,7 @@ func exercise() -> void:
 	await settle()
 	var y: Yard = game.state
 	y.intro_step = Yard.Intro.DONE
+	y.arms_port_day = 1
 	y.tool = 3
 	y.mass_total = 600
 	y.position = Yard.Road.GATES[0]+Vector2.RIGHT*.8

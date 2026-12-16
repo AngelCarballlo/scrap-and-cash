@@ -65,6 +65,20 @@ func exercise() -> void:
 	check(not before.restore(corrupt) and before.cash == bank-before.last_shift.stolen, "corrupt state is rejected without partial mutation")
 
 	var full = model.new()
+	full.begin_intro()
+	buy_after_funding(full,"boots",40)
+	check(full.boots==1 and full.day==1,"Actual starter sales fund the boots on day one")
+	while not full.can_close():
+		trip(full)
+	sleep_safe(full)
+	check(full.day==2,"The first night leads into the repair day")
+	for attempt in 20:
+		if full.cash>=full.ARMS_PORT_PRICE:
+			break
+		if not trip(full):
+			break
+	go(full,full.ARMS_PORT)
+	check(full.day==2 and full.repair_arms_port(),"Actual day two scrap funds the port without subsidies or skipping a day")
 	var crossed_five := false
 	var stage_times: Array[float] = []
 	for stage in range(1,4):
@@ -91,7 +105,7 @@ func exercise() -> void:
 		check(full.buy("zone") and full.zone == stage, "greedy route legitimately opens zone %d" % stage)
 		stage_times.append(full.elapsed)
 	check(crossed_five and stage_times.size() == 3 and stage_times[2] > 420.0, "final territory is still locked after a five minute optimized expedition")
-	check(full.zone == 3 and full.jobs_done == 0, "Production alone reaches all four areas without missions")
+	check(full.zone == 3 and full.jobs_done == 0, "Production and the port repair open all four areas")
 	if full.zone == 3:
 		if full.capacity() < 12:
 			buy_after_funding(full,"pack",120)

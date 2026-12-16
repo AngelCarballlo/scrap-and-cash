@@ -48,7 +48,7 @@ const HOME := Vector2(0,8.7)
 const REACH := 1.65
 const VERSION := 6
 const ARMS_PORT := Road.PORT
-const ARMS_PORT_PRICE := 900
+const ARMS_PORT_PRICE := 120
 const CAR_HOME := Vector2(-39.,3.8)
 const LEGACY_CAR_HOME := Vector2(-8.9,7.15)
 const COST_VEHICLE_UPGRADE := 450
@@ -305,7 +305,7 @@ func advance_work(dt: float) -> bool:
 	return true
 
 func repair_arms_port() -> bool:
-	if not near_arms_port() or arms_port_day>0 or cash<ARMS_PORT_PRICE:
+	if day<2 or intro_step!=Intro.DONE or not near_arms_port() or arms_port_day>0 or cash<ARMS_PORT_PRICE:
 		return false
 	cash -= ARMS_PORT_PRICE
 	arms_port_day = day
@@ -1682,6 +1682,8 @@ func requirement(command: String) -> String:
 	if command == "tool" and tool > zone:
 		return "Abre primero " + AREAS[tool]
 	if command == "zone":
+		if zone==0 and arms_port_day==0:
+			return "Repara primero el puerto"
 		if zone==3 and tool<3:
 			return "Necesitas "+TOOLS[3]
 		if zone<3 and tool < zone+1:

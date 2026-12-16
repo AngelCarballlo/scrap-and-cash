@@ -152,6 +152,9 @@ var dog_pose_age := 0.
 var dog_idle_nodes: Dictionary = {}
 var dog_bark: AudioStreamPlayer3D
 var merchant_scene := false
+var merchant_scare_time := -1.
+var merchant_spanner: Node3D
+var merchant_throw_from := Vector3.ZERO
 var merchant_blend := 0.
 var staff: Array[Node3D] = []
 var staff_loads: Array[Node3D] = []
@@ -643,6 +646,12 @@ func _build_arms_port() -> void:
 	art.merchant(self,arms_merchant)
 	arms_merchant.hide()
 	_register_meshes("arms_port",arms_dock)
+	merchant_spanner = art.pivot(stage,"MerchantSpanner",Vector3.ZERO)
+	_box(merchant_spanner,Vector3(0,-.045,0),Vector3(.090,.44,.066),"#84959d")
+	_box(merchant_spanner,Vector3(0,.162,0),Vector3(.19,.084,.085),"#b9c9c7")
+	for side: int in [-1,1]:
+		_box(merchant_spanner,Vector3(.092*side,.226,0),Vector3(.07,.105,.085),"#b9c9c7").rotation.z = -.26*side
+	merchant_spanner.hide()
 
 func _update_arms_port(yard: Yard) -> void:
 	arms_broken.visible = yard.arms_port_day==0
@@ -671,6 +680,41 @@ func _update_arms_port(yard: Yard) -> void:
 		var item: Dictionary = yard.night_loot[i]
 		loot_nodes[i].visible = yard.phase=="day"
 		loot_nodes[i].position = Vector3(item.x,0,item.z)
+
+func end_merchant_scare() -> void:
+	merchant_scare_time = -1.
+	if is_instance_valid(merchant_spanner):
+		merchant_spanner.hide()
+
+func _animate_merchant_scare(dt: float) -> void:
+	if merchant_scare_time<0. or not merchant_scene:
+		return
+	var before := merchant_scare_time
+	merchant_scare_time += minf(dt,.05)
+	var t := merchant_scare_time
+	if t>=1.14:
+		end_merchant_scare()
+		return
+	var windup := smoothstep(.08,.30,t)
+	var swing := smoothstep(.30,.44,t)
+	if t<.58:
+		art.arm.rotation.x = lerpf(1.05*windup,-1.80,swing)*(1.-smoothstep(.46,.58,t))
+	var hand := art.arm.to_global(Vector3(0,-.55,.09))
+	merchant_spanner.show()
+	if t<.44:
+		merchant_spanner.global_position = hand
+		merchant_spanner.rotation = Vector3(art.arm.rotation.x,art.arm.global_rotation.y,0)
+		return
+	if before<.44:
+		merchant_throw_from = hand
+	var flight := clampf((t-.44)/.53,0.,1.)
+	var across := (worker.position-merchant_throw_from).slide(Vector3.UP).normalized()
+	var back := worker.position+across*1.35+across.cross(Vector3.UP)*.25
+	merchant_spanner.global_position = merchant_throw_from.lerp(back+Vector3.UP*.15,flight)+Vector3.UP*(.79*sin(PI*flight))
+	merchant_spanner.rotation = Vector3(art.arm.global_rotation.x+flight*TAU*1.35,art.arm.global_rotation.y,0)
+	var duck := smoothstep(.55,.69,t)*(1.-smoothstep(.82,1.10,t))
+	worker.position.y -= .32*duck
+	worker.rotation.x = .84*duck
 
 func _build_marinas() -> void:
 	var islands := Node3D.new()
@@ -2128,6 +2172,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	cam.position = cam.position.lerp(focus+offset,follow)
 	snap_camera_next = false
 	cam.look_at(cam.position-offset,Vector3.UP)
+	_animate_merchant_scare(dt)
 	if sleeping:
 		_overhead(yard)
 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]

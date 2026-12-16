@@ -124,13 +124,28 @@ func exercise() -> void:
 	game.state.position=game.state.Road.GATES[0]+Vector2.RIGHT
 	await capture("20-transicion-zona")
 	game.state.phase = "day"
-	game.state.day = 3
-	game.state.merchant_intro_seen = true
-	game.state.arms_port_day = 1
-	game.state.tick(3.)
+	game.state.day = 2
+	game.state.zone = 0
+	game.state.merchant_intro_seen = false
+	game.state.arms_port_day = 0
 	game.state.position = game.state.ARMS_PORT
 	game.state.cash = 3000
+	await capture("22a-mision-puerto")
+	game._repair_arms_port()
+	game._close()
+	game.state.day = 3
+	game.state.tick(3.)
 	await capture("23-contrabandista")
+	game.arms_port_menu()
+	await capture("23a-primera-visita")
+	game.set_process(false)
+	game._advance_merchant_line()
+	for frame in 44:
+		game.world.update_yard(game.state,1./60.,-1,Vector2.ZERO)
+	await capture("23b-esquiva")
+	game.set_process(true)
+	game._close()
+	game.state.merchant_intro_seen = true
 	for expression in ["neutral","unsure","angry","happy"]:
 		game.state.react(expression)
 		game.state.expression_left = 10.
