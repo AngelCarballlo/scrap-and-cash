@@ -4,6 +4,18 @@ const Yard := preload("res://scripts/yard.gd")
 class PilotWorld extends "res://scripts/world.gd":
 	func _terrain() -> void:
 		super._terrain()
+		preload("res://tools/perimeter_pilot/perimeter_pilot_roads.gd").paint(self)
+		for node in stage.get_children():
+			if not node is MeshInstance3D or not node.material_override is ShaderMaterial:
+				continue
+			var ground: ShaderMaterial = node.material_override
+			if ground.shader!=preload("res://assets/parts/island.gdshader") or ground.get_shader_parameter("district")!=0:
+				continue
+			var pilot_ground := ShaderMaterial.new()
+			pilot_ground.shader = preload("res://tools/perimeter_pilot/perimeter_pilot_ground.gdshader")
+			pilot_ground.set_shader_parameter("district",0)
+			pilot_ground.set_shader_parameter("roads",island.road_mask)
+			node.material_override = pilot_ground
 		# The original quay decoration becomes an internal line after expansion.
 		for child in stage.get_children():
 			if child is MeshInstance3D and absf(child.position.x)<=14.1 and absf(child.position.z-13.06)<.21:
@@ -42,6 +54,7 @@ var wave := Wave.new()
 var visuals := {}
 var mounts := {}
 var barriers: Array[Rect2] = []
+var gates: Array[Dictionary] = []
 var notices := {}
 var staging := Node3D.new()
 var repaired := false
@@ -127,18 +140,13 @@ func _perimeter() -> void:
 	_wall(Vector2(1.6,NORTH),Vector2(RIGHT,NORTH),stone,edge)
 	_wall(Vector2(LEFT,NORTH),Vector2(LEFT,WEST_GATE-1.6),stone,edge)
 	_wall(Vector2(LEFT,WEST_GATE+1.6),Vector2(LEFT,SOUTH),stone,edge)
-	_wall(Vector2(RIGHT,NORTH),Vector2(RIGHT,7.8),stone,edge)
-	_wall(Vector2(RIGHT,10.6),Vector2(RIGHT,SOUTH),stone,edge)
+	_wall(Vector2(RIGHT,NORTH),Vector2(RIGHT,SOUTH),stone,edge)
 	_wall(Vector2(LEFT,SOUTH),Vector2(SEA_GATE-1.6,SOUTH),stone,edge)
 	_wall(Vector2(SEA_GATE+1.6,SOUTH),Vector2(RIGHT,SOUTH),stone,edge)
 	_gate(Vector2(LEFT,WEST_GATE),PI*.5,"#f4af53")
 	_gate(Vector2(SEA_GATE,SOUTH),0.,"#62d2d6")
 	_gate(Vector2(0,NORTH),0.,"#888b79")
-	# Low marked service lanes sit flush. Nothing new blocks the central yard.
-	world._box(setpiece,Vector3(6.6,.035,3.45),Vector3(13.9,.05,1.0),"#64685c")
-	for i in 12:
-		world._box(setpiece,Vector3(-.2+i*1.1,.068,3.82),Vector3(.66,.021,.065),"#bca85e")
-	world._box(setpiece,Vector3(SEA_GATE,.048,17.4),Vector3(2.5,.082,4.35),"#777a69")
+	# The painted approaches are baked into the terrain by PilotWorld.
 	for i in 10:
 		var z := 19.65+i*.37
 		world._box(setpiece,Vector3(SEA_GATE,.055,z),Vector3(2.55,.14,.355),"#856356" if i%2 else "#a58367")
@@ -176,13 +184,43 @@ func _gate(p: Vector2,yaw: float,tint: String) -> void:
 	setpiece.add_child(t)
 	t.position = _p(p)
 	t.rotation.y = yaw
+	var leaves: Array[Node3D] = []
 	for side in [-1,1]:
 		world._box(t,Vector3(side*1.64,.82,0),Vector3(.36,1.65,.53),"#30404c")
 		world._box(t,Vector3(side*1.64,1.70,0),Vector3(.42,.11,.58),tint)
+		var hinge := Node3D.new()
+		t.add_child(hinge)
+		hinge.position.x = side*1.47
+		leaves.append(hinge)
+		var x: float = -side*.74
+		world._box(hinge,Vector3(x,.66,0),Vector3(1.47,1.24,.15),"#4c646b")
+		for row in 4:
+			world._box(hinge,Vector3(x,.29+row*.23,.088),Vector3(1.40,.065,.037),"#6b8181")
+		for z in [-.10,.10]:
+			var brace := world._box(hinge,Vector3(x,.65,z),Vector3(1.56,.11,.075),"#303f49")
+			brace.rotation.z = side*.59
+		world._box(hinge,Vector3(x,1.05,.112),Vector3(.38,.115,.033),tint)
 	world._box(t,Vector3(0,1.60,0),Vector3(3.49,.18,.42),"#465854")
 	for i in 7:
 		var lamp := world._box(t,Vector3(-1.14+i*.38,1.61,.224),Vector3(.17,.068,.025),tint)
 		lamp.material_override = world._mat(tint,true)
+	var size := Vector2(.42,3.04) if absf(yaw)>.5 else Vector2(3.04,.42)
+	gates.append({"at":p,"leaves":leaves,"progress":0.,"collision":Rect2(p-size*.5,size)})
+
+func _advance_gates(dt: float) -> void:
+	for gate in gates:
+		var target := 1. if not night and yard.position.distance_to(gate.at)<2.95 else 0.
+		gate.progress = move_toward(gate.progress,target,dt*2.15)
+		var angle := smoothstep(0.,1.,gate.progress)*1.61
+		gate.leaves[0].rotation.y = angle
+		gate.leaves[1].rotation.y = -angle
+
+func _walk_barriers() -> Array[Rect2]:
+	var closed := barriers.duplicate()
+	for gate in gates:
+		if gate.progress<.85 and yard.position.distance_squared_to(gate.at)<24.:
+			closed.append(gate.collision)
+	return closed
 
 func _workshops() -> void:
 	Workshops.mount(world,"foundry",_p(FOUNDRY))
@@ -320,11 +358,13 @@ func _process(dt: float) -> bool:
 	if not ready:
 		return false
 	var step := minf(dt,.04)
+	_advance_gates(step)
 	if not night and not footage and not smoke:
 		motion = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 		var d := world.ground_direction(motion)*4.0*step
+		var collision := _walk_barriers()
 		for axis in 2:
-			var next := yard._walk_axis(yard.position,axis,d[axis],barriers)
+			var next := yard._walk_axis(yard.position,axis,d[axis],collision)
 			if yard.land(next,false):
 				yard.position = next
 		yard.update_action(not motion.is_zero_approx(),step)
@@ -456,7 +496,30 @@ func _fire(kind: String,origin: Vector2,target: Vector2) -> void:
 		)
 
 func _run_smoke() -> void:
-	var pass_: bool = barriers.size()==10 and not repaired and not built
+	var pass_: bool = barriers.size()==9 and gates.size()==3 and not repaired and not built
+	var east_closed := barriers.any(func(r: Rect2): return r.has_point(Vector2(RIGHT,9.2)))
+	if not east_closed:
+		printerr("East fence must not leave an unmarked opening")
+	pass_ = pass_ and east_closed
+	var painted: Image = world.island.road_mask.get_image()
+	for point: Vector2 in [Vector2(LEFT,WEST_GATE),Vector2(0,NORTH),Vector2(SEA_GATE,SOUTH)]:
+		var pixel := Vector2i(((point+Vector2(80,86))*8.).round())
+		if painted.get_pixelv(pixel).r>.12:
+			printerr("The road does not connect through portón ",point)
+			pass_ = false
+	var previous := yard.position
+	yard.position = Vector2(LEFT+.81,WEST_GATE)
+	var closed_ok := _walk_barriers().any(func(r: Rect2): return r.has_point(Vector2(LEFT,WEST_GATE)))
+	_advance_gates(.50)
+	var opens_ok := not _walk_barriers().any(func(r: Rect2): return r.has_point(Vector2(LEFT,WEST_GATE)))
+	night = true
+	_advance_gates(.50)
+	var closes_at_night := _walk_barriers().any(func(r: Rect2): return r.has_point(Vector2(LEFT,WEST_GATE)))
+	if not (closed_ok and opens_ok and closes_at_night):
+		printerr("A marked portón must open on a daytime approach and shut at night")
+	pass_ = pass_ and closed_ok and opens_ok and closes_at_night
+	night = false
+	yard.position = previous
 	_repair()
 	_build_defenses()
 	_build_robot()
