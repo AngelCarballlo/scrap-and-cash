@@ -107,6 +107,7 @@ const INTRO_PART := preload("res://assets/parts/thumbs/00.png")
 const BED_ART := preload("res://assets/ui/bed.svg")
 const BOOT_ART := preload("res://assets/ui/boots.svg")
 var score := Score.new()
+var biome_audio := preload("res://scripts/biome_audio.gd").new()
 var mute_debounce := 0.0
 const PAUSE_BACKGROUND := 1
 const PAUSE_UNFOCUSED := 2
@@ -168,6 +169,7 @@ func _ready() -> void:
 	add_child(pickup_foley)
 	add_child(engine)
 	add_child(score)
+	add_child(biome_audio)
 	_build_hud()
 	resized.connect(_fit)
 	_fit()
@@ -192,6 +194,7 @@ func _play_story_clip(vertical: String,horizontal: String,landscape_ratio := 850
 		return
 	_clear_touch()
 	score.advance(0,0.,false)
+	biome_audio.hush()
 	engine.stop()
 	audio.stop()
 	opening_layer = Control.new()
@@ -457,6 +460,7 @@ func _process(dt: float) -> void:
 	_update_intro_target()
 	if DisplayServer.get_name()!="headless":
 		_engine_sound()
+		biome_audio.advance(state,world.ticker,minf(dt,.1),pause_reasons==0 and overlay_name in ["","arms_port"])
 		score.advance(_music_cue(),minf(dt,.1),pause_reasons==0 and not state.music_muted)
 
 var engine := AudioStreamPlayer.new()
@@ -1690,6 +1694,7 @@ func _notification(what: int) -> void:
 		if not first_frame:
 			audio.stop()
 			pickup_foley.hush()
+			biome_audio.hush()
 			_save()
 
 func _clear_touch() -> void:
@@ -2779,6 +2784,7 @@ func _mute() -> void:
 	state.muted = not state.muted
 	if state.muted:
 		pickup_foley.hush()
+		biome_audio.hush()
 	_save()
 	guide()
 func _motion() -> void:

@@ -2093,7 +2093,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	old_quay.visible = not (yard.civic.enabled and yard.civic.has("expansion"))
 	_sync_ground_drops(yard)
 	ticker += dt
-	district_effects.sync(cam,ticker,yard.reduced)
+	district_effects.sync(cam,ticker,yard.reduced,yard)
 	water.set_shader_parameter("tide",0.0 if yard.reduced else ticker)
 	var blackout := yard.blackout_left>0.
 	var sleeping := yard.phase=="night" and not blackout

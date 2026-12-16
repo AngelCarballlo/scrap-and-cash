@@ -22,6 +22,8 @@ func exercise() -> void:
 		var waterline := deck_footprint(wreck)
 		check(barrier.grow(.37).encloses(waterline),"Hull at sailing height stays inside its collision envelope")
 
+	if cargo:
+		check_freighter(cargo)
 	if cargo and sunken:
 		check(sunken.global_position.y<cargo.global_position.y-.25,"Second hull is more submerged")
 		check(Vector2(cargo.position.x,cargo.position.z).distance_to(Vector2(sunken.position.x,sunken.position.z))>12.,"Both wrecks occupy separate spots on the same coast")
@@ -43,6 +45,28 @@ func exercise() -> void:
 	game.queue_free()
 	await frames(3)
 	quit(1 if failed else 0)
+
+func check_freighter(cargo: MeshInstance3D) -> void:
+	var faces := cargo.mesh.get_faces()
+	print("Freighter triangles: ",faces.size()/3)
+	var paint := cargo.mesh.surface_get_material(0) as StandardMaterial3D
+	check(cargo.mesh.get_surface_count()==1 and paint and paint.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED,"All fixed details use one opaque surface")
+	check(faces.size()/3<10000,"Freighter geometry stays within the mobile budget")
+	var seen := {}
+	for i in range(0,faces.size(),3):
+		var triangle := [faces[i],faces[i+1],faces[i+2]]
+		triangle.sort()
+		if seen.has(triangle):
+			check(false,"Duplicate triangles on the hull cause depth flicker")
+			break
+		seen[triangle] = true
+	# The bay itself must be visible in the gash, not a blue patch on an intact deck.
+	for z in [-.8,0.,.8]:
+		var start := Vector3(.62,1.2,z)
+		for i in range(0,faces.size(),3):
+			if Geometry3D.segment_intersects_triangle(start,start-Vector3.UP*2.,faces[i],faces[i+1],faces[i+2])!=null:
+				check(false,"Broken hold remains open to the sea at "+str(start))
+				break
 
 func deck_footprint(wreck: MeshInstance3D) -> Rect2:
 	var waterline := Rect2(Vector2(wreck.position.x,wreck.position.z),Vector2.ZERO)

@@ -98,69 +98,10 @@ func ladder(x:float,h:float,z:float):
 		box(x,.27+k*.29,z,.5,.047,.065,ZINC)
 
 func pumps():
-	# Outlet runs from the rear wall to the southern seawall.
-	world._solid(Vector3(-63,0,4.36),Vector3(1.02,0,3.34))
-	drum(0,.91,-3.38,.42,4.23,"#617367").rotation.x=PI/2
-	for z in [-1.6,-2.95,-4.41,-5.4]:
-		drum(0,.91,z,.49,.15,"#a65036").rotation.x=PI/2
-		for j in 8:
-			var a := j*PI/4
-			drum(.445*cos(a),.91+.445*sin(a),z-.09,.038,.08,trim).rotation.x=PI/2
-	for z in [-2.95,-4.41]:
-		box(0,.25,z,.99,.52,.52,STEEL)
-	drum(0,.91,-5.51,.35,.055,DARK).rotation.x=PI/2
-	for k in 9:
-		var a := k*.47-.32
-		box(.39*cos(a),.91+.39*sin(a),-5.56,.09,.19,.16+.06*(k%3),"#82412c").rotation.z=a
-	ladder(-3.78,1.8,1.32)
-	for x in [2.28,3.51]:
-		drum(x,.54,1.36,.27,.39,STEEL).rotation.x=PI/2
-		drum(x,.54,1.56,.31,.09,trim).rotation.x=PI/2
-		drum(x,.54,1.62,.21,.05,DARK).rotation.x=PI/2
-	# Paired settling tanks and a common return pipe over the pump room.
-	for x in [-3.48,-2.31]:
-		drum(x,2.51,0,.53,1.36,"#568f84")
-		for y in [1.97,2.63,3.18]:
-			drum(x,y,0,.559,.095,CREAM)
-		drum(x,3.31,0,.18,.23,STEEL)
-		drum(x,3.55,0,.09,.34,trim)
-	drum(-1.5,3.7,0,.1,4.15,trim).rotation.z=PI/2
-	drum(.48,3.1,0,.1,1.2,trim)
-	for x in [2.28,3.51]:
-		drum(x,1.73,0,.49,.22,DARK)
-		for k in 3:
-			box(x,1.86,0,.85,.065,.13,ZINC).rotation.y=k*PI/3
+	preload("res://scripts/pump_wharf.gd").new().build(self)
 
 func switchgear():
-	ladder(1.69,2.15,1.32)
-	for k in 7:
-		box(3.21,.55+k*.18,1.25,1.46,.11,.21,STEEL).rotation.x=.32
-	for x in [-3.65,-2.9,-2.15]:
-		box(x,.74,1.29,.66,1.04,.27,STEEL)
-		box(x,.76,1.44,.55,.88,.06,ZINC)
-		box(x,1,1.49,.28,.14,.05,DARK)
-		box(x,.55,1.49,.08,.23,.06,trim)
-	for side in [-1,1]:
-		var x:float = 2.9*side
-		var base := 2.65 if side<0 else 2.15
-		drum(x,(base+3.46)*.5,0,1.02,3.46-base,STEEL)
-		for y in [3.39,3.68,6.32]:
-			drum(x,y,0,1.08,.16,trim)
-		drum(x,5,0,.61,2.7,DARK)
-		for j in 15:
-			drum(x,3.83+j*.16,0,.69,.106,"#c67549" if j%4 else "#7de6fd")
-		for k in 6:
-			var a := k*PI/3
-			drum(x+.9*cos(a),5, .9*sin(a),.065,2.67,ZINC)
-		drum(x,6.64,0,.45,.67,STEEL)
-		for j in 5:
-			var r := .98+.24*sin(j*PI/4)
-			drum(x,6.84+.13*j,0,r,.14,ZINC if j!=2 else "#a5efff")
-		drum(x,7.53,0,.17,.34,trim)
-	for z in [-.74,.74]:
-		box(.1,3.59,z,2.28,.64,.64,ZINC)
-		for k in 10:
-			box(-.89+k*.22,3.61,z,.09,.74,.79,STEEL)
+	preload("res://scripts/tesla_station.gd").build(self)
 
 func loft():
 	for x in [-3.59,-2.9,-2.21]:

@@ -21,18 +21,29 @@ void fragment() {
 	float foam = 1.-smoothstep(.035,.13,abs(wash-1.42));
 	float glints = smoothstep(1.76,1.94,light);
 	ALBEDO = mix(water,vec3(.75,.99,.91),max(foam*.8,glints*.31));
-	// The swell moves down the hull, breaks into foam, then retreats.
+	// Trace both halves at sea level, including the transverse break. All foam
+	// belongs to this water surface; no transparent plates or depth offsets.
 	vec2 hull = p-wreck_center;
-	if (abs(hull.x)<7. && abs(hull.y)<4.) {
-		float crest = sin(tide*2.35-hull.x*.83);
-		float beam = 1.63-.23*max(hull.x-2.,0.)-.14*max(-hull.x-3.,0.);
-		float edge = abs(hull.y)-beam+.065*ripple;
-		float hit = smoothstep(.5,.99,crest);
-		float width = .24+.54*hit;
-		float band = 1.-smoothstep(.04,width,abs(edge-.1));
-		float retreat = smoothstep(.75,1.,sin(edge*14.-tide*3.4+wave))*(1.-smoothstep(.1,1.45,abs(edge)));
-		float ends = smoothstep(-5.3,-2.8,hull.x)*(1.-smoothstep(5.3,6.45,hull.x));
-		ALBEDO = mix(ALBEDO,vec3(.76,.98,.90),ends*max(retreat*.46,band*(.43+.5*hit)));
+	if (abs(hull.x)<8. && abs(hull.y)<4.) {
+		float after_beam = abs(hull.y-.11)-1.51+.58*max(-4.90-hull.x,0.);
+		float transom = max(-5.96-hull.x,hull.x+.42);
+		float corner = max(.64-abs(transom-after_beam),0.);
+		float aft = max(transom,after_beam)+.40*corner*corner;
+		float taper = .14*max(hull.x-2.25,0.)+.34*max(hull.x-3.58,0.)+.28*max(hull.x-4.25,0.);
+		float fore_beam = abs(hull.y-.29)-1.51+taper;
+		corner = max(.50-abs(1.44-hull.x-fore_beam),0.);
+		float fore = max(1.44-hull.x,fore_beam)+.50*corner*corner;
+		float edge = min(aft,fore)+.105*wave+.066*ripple;
+		float hit = smoothstep(.40,.98,sin(tide*2.35-hull.x*.83));
+		float width = .20+.48*hit;
+		float fringe = 1.-smoothstep(.055,width,abs(edge-.08));
+		float cells = smoothstep(-.85,.32,ripple+.34*wave);
+		float arc = sin(edge*12.-tide*3.4+wave);
+		float backwash = smoothstep(.53,.96,arc);
+		float shoal_light = 1.-smoothstep(.15,1.52,abs(edge));
+		float froth = max(fringe*(.52+.45*hit),backwash*shoal_light*cells*.86);
+		ALBEDO = mix(ALBEDO,vec3(.11,.56,.58),shoal_light*(.38+.25*hit));
+		ALBEDO = mix(ALBEDO,vec3(.80,.99,.94),smoothstep(.13,.75,froth));
 	}
 	// A smaller wash traces only the exposed edge of the lower wreck.
 	vec2 shoal = p-drowned_center;
