@@ -102,18 +102,26 @@ func tuerca(w,dog):
 	w._box(skull,Vector3(0,.065,.141),Vector3(.34,.155,.06),GLASS)
 	w._box(skull,Vector3(0,-.025,.18),Vector3(.22,.11,.205),STEEL)
 	w._box(tail,Vector3(0,.074,-.105),Vector3(.062,.065,.255),GOLD).rotation.x=.64
+	var lids := pivot(skull,"Lids",Vector3(0,.065,.178))
 	for s in [-1,1]:
-		light(w,skull,Vector3(.078*s,.065,.178),Vector3(.063,.064,.017))
-		var ear = w._cyl(skull,Vector3(.109*s,.274,0),.086,.2,GOLD,4)
+		light(w,lids,Vector3(.078*s,0,0),Vector3(.063,.064,.017))
+		var hinge := pivot(skull,"EarL" if s<0 else "EarR",Vector3(.091*s,.176,0))
+		var ear = w._cyl(hinge,Vector3(0,.1,0),.086,.2,GOLD,4)
 		ear.mesh = ear.mesh.duplicate()
 		ear.mesh.top_radius = .016
-		ear.rotation.z = -.18*s
+		# Dark inner face keeps each ear legible against the gold casing.
+		var inset = w._cyl(hinge,Vector3(0,.105,.032),.055,.13,STEEL,4)
+		inset.mesh = inset.mesh.duplicate()
+		inset.mesh.top_radius = .004
+		inset.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		hinge.rotation.z = -.18*s
 		for prefix in ["Front","Back"]:
 			var hip = body.find_child(prefix+("_L" if s<0 else "_R"),true,false)
 			w._cyl(hip,Vector3(.041*s,0,0),.091,.118,GOLD,10).rotation.z = PI/2
 			w._cyl(hip,Vector3(.106*s,0,0),.05,.022,STEEL,10).rotation.z = PI/2
 			w._box(hip,Vector3(0,-.088,0),Vector3(.085,.17,.1),STEEL)
-			w._box(hip,Vector3(0,-.164,.032),Vector3(.122,.075,.16),IRON)
+			var pad := pivot(hip,String(hip.name)+"Pad",Vector3(0,-.164,0))
+			w._box(pad,Vector3(0,0,.032),Vector3(.122,.075,.16),IRON)
 
 func digger(w,model,turret,grab):
 	for s in [-1,1]:

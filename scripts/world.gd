@@ -173,7 +173,8 @@ var merchant_scare_time := -1.
 var merchant_spanner: Node3D
 var merchant_throw_from := Vector3.ZERO
 var merchant_blend := 0.
-var staff: Array[Node3D] = []
+const CollectorActing := preload("res://scripts/collector_acting.gd")
+var staff: Array[CollectorActing] = []
 var staff_loads: Array[Node3D] = []
 var vera: Node3D
 
@@ -2771,7 +2772,8 @@ func event(yard: Yard) -> void:
 
 func _dog_action(clip: String,yard: Yard,dt: float) -> void:
 	if dog_idle_nodes.is_empty():
-		for key in ["DogBody","DogHead","DogTail","Front_L","Front_R","Back_L","Back_R"]:
+		for key in ["DogBody","DogHead","DogTail","EarL","EarR","Lids",
+				"Front_L","Front_R","Back_L","Back_R","Front_LPad","Front_RPad","Back_LPad","Back_RPad"]:
 			var n := dog.find_child(key,true,false) as Node3D
 			if n:
 				dog_idle_nodes[key] = [n,n.transform]
@@ -2798,13 +2800,9 @@ func _dog_action(clip: String,yard: Yard,dt: float) -> void:
 	var ease := 1. if yard.reduced else smoothstep(0.,.28,t)
 	match clip:
 		"sniff":
-			_dog_joint("DogHead",Vector3((.47+.12*sin(t*9.))*ease,0,.07*sin(t*4.)))
-			_dog_joint("DogTail",Vector3(0,.27*sin(t*8.),0))
+			_dog_sniff(1. if yard.reduced else t,1. if yard.reduced else dog_roam.left)
 		"rest":
-			_dog_joint("DogBody",Vector3.ZERO,Vector3.DOWN*.15*ease)
-			for leg in ["Front_L","Front_R","Back_L","Back_R"]:
-				_dog_joint(leg,Vector3((.9 if leg.begins_with("Front") else -.82)*ease,0,0))
-			_dog_joint("DogHead",Vector3(.17*ease,0,-.16*ease))
+			_dog_rest(1. if yard.reduced else t,1. if yard.reduced else dog_roam.left)
 		"bark":
 			var pip := absf(sin(t*12.))*maxf(0.,1.-t*1.35)
 			_dog_joint("DogHead",Vector3(-.48*pip,0,.08))
@@ -2813,6 +2811,43 @@ func _dog_action(clip: String,yard: Yard,dt: float) -> void:
 			_dog_joint("Back_R",Vector3(-.48*ease,0,-.92*ease))
 			_dog_joint("DogBody",Vector3(0,0,.12*ease))
 			_dog_joint("DogTail",Vector3(-.25*ease,0,0))
+
+# The toe pads stay level. Solve body pitch from the two hip heights and
+# counter-rotate each ankle, rather than pushing the whole dog into the dirt.
+func _dog_crouch(front: float,back: float) -> float:
+	var pitch := asin((front-back)/(.144+.172))
+	var drop := back+.172*sin(pitch)+.04*(1.-cos(pitch))
+	_dog_joint("DogBody",Vector3(pitch,0,0),Vector3.DOWN*drop)
+	for leg: String in ["Front_L","Front_R","Back_L","Back_R"]:
+		var angle := -acos(1.-front/.164) if leg.begins_with("Front") else acos(1.-back/.164)
+		_dog_joint(leg,Vector3(angle-pitch,0,0))
+		_dog_joint(leg+"Pad",Vector3(-angle,0,0))
+	return pitch
+
+func _dog_rest(t: float,left: float) -> void:
+	# Listen with one ear before opening the visor. Hind legs stand first,
+	# leaving the paws out front in a play bow until the real departure.
+	var tucked := smoothstep(0.,.46,t)
+	var quiet := tucked*smoothstep(.42,.64,left)
+	var wake := tucked*(1.-smoothstep(.27,.59,left))
+	var chest := smoothstep(0.,.33,t)*smoothstep(0.,.29,left)
+	var hip := smoothstep(.09,.47,t)*smoothstep(.21,.49,left)
+	var pitch := _dog_crouch(.087*chest,.098*hip)
+	_dog_joint("EarL",Vector3(-.45,0,1.05)*tucked*smoothstep(.61,.79,left))
+	_dog_joint("EarR",Vector3(-.42,0,-.98)*tucked*smoothstep(.44,.63,left))
+	dog_idle_nodes["Lids"][0].scale.y = 1.-.88*quiet
+	_dog_joint("DogHead",Vector3(.42*quiet-.24*wake-pitch,-.18*quiet+.25*wake,-.14*quiet+.13*wake))
+	_dog_joint("DogTail",Vector3(-.99*quiet,.74*wake*sin(left*19.),0))
+
+func _dog_sniff(t: float,left: float) -> void:
+	var low := smoothstep(0.,.21,t)*smoothstep(0.,.24,left)
+	var nose := sin(PI*clampf((t-.15)/.46,0.,1.)*2.)
+	var scan := smoothstep(.22,.60,t)*2.-1.
+	var pitch := _dog_crouch(.053*low,0.)
+	_dog_joint("DogHead",Vector3((.43+.18*nose*nose)*low-pitch,.37*scan*low,.09*scan*low))
+	_dog_joint("EarL",Vector3(-.46,0,.57)*low)
+	_dog_joint("EarR",Vector3(-.26,0,-.35)*low)
+	_dog_joint("DogTail",Vector3(.09,-.54*scan,0)*low)
 
 func _dog_joint(key: String,angles: Vector3,shift := Vector3.ZERO) -> void:
 	if not dog_idle_nodes.has(key):
@@ -2883,15 +2918,15 @@ func _yard_people(yard: Yard,dt: float,shifted: bool) -> void:
 		vera.visible = offer
 		vera_bubble.visible = yard.energy>0 and not yard.near(Yard.VISITOR)
 
-func _scrap_helper(second: bool) -> Node3D:
-	var bot := Node3D.new()
+func _scrap_helper(second: bool) -> CollectorActing:
+	var bot := CollectorActing.new()
 	bot.name = "ScrapCollector"
 	_box(bot,Vector3(0,.28,0),Vector3(.61,.35,.60),art.STEEL)
 	_box(bot,Vector3(0,.32,.30),Vector3(.53,.21,.062),art.GLASS)
 	var socket := art.pivot(bot,"carry_socket",Vector3(0,.48,0))
 	_box(socket,Vector3.ZERO,Vector3(.72,.07,.67),art.IRON)
 	for side in [-1,1]:
-		art.light(self,bot,Vector3(side*.11,.32,.34),Vector3(.095,.094,.023))
+		bot.lenses.append(art.light(self,bot,Vector3(side*.11,.32,.34),Vector3(.095,.094,.023)))
 		_box(socket,Vector3(side*.33,.076,0),Vector3(.07,.17,.69),art.GOLD)
 		_box(socket,Vector3(0,.076,side*.31),Vector3(.65,.17,.07),art.GOLD)
 		var wheel := _cyl(bot,Vector3(side*.33,.19,0),.19,.16,art.IRON,10)
@@ -2899,6 +2934,7 @@ func _scrap_helper(second: bool) -> Node3D:
 		_cyl(wheel,Vector3(0,-side*.09,0),.10,.04,art.TRIM if second else art.GOLD,8)
 		_box(wheel,Vector3(0,-side*.12,0),Vector3(.14,.02,.025),art.IRON)
 		wheel.add_to_group("collector_wheels")
+		bot.wheels.append(wheel)
 	_collector_modules(bot,socket,second)
 	return bot
 
@@ -2994,6 +3030,7 @@ func _update_staff(yard: Yard,dt: float) -> void:
 		var second := i==1
 		loader.visible = i<yard.workers and yard.phase=="day"
 		if not loader.visible:
+			loader.previous_count = -1
 			continue
 		_show_collector_modules(loader,yard,second)
 		var waiting := yard.freight_waits_for_space(second)
@@ -3006,19 +3043,16 @@ func _update_staff(yard: Yard,dt: float) -> void:
 		var depot := yard.worker_depot(second)
 		var pos := Vector3(depot.x+.48*i,.04,depot.y+.42*i)
 		var route: PackedVector2Array = yard.worker_paths[i]
-		if job>=0 and not route.is_empty():
+		var on_route := job>=0 and not route.is_empty()
+		var old_yaw := loader.rotation.y
+		if on_route:
 			var pose := _freight_pose(route,1.0-absf(2.0*progress-1.0))
 			pos = Vector3(pose[0].x,.04,pose[0].y)
 			var heading: Vector2 = -pose[1] if yard.worker_returning(second) else pose[1]
 			if heading.length_squared()>.0001 and not waiting:
 				loader.rotation.y = lerp_angle(loader.rotation.y,atan2(heading.x,heading.y),minf(1,dt*14))
-		var travel := loader.position.distance_to(pos)
-		if not yard.reduced and travel<3.:
-			for part in loader.get_children():
-				if part.is_in_group("collector_wheels"):
-					part.rotate_object_local(Vector3.UP,travel/.19)
-		load_rack.get_parent().rotation.x = 0. if yard.reduced or count==0 or progress>=1. else .7*smoothstep(.91,1.,progress)
-		loader.position = pos
+		loader.roll_to(pos,old_yaw,yard.reduced)
+		loader.act(on_route and not waiting and progress<1.,progress,yard.collectors[i].pickup_left,count,dt,yard.reduced)
 
 func _freight_pose(route: PackedVector2Array,t: float) -> Array[Vector2]:
 	var distance := 0.0
