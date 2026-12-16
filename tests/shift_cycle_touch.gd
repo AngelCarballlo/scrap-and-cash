@@ -22,6 +22,7 @@ func exercise() -> void:
 	await frames(5)
 	var y = game.state
 	y.intro_step = y.Intro.DONE
+	y.central_awake = true # The spectator fixture follows the first sale.
 	y.position = Vector2(-4.2,5.)
 	y.day_clock = y.DAY_LIMIT-1.0
 	await frames(5)

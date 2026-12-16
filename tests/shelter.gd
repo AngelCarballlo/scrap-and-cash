@@ -39,6 +39,7 @@ func exercise() -> void:
 	y.mass_pending = 2
 	check(not y.rest_if_ready(.65),"Do not end a shift before the current sale pays")
 	y.mass_pending = 0
+	y.central_awake = true # The sale above has now paid, so test an active raid.
 	for i in range(10):
 		if y.rest_if_ready(.05):
 			break

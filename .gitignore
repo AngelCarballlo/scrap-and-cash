@@ -7,3 +7,4 @@ build/
 *.mobileprovision
 *.xcarchive/
 *.ipa
+assets/cinematics/*.ogv

@@ -22,6 +22,7 @@ func exercise() -> void:
 	game.save_path="user://night-arsenal-touch-%d.json" % Time.get_ticks_usec()
 	root.add_child(game)
 	await frames(5)
+	game.state.central_awake = true # These checks exercise the watch after the first sale.
 	game.state.phase="night"
 	game.state.watch.told=true
 	game.state.watch.begin(game.state)

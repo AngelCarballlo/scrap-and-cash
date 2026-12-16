@@ -34,7 +34,9 @@ func exercise() -> void:
 	game = (load("res://main.tscn") as PackedScene).instantiate()
 	game.save_path = "user://hud-preview-%d.json" % Time.get_ticks_usec()
 	game.state.field.seed_value = 48732
+	game.play_cutscenes = false # This fixture captures gameplay, not videos.
 	root.add_child(game)
+	game.state.central_awake = true
 	await capture("01-inicio")
 	game.state.intro_step = game.state.Intro.DONE
 	game.state.cash = 320

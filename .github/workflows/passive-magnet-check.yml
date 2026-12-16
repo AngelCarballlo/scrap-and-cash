@@ -4,6 +4,8 @@ on:
     paths:
       - 'scripts/**'
       - 'tests/**'
+      - 'Scrappyard-Cinematicas.zip'
+      - 'tools/prepare_cinematics.sh'
       - '.github/workflows/passive-magnet-check.yml'
 permissions:
   contents: read
@@ -14,9 +16,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare cinematic assets
         run: |
-          unzip -o Scrappyard-PR28-cinematics.zip 'assets/cinematics/*.ogv'
-          test -s assets/cinematics/landscape.ogv
-          test -s assets/cinematics/portrait.ogv
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          bash tools/prepare_cinematics.sh
       - name: Install Godot
         run: |
           curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o /tmp/godot.zip
@@ -45,7 +46,7 @@ jobs:
           if grep -q "SCRIPT ERROR:" /tmp/explore.log; then exit 1; fi
           /tmp/godot --headless --path . --script res://tests/cache_rewards.gd 2>&1 | tee /tmp/cache_rewards.log
           if grep -q "SCRIPT ERROR:" /tmp/cache_rewards.log; then exit 1; fi
-          for suite in transitions loader loader_cells fence_collision ridge recovery conveyor crew_cycle expansion_touch blueprints port_mission east_port_schedule; do
+          for suite in transitions loader loader_cells fence_collision ridge recovery conveyor crew_cycle expansion_touch blueprints port_mission east_port_schedule central_wake loader_scoop; do
             /tmp/godot --headless --fixed-fps 60 --path . --script "res://tests/$suite.gd" 2>&1 | tee "/tmp/$suite.log"
             if grep -q 'SCRIPT ERROR:' "/tmp/$suite.log"; then exit 1; fi
           done
