@@ -35,7 +35,7 @@ La demo se juega en el navegador. En Gherkin Games puedes continuar con tu cuent
 <details>
 <summary>Para desarrolladores</summary>
 
-Para preparar las cinemáticas en local, instala FFmpeg con Theora y Vorbis y ejecuta `bash tools/prepare_cinematics.sh` antes de importar el proyecto en Godot. La intro se reproduce en una partida nueva; la Central despierta por separado al cobrar la primera moneda.
+Para preparar las cinemáticas en local, instala FFmpeg con Theora y Vorbis y ejecuta `bash tools/prepare_cinematics.sh` antes de importar el proyecto en Godot. La intro se reproduce en una partida nueva; la Central despierta por separado al cobrar la primera moneda. La escena de la moto se reproduce al confirmar su primera reparación.
 
 Abre `project.godot` con Godot 4.8 y pulsa F5. Para las pruebas: `GODOT=/ruta/a/godot bash tools/test.sh`.
 

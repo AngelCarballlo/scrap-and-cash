@@ -116,6 +116,8 @@ const OPENING_LANDSCAPE := "res://assets/cinematics/landscape.ogv"
 const OPENING_PORTRAIT := "res://assets/cinematics/portrait.ogv"
 const CENTRAL_LANDSCAPE := "res://assets/cinematics/coin-landscape.ogv"
 const CENTRAL_PORTRAIT := "res://assets/cinematics/coin-portrait.ogv"
+const MOTO_LANDSCAPE := "res://assets/cinematics/moto-landscape.ogv"
+const MOTO_PORTRAIT := "res://assets/cinematics/moto-portrait.ogv"
 var central_was_awake := false
 var play_cutscenes := DisplayServer.get_name()!="headless"
 var opening_layer: Control
@@ -176,7 +178,7 @@ func _ready() -> void:
 func _show_opening() -> void:
 	_play_story_clip(OPENING_PORTRAIT,OPENING_LANDSCAPE)
 
-func _play_story_clip(vertical: String,horizontal: String) -> void:
+func _play_story_clip(vertical: String,horizontal: String,landscape_ratio := 850.0/478.0) -> void:
 	var portrait := size.y>size.x
 	var path := vertical if portrait else horizontal
 	if not ResourceLoader.exists(path):
@@ -200,7 +202,7 @@ func _play_story_clip(vertical: String,horizontal: String) -> void:
 	opening_layer.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var frame := AspectRatioContainer.new()
-	frame.ratio = 478.0/850.0 if portrait else 850.0/478.0
+	frame.ratio = 1.0/landscape_ratio if portrait else landscape_ratio
 	opening_layer.add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	opening_video = VideoStreamPlayer.new()
@@ -1614,7 +1616,10 @@ func _event() -> void:
 		"car_repaired":
 			receipt_text = "Moto reparada"
 			receipt_time = 1.7
-			_play("upgrade")
+			if play_cutscenes and not is_instance_valid(opening_video):
+				_play_story_clip(MOTO_PORTRAIT,MOTO_LANDSCAPE,16.0/9.0)
+			if not is_instance_valid(opening_video):
+				_play("upgrade")
 		"mended":
 			receipt_text = "Valla reparada"
 			receipt_time = 1.7
