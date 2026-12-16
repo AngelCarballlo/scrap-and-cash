@@ -312,6 +312,7 @@ func _build(yard: Yard) -> void:
 	var first_static := stage.get_child_count()
 	_terrain()
 	batches.scenery(stage,first_static)
+	preload("res://scripts/industrial_rows.gd").new().build(self)
 	first_static = stage.get_child_count()
 	art.districts(self)
 	batches.scenery(stage,first_static)

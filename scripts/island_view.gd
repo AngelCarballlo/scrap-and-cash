@@ -306,6 +306,8 @@ func _relief(w):
 				inward = -inward
 			for j in 4:
 				var pos := p+inward*rng.randf_range(.8,3.8)+inward.orthogonal()*rng.randf_range(-2.,2.)
+				if preload("res://scripts/industrial_rows.gd").on_apron(pos):
+					continue
 				if Road.region(pos)!=id or Road.reserved(pos) or (id==0 and pos.y>9. and absf(pos.x)<15.) or (id==3 and pos.x>-15. and pos.x<0.):
 					continue
 				var base := Vector3(pos.x,0,pos.y)
