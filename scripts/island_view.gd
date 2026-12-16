@@ -37,30 +37,9 @@ func _land(w, id: int):
 	if id!=0:
 		surface.set_shader_parameter("district",id)
 	surface.set_shader_parameter("roads",road_mask)
-	if id in NATURAL_EDGES:
-		surface.set_shader_parameter("shore_rock",shallows)
+	surface.set_shader_parameter("shore_rock",shallows)
 	_surface(w.stage,builder,surface)
-	if id in NATURAL_EDGES:
-		Shoreland.build_shore(w.stage,poly,id)
-		return
-	for i in poly.size():
-		var a := poly[i-1]
-		var b := poly[i]
-		var mid := (a+b)*.5
-		var wall = w._box(w.stage,Vector3(mid.x,-.394,mid.y),Vector3(.19,.77,a.distance_to(b)+.05),STONE[id])
-		wall.rotation.y = atan2(b.x-a.x,b.y-a.y)
-		# Broken coastal shelves, below the walking plane.
-		for k in ceili(a.distance_to(b)/1.62):
-			var p := a.lerp(b,k*1.62/a.distance_to(b))
-			var sheltered := false
-			for r in Road.LINKS:
-				if r.grow(1.).has_point(p):
-					sheltered=true
-			if sheltered or (p.y>11. and absf(p.x)<15.) or (p.y<=-41. and p.x<0. and p.x> -15.):
-				continue
-			var h := .23+.19*absf(sin(i*7.+k))
-			var rock = w._cyl(w.stage,Vector3(p.x,-.41,p.y),1.04+h,h*1.77,TOP[id] if k%4==0 else STONE[id],7)
-			rock.rotation.y=i+k*.83
+	Shoreland.build_shore(w.stage,poly,id)
 
 # Bake the union into the terrain material. Junctions share one surface and
 # the road ends at the coast because only land triangles sample this texture.
@@ -419,6 +398,11 @@ func _bank_height(p: Vector2,ring: PackedVector2Array,id: int) -> float:
 func _upland(p:Vector2,id:int) -> float:
 	return (1.-smoothstep(-39.,-28.,p.y))*smoothstep(18.,28.,p.x) if id==2 else 0.
 
+func _old_bluff_ward(p:Vector2,id:int) -> int:
+	if id==0:
+		return 3 if p.y< -27.4+.52*sin(p.x*.7) else 1
+	return 4 if p.y< -33.6+.78*sin(p.x*.61) else 2
+
 func _bank_vertex(mesh: SurfaceTool,p: Vector2,cache: Dictionary,ring: PackedVector2Array,id: int) -> Vector3:
 	var key := Vector2i(roundi(p.x*1000),roundi(p.y*1000))
 	if not cache.has(key):
@@ -437,7 +421,16 @@ func _bank_vertex(mesh: SurfaceTool,p: Vector2,cache: Dictionary,ring: PackedVec
 		earth = dark.lerp(light,.37+.33*shade).darkened(.22*(1.-smoothstep(-.35,.24,height)))
 		meadow = Color("#586c42").lerp(Color("#536453"),ore).lerp(Color("#747d50"),moss*.56)
 		grass = smoothstep(.18,1.55,height+shade*.89-.29)
-	mesh.set_uv(Vector2(float(id in [1,2,4]),0.))
+	else:
+		var shore_ward := _old_bluff_ward(p,id)
+		var stone: Array=Shoreland.SHALE[shore_ward]
+		var wet := 1.-smoothstep(-.14,.65,height)
+		var mantle:=smoothstep(.30,.72,patch)
+		var leaf: Color=Shoreland.LEAF[shore_ward][1].lerp(Shoreland.LEAF[shore_ward][0],.28+.26*mantle)
+		earth=stone[1].lerp(stone[2],.24+.38*wet+.12*mantle)
+		meadow=leaf.lightened(.13+.09*patch)
+		grass=smoothstep(.28,1.73,height+(patch-.5)*.72)
+	mesh.set_uv(Vector2(1.,float(id in [0,3])))
 	mesh.set_color(earth.lerp(meadow,grass).lightened((patch-.55)*.17))
 	# The lower wet toe is visual only. Plant acceptance and draws from
 	# the original grove's decorative RNG still use _bank_height above.
@@ -446,24 +439,6 @@ func _bank_vertex(mesh: SurfaceTool,p: Vector2,cache: Dictionary,ring: PackedVec
 	mesh.add_vertex(vertex)
 	return vertex
 
-func _wood(w,base: Vector3,h: float,sphere: SphereMesh,leaf: bool) -> void:
-	w._cyl(w.stage,base+Vector3.UP*h*.39,.105*h,h*.83,"#644933",6)
-	if not leaf:
-		for k in 2:
-			var crown = w._cyl(w.stage,base+Vector3.UP*h*(.73+.32*k),h*(.52-.16*k),h*.89,["#3a674b","#658646"][k],7)
-			crown.mesh=crown.mesh.duplicate()
-			crown.mesh.top_radius=.025
-		return
-	for k in 3:
-		var crown := MeshInstance3D.new()
-		var angle := k*TAU/3.+base.x*.31
-		crown.position = base+Vector3(cos(angle)*.26,.98+.11*sin(angle),sin(angle)*.26)*h
-		crown.scale = Vector3(.66,.53,.64)*h
-		crown.rotation.y = angle
-		crown.mesh = sphere
-		crown.material_override = w._mat(["#376441","#507846","#729651"][k])
-		w.stage.add_child(crown)
-
 func _watershed(w):
 	const STEPS := 8
 	var rng := RandomNumberGenerator.new()
@@ -471,14 +446,14 @@ func _watershed(w):
 	var mesh := SurfaceTool.new()
 	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
 	mesh.set_smooth_group(-1)
-	var sphere := SphereMesh.new()
-	sphere.radial_segments = 8
-	sphere.rings = 4
 	for id in Road.BLUFFS.size():
 		var ring := Road.bluff(id)
 		var triangles := Geometry2D.triangulate_polygon(ring)
 		var cache := {}
 		var reshaped := id in [1,2,4]
+		# Do not move any triangles. Smooth the light over the long faces of
+		# the two old bluffs, not over the first lot's hand-painted ridges.
+		mesh.set_smooth_group(-1 if reshaped else id+1)
 		var ground := PackedVector3Array()
 		for t in range(0,triangles.size(),3):
 			var a := ring[triangles[t]]
@@ -488,14 +463,10 @@ func _watershed(w):
 				for j in STEPS-i:
 					var point := a+u*i+v*j
 					for point_ in [point,point+u,point+v]:
-						var vertex := _bank_vertex(mesh,point_,cache,ring,id)
-						if reshaped:
-							ground.append(vertex)
+						ground.append(_bank_vertex(mesh,point_,cache,ring,id))
 					if i+j<STEPS-1:
 						for point_ in [point+u,point+u+v,point+v]:
-							var vertex := _bank_vertex(mesh,point_,cache,ring,id)
-							if reshaped:
-								ground.append(vertex)
+							ground.append(_bank_vertex(mesh,point_,cache,ring,id))
 		var bounds := Rect2(ring[0],Vector2.ZERO)
 		for point in ring:
 			bounds = bounds.expand(point)
@@ -510,15 +481,20 @@ func _watershed(w):
 			grove.append(p)
 			var base := Vector3(p.x,height-.24,p.y)
 			var plant_height := rng.randf_range(1.05,2.46)
-			if not reshaped:
-				_wood(w,base,plant_height,sphere,k%4!=0 and id!=3)
-				continue
 			# Contact comes from the actual triangulated support, not only
 			# the height function being sampled around the edge of the hill.
 			for i in range(0,ground.size(),3):
 				var foot = Geometry3D.segment_intersects_triangle(base+Vector3.UP*6.,base-Vector3.UP*5.,ground[i],ground[i+1],ground[i+2])
 				if foot!=null:
-					margin_art.tree(foot-Vector3.UP*.044,plant_height,4 if _upland(p,id)>.48 else 0)
+					if reshaped:
+						margin_art.tree(foot-Vector3.UP*.044,plant_height,4 if _upland(p,id)>.48 else 0)
+					else:
+						var ward := _old_bluff_ward(p,id)
+						# Bury the asymmetrical foot on the downhill side as
+						# well, without raising, widening or moving the bluff.
+						var normal := (ground[i+1]-ground[i]).cross(ground[i+2]-ground[i]).normalized()
+						var root_sink := .067+.18*(1.-absf(normal.y))
+						margin_art.tree(foot-Vector3.UP*root_sink,plant_height,ward)
 					break
 	mesh.generate_normals()
 	var relief: Node3D = w.stage.get_node("TerrainRelief")

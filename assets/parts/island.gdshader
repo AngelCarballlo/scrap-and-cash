@@ -105,10 +105,37 @@ void fragment(){
 	}
 	// Same shoreline as the water, feathered into the walking plane.
 	float coast=texture(shore_rock,(p+vec2(92.125,96.125))/vec2(184.,141.)).r*16.;
-	float scarp=(1.-smoothstep(.06,.91+patches*.52,coast+(patches-.5)*.86))*(1.-road*.88);
-	color=mix(color,vec3(.38,.275,.195)*(.69+.38*patches),scarp*.73);
-	float damp_turf=smoothstep(.45,1.10,coast)*(1.-smoothstep(1.12,3.08,coast))*smoothstep(.43,.71,patches);
-	color=mix(color,vec3(.236,.259,.139)*(.82+.21*broad),damp_turf*.54*(1.-road));
+	if (district==4) {
+		// Unchanged iron ridge from the first pass.
+		float scarp=(1.-smoothstep(.06,.91+patches*.52,coast+(patches-.5)*.86))*(1.-road*.88);
+		color=mix(color,vec3(.38,.275,.195)*(.69+.38*patches),scarp*.73);
+		float damp_turf=smoothstep(.45,1.10,coast)*(1.-smoothstep(1.12,3.08,coast))*smoothstep(.43,.71,patches);
+		color=mix(color,vec3(.236,.259,.139)*(.82+.21*broad),damp_turf*.54*(1.-road));
+	} else if (district>=1 && district<=3) {
+		float apron=max(road,wear);
+		vec2 landing=vec2(-55.,12.5);
+		vec3 rim=vec3(.295,.281,.190);
+		if (district==2) {
+			landing=vec2(66.,4.8);
+			rim=vec3(.238,.278,.297);
+			apron=max(apron,1.-smoothstep(2.89,4.23,distance(p,vec2(41.3,-7.2))));
+		} else if (district==3) {
+			landing=vec2(-9.,-41.);
+			rim=vec3(.309,.278,.226);
+		} else {
+			// No stain under the pump buildings, discharge, charging bay
+			// or the silt gate's cast running surface.
+			float pump=(1.-smoothstep(-57.9,-56.2,p.x))*smoothstep(-1.3,.1,p.y);
+			vec2 casting=abs(p-vec2(-35.6,-8.));
+			float sill=1.-smoothstep(.99,1.28,max(casting.x/1.24,casting.y/3.31));
+			float charger=1.-smoothstep(3.1,4.7,distance(p,vec2(-43.,-5.)));
+			apron=max(apron,max(pump,max(sill,charger)));
+		}
+		apron=max(apron,1.-smoothstep(1.22,2.42,distance(p,landing)));
+		float shingle=(1.-smoothstep(.065,.88+patches*.36,coast+(patches-.56)*.75))*(1.-apron);
+		float ragged=smoothstep(.19,.68,.63*patches+.31*broad+.06*grain);
+		color=mix(color,rim*(.74+.43*patches+.07*detail*grain),shingle*(.35+.37*ragged));
+	}
 	ALBEDO=color*(.958+.17*aggregate+.093*(patches-.5));
 	// Small relief catches light without moving the driving plane or pickups.
 	float relief=(.061*patches+.01*grain*detail)*(1.-road*.66);

@@ -3,13 +3,19 @@ extends RefCounted
 # Render-only borders. The first rim follows Road.contour exactly; nothing is
 # placed at walking height outside that line. Grove cells cull independently.
 const Road := preload("res://scripts/road.gd")
+const Arch := preload("res://scripts/archipelago.gd")
 const BEDDING := preload("res://assets/parts/shore_bedding.gdshader")
 const BARK := Color("#59423b")
+# Profiles 1/2/3 are different cross sections, not palette swaps. Every
+# exposed vertex stays inside the original navigable boat's .37 m clearance.
+const LOW_SILT := [Vector2(.18,-.07),Vector2(.25,-.21),Vector2(.329,-.42),Vector2(.64,-.81)]
+const DARK_BASALT := [Vector2(.05,-.21),Vector2(.14,-.38),Vector2(.29,-.548),Vector2(.38,-.91)]
+const IRON_TILT := [Vector2(.22,-.12),Vector2(.14,-.28),Vector2(.30,-.48),Vector2(.56,-.86)]
 const SHALE := [
 	[Color("#57614b"),Color("#7e7861"),Color("#455855")],
-	[Color("#5d6651"),Color("#7b755b"),Color("#4b584e")],
-	[Color("#586469"),Color("#79868c"),Color("#3d535a")],
-	[Color("#6e5d50"),Color("#8b7560"),Color("#525b5b")],
+	[Color("#555840"),Color("#837455"),Color("#45483b")],
+	[Color("#4b575c"),Color("#727d82"),Color("#394650")],
+	[Color("#625b50"),Color("#82725f"),Color("#4b514e")],
 	[Color("#685746"),Color("#a0785e"),Color("#5a4949")],
 ]
 const LEAF := [
@@ -53,10 +59,47 @@ static func _outer(poly: PackedVector2Array,a: Vector2,b: Vector2) -> Vector2:
 	var side := (b-a).orthogonal().normalized()
 	return -side if Geometry2D.is_point_in_polygon((a+b)*.5+side*.1,poly) else side
 
+# A plain, wave-scoured cut next to the Central dock between two harder
+# exposures. The flat dark rock is below the deck, not a landing.
+static func _quiet_basalt(p:Vector2)->float:
+	return smoothstep(60.5,61.8,p.x)*(1.-smoothstep(64.0,65.6,p.x))*smoothstep(4.9,6.2,p.y)
+
 static func _lip(p:Vector2,side:Vector2,ward:int,at_quay:bool) -> PackedVector3Array:
 	var chip := sin(p.x*3.13+p.y*1.72)+.5*sin(p.x*1.84-p.y*1.59)
 	var crack := sin(p.x*1.27-p.y*2.39+ward)
 	var width := .38 if at_quay else 1.
+	if ward in [1,2,3]:
+		var levels: Array=[LOW_SILT,DARK_BASALT,IRON_TILT][ward-1]
+		var lip:=PackedVector3Array([Vector3(p.x,0.,p.y)])
+		for i in levels.size():
+			var level:Vector2=levels[i]
+			var bite:=sin(p.x*.72+p.y*.55)*sin(p.x*1.53-p.y*1.27)
+			var fold:=sin(p.x*2.46+p.y*1.38+ward)
+			var shoulder:=level.x+.051*chip*float(i>0)+.097*bite
+			var rise:=.034*crack+.018*chip
+			match ward:
+				1:
+					shoulder+=.079*bite-.07*fold*float(i==0)
+					rise+=.048*fold*float(i in [0,1])
+				2:
+					var tooth:=smoothstep(-.48,.51,fold*.69+bite*.86)
+					shoulder+=.19*(tooth-.46)*float(i>0)
+					rise+=.088*(tooth-.30)*float(i in [0,1])
+					var quiet:=_quiet_basalt(p)
+					var wall:float=[.027,.061,.185,.37][i]
+					shoulder=lerpf(shoulder,wall,quiet)
+					rise*=1.-.76*quiet
+				3:
+					shoulder+=.092*(fold*.85+bite*.38)
+					rise+=.051*bite*float(i in [0,1])
+			if i<3:
+				shoulder=clampf(shoulder,.023,.342)
+			var shift:=Vector2.ZERO
+			if ward==3 and not at_quay:
+				shift=side.orthogonal()*.125*float(i+1)*crack*.25
+			var at:=p+side*shoulder*width+shift
+			lip.append(Vector3(at.x,minf(-.04,level.y+rise*float(i<3)),at.y))
+		return lip
 	var ledge := .26+.29*pow(.5+.5*sin(p.x*1.18+p.y*1.05),2.4)
 	return PackedVector3Array([
 		Vector3(p.x,0.,p.y),
@@ -70,6 +113,18 @@ static func _tone(p:Vector3,level:int,ward:int) -> Color:
 	var colors: Array = SHALE[ward]
 	var speck := .024*sin(p.x*5.2-p.z*3.6)+.036*sin(p.x*.89+p.z*1.34)
 	var exposed := smoothstep(.18,.82,.52+.34*sin(p.x*.51+p.z*.76)+.26*sin(p.x*1.26-p.z*.44))
+	if ward in [1,2,3]:
+		var low:Color=colors[2]
+		var pale:Color=colors[1]
+		var top:Color=colors[0]
+		if ward==1:
+			# Marsh turf, then earthy silt darkening into still water.
+			return [top,top.lerp(pale,.52),pale.lerp(low,.49+.28*exposed),low,low.darkened(.21)][level].lightened(speck)
+		if ward==2:
+			# Slate brows the plain; pale fractured edges interrupt dense rock.
+			var bed:Color=[top,pale.lerp(top,.48+.44*exposed),low.lerp(top,.61),low.darkened(.22),low.darkened(.33)][level].lightened(speck)
+			return bed.lerp(Color("#38434a").lightened(.07*float(level==0)),_quiet_basalt(Vector2(p.x,p.z))*.79)
+		return [top,pale,pale.lerp(low,.49+.25*exposed),low,low.darkened(.18)][level].lightened(speck)
 	match level:
 		0: return colors[0].lightened(speck)
 		1: return colors[1].lerp(colors[0],.62-.40*exposed).lightened(speck)
@@ -87,21 +142,40 @@ static func build_shore(parent:Node3D,poly:PackedVector2Array,ward:int) -> void:
 		var b := poly[(i+1)%poly.size()]
 		var outward := _outer(poly,a,b)
 		var prev := _outer(poly,poly[i-1],a)
-		var slices := maxi(1,ceili(a.distance_to(b)/1.45))
+		var slices := maxi(1,ceili(a.distance_to(b)/(1.19 if ward==2 else 1.45)))
 		for j in slices:
-			var p := a.lerp(b,float(j)/slices)
+			var step := float(j)
+			if j>0 and ward in [1,2,3]:
+				step+=.27*sin(a.x+2.11*j+b.y)
+			var p := a.lerp(b,step/slices)
 			var side := (outward+prev).normalized() if j==0 else outward
 			var narrow := ward==0 and ((p.x>17.7 and p.y>17.2) or (absf(p.x-9.2)<1.32 and p.y>18.3))
 			for link in Road.LINKS:
 				narrow = narrow or link.grow(.36).has_point(p)
+			if ward in [1,2,3]:
+				var port: Array=Arch.PORTS[ward]
+				narrow=narrow or p.distance_squared_to(Geometry2D.get_closest_point_to_segment(p,port[1],port[2]))<2.56
+				narrow=narrow or (ward==1 and Arch.OUTLET.grow(.89).has_point(p))
+				narrow=narrow or (ward==3 and Arch.BARGE.grow(.56).has_point(p))
 			var end := _lip(p,side,ward,narrow)
 			# Two different-length folds give collisions of strata, not a
 			# repeated row of teeth. Narrowings stay clear of ramps and links.
 			var notch := sin(p.x*1.63-p.y*.91)
 			var fault := .64*sin(p.x*.56+p.y*.83)+.36*sin(p.x*2.39+p.y*1.26)
-			if not narrow and fault>.26 and last_bed.distance_squared_to(p)>2.85:
-				var here:=a.lerp(b,(j+.51+.31*notch)/slices)
-				_spur(mesh,here,outward,ward)
+			var where := (j+.51+.31*notch)/slices
+			var here := a.lerp(b,where)
+			var space := minf(where,1.-where)*a.distance_to(b)
+			var second_lot := ward in [1,2,3]
+			var threshold := .14 if second_lot else .26
+			var spacing := 2.65 if second_lot else 2.85
+			if not narrow and fault>threshold and last_bed.distance_squared_to(p)>spacing and (not second_lot or space>1.1):
+				if ward==1:
+					_silt_pocket(mesh,here,outward,fault)
+				elif ward in [2,3]:
+					if ward==3 or _quiet_basalt(here)<.28:
+						_rock_seam(mesh,here,outward,ward,fault)
+				else:
+					_spur(mesh,here,outward,ward)
 				last_bed=here
 			if not previous.is_empty():
 				_join_shore(mesh,previous,end,ward)
@@ -114,6 +188,8 @@ static func build_shore(parent:Node3D,poly:PackedVector2Array,ward:int) -> void:
 	var material := ShaderMaterial.new()
 	material.shader = BEDDING
 	material.set_shader_parameter("tide_face",true)
+	if ward in [1,2,3]:
+		material.set_shader_parameter("shore_profile",ward)
 	parent.get_child(-1).material_override = material
 
 # Embedded head of a bed of stone. Nothing reaches the height of the ground
@@ -139,6 +215,44 @@ static func _spur(mesh:SurfaceTool,p:Vector2,outward:Vector2,ward:int)->void:
 	var bite:=base+normal*.71+span*.32-Vector3.UP*.16
 	_tri(mesh,a,nose,bite,stain,toe,stain.darkened(.17))
 	_tri(mesh,nose,b,bite,toe,stain,stain.darkened(.17))
+
+# Soft undercut in the wet bank: a lip of root-dark earth above a clot
+# of lighter silt. This is part of the shore strip, never a loose rock.
+static func _silt_pocket(mesh:SurfaceTool,p:Vector2,outward:Vector2,fault:float)->void:
+	var head:=Vector3(p.x,-.076,p.y)
+	var out:=Vector3(outward.x,0,outward.y)
+	var side:=Vector3(out.z,0,-out.x)
+	var left:=head-side*(.46+.4*fault)+out*.078-Vector3.UP*.115
+	var right:=head+side*(.68+.27*fault)+out*.088-Vector3.UP*.077
+	var brow:=head+out*.224
+	var sag:=head+out*.32-Vector3.UP*(.26+.065*fault)-side*.19
+	var foot:=head+out*.30-Vector3.UP*.535+side*.17
+	var earth:=Color("#625a42")
+	var light:=Color("#8b7652").lightened(.035*sin(p.x))
+	var wet:=Color("#494437")
+	_tri(mesh,left,brow,sag,earth,earth.lightened(.12),light)
+	_tri(mesh,brow,right,sag,earth.lightened(.12),earth,light)
+	_tri(mesh,left,sag,foot,earth,light,wet)
+	_tri(mesh,sag,right,foot,light,earth,wet)
+
+# A tilted slate fracture or a broader iron seam, built into the face.
+# The highest point is buried under the existing contour; no new step.
+static func _rock_seam(mesh:SurfaceTool,p:Vector2,outward:Vector2,ward:int,fault:float) -> void:
+	var at:=Vector3(p.x,-.57,p.y)
+	var out:=Vector3(outward.x,0,outward.y)
+	var side:=Vector3(out.z,0,-out.x)
+	var span:=.47+.46*fault
+	var lean:=side*(.17 if ward==2 else -.32)
+	var head:=at+out*(.095 if ward==2 else .24)+Vector3.UP*(.46 if ward==2 else .39)
+	var toe:=at+out*.345+lean
+	var cut:=head+side*span*.6-Vector3.UP*(.20 if ward==2 else .085)+out*.043
+	var rim:=head-side*span*.76-Vector3.UP*.13-out*.065
+	var hues: Array=SHALE[ward]
+	var cap:Color=hues[1].lerp(hues[0],.44)
+	var dark:Color=hues[2].darkened(.08)
+	_tri(mesh,rim,head,toe,dark,cap,hues[0])
+	_tri(mesh,head,cut,toe,cap,cap.lightened(.10),dark)
+	_tri(mesh,cut,at+side*span, toe,cap,dark,dark)
 
 static func _join_shore(mesh:SurfaceTool,a:PackedVector3Array,b:PackedVector3Array,ward:int) -> void:
 	for i in range(a.size()-1):
@@ -244,6 +358,29 @@ static func _bracken(mesh:SurfaceTool,p:Vector3,h:float,spin:float,colors:Array)
 			_tri(mesh,stem,elbow,frond,colors[0],leaf,colors[1])
 			_tri(mesh,tip,frond,elbow,colors[2],colors[1],leaf)
 
+static func _alder(mesh:SurfaceTool,p:Vector3,h:float,spin:float,colors:Array) -> void:
+	var bend:=Vector3(cos(spin),0,sin(spin))*h*.19
+	var fork:=p+bend+Vector3.UP*h*.46
+	_branch(mesh,p,fork,h*.074,h*.061)
+	for i in 3:
+		var angle:=spin+i*TAU/3.
+		var arm:=Vector3(cos(angle),0,sin(angle))*h*(.26+.08*i)
+		var bud:=fork+arm+Vector3.UP*h*(.63+.12*sin(i*2.8+spin))
+		_branch(mesh,fork,bud,h*.039,h*.015)
+		_lobe(mesh,bud,Vector3(.27,.43,.30)*h,angle,colors)
+
+static func _salt_crown(mesh:SurfaceTool,p:Vector3,h:float,spin:float,colors:Array) -> void:
+	var bend:=Vector3(-.38,0,.22)*h
+	var fork:=p+bend*.30+Vector3.UP*h*.37
+	_branch(mesh,p,fork,h*.081,h*.049)
+	var step:=fork+bend+Vector3.UP*h*.37
+	_branch(mesh,fork,step,h*.049,h*.025)
+	var bud:=step+bend*.44+Vector3.UP*h*.12
+	_branch(mesh,step,bud,h*.025,h*.015)
+	_lobe(mesh,bud,Vector3(.43,.23,.31)*h,spin,colors)
+	_lobe(mesh,step+bend*.62,Vector3(.30,.19,.24)*h,spin+.6,colors)
+	_lobe(mesh,step-bend*.26+Vector3.UP*h*.08,Vector3(.27,.24,.25)*h,spin+1.9,colors)
+
 func tree(p:Vector3,h:float,ward:int,rim:=false) -> void:
 	var patch:=sin(p.x*.74+p.z*.51)*cos(p.z*.71)+.24*sin(p.x*1.8+p.z)
 	var spin:=p.x*1.61+p.z*.49
@@ -257,7 +394,11 @@ func tree(p:Vector3,h:float,ward:int,rim:=false) -> void:
 		_bracken(mesh,p+Vector3(h*.30,.04,-h*.19),h*.47,spin,colors)
 		return
 	h *= (1.055 if rim else 1.08)+.105*patch
-	if ward==4 or ward==3 or (ward==0 and sin(p.x*1.4+p.z*.46)>.26):
+	if ward==1:
+		_alder(mesh,p,h,spin,colors)
+	elif ward in [2,3]:
+		_salt_crown(mesh,p,h*(.93 if ward==2 else .78),spin,colors)
+	elif ward==4 or (ward==0 and sin(p.x*1.4+p.z*.46)>.26):
 		_pine(mesh,p,h,spin,colors)
 	else:
 		_oak(mesh,p,h,spin,colors)
