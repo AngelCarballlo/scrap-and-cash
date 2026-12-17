@@ -21,12 +21,61 @@ const STEEL := "#50677a"
 const ICE := "#96e9ee"
 const TINT := ["#377e99","#ac5435","#8a4c32","#388779","#ca483a","#81b5be","#cc8a55","#397969"]
 const COMPLETE := 1000
-const GOALS := [121,212,131,222,323,213,312,123]
-const HINT := ["Aísla el rojo · conecta los dos fusibles","Tensa los cabos de fuera hacia dentro",
-	"Equilibra la carga · el central pesa el triple","Reparte el vapor entre los depósitos",
-	"Orienta las lentes hacia las marcas","Ajusta los sensores de izquierda a derecha",
-	"Suelta el freno antes de engranar","Despeja el cauce desde la salida"]
-const ORDERS := [[0,2,1],[0,2,1],[],[],[],[0,1,2],[2,1,0],[2,1,0]]
+# Version 2 uses the same three decimal storage slots, but they describe
+# physical state, not the digits of a combination lock. COMPLETE stays stable.
+const GOALS := [11,131,212,201,231,212,111,111]
+const HINT := ["Aísla la alimentación antes de tocar los fusibles","Sujeta la carga al cable",
+	"Equilibra los dos rodillos antes de arrancar","Ajusta la presión a dos marcas",
+	"Orienta los espejos hacia el faro","Calibra la veleta con la marca de viento",
+	"Quita el freno del eje","Limpia primero la salida del canal"]
+const ORDERS := [[0],[0],[],[],[],[0],[0],[2]]
+const ACTIONS := [
+	["Interruptor","Fusible A","Fusible B"],["Anclaje","Cabrestante","Trinquete"],
+	["Rodillo izq.","Embrague","Rodillo der."],["Presurizar","Purga","Derivar"],
+	["Espejo A","Espejo B","Luz"],["Veleta","Calibrar","Antena"],
+	["Freno","Engranaje","Embrague"],["Rejilla","Compuerta","Salida"]]
+const RESULTS := ["Patio eléctrico seguro","Carga elevada · paso naval","Trituradora liberada",
+	"Vapor derivado","Baliza encendida","Rumbo de corriente calibrado","Transmisión activa","Cauce despejado"]
+
+static func instruction(id:int,code:int) -> String:
+	if code==COMPLETE:
+		return RESULTS[id]
+	var a:=digit(code,0)
+	var b:=digit(code,1)
+	var c:=digit(code,2)
+	match id:
+		GRID:
+			if a==0: return "Aísla la alimentación"
+			if b==0 or c==0: return "Encaja los fusibles"
+			return "Restablece la alimentación"
+		LOFT:
+			if a==0: return "Sujeta la carga al cable"
+			if b<3: return "Eleva la carga con el cabrestante"
+			return "Bloquea el trinquete"
+		ORE:
+			if a!=2 or c!=2: return "Libera y alinea los rodillos"
+			return "Engrana el embrague"
+		STEAM:
+			if a<2: return "Aumenta la presión"
+			if a>2: return "Exceso de presión · abre la purga"
+			return "Presión correcta · deriva el vapor"
+		LIGHT:
+			if a!=2 or b!=3: return "Orienta ambos espejos hacia las marcas"
+			return "Enciende la baliza"
+		WEATHER:
+			if a!=2: return "Alinea la veleta con el viento"
+			if b==0: return "Calibra el sensor"
+			return "Orienta la antena a la señal"
+		SALT:
+			if a==0: return "Libera el freno"
+			if b==0: return "Acopla los engranajes"
+			return "Engrana la transmisión"
+		REED:
+			if c==0: return "Abre la salida de agua"
+			if a==0: return "Limpia la rejilla"
+			return "Abre la compuerta"
+	return HINT[id]
+
 var gates: Array[MeshInstance3D] = []
 var lamps: Array[MeshInstance3D] = []
 var fault: MeshInstance3D
@@ -103,43 +152,60 @@ static func digit(code:int,index:int) -> int:
 	return int(code/[100,10,1][index])%10
 
 static func adjust(id:int,code:int,index:int) -> int:
-	if code==COMPLETE or index<0 or index>2:
+	if code==COMPLETE or id<0 or id>=DOORS.size() or index<0 or index>2:
 		return code
-	var goal:int = GOALS[id]
-	var amount:int = [100,10,1][index]
-	var value := digit(code,index)
-	var order:Array = ORDERS[id]
-	if not order.is_empty():
-		for channel:int in order:
-			if digit(code,channel)!=digit(goal,channel):
-				if index!=channel:
-					return code
-				break
-		# A complete channel latches in place until the other cables are seated.
-		if value==digit(goal,index):
-			return code
-		code += amount
-	elif id==STEAM:
-		# A full tank vents back to zero. Total pressure cannot exceed six.
-		var total := digit(code,0)+digit(code,1)+digit(code,2)
-		if value==3 or total>=6:
-			code -= amount*value
-		else:
-			code += amount
-	elif id==ORE:
-		# Middle counterweight is also a ratchet on both side drums.
-		code += amount*((value+1)%4-value)
-		if index==1:
-			for side in [0,2]:
-				var v := digit(code,side)
-				code += (100 if side==0 else 1)*((v+1)%4-v)
-	else:
-		# A mirror turns the next one counter-clockwise.
-		var next := (index+1)%3
-		var other := digit(code,next)
-		code += amount*((value+1)%4-value)
-		code += [100,10,1][next]*((other+3)%4-other)
-	return COMPLETE if code==goal else code
+	var a:=digit(code,0)
+	var b:=digit(code,1)
+	var c:=digit(code,2)
+	match id:
+		GRID:
+			# Disconnect before handling either fuse, then re-energize.
+			if index==0:
+				if a==1 and b==1 and c==1: return COMPLETE
+				a=1-a
+			elif a==1:
+				if index==1: b=1
+				else: c=1
+		LOFT:
+			# The hoist cannot lift until the sling is attached; the load
+			# must reach its stop before the ratchet holds it.
+			if index==0 and b==0: a=1
+			elif index==1 and a==1: b=mini(3,b+1)
+			elif index==2 and b==3: return COMPLETE
+		ORE:
+			# Two independent roller clearances and an interlocked clutch.
+			if index==0: a=(a+1)%3
+			elif index==2: c=(c+1)%3
+			elif a==2 and c==2: return COMPLETE
+		STEAM:
+			# Inlet and relief change the same pressure. A failed transfer
+			# is recoverable: the relief valve can always lower pressure.
+			if index==0: a=mini(3,a+1)
+			elif index==1: a=maxi(0,a-1)
+			elif a==2: return COMPLETE
+		LIGHT:
+			# Both optical axes must align before the lamp can be powered.
+			if index==0: a=(a+1)%4
+			elif index==1: b=(b+1)%4
+			elif a==2 and b==3: return COMPLETE
+		WEATHER:
+			if index==0:
+				a=(a+1)%4
+				b=0
+				c=0
+			elif index==1 and a==2: b=1
+			elif index==2 and b==1:
+				c+=1
+				if c==2: return COMPLETE
+		SALT:
+			if index==0 and b==0: a=1-a
+			elif index==1 and a==1: b=1
+			elif index==2 and b==1: return COMPLETE
+		REED:
+			if index==2: c=1
+			elif index==0 and c==1: a=1
+			elif index==1 and a==1 and c==1: return COMPLETE
+	return a*100+b*10+c
 
 func build(w,y):
 	for id in DOORS.size():
