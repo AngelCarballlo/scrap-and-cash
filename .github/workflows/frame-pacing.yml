@@ -30,7 +30,7 @@ jobs:
           mv /tmp/Godot_v4.8-stable_linux.x86_64 /tmp/godot
       - name: Prepare identical benchmark on dependency-aware baseline
         run: |
-          git worktree add --detach /tmp/perf-baseline 3af584d4cd711a97bd3d2d527cae56b6a7071a12
+          git worktree add --detach /tmp/perf-baseline 3284989f3a4cfb319caa85a5af4209bbc22b1326
           cp tools/yard_perf.gd tools/frame_stats.gd /tmp/perf-baseline/tools/
           for directory in "$GITHUB_WORKSPACE" /tmp/perf-baseline; do
             (

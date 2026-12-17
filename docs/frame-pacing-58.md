@@ -1,6 +1,6 @@
 # Frame pacing #58
 
-Baseline: `3af584d4cd711a97bd3d2d527cae56b6a7071a12` (test + current #52 head).
+Baseline: `3284989f3a4cfb319caa85a5af4209bbc22b1326` (test after #54 merged).
 This branch is a partial implementation, not a verified 60 FPS claim. Keep the issue open until the combined art/interiors build passes hardware measurements.
 
 ## Run locally with a real renderer
