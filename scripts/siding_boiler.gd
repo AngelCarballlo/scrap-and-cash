@@ -2,6 +2,7 @@ extends Node3D
 ## Physical feedback for Calderas. The existing circuit owns pressure and interlocks.
 const S := preload("res://scripts/siding.gd")
 const F := preload("res://scripts/siding_fittings.gd")
+const ThermalPlant := F.ThermalPlant
 const HOT := "#ef6652"
 const SAFE := "#67e7c2"
 const NEEDLE_ANGLES := [1.16,.58,0.,-.78]
@@ -9,6 +10,10 @@ var room
 var needle:Node3D
 var relief:Node3D
 var outlet:Node3D
+var warning_haze:Node3D
+var furnace:MeshInstance3D
+var condensate:MeshInstance3D
+var condensate_fill := 0.
 var latch:MeshInstance3D
 var pressure_before := -1
 var relief_left := 0.
@@ -63,6 +68,18 @@ func build(r, fixed:Node3D):
 	cloud_mesh.rings=3
 	relief=_vapor("SteamReliefVapor",Vector3(0,1.47,-.64),cloud_mesh)
 	outlet=_vapor("SteamOutputVapor",Vector3(2.81,1.23,-1.22),cloud_mesh)
+	warning_haze=_vapor("SteamWarningHaze",ThermalPlant.SAFETY_NOZZLE+Vector3.UP*.11,cloud_mesh)
+	furnace=F.box(r,self,ThermalPlant.GLOW_PAN+Vector3(0,0,.074),Vector3(.68,.24,.029),ThermalPlant.CHANNEL)
+	furnace.name="SteamFurnaceGlow"
+	furnace.material_override=r.w._mat(ThermalPlant.CHANNEL,true).duplicate()
+	condensate=F.box(r,self,ThermalPlant.GLASS+Vector3(-.011,0,.055),Vector3(.115,.64,.029),S.ICE)
+	condensate.name="SteamCondensateLevel"
+	condensate.material_override=r.w._mat("#69bece",true)
+	var glass:=F.box(r,self,ThermalPlant.GLASS+Vector3(-.011,0,.073),Vector3(.138,.65,.028),"#95d3d9")
+	var clear:=glass.material_override.duplicate() as StandardMaterial3D
+	clear.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	clear.albedo_color=Color("#9edfdf48")
+	glass.material_override=clear
 
 func control(pivot:Node3D, slot:int):
 	var r=room
@@ -89,7 +106,9 @@ func _vapor(label:String,at:Vector3,shape:SphereMesh) -> Node3D:
 	for i in 3:
 		var puff:=MeshInstance3D.new()
 		puff.mesh=shape
-		puff.material_override=room.w._mat(["#ecf8f3","#cfe9e8","#b3dce2"][i],true)
+		var mist:=room.w._mat(["#e7eee6","#d1e5de","#bacdd2"][i],true).duplicate() as StandardMaterial3D
+		mist.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+		puff.material_override=mist
 		puff.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		stream.add_child(puff)
 	stream.hide()
@@ -103,13 +122,27 @@ func reading(pressure:int, opened:bool, reduced:bool, dt:float):
 	latch.visible=pressure!=2 and not opened
 	relief.visible=not opened and relief_left>0.
 	outlet.visible=opened
+	warning_haze.visible=pressure==3 and not opened
+	var furnace_mat:=furnace.material_override as StandardMaterial3D
+	furnace_mat.albedo_color=Color(["#372c2d","#9b5134","#d67c45","#f2aa6d"][pressure])
+	var fill_target:=.82 if opened else .14
+	condensate_fill=fill_target if reduced else move_toward(condensate_fill,fill_target,dt*.90)
+	condensate.scale.y=condensate_fill
+	condensate.position.y=ThermalPlant.GLASS.y-(1.-condensate_fill)*.32
 	relief_left=maxf(0.,relief_left-dt)
 	age=fposmod(age+dt,1.2)
-	for stream in [relief,outlet]:
+	for stream:Node3D in [relief,outlet,warning_haze]:
 		if not stream.visible:
 			continue
 		for i in stream.get_child_count():
-			var puff:Node3D=stream.get_child(i)
-			var progress:float=.18+i*.28 if reduced else fposmod(age/.6+i/3.,1.)
-			puff.position=Vector3(sin(progress*3.2)*.17,progress*.79,progress*.07)
-			puff.scale=Vector3.ONE*(.67+progress*.64)
+			var puff:=stream.get_child(i) as MeshInstance3D
+			var warning:=stream==warning_haze
+			var progress:float=.18+i*.28 if reduced else fposmod(age/(.9 if warning else .65)+i/3.,1.)
+			# A soft rise, curl, then fade. Reduced motion keeps all the same
+			# pipe and safety cues as static wisps, with no animated opacity.
+			puff.position=Vector3(sin(progress*3.9)*.22,progress*(.52 if warning else .87),progress*.10)
+			puff.scale=Vector3(1.5,.76,1.)*(.44+progress*.92)
+			var mist:=puff.material_override as StandardMaterial3D
+			var tone:=mist.albedo_color
+			tone.a=(.54 if warning else .84)*sin(PI*progress)
+			mist.albedo_color=tone

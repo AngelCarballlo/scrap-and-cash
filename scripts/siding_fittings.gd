@@ -4,6 +4,10 @@ extends RefCounted
 # all large equipment is behind z=.8 or outside x=+-2.8.
 const S := preload("res://scripts/siding.gd")
 const Art := S.Art
+const OreWorks := preload("res://scripts/siding_ore_works.gd")
+const SaltArt := preload("res://scripts/siding_salt_art.gd")
+const ReedArt := preload("res://scripts/siding_reed_art.gd")
+const ThermalPlant := preload("res://scripts/siding_thermal_plant.gd")
 const IRON := "#293541"
 const BRASS := "#b88b4c"
 const OAK := "#805a3b"
@@ -40,15 +44,20 @@ static func wheel(r,n:Node3D,p:Vector3,rad:float,c:String,spokes:int=8) -> Node3
 
 static func deck(r,n:Node3D,id:int) -> void:
 	var paint:String=S.TINT[id]
-	var wood:bool=id in [S.LOFT,S.SALT,S.REED]
-	var floor_color:String=OAK if wood else "#596674"
-	# The actual traversable strip always matches S.FLOOR; the plant around it
-	# varies in outline instead of forcing the machinery into a repeated hall.
-	box(r,n,Vector3(0,-.16,2.1),Vector3(5.85,.30,4.45),IRON)
-	for i in 12:
-		box(r,n,Vector3(0,.01,.64+i*.29),Vector3(5.65,.045,.276),floor_color)
-	for side in [-1,1]:
-		box(r,n,Vector3(side*2.85,.045,2.38),Vector3(.09,.085,3.55),BRASS)
+	if id==S.SALT:
+		SaltArt.deck(r,n)
+	elif id==S.REED:
+		ReedArt.deck(r,n)
+	else:
+		var wood:bool=id==S.LOFT
+		var floor_color:String=ThermalPlant.FLOOR if id==S.STEAM else (OAK if wood else "#596674")
+		# The actual traversable strip always matches S.FLOOR; the plant around it
+		# varies in outline instead of forcing the machinery into a repeated hall.
+		box(r,n,Vector3(0,-.16,2.1),Vector3(5.85,.30,4.45),IRON)
+		for i in 12:
+			box(r,n,Vector3(0,.01,.64+i*.29),Vector3(5.65,.045,.276),floor_color)
+		for side in [-1,1]:
+			box(r,n,Vector3(side*2.85,.045,2.38),Vector3(.09,.085,3.55),BRASS)
 	var apron:=Node3D.new()
 	box(r,apron,Vector3.ZERO,Vector3(1.86,.10,.74),IRON)
 	for i in 6:
@@ -72,11 +81,7 @@ static func deck(r,n:Node3D,id:int) -> void:
 			for side in [-1,1]:
 				beam(r,n,Vector3(side*3.1,.05,-2.8),Vector3(side*3.1,2.95,-2.8),.24,.28,IRON)
 		S.STEAM:
-			box(r,n,Vector3(0,-.20,-1.9),Vector3(8.4,.36,4.7),IRON)
-			for i in 7:
-				box(r,n,Vector3((i-3)*1.12,1.65,-3.9),Vector3(1.08,3.3,.24),paint)
-			for side in [-1,1]:
-				box(r,n,Vector3(side*3.82,.12,-.25),Vector3(.24,.26,6.1),STONE)
+			ThermalPlant.deck(r.w,n)
 		S.LIGHT:
 			cyl(r,n,Vector3(0,-.17,-1.35),3.72,.34,STONE,32)
 			for i in range(13):
@@ -92,19 +97,7 @@ static func deck(r,n:Node3D,id:int) -> void:
 				box(r,n,Vector3((i-1.5)*1.41,1.54,-2.53),Vector3(1.15,.88,.13),GLASS)
 			for side in [-1,1]:
 				box(r,n,Vector3(side*3.15,.76,-1.14),Vector3(.16,1.6,2.6),OAK)
-		S.SALT:
-			cyl(r,n,Vector3(0,-.18,-1.5),3.5,.34,OAK,12)
-			for i in range(7):
-				var a:float=PI+float(i)*PI/6.
-				box(r,n,Vector3(cos(a)*3.35,1.48,-1.5+sin(a)*3.35),Vector3(.22,2.96,1.76),OAK).rotation.y=-a
-		S.REED:
-			box(r,n,Vector3(0,-.20,-1.75),Vector3(8.8,.35,4.8),STONE)
-			box(r,n,Vector3(0,-.014,-1.88),Vector3(2.2,.035,4.35),WATER)
-			for side in [-1,1]:
-				box(r,n,Vector3(side*2.6,.02,-1.7),Vector3(2.85,.10,4.3),OAK)
-				box(r,n,Vector3(side*1.17,.23,-1.75),Vector3(.20,.42,4.3),STONE)
-				for z in [-3.5,-1.3,.1]:
-					box(r,n,Vector3(side*3.75,1.12,z),Vector3(.21,2.24,.22),OAK)
+
 
 static func machinery(r,n:Node3D,id:int) -> void:
 	var device:Node3D=r.device
@@ -142,16 +135,7 @@ static func machinery(r,n:Node3D,id:int) -> void:
 		S.ORE:
 			_ore_mill(r,n,device,paint)
 		S.STEAM:
-			cyl(r,n,Vector3(0,1.38,-2.56),1.25,2.62,paint,24)
-			for h in [.26,1.1,2.36]:
-				cyl(r,n,Vector3(0,h,-2.56),1.32,.16,IRON,24)
-			cyl(r,n,Vector3(0,2.82,-2.56),.48,.61,S.COPPER)
-			for side in [-1,1]:
-				var x:float=side*2.47
-				cyl(r,n,Vector3(x,.96,-2.37),.68,1.85,S.STEEL,20)
-				pipe(r,n,Vector3(0,2.85,-2.56),Vector3(x,2.85,-2.56),.13,S.COPPER)
-				pipe(r,n,Vector3(x,2.85,-2.56),Vector3(x,1.90,-2.56),.13,S.COPPER)
-				wheel(r,n,Vector3(x,1.11,-1.68),.35,S.COPPER,5)
+			ThermalPlant.machine(r.w,n)
 		S.LIGHT:
 			cyl(r,n,Vector3(0,.47,-2.24),1.25,.92,IRON,24)
 			cyl(r,n,Vector3(0,1.05,-2.24),.83,.24,BRASS,24)
@@ -181,8 +165,7 @@ static func machinery(r,n:Node3D,id:int) -> void:
 			pipe(r,n,Vector3(0,1.56,-3.37),Vector3(0,1.56,-1.74),.17,IRON)
 			box(r,n,Vector3(0,2.95,-2.36),Vector3(.45,.37,2.1),OAK)
 			pipe(r,n,Vector3(0,1.52,-2.65),Vector3(0,2.85,-2.65),.15,BRASS)
-			box(r,n,Vector3(-2.18,.28,-1.1),Vector3(1.58,.53,1.38),STONE)
-			box(r,n,Vector3(-2.18,.56,-1.1),Vector3(1.27,.04,1.07),S.PORCELAIN)
+			SaltArt.machinery(r,n)
 		S.REED:
 			wheel(r,device,Vector3(0,-.48,0),1.02,OAK,10)
 			pipe(r,n,Vector3(-1.55,1.08,-2.2),Vector3(1.55,1.08,-2.2),.15,IRON)
@@ -290,6 +273,7 @@ static func _ore_mill(r,n:Node3D,device:Node3D,paint:String) -> void:
 	for i in 7:
 		box(r,output,Vector3((i-3)*.255,0.,.095*(i%2)),Vector3(.14,.12,.16),BRASS).rotation.y=i*.61
 	Art.batch(r.w,device,output,"OreOutput",Vector3(0,-1.03,1.37))
+	OreWorks.dress(r.w,n,device)
 
 static func view_ore(device:Node3D,code:int,open:bool,reduced:bool,dt:float) -> void:
 	var left:=device.get_node("OreRollLeft") as Node3D
@@ -305,3 +289,4 @@ static func view_ore(device:Node3D,code:int,open:bool,reduced:bool,dt:float) -> 
 	bolt.visible=not open
 	(device.get_node("OreFeed") as Node3D).visible=not open
 	(device.get_node("OreOutput") as Node3D).visible=open
+	OreWorks.sync(device,left.rotation.z,open,reduced,dt)

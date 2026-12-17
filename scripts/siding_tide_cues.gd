@@ -2,10 +2,11 @@ extends RefCounted
 
 const S := preload("res://scripts/siding.gd")
 const F := preload("res://scripts/siding_fittings.gd")
+const SaltArt := preload("res://scripts/siding_salt_art.gd")
+const ReedArt := preload("res://scripts/siding_reed_art.gd")
 const SIGNAL := "#ffe1a0"
 const PAD := "#cd613d"
 const FLOW := "#448f98"
-const PALE := "#c4eee5"
 
 var brake:Node3D
 var gear:Node3D
@@ -18,6 +19,8 @@ var flow:Node3D
 var wet_bay:MeshInstance3D
 var marks:Array[Node3D]=[]
 var elapsed:=0.
+var salt:SaltArt
+var reed:ReedArt
 
 static func applies(id:int) -> bool:
 	return id in [S.SALT,S.REED]
@@ -76,6 +79,8 @@ func build(r,id:int):
 			tip.material_override=r.w._mat(SIGNAL,true)
 		marks.append(mark)
 	if id==S.SALT:
+		salt=SaltArt.new()
+		salt.mount(r)
 		brake=pivot(scene,"BrakeShoe",Vector3(-1.04,1.93,-1.81))
 		F.box(r,brake,Vector3.ZERO,Vector3(.22,.44,.37),PAD).rotation.z=-.31
 		F.box(r,brake,Vector3(-.14,0.,0),Vector3(.20,.42,.31),F.IRON).rotation.z=-.31
@@ -93,6 +98,8 @@ func build(r,id:int):
 		F.box(r,scene,Vector3(2.01,.36,-1.99),Vector3(1.63,.19,.66),F.IRON)
 		F.box(r,scene,Vector3(2.01,.48,-1.99),Vector3(1.52,.055,.23),F.STONE)
 	else:
+		reed=ReedArt.new()
+		reed.mount(r)
 		outlet=_gate(r,scene,"WaterOutlet",-.59,S.ENAMEL)
 		sluice=_gate(r,scene,"WaterSluice",-2.89,S.TINT[id])
 		wet_bay=F.box(r,scene,Vector3(0,.12,-.91),Vector3(1.67,.04,.57),"#629092")
@@ -104,7 +111,7 @@ func build(r,id:int):
 		flow=pivot(scene,"CanalFlow",Vector3(0,.09,0))
 		for j in 9:
 			F.box(r,flow,Vector3((j%3-1)*.52,0.,-.9-j*.34),
-				Vector3(.12,.018,.23+(j%3)*.10),PALE if j%2==0 else FLOW)
+				Vector3(.076,.015,.19+(j%3)*.087),"#8fbec0" if j%2==0 else FLOW)
 
 func sync(r,id:int,code:int,open:bool,reduced:bool,dt:float):
 	var a:=S.digit(code,0)
@@ -115,6 +122,7 @@ func sync(r,id:int,code:int,open:bool,reduced:bool,dt:float):
 		marks[i].visible=not open and i==mark
 	var speed:=99. if reduced else dt*4.8
 	if id==S.SALT:
+		salt.advance(open,reduced,dt)
 		brake.position.x=move_toward(brake.position.x,-1.61 if a>0 else -1.04,speed)
 		gear.position.x=move_toward(gear.position.x,1.68 if b>0 else 2.40,speed)
 		coupling.position.x=move_toward(coupling.position.x,2.38 if open else 2.84,speed)
@@ -123,6 +131,7 @@ func sync(r,id:int,code:int,open:bool,reduced:bool,dt:float):
 			gear.rotation.z=fposmod(gear.rotation.z-dt*1.76,TAU)
 			drum.rotation.z=fposmod(drum.rotation.z-dt*1.76,TAU)
 	else:
+		reed.advance(open,reduced,dt)
 		outlet.position.y=move_toward(outlet.position.y,1.27 if c>0 else .43,speed)
 		sluice.position.y=move_toward(sluice.position.y,1.27 if open else .43,speed)
 		debris.visible=a==0
