@@ -690,8 +690,8 @@ func _build_merchant_deck(boat: Node3D) -> void:
 	_box(shell,Vector3(.72,2.79,5.23),Vector3(.93,.05,.05),"#758987")
 	_cyl(shell,Vector3(.72,3.11,5.23),.025,.48,"#bbc5b2",8)
 	for side in [-1,1]:
-		var signal := _box(shell,Vector3(side*.90,1.68,4.68),Vector3(.13,.15,.13),"#c1aa73")
-		signal.material_override = _mat("#f7b963" if side<0 else "#85d0a6",true)
+		var nav_lamp := _box(shell,Vector3(side*.90,1.68,4.68),Vector3(.13,.15,.13),"#c1aa73")
+		nav_lamp.material_override = _mat("#f7b963" if side<0 else "#85d0a6",true)
 		var crate := Vector3(side*.86,.40,5.37)
 		_box(shell,crate,Vector3(.50,.40,.49),"#63513b")
 		for k in [-1,1]:
