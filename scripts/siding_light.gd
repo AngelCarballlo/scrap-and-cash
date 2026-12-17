@@ -31,9 +31,9 @@ func configure(id:int) -> void:
 			_place(practical,Vector3(0,1.72,-2.62),"#ffbc74",1.45,3.2)
 			_place(bounce,Vector3(-2.38,3.45,-1.62),"#a5cbef",1.40,6.15)
 		S.STEAM:
-			# Local glow on furnace metal and cool edge at the delivery pipe.
-			_place(practical,Vector3(-1.27,1.52,-.72),"#ffc58d",1.13,3.55)
-			_place(bounce,Vector3(2.61,2.62,-1.75),"#c1e1ea",1.45,5.51)
+			# Warm firebox on the left, enamel task light above the return grate.
+			_place(practical,Vector3(-2.04,1.07,.26),"#ffc58d",1.36,3.55)
+			_place(bounce,Vector3(2.64,1.86,-3.47),"#c1e1ea",1.65,5.51)
 		S.LIGHT:
 			# Cool daylight from the left glazing, neutral bounce at the back
 			# right. The center lens remains dark until it is aligned.

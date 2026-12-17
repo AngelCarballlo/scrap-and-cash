@@ -1,0 +1,46 @@
+extends "res://tests/steam_signals.gd"
+
+func walk_to(at:Vector2):
+	tap(screen(S.ORIGIN+Vector3(at.x,0.,at.y)))
+	await settle()
+	check(y.in_siding and y.room_position.distance_to(at)<.25,"Reach the marked service floor at %s; player at %s"%[at,y.room_position])
+
+func exercise():
+	await start()
+	var id:=S.STEAM
+	y.position=S.DOORS[id]+Vector2.DOWN*.48
+	w.snap_camera_next=true
+	await frames(4)
+	tap(target("workshop_%d"%id))
+	await frames(5)
+	check(y.in_siding and y.station==id,"Enter through the exterior SteamBank hatch")
+	await walk_to(Vector2(-1.80,1.04))
+	y.walk_inside(Vector2.UP,1.2)
+	check(y.room_position.y>=.32 and y.room_position.y<.46,"A slow frame still cannot walk through the drum")
+	await walk_to(Vector2(2.40,.63))
+	y.walk_inside(Vector2.UP,1.2)
+	check(y.room_position.y>=-.35 and y.room_position.y<-.20,"A slow frame still cannot walk through the separator")
+	await walk_to(Vector2(-.40,-2.62))
+	await walk_to(Vector2(-2.01,-3.39))
+	await walk_to(Vector2(1.70,-3.39))
+	await walk_to(Vector2(1.87,.52))
+	await press_control(2)
+	check(not y.station_open(id),"Cold outlet stays interlocked")
+	await press_control(0)
+	await press_control(0)
+	await press_control(0)
+	check(y.circuits[id]==300,"Integrated inlet reaches overpressure")
+	var loaded:=Yard.new()
+	check(loaded.restore(y.snapshot()) and loaded.circuits[id]==300 and not loaded.station_open(id),"Reload retains the existing numeric pressure record")
+	await press_control(1)
+	check(y.circuits[id]==200,"Purging from the central riser restores the physical target")
+	await press_control(2)
+	check(y.station_open(id),"The right-bay condenser diverts the steam")
+	await walk_to(Vector2(-.40,-2.62))
+	tap(target("siding_exit"))
+	await settle()
+	check(not y.indoors and y.position.distance_to(S.DOORS[id])<.6,"Safe exit from the rear aisle")
+	game.queue_free()
+	await frames(2)
+	print("Steam two-bay architecture ",root.size," ","FAIL" if failed else "PASS")
+	quit(int(failed))

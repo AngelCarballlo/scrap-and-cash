@@ -21,8 +21,8 @@ var age := 0.
 
 func build(r, fixed:Node3D):
 	room=r
-	var center:=Vector3(0,2.38,-1.12)
-	F.pipe(r,fixed,Vector3(0,1.35,-1.69),center,.13,F.BRASS)
+	var center:=Vector3(1.85,1.97,-.66)
+	F.pipe(r,fixed,Vector3(1.85,1.54,-1.14),center,.13,F.BRASS)
 	var dial:=Node3D.new()
 	add_child(dial)
 	dial.position=center
@@ -48,28 +48,32 @@ func build(r, fixed:Node3D):
 	F.box(r,needle,Vector3(0,.19,0),Vector3(.067,.41,.035),F.IRON)
 	F.cyl(r,dial,Vector3(0,0,.325),.095,.055,F.BRASS,16).rotation.x=PI*.5
 
-	# Copper input, raised vent and a separate delivery pipe. The controls
-	# retain their tested positions along the front of the same machinery.
-	F.pipe(r,fixed,Vector3(-2,.64,.26),Vector3(-2,.64,-1.84),.11,S.COPPER)
-	F.pipe(r,fixed,Vector3(-2,.64,-1.84),Vector3(-1,.64,-1.84),.11,S.COPPER)
-	F.pipe(r,fixed,Vector3(0,.64,.23),Vector3(0,.64,-.64),.12,F.BRASS)
-	F.pipe(r,fixed,Vector3(0,.64,-.64),Vector3(0,1.30,-.64),.15,F.IRON)
-	F.cyl(r,fixed,Vector3(0,1.34,-.64),.22,.13,HOT)
-	F.cyl(r,fixed,Vector3(0,1.42,-.64),.135,.038,F.IRON)
-	F.pipe(r,fixed,Vector3(2,.64,.26),Vector3(2,.64,-1.22),.12,F.BRASS)
-	F.pipe(r,fixed,Vector3(2,.64,-1.22),Vector3(2.81,.64,-1.22),.12,F.BRASS)
-	F.pipe(r,fixed,Vector3(2.81,.64,-1.22),Vector3(2.81,1.15,-1.22),.12,F.BRASS)
-	F.cyl(r,fixed,Vector3(2.81,1.17,-1.22),.18,.10,S.ENAMEL)
-	latch=F.box(r,self,Vector3(2.,1.24,.63),Vector3(.8,.11,.115),F.IRON)
+	# Each control is plumbed into the equipment it actually operates.
+	var vent_at:=Vector3(.16,1.55,-.84)
+	var outlet_at:=Vector3(2.88,.89,-.29)
+	F.pipe(r,fixed,Vector3(-2.33,.69,.16),Vector3(-2.33,.69,-.22),.105,S.COPPER)
+	F.pipe(r,fixed,Vector3(-2.33,.69,.16),Vector3(-2.04,.69,.16),.105,S.COPPER)
+	F.pipe(r,fixed,Vector3(.15,.06,-.84),Vector3(.15,1.55,-.84),.089,F.IRON)
+	# Buried relief feed crosses the traversable aisle under a flush grate.
+	F.pipe(r,fixed,Vector3(.15,.055,-.84),Vector3(.15,.055,-3.70),.034,F.BRASS)
+	F.pipe(r,fixed,Vector3(.15,.055,-3.70),Vector3(.15,2.57,-3.70),.105,F.IRON)
+	F.cyl(r,fixed,vent_at,.147,.089,HOT)
+	F.cyl(r,fixed,vent_at+Vector3.UP*.049,.084,.025,F.IRON)
+	F.pipe(r,fixed,Vector3(2.16,.57,-.30),Vector3(2.16,.57,-.73),.10,F.BRASS)
+	F.pipe(r,fixed,Vector3(2.16,.57,-.30),Vector3(2.88,.57,-.30),.10,F.BRASS)
+	F.pipe(r,fixed,Vector3(2.88,.57,-.30),outlet_at,.10,F.BRASS)
+	F.cyl(r,fixed,outlet_at,.15,.082,S.ENAMEL)
+	latch=F.box(r,self,mount_point(2)+Vector3(0.,.29,.23),Vector3(.48,.08,.096),F.IRON)
+
 	var cloud_mesh:=SphereMesh.new()
 	cloud_mesh.radius=.14
 	cloud_mesh.height=.28
 	cloud_mesh.radial_segments=8
 	cloud_mesh.rings=3
-	relief=_vapor("SteamReliefVapor",Vector3(0,1.47,-.64),cloud_mesh)
-	outlet=_vapor("SteamOutputVapor",Vector3(2.81,1.23,-1.22),cloud_mesh)
+	relief=_vapor("SteamReliefVapor",vent_at+Vector3.UP*.057,cloud_mesh)
+	outlet=_vapor("SteamOutputVapor",outlet_at+Vector3.UP*.043,cloud_mesh)
 	warning_haze=_vapor("SteamWarningHaze",ThermalPlant.SAFETY_NOZZLE+Vector3.UP*.11,cloud_mesh)
-	furnace=F.box(r,self,ThermalPlant.GLOW_PAN+Vector3(0,0,.074),Vector3(.68,.24,.029),ThermalPlant.CHANNEL)
+	furnace=F.box(r,self,ThermalPlant.GLOW_PAN+Vector3(0,0,.067),Vector3(.71,.235,.026),ThermalPlant.CHANNEL)
 	furnace.name="SteamFurnaceGlow"
 	furnace.material_override=r.w._mat(ThermalPlant.CHANNEL,true).duplicate()
 	condensate=F.box(r,self,ThermalPlant.GLASS+Vector3(-.011,0,.055),Vector3(.115,.64,.029),S.ICE)
@@ -81,6 +85,16 @@ func build(r, fixed:Node3D):
 	clear.albedo_color=Color("#9edfdf48")
 	glass.material_override=clear
 
+func mount_point(slot:int) -> Vector3:
+	return [Vector3(-2.04,.72,.24),Vector3(.14,.86,-.68),Vector3(2.16,.63,-.26)][slot]
+
+func mount(fixed:Node3D,at:Vector3,slot:int):
+	var r=room
+	var housing:String=[S.COPPER,HOT,S.ENAMEL][slot]
+	F.cyl(r,fixed,at+Vector3.DOWN*.144,.315,.26,F.IRON,16)
+	F.cyl(r,fixed,at+Vector3.DOWN*.023,.285,.092,housing,16)
+	for side in [-1,1]:
+		F.cyl(r,fixed,at+Vector3(side*.22,.027,.08),.035,.051,F.BRASS,8)
 func control(pivot:Node3D, slot:int):
 	var r=room
 	match slot:

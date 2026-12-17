@@ -48,9 +48,11 @@ static func deck(r,n:Node3D,id:int) -> void:
 		SaltArt.deck(r,n)
 	elif id==S.REED:
 		ReedArt.deck(r,n)
+	elif id==S.STEAM:
+		ThermalPlant.deck(r.w,n)
 	else:
 		var wood:bool=id==S.LOFT
-		var floor_color:String=ThermalPlant.FLOOR if id==S.STEAM else (OAK if wood else "#596674")
+		var floor_color:String=OAK if wood else "#596674"
 		# The actual traversable strip always matches S.FLOOR; the plant around it
 		# varies in outline instead of forcing the machinery into a repeated hall.
 		box(r,n,Vector3(0,-.16,2.1),Vector3(5.85,.30,4.45),IRON)
@@ -80,8 +82,6 @@ static func deck(r,n:Node3D,id:int) -> void:
 				box(r,n,Vector3(x,.9,-3.4),Vector3(.8,1.8+(i%3)*.35,.67),STONE)
 			for side in [-1,1]:
 				beam(r,n,Vector3(side*3.1,.05,-2.8),Vector3(side*3.1,2.95,-2.8),.24,.28,IRON)
-		S.STEAM:
-			ThermalPlant.deck(r.w,n)
 		S.LIGHT:
 			cyl(r,n,Vector3(0,-.17,-1.35),3.72,.34,STONE,32)
 			for i in range(13):

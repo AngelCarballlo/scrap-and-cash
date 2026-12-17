@@ -118,12 +118,16 @@ static func obstacle(id:int) -> Rect2:
 	return Rect2(-2.84,2.17,.71,.64)
 
 static func room_floor(id:int) -> Rect2:
+	if id==STEAM:
+		return STEAM_FLOOR
 	return GridLayout.FLOOR if id==GRID else FLOOR
 
 static func room_obstacles(id:int) -> Array[Rect2]:
 	var obstacles:Array[Rect2] = []
 	if id==GRID:
 		obstacles.assign(GridLayout.OBSTACLES)
+	elif id==STEAM:
+		obstacles.assign(STEAM_SOLIDS)
 	else:
 		obstacles.append(obstacle(id))
 	return obstacles
@@ -166,6 +170,8 @@ static func in_loft_lane(at:Vector2) -> bool:
 static func controls(id:int) -> Array:
 	if id==GRID:
 		return GridLayout.CONTROLS
+	if id==STEAM:
+		return STEAM_CONTROLS
 	var coords := [Vector2(-2.,1.16),Vector2(0.,1.16),Vector2(2.,1.16)]
 	if id==LOFT:
 		coords[0] = LOFT_HOOK
@@ -378,3 +384,8 @@ func _bay(w,closed:Node3D,restored:Node3D,id:int,size:Vector2) -> void:
 
 func BRASS_COLOR() -> String:
 	return "#b88b4c"
+
+# The two working bays share the pit-free crosswalk behind their equipment.
+const STEAM_FLOOR := Rect2(-3.4,-3.6,6.8,7.6)
+const STEAM_SOLIDS := [Rect2(-3.4,-2.48,2.30,2.80),Rect2(.93,-3.01,2.48,2.66)]
+const STEAM_CONTROLS := [Vector2(-2.04,.74),Vector2(-.37,-.30),Vector2(2.16,.41)]

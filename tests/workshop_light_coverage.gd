@@ -29,7 +29,8 @@ func exercise():
 			power+=lamp.light_energy
 			check(not lamp.shadow_enabled and lamp.omni_range<=6.861,"Fixed range and no shadows")
 		check(power<=4.901,"No higher whole-room light budget")
-		check(is_equal_approx(w.env.ambient_light_energy,.54 if id==S.STEAM else .49),"No change to the current ambient preset")
+		check(is_equal_approx(w.env.ambient_light_energy,.54 if id==S.STEAM else .49),"No change to the current ambient energy")
+		check(w.env.ambient_light_color.is_equal_approx(Color("#f4e7d6" if id==S.STEAM else "#adc7e6")),"Only Calderas receives a neutralized ambient tint")
 		y.reduced=true
 		if id!=S.LIGHT:
 			var slot:int=0 if S.ORDERS[id].is_empty() else S.ORDERS[id][0]
