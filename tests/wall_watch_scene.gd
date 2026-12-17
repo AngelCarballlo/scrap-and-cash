@@ -78,7 +78,10 @@ func check_store(y: Yard) -> void:
 	for label: Label in game.overlay.find_children("*","Label",true,false):
 		labels.append(label.text)
 	var copy := " ".join(labels)
-	check("Fundición" in copy and "desliza" in copy and "Bobina" not in copy,"Teach manual combat and crafting from day one")
+	check("desliza" in copy and "Bobina" not in copy,"Teach manual combat without advertising retired guards")
+	if y.day==1:
+		check("día 2" in copy and "ampliar la valla" in copy,"Day one previews the perimeter unlock")
+		check(game.overlay.find_child("CivicExpandPerimeter",true,false)==null,"No perimeter CTA before the unlock")
 	check(_find_button("1")!=null and _find_button("7")!=null,"The fence remains accessible")
 	if y.day==2:
 		var price := y.fence_repair_cost(1)
@@ -88,4 +91,9 @@ func check_store(y: Yard) -> void:
 		if repair:
 			await _touch_button(repair)
 			check(y.watch.panels[1]==y.watch.fence_hp() and y.cash==before-price,"Touch repairs exactly the chosen section")
+		var expand := game.overlay.find_child("CivicExpandPerimeter",true,false) as Button
+		check(expand!=null and expand.is_visible_in_tree() and not expand.disabled,"Day two offers the perimeter action at the Guard shop")
+		if expand!=null and not expand.disabled:
+			await _touch_button(expand)
+			check(game.overlay_name=="civic_expansion" and game.overlay.find_child("CivicBuild_expansion",true,false)!=null,"Touch opens the perimeter recipe")
 	game._close()
