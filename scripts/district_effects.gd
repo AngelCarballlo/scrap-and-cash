@@ -75,7 +75,7 @@ func sync(camera:Camera3D,time:float,reduced:bool,yard=null):
 	if near_water:
 		stream_material.set_shader_parameter("flow_time",0. if reduced else time)
 	var tick := int(time*12)
-	coil.visible = near_coil and not reduced and tick%29<13
+	coil.visible = near_coil and not reduced and tick%29<(4 if yard!=null and yard.station_open(yard.Siding.GRID) else 13)
 	if coil.visible and last_tick!=tick:
 		flash.light_energy = 1.25+.51*sin(time*13.)
 		tesla.redraw(camera.global_position-coil.global_position)
