@@ -93,6 +93,7 @@ var gates: Array[MeshInstance3D] = []
 var opened: Array[MeshInstance3D] = []
 var lamps: Array[MeshInstance3D] = []
 var fault: MeshInstance3D
+const REVEAL_LENGTH := 1.60
 var reveal := -1
 var remaining := 0.
 var previous := -1
@@ -101,20 +102,31 @@ func show_result(w,y,dt:float,movement:Vector2):
 	if y.in_siding:
 		if previous==y.station and not y.reduced and y.station_open(y.station) and reveal!=y.station and gates[y.station].visible:
 			reveal=y.station
-			remaining=1.85
+			remaining=REVEAL_LENGTH
 		previous=y.station
 		return
 	previous=-1
 	if reveal<0:
 		return
-	if y.phase!="day" or y.reduced or not movement.is_zero_approx() or y.indoors or y.driving:
+	if y.phase!="day" or y.reduced or not movement.is_zero_approx() or y.indoors or y.driving or y.has_cache(CACHES[reveal]):
 		remaining=0.
-	if remaining==1.85:
+	if remaining==REVEAL_LENGTH:
 		w.snap_camera_next=true
 	remaining=maxf(0.,remaining-dt)
 	if remaining<=0.:
 		reveal=-1
-		w.snap_camera_next=true
+
+func cache_ready_for_view(id: int,y) -> bool:
+	return y.station_open(id) and (reveal!=id or (not y.in_siding and remaining<=REVEAL_LENGTH-.42))
+
+func cache_elevation(id: int) -> float:
+	if reveal!=id:
+		return 0.
+	return -.62*(1.-smoothstep(.42,.85,REVEAL_LENGTH-remaining))
+
+func camera_blend() -> float:
+	var passed := REVEAL_LENGTH-remaining
+	return smoothstep(.12,.49,passed)*(1.-smoothstep(1.06,REVEAL_LENGTH,passed))
 
 static func obstacle(id:int) -> Rect2:
 	if id in [LOFT,WEATHER,REED]:
@@ -332,22 +344,27 @@ func sync(w,y):
 		var open:bool = y.station_open(id)
 		var lifting:bool=id==reveal and not y.in_siding
 		gates[id].visible = not open or lifting
-		var progress:=smoothstep(.15,1.23,1.85-remaining) if lifting else 0.
+		var progress:=smoothstep(.14,.91,REVEAL_LENGTH-remaining) if lifting else 0.
 		gates[id].position.y = 0.
 		gates[id].scale=Vector3.ONE
 		if lifting:
+			# Move the old barrier along its own mechanism, keeping its
+			# mass through the reveal rather than scaling the whole scene.
+			var travel := 0.8 if id in [SALT,REED,STEAM] else 1.35
+			var side := 1. if id in [LIGHT,WEATHER] else -1.
 			match id:
-				LOFT: gates[id].position.y=2.4*progress
-				ORE: gates[id].position.y=-1.05*progress
-				SALT,REED,STEAM: gates[id].scale.y=maxf(.02,1.-progress)
-				_: gates[id].scale=Vector3.ONE*maxf(.02,1.-progress)
-		opened[id].visible=open and (not lifting or progress>=.6)
-		lamps[id].material_override = w._mat(ICE if open else GOLD,true)
+				LOFT: gates[id].position.y = 2.4*progress
+				ORE: gates[id].position.y = -1.05*progress
+				_: gates[id].position.y = side*travel*progress
+			gates[id].visible = progress<.93
+		var lit := cache_ready_for_view(id,y)
+		opened[id].visible = open and (not lifting or progress>=.55)
+		lamps[id].material_override = w._mat(ICE if lit else GOLD,true)
 	fault.visible = not y.station_open(GRID)
 	fault.position.y = .0 if y.reduced else .04*sin(w.ticker*18.)
 
 # Closed and restored plants are independently baked. All restored
-# walk surfaces are flush and retain the original cache as secondary loot.
+# walk surfaces are flush and shelter the permanent reward.
 func _bay(w,closed:Node3D,restored:Node3D,id:int,size:Vector2) -> void:
 	var x:=size.x*.5
 	var z:=size.y*.5

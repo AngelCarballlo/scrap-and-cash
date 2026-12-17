@@ -18,40 +18,54 @@ const BARGE_SPARES_KG := 15
 static func barge_lane(x: float) -> bool:
 	return absf(x-BARGE_MOOR.x)<=BARGE_HALF_WIDTH+.001
 
-# Point, territory, payout. First four carry the parts for the crane.
-const FIRST_JUMP_CACHE := 12
+# Point and territory. First four are also the crane progression components.
+enum Cache { JUMP_COIL=12, MOTOR_GEAR=13 }
+const FIRST_JUMP_CACHE := Cache.JUMP_COIL
 enum MarineCache { GOVERNOR=14, BEACON, VANE, KEEL, FILTER }
 const PLATFORM_HEIGHT := .72
 const CORRAL := Rect2(-22.2,13.85,2.4,2.3)
 const CORRAL_PANELS := [Rect2(-22.34,13.71,2.68,.14), Rect2(-22.34,16.15,2.68,.14), Rect2(-22.34,13.85,.14,2.3), Rect2(-19.8,13.85,.14,2.3)]
 const JUMP_PLATFORM := Rect2(66.2,-13.,2.8,2.4)
 const CACHES := [
-	[Vector2(-11.74,7.62),0,48],
-	[Vector2(-57,-6),1,145],
-	[Vector2(54.,-14.),2,325],
-	[Vector2(11.0,-34.0),3,615],
-	[Vector2(10.3,9.3),0,32],
-	[Vector2(-45.,7.),1,90],
-	[Vector2(49.,6.),2,228],
-	[Vector2(-44.,-40.),3,404],
-	[Vector2(12.,-55.),3,404],
-	[Vector2(-11.,-54.),3,228],
-	[Vector2(37.,-17.),2,90],
-	[Vector2(48.,-56.),3,404],
-	[Vector2(-21.,15.),0,75],
-	[Vector2(67.6,-11.8),2,210],
+	[Vector2(-11.74,7.62),0],
+	[Vector2(-57,-6),1],
+	[Vector2(54.,-14.),2],
+	[Vector2(11.0,-34.0),3],
+	[Vector2(10.3,9.3),0],
+	[Vector2(-45.,7.),1],
+	[Vector2(49.,6.),2],
+	[Vector2(-44.,-40.),3],
+	[Vector2(12.,-55.),3],
+	[Vector2(-11.,-54.),3],
+	[Vector2(37.,-17.),2],
+	[Vector2(48.,-56.),3],
+	[Vector2(-21.,15.),0],
+	[Vector2(67.6,-11.8),2],
 	# Append only: the bits in salvage are also the permanent boat upgrades.
-	[Vector2(-40.55,30.75),3,104],
-	[Vector2(57.9,31.9),3,104],
-	[Vector2(-9.1,-73.8),3,104],
-	[Vector2(-40.25,-73.55),3,135],
-	[Vector2(-10.8,32.4),3,135],
+	[Vector2(-40.55,30.75),3],
+	[Vector2(57.9,31.9),3],
+	[Vector2(-9.1,-73.8),3],
+	[Vector2(-40.25,-73.55),3],
+	[Vector2(-10.8,32.4),3],
 ]
 # Stable cache indexes double as permanent discovery flags in old and new saves.
-const CACHE_NAMES := ["Pieza de la grúa","Pieza de la grúa","Relé del muelle","Pieza de la grúa","Servomotor ligero","Núcleo magnético","Celda de guardia","Reactor auxiliar","Plano de pala","Plano naval","Plano de moto","Plano de pinza","Reserva cercada","Alijo de la torre de carga",
-	"Regulador de caldera","Baliza de recalada","Veleta de deriva","Quilla de salina","Filtro de juncos"]
-const CACHE_REWARDS := ["Pieza de grúa · +0,15 m/s a pie","Pieza de grúa · +10% trituración","Relé y pieza de grúa · −10% tiempo de extracción","Pieza de grúa · +0,10 m de imán","+0,35 m/s a pie","+0,16 m de alcance del imán","+2 energía/s por la noche","−8% de consumo de armas","−15% consumo de pala · plano de cucharón","+15% extracción naval · plano de bodega","+8 puntos de tracción en barro · plano de agarre","+15% extracción de excavadora · plano de carga","Válvula recuperada","Alijo de altura",
-	"+20% aceleración del barco","+12% venta naval","+20% giro del barco","La carga frena la mitad","+10% velocidad del barco"]
+const CACHE_NAMES := [
+	"Rodamientos de carga","Regulador de prensa","Relé del muelle","Acople magnético",
+	"Servomotor ligero","Núcleo magnético","Celda de guardia","Reactor auxiliar",
+	"Cucharón eficiente","Bomba de extracción","Garras de tracción","Pinza de caudal",
+	"Bobina de salto","Marcha larga",
+	"Regulador de caldera","Baliza de recalada","Veleta de deriva","Quilla de salina","Filtro de juncos",
+]
+const CACHE_REWARDS := [
+	"Menos lastre · pieza de grúa","Prensa +10% · pieza de grúa",
+	"Extrae un 10% antes · grúa","Imán +10 cm · pieza de grúa",
+	"+0,60 m/s a pie","Imán +28 cm","+2 energía/s por la noche","Armas: −8% de consumo",
+	"Pala: −15% de gasto · plano","Barco: +15% extracción · plano",
+	"+8 pt en barro · plano de moto","Extrae +15% · plano de pinza",
+	"Botas: +45% de velocidad de carga","Moto: +20% de velocidad",
+	"Barco: +20% de aceleración","Venta naval +12%","Barco: +20% de giro",
+	"La carga frena la mitad","Barco: +10% de velocidad",
+]
 const CACHE_COLORS := ["#e6b35b","#e6b35b","#e6b35b","#e6b35b","#79b1a3","#78cbd0","#aa92da","#dc8b67","#bd81db","#78cbd0","#aa92da","#bd81db","#ebbc70","#ebbc70",
 	"#e99651","#dbe0c6","#7bc4c8","#df95b3","#79b1a3"]
 const CACHE_FAMILY := ["basic","industrial","tech","industrial","basic","industrial","tech","rare","rare","tech","tech","rare","industrial","tech",

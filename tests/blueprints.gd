@@ -45,7 +45,7 @@ func _initialize() -> void:
 			y.bag[5] = 1
 			y.warehouse[2] = 2
 		check(y.buy(id) and not y.buy(id),"One upgrade per plan")
-		check(y.cash==before+Yard.COAST.CACHES[i][2]-price,"One payment")
+		check(y.cash==before-price,"One payment")
 	var copy := Yard.new()
 	check(copy.restore(JSON.parse_string(JSON.stringify(y.snapshot()))),"Save upgrades")
 	check(copy.bike_grip and copy.shovel.capacity()==60 and copy.boat.capacity()==3 and copy.digger.capacity()==3,"Upgrade effect")

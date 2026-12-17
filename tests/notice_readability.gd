@@ -254,8 +254,9 @@ func exercise():
 	await shown_event("cash_arrived",0,-1,"vault full: pending payout")
 	await shown_event("freight_waiting",8,-1,"secondary hopper occupied")
 	for index in game.Shore.CACHE_NAMES.size():
-		await shown_event("cache_opened",999,index,"island cache %d"%index,true)
-		measure(game.receipt,game.gain_pill,"island cache payment %d"%index)
+		await shown_event("cache_opened",999,index,"cache reward %d"%index,true)
+		check(game.status_label.text==game.Shore.CACHE_NAMES[index]+"\n"+game.Shore.CACHE_REWARDS[index],"cache %d reports both upgrade lines"%index)
+		check(game.status_label.get_line_count()==2 and not game.gain_pill.visible,"cache %d has two lines and no cash receipt"%index)
 	await check_modal_notices()
 	yard.day=2
 	yard.arms_port_day=0

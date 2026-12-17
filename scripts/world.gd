@@ -124,9 +124,13 @@ var rest_light: MeshInstance3D
 var vendor_body: Node3D
 var vera_bubble: Sprite3D
 var crates: Array[Node3D] = []
-var lids: Array[MeshInstance3D] = []
+var lids: Array[Node3D] = []
 var sockets: Array[MeshInstance3D] = []
 var magnet: Node3D
+const CacheRewardsView := preload("res://scripts/cache_rewards_view.gd")
+const CACHE_OPEN_SECONDS := .81
+var crate_latches: Array[Node3D] = []
+var crate_platforms: Dictionary = {}
 var crate_glow: Array[MeshInstance3D] = []
 var crate_open: Array[float] = []
 var crate_contents: Array[Node3D] = []
@@ -411,9 +415,22 @@ func _build(yard: Yard) -> void:
 			_box(crate,Vector3(side*.35,.27,.39),Vector3(.09,.32,.045),tint)
 			_box(crate,Vector3(side*.35,.27,-.39),Vector3(.09,.32,.045),tint)
 			_box(crate,Vector3(side*.44,.19,.41),Vector3(.075,.075,.05),"#c4b8a0")
-		_box(crate,Vector3(0,.27,.40),Vector3(.25,.22,.07),"#172b37")
-		lids.append(_box(crate,Vector3(0,.47,0),Vector3(1.13,.15,.82),tint))
-		var lid := lids.back() as MeshInstance3D
+		for side in [-1.,1.]:
+			_box(crate,Vector3(side*.235,.205,.397),Vector3(.197,.16,.026),"#394e58")
+			_box(crate,Vector3(side*.235,.205,.411),Vector3(.147,.026,.022),"#a3a89a")
+		var latch := Node3D.new()
+		crate.add_child(latch)
+		latch.position = Vector3(0,.23,.403)
+		_box(latch,Vector3(0,.055,0),Vector3(.24,.19,.091),"#172b37")
+		_box(latch,Vector3(0,.054,.052),Vector3(.155,.11,.025),"#718b8a")
+		crate_latches.append(latch)
+		var hinge := Node3D.new()
+		crate.add_child(hinge)
+		hinge.position = Vector3(0,.47,-.385)
+		lids.append(hinge)
+		var lid := _box(hinge,Vector3(0,0,.385),Vector3(1.13,.15,.82),tint)
+		_box(lid,Vector3(0,.062,.015),Vector3(.81,.034,.63),"#384d54")
+		_box(lid,Vector3(0,.088,.09),Vector3(.38,.022,.16),"#9bafaa")
 		for side in [-1,1]:
 			_box(lid,Vector3(side*.421,.062,0),Vector3(.105,.113,.84),art.IRON)
 		match family:
@@ -424,17 +441,25 @@ func _build(yard: Yard) -> void:
 			"rare":
 				_cyl(crate,Vector3(0,.28,.45),.175,.07,tint,8).rotation.x=PI/2
 				_box(lid,Vector3(0,.08,0),Vector3(.65,.135,.68),tint)
-		var pulse := _box(crate,Vector3(0,.27,.505),Vector3(.13,.075,.055),tint)
+		var pulse := _box(latch,Vector3(0,.054,.072),Vector3(.103,.043,.022),tint)
 		pulse.material_override = _mat(tint,true)
 		crate_glow.append(pulse)
 		var contents := Node3D.new()
 		crate.add_child(contents)
 		crate_contents.append(contents)
-		for j in 3:
-			_box(contents,Vector3((j-1)*.25,.25,.06*(j%2)),Vector3(.19,.24,.31),tint).rotation.y = .3*j
-		contents.visible = not yard.has_cache(i)
+		CacheRewardsView.build(self,contents,i,Shore.CACHE_COLORS[i])
+		contents.hide()
 		_register_meshes("cache_%d" % i,crate)
-		crate.visible = not yard.has_cache(i)
+		var bay := Yard.Siding.CACHES.find(i)
+		crate.visible = not yard.has_cache(i) and (bay<0 or yard.station_open(bay))
+		if bay>=0:
+			var platform := Node3D.new()
+			stage.add_child(platform)
+			platform.position = crate.position
+			platform.visible = yard.station_open(bay)
+			crate_platforms[i] = platform
+			CacheRewardsView.build_platform(self,platform)
+			crate.position.y += .082
 		_solid(crate.position,Vector3(1.08,0,.77),StringName("cache_closed_%d" % i))
 	collision_yard = null
 
@@ -2260,10 +2285,21 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		offset = offset.lerp(behind-stage_focus,blend)
 		fov = lerpf(fov,merchant_fov,blend)
 	if siding.reveal>=0:
-		var target:Vector2 = Shore.CACHES[Yard.Siding.CACHES[siding.reveal]][0]
-		focus = Vector3(target.x,.35,target.y)
-		offset = Vector3(1.38,6.1,5.47)
-		fov = 39. if wide else 52.
+		var target: Vector2 = Shore.CACHES[Yard.Siding.CACHES[siding.reveal]][0]
+		var blend: float = siding.camera_blend()
+		focus = focus.lerp(Vector3(target.x,.54,target.y),blend)
+		offset = offset.lerp(Vector3(1.38,5.65,5.27),blend)
+		fov = lerpf(fov,38. if wide else 52.,blend)
+	elif not (yard.indoors or yard.driving or yard.reduced or blackout or sleeping or merchant_scene or bridge_camera>=0 or freight_shot>=0 or pump_apron.cutaway()) and movement.is_zero_approx():
+		for i in crate_open.size():
+			var t := crate_open[i]
+			if not yard.has_cache(i) or t>=1. or yard.position.distance_to(Shore.CACHES[i][0])>2.:
+				continue
+			var blend := smoothstep(.03,.26,t)*(1.-smoothstep(.6,.99,t))
+			# A brief nudge during this voluntary tap, not an input lock.
+			focus = focus.lerp(crates[i].position+Vector3.UP*.68,.26*blend)
+			offset *= 1.-.21*blend
+			break
 	if pump_apron.cutaway():
 		focus = Vector3(-44.33,.24,-6.84)
 		offset = Vector3(1.7,9.25,8.05)
@@ -2328,15 +2364,35 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	rest_light.material_override = _mat("#efc079",true) if yard.can_close() else _mat("#77684e")
 	for i in range(crates.size()):
 		var done := yard.has_cache(i)
-		crate_open[i] = 1. if done and yard.reduced else move_toward(crate_open[i],1. if done else 0.,dt*2.7)
-		var opening := smoothstep(0.,1.,crate_open[i])
-		crates[i].visible = not done or crate_open[i]<1.
-		crates[i].scale = Vector3.ONE*(1.-smoothstep(.72,1.,crate_open[i]))
-		crate_glow[i].visible = not done
-		lids[i].rotation.x = -1.35*opening
-		lids[i].position = Vector3(0,.47+.28*sin(opening*PI*.5),-.39+.39*cos(opening*PI*.5))
-		crate_contents[i].visible = not done or opening<.75
-		crate_glow[i].scale.x = 1.0 if yard.reduced else 1.0+.20*sin(ticker*3.2+i)
+		var bay := Yard.Siding.CACHES.find(i)
+		var available: bool = bay<0 or siding.cache_ready_for_view(bay,yard)
+		if bay>=0:
+			var platform: Node3D = crate_platforms[i]
+			var at: Vector2 = Shore.CACHES[i][0]
+			platform.visible = available
+			platform.position.y = .025+yard.raised_level(at)+siding.cache_elevation(bay)
+			crates[i].position.y = platform.position.y+.082
+		var old := crate_open[i]
+		var stopped := yard.reduced or yard.phase!="day" or yard.indoors
+		crate_open[i] = 1. if done and stopped else move_toward(old,1. if done else 0.,dt/CACHE_OPEN_SECONDS)
+		var t := crate_open[i]
+		crates[i].visible = (not done and available) or (done and t<1.)
+		crates[i].scale = Vector3.ONE*(1.-smoothstep(.77,1.,t))
+		var latch := smoothstep(0.,.20,t)
+		crate_latches[i].rotation.x = .83*latch
+		lids[i].rotation.x = -1.81*smoothstep(.13,.46,t)+.11*smoothstep(.46,.59,t)
+		var lift := smoothstep(.23,.52,t)
+		var prize := crate_contents[i]
+		prize.visible = done and t>.23 and t<.93
+		if prize.visible:
+			# Lift the installed part above the foreground robot's visor.
+			# Keep the camera and controls unchanged, even at the narrowest view.
+			prize.position = Vector3(0,lerpf(.28,1.81,lift),lerpf(0.,-.10,lift))
+			prize.rotation.y = lerpf(-.23,.27,lift)
+			prize.scale = Vector3.ONE*lerpf(.68,1.33,lift)*(1.-smoothstep(.74,.93,t))
+		if done and not stopped and old<.46 and t>=.46 and t<1.:
+			_cache_sparks(crates[i],Shore.CACHE_COLORS[i],yard.fast_render)
+		crate_glow[i].visible = not done and available
 	for i in range(sockets.size()):
 		sockets[i].material_override = _mat("#87cfac",true) if yard.salvage & (1 << i) else _mat("#605e53")
 	if yard.crane and not yard.reduced:
@@ -2518,6 +2574,23 @@ func _update_machinery(yard: Yard,dt: float) -> void:
 			piece.queue_free()
 	cargo.scale = Vector3.ONE * (1.0 if yard.reduced else 1.0+.11*sin(withdraw_fx*PI/.20))
 	machine.sync(yard,dt)
+
+func _cache_sparks(parent: Node3D,tint: String,low_cost: bool) -> void:
+	var origin := Vector3.UP*.83
+	for i in (4 if low_cost else 8):
+		var angle := .43+i*2.39996
+		var dir := Vector3(cos(angle),0.,sin(angle))
+		var color := tint if i%3 else "#f4e8b5"
+		var fleck := _box(parent,origin+dir*.19,Vector3(.026,.087,.027),color)
+		fleck.material_override = _mat(color,true)
+		fleck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fleck.rotation.z = -.42+cos(angle)*.68
+		var burst := create_tween().bind_node(fleck)
+		burst.tween_method(func(t: float):
+			fleck.position = origin+dir*lerpf(.19,.72,t)+Vector3.UP*(sin(PI*t)*(.16+.053*(i%4)))
+			fleck.scale = Vector3.ONE*(1.-smoothstep(.44,1.,t))
+		,0.,1.,.32)
+		burst.tween_callback(fleck.queue_free)
 
 func _chips(origin: Vector3,count: int,hot := false) -> void:
 	for i in range(count):
@@ -2759,10 +2832,7 @@ func event(yard: Yard) -> void:
 			if civic_view.additions.is_empty() and yard.Civic.IDS[yard.event_value] in ["foundry","robotics"]:
 				civic_view.sync(yard,0.)
 			civic_view.Workshops.activate(civic_view.additions,yard)
-	if yard.state_event == "cache_opened" and not yard.reduced:
-		var origin := crates[yard.event_part].position+Vector3.UP*.65
-		_chips(origin,8,true)
-	if yard.state_event in ["salvage","cache_opened"] and yard.event_value>0 and not yard.reduced:
+	if yard.state_event == "salvage" and yard.event_value>0 and not yard.reduced:
 		for i in range(3):
 			var chip := _box(fx,worker.position+Vector3(.13*(i-1),.43,0),Vector3(.16,.10,.10),"#e5af62")
 			var up := create_tween().set_parallel(true)

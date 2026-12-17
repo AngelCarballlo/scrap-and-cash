@@ -19,7 +19,7 @@ func _initialize():
     assert(y.jump_height()>.7 and y.recover()==-1)
     y.tick(.38)
     assert(y.COAST.CORRAL.has_point(y.position))
-    assert(y.recover()==12 and y.bag[3]==1 and y.recover()==-1)
+    assert(y.recover()==12 and y.bag[3]==0 and y.jump_charge_rate()>1.4 and y.recover()==-1)
     for i in 45:
         y.walk(Vector2.RIGHT,1./60.)
     assert(y.COAST.CORRAL.has_point(y.position))

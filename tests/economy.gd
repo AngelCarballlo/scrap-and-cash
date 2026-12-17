@@ -64,10 +64,14 @@ func exercise() -> void:
 	corrupt["bag"][0] = -1
 	check(not before.restore(corrupt) and before.cash == bank-before.last_shift.stolen, "corrupt state is rejected without partial mutation")
 
+	var cache_tour := "--cache-tour" in OS.get_cmdline_user_args()
 	var full = model.new()
 	full.begin_intro()
 	buy_after_funding(full,"boots",40)
 	check(full.boots==1 and full.day==1,"Actual starter sales fund the boots on day one")
+	if cache_tour:
+		walk_claim(full,0)
+		walk_claim(full,4)
 	while not full.can_close():
 		trip(full)
 	sleep_safe(full)
@@ -104,6 +108,8 @@ func exercise() -> void:
 		go(full,full.Road.GATES[full.zone]-full.Road.OUT[full.zone]*.62)
 		check(full.buy("zone") and full.zone == stage, "greedy route legitimately opens zone %d" % stage)
 		stage_times.append(full.elapsed)
+		if cache_tour and stage in [1,2]:
+			walk_claim(full,stage)
 	check(crossed_five and stage_times.size() == 3 and stage_times[2] > 420.0, "final territory is still locked after a five minute optimized expedition")
 	# On foot with no collectors, the shipyard should be a choice between
 	# the second and third boss nights, not a second mountain-sized toll.
@@ -112,6 +118,8 @@ func exercise() -> void:
 	if full.zone == 3:
 		if full.capacity() < 12:
 			buy_after_funding(full,"pack",120)
+		if cache_tour:
+			verify_barge_from_sales(full)
 		var press := find_resource(full,10)
 		go(full,full.sites[press]["at"])
 		work_once(full,press)
@@ -123,6 +131,27 @@ func exercise() -> void:
 func fail(why: String) -> void:
 	printerr("FAIL: ",why)
 	quit(1)
+
+func walk_claim(y,index: int) -> void:
+	go(y,y.COAST.CACHES[index][0])
+	var cash_before: int = y.cash
+	check(y.recover()==index,"The walking route reaches cache %d" % index)
+	print("Cache %d, day %d, currency change %d" % [index,y.day,y.cash-cash_before])
+
+func verify_barge_from_sales(y) -> void:
+	walk_claim(y,3)
+	go(y,y.COAST.CRANE)
+	check(y.start_crane(),"The four cache upgrades repair the crane")
+	var reserve: int = y.cash
+	var trips := 0
+	for attempt in 4:
+		if y.cash>=y.BARGE_REPAIR_COST:
+			break
+		trip(y)
+		trips += 1
+	go(y,y.COAST.BARGE_MOOR+Vector2.UP*.18)
+	check(y.moor_barge() and trips<=3,"Real sale proceeds cover the barge without a new lengthy grind")
+	print("Barge: day %d, reserve before sales %d, additional trips %d" % [y.day,reserve,trips])
 
 func go(y, at: Vector2) -> void:
 	for i in range(500):
