@@ -121,7 +121,9 @@ func _furnish(id:int):
 		var target:int = S.digit(S.GOALS[id],i)
 		var at:Vector2=S.controls(id)[i]
 		var point:=Vector3(at.x,.91,at.y-.88)
-		if weather_art:
+		if id==S.REED:
+			Fittings.ReedArt.pedestal(self,n,point,i)
+		elif weather_art:
 			weather_art.pedestal(n,point,i)
 		else:
 			_box(n,point.x,.41,point.z,1.53,.81,1.15,paint)
@@ -154,7 +156,7 @@ func _furnish(id:int):
 			label.modulate=Color(S.PORCELAIN)
 			label.text=S.ACTIONS[id][i]
 			action_labels.append(label)
-		if weather:
+		if weather or id==S.REED:
 			status.append(_box(assembly,point.x,.96,point.z+.52,.35,.075,.09,BLACK))
 		else:
 			status.append(_box(assembly,point.x,.96,point.z+.52,1.23,.096,.112,BLACK))
@@ -214,7 +216,7 @@ func view(y,dt:float):
 	show()
 	w.sun.hide()
 	w.env.background_color=Color(["#132338","#2d2726","#302c2a","#24373a","#263747","#27373c","#3a3028","#243b32"][active])
-	w.env.ambient_light_color=Color("#efd6bc" if active==S.STEAM else "#adc7e6")
+	w.env.ambient_light_color=Color("#c1d5ce" if active==S.REED else ("#efd6bc" if active==S.STEAM else "#adc7e6"))
 	w.env.ambient_light_energy=.54 if active==S.STEAM else .49
 	w.cam.projection=Camera3D.PROJECTION_ORTHOGONAL
 	var min_height:=S.GridLayout.CAMERA_MIN_HEIGHT if active==S.GRID else 8.76

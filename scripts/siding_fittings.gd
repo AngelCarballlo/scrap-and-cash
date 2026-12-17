@@ -48,6 +48,7 @@ static func deck(r,n:Node3D,id:int) -> void:
 		SaltArt.deck(r,n)
 	elif id==S.REED:
 		ReedArt.deck(r,n)
+		return
 	else:
 		var wood:bool=id==S.LOFT
 		var floor_color:String=ThermalPlant.FLOOR if id==S.STEAM else (OAK if wood else "#596674")
@@ -167,15 +168,7 @@ static func machinery(r,n:Node3D,id:int) -> void:
 			pipe(r,n,Vector3(0,1.52,-2.65),Vector3(0,2.85,-2.65),.15,BRASS)
 			SaltArt.machinery(r,n)
 		S.REED:
-			wheel(r,device,Vector3(0,-.48,0),1.02,OAK,10)
-			pipe(r,n,Vector3(-1.55,1.08,-2.2),Vector3(1.55,1.08,-2.2),.15,IRON)
-			for z in [-3.7,-.64]:
-				for side in [-1,1]:
-					box(r,n,Vector3(side*.91,.72,z),Vector3(.16,1.44,.24),OAK)
-				if z< -1.0:
-					for x in [-.64,-.32,0,.32,.64]:
-						box(r,n,Vector3(x,.40,z),Vector3(.075,.78,.12),IRON)
-			box(r,n,Vector3(0,.055,-.11),Vector3(2.45,.16,.75),OAK)
+			ReedArt.wheel(r,n,device)
 
 # Controls remain at the existing tested hit positions but look like the
 # component the robot actually manipulates rather than identical safe dials.
