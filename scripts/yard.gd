@@ -619,6 +619,7 @@ func _init() -> void:
 
 func begin_intro() -> void:
 	civic.start_new()
+	_register_civic_solids()
 	intro_step = Intro.PICK
 	central_awake = false
 
@@ -789,7 +790,7 @@ func add_solid(footprint: Rect2, unlock: StringName = &"") -> void:
 
 func solid_active(i: int) -> bool:
 	if String(solid_unlocks[i]).begins_with("civic_"):
-		return civic.has(String(solid_unlocks[i]).trim_prefix("civic_"))
+		return civic.enabled
 	var key := String(solid_unlocks[i])
 	if key.begins_with("cache_closed_"):
 		return not has_cache(int(key.trim_prefix("cache_closed_")))
@@ -1008,12 +1009,15 @@ func fence_walls(planning := false) -> Array[Rect2]:
 	return _fence_walls
 
 func _register_civic_solids() -> void:
-	if civic.has("expansion") and &"civic_expansion" not in solid_unlocks:
-		add_solid(Rect2(Dynamo.FRONT-Vector2(1.09,3.25),Vector2(2.18,2.50)),&"civic_expansion")
+	# Ruins and working shops share foundations. The slip stays flush with the beach.
+	if not civic.enabled:
+		return
+	if &"civic_dynamo" not in solid_unlocks:
+		add_solid(Rect2(Dynamo.FRONT-Vector2(1.09,3.25),Vector2(2.18,2.50)),&"civic_dynamo")
 	for id: String in ["foundry","robotics"]:
 		var tag := StringName("civic_"+id)
-		if civic.has(id) and tag not in solid_unlocks:
-			add_solid(Rect2(Civic.site(id)-Vector2(1.83,3.26),Vector2(3.66,2.52)),tag)
+		if tag not in solid_unlocks:
+			add_solid(Rect2(Civic.site(id)-Civic.DOOR_OFFSET-Civic.WORKSHOP_HALF,Civic.WORKSHOP_HALF*2.),tag)
 
 func _walk_axis(origin: Vector2, axis: int, step: float, barriers: Array[Rect2]) -> Vector2:
 	if is_zero_approx(step):

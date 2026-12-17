@@ -31,6 +31,7 @@ func exercise() -> void:
 	assert(y.kg()>Yard.PARTS[1][1] and y.kg()<=y.capacity())
 	var copy := Yard.new()
 	copy.solids.assign(y.solids)
+	copy.solid_unlocks.assign(y.solid_unlocks)
 	assert(copy.restore(JSON.parse_string(JSON.stringify(y.snapshot()))))
 	copy.field.build(copy)
 	assert(copy.field.points==field.points and copy.field.masks==field.masks)

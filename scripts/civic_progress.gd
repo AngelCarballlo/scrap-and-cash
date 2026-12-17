@@ -7,6 +7,8 @@ const EXPANSION := Vector2(0,2.4)
 const FOUNDRY := Vector2(5.35,3.35)
 const ROBOTICS := Vector2(11.25,3.35)
 const RAMP := Vector2(9.2,18.75)
+const WORKSHOP_HALF := Vector2(1.83,1.26)
+const DOOR_OFFSET := Vector2(0,2.)
 const SITES := [WAREHOUSE,EXPANSION,FOUNDRY,ROBOTICS,RAMP,FOUNDRY,FOUNDRY,FOUNDRY,ROBOTICS,ROBOTICS,FOUNDRY]
 # Stable Yard.PARTS indexes. All starter projects use only starter scrap.
 const RECIPES := [
