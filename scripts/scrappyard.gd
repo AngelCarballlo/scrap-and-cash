@@ -14,6 +14,10 @@ const AMBER := "#ffad29"
 var head: Node3D
 var arm: Node3D
 var faces := {}
+var expression := "neutral"
+var pose_clock := 0.
+var previous_expression := ""
+var last_pose_time := 0.
 var fans: Array[Node3D] = []
 
 func pivot(parent: Node3D,id: String,at: Vector3) -> Node3D:
@@ -30,23 +34,24 @@ func light(w,p,at,size,color=ICE):
 
 func merchant(w,boat):
 	var body := pivot(boat,"C01",Vector3(.35,.27,2.7))
+	body.rotation.y = PI
 	head = pivot(body,"Visor",Vector3(0,1.52,0))
 	w._box(head,Vector3.ZERO,Vector3(.60,.44,.49),IRON)
 	w._box(head,Vector3(0,0,.24),Vector3(.55,.32,.08),GLASS)
-	for id in ["neutral","happy","angry","unsure"]:
+	for id in ["neutral","wary","wry","alert","satisfied"]:
 		var face := pivot(head,id,Vector3(0,0,.286))
 		faces[id] = face
 		face.visible = id=="neutral"
-		if id=="unsure":
-			for pt in [Vector2(-1,1),Vector2(-1,2),Vector2(0,2),Vector2(1,2),Vector2(1,1),Vector2(0,0),Vector2(0,-2)]:
-				light(w,face,Vector3(pt.x*.043,pt.y*.046,0),Vector3(.047,.048,.014),AMBER)
-			continue
-		for s in [-1,1]:
-			if id=="happy":
-				for k in range(-2,3):
-					light(w,face,Vector3(.124*s+.032*k,.034-.016*k*k,0),Vector3(.046,.048,.012),AMBER)
-			else:
-				light(w,face,Vector3(.12*s,0,0),Vector3(.115,.083 if id=="angry" else .115,.012),AMBER).rotation.z = .38*s if id=="angry" else 0.
+		for side in [-1,1]:
+			var height := .117 if id=="alert" else (.046 if id=="satisfied" else .082)
+			var slope: float = .34*side if id=="wary" else (-.22*side if id=="satisfied" else 0.)
+			var lift := .048 if id=="wry" and side==1 else 0.
+			light(w,face,Vector3(.126*side,-.024+lift*.5,0),Vector3(.108,height,.014),AMBER).rotation.z = slope*.58
+			light(w,face,Vector3(.126*side,.066+lift,0),Vector3(.153,.023,.013),"#ffd174").rotation.z = slope
+	# Chipped brim, a brass cap badge and a patch on the salt-stained shell.
+	w._box(head,Vector3(-.25,-.145,.284),Vector3(.094,.026,.014),TRIM).rotation.z = -.16
+	w._box(head,Vector3(.205,.221,.40),Vector3(.129,.017,.041),LEATHER)
+	w._box(head,Vector3(.0,.30,.335),Vector3(.115,.115,.03),GOLD).rotation.z = PI*.25
 	w._cyl(head,Vector3(0,.205,0),.55,.064,GOLD)
 	w._cyl(head,Vector3(0,.34,0),.316,.245,GOLD,12)
 	w._cyl(head,Vector3(0,.29,0),.326,.105,STEEL,12)
@@ -80,15 +85,32 @@ func merchant(w,boat):
 	w._cyl(boat,Vector3(-.68,1.23,5.18),.145,1.36,IRON)
 	w._cyl(boat,Vector3(-.68,1.88,5.18),.18,.12,TRIM)
 
-func react(y,t):
+func react(y,t: float,listener := Vector3.INF) -> void:
+	var dt := clampf(t-last_pose_time,0.,.1)
+	last_pose_time = t
+	if previous_expression!=expression:
+		pose_clock = 0.
+		previous_expression = expression
+	pose_clock += dt
+	var blink := absf(fposmod(t,3.83)-.18)
 	for id in faces:
-		faces[id].visible = id==y.visor
+		faces[id].visible = id==expression
+		if id==expression:
+			faces[id].scale.y = 1. if y.reduced else lerpf(.09,1.,smoothstep(.015,.083,blink))
 	var captain := head.get_parent() as Node3D
-	captain.position = Vector3(.35,.27+(0. if y.reduced else .018*sin(t*2.7)),2.7)
-	captain.rotation.y = PI+(.18 if y.visor=="angry" else 0.)
-	head.rotation.x = .18 if y.visor=="unsure" else .05
-	head.rotation.z = 0. if y.reduced else (.21 if y.visor=="unsure" else .035*sin(t*2))
-	arm.rotation.x = 0. if y.reduced else (-1.6+.25*sin(t*8) if y.visor=="happy" else -.12)
+	var aim := PI
+	if listener.is_finite():
+		var local: Vector3 = captain.get_parent().to_local(listener)-captain.position
+		aim = atan2(local.x,local.z)
+	var blend := 1. if y.reduced else 1.-exp(-dt*11.)
+	var glance := .22 if expression=="alert" else (-.28 if expression=="wry" else 0.)
+	var nod := .19*sin(PI*clampf(pose_clock/.58,0.,1.)) if expression=="satisfied" and not y.reduced else 0.
+	captain.rotation.y = lerp_angle(captain.rotation.y,aim,blend)
+	head.rotation.y = lerpf(head.rotation.y,glance,blend)
+	head.rotation.x = lerpf(head.rotation.x,.15+nod if expression!="alert" else -.06,blend)
+	head.rotation.z = lerpf(head.rotation.z,.17 if expression=="wry" else (-.09 if expression=="wary" else 0.),blend)
+	arm.rotation.x = lerpf(arm.rotation.x,-1.08 if expression=="satisfied" else (-.47 if expression=="wary" else -.13),blend)
+	arm.rotation.z = lerpf(arm.rotation.z,.55 if expression=="satisfied" else .09,blend)
 
 func tuerca(w,dog):
 	for mesh in dog.find_children("*","MeshInstance3D",true,false):

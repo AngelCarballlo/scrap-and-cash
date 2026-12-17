@@ -142,22 +142,21 @@ func exercise() -> void:
 	await capture("23a-primera-visita")
 	game.set_process(false)
 	game._advance_merchant_line()
+	game._reveal_or_advance()
 	for frame in 44:
 		game.world.update_yard(game.state,1./60.,-1,Vector2.ZERO)
 	await capture("23b-esquiva")
 	game.set_process(true)
 	game._close()
 	game.state.merchant_intro_seen = true
-	for expression in ["neutral","unsure","angry","happy"]:
-		game.state.react(expression)
-		game.state.expression_left = 10.
+	for expression in ["neutral","wary","wry","alert","satisfied"]:
+		game.world.art.expression = expression
 		await capture("C01-"+expression)
 	game.state.react("neutral")
 	game.arms_port_menu()
 	await capture("24-arsenal-tienda")
-	for expression in ["neutral","unsure","angry","happy"]:
-		game.state.react(expression)
-		game.state.expression_left = 10.
+	for expression in ["neutral","wary","wry","alert","satisfied"]:
+		game.world.art.expression = expression
 		await capture("tienda-"+expression)
 	game._close()
 	game.state.phase = "night"

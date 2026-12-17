@@ -94,15 +94,18 @@ var gain_pill: Panel
 var cash_visible := 0.0
 var receipt_time := 0.0
 var receipt_text := ""
-const MERCHANT_NOTICE := "Algo aguarda en el puerto"
+const MERCHANT_NOTICE := "Una lancha se acerca al puerto"
 const MERCHANT_LINES := [
-	"¿Has arreglado tú el puerto? No contaba con poder amarrar aquí.",
-	"¿No vas a intentar matarme y venderme por piezas? Qué raro. Desde que volvió el sol, eres el primero que no lo intenta.",
-	"Llevo días bordeando la costa. Al oeste vi una motillo vieja, en el Vertedero. Igual consigues que arranque.",
-	"Anda, acércate. A ver si te sirve algo de lo que traigo.",
+	"Vi luz en el muelle. Hacía años que nadie encendía esa baliza.",
+	"Desde que volvió el sol, eres el primero que me deja amarrar sin abrir fuego.",
+	"Hay una moto en el Vertedero, al oeste. La dejé a cubierto. El motor aún giraba.",
+	"Los que te rondan de noche también me siguen a mí. Mira lo que llevo a bordo."
 ]
-const MERCHANT_BROKEN_GREETING := "Ojo con esa tabla. Casi me voy al agua al amarrar."
-var merchant_line := 0
+const MERCHANT_POSES := ["wary","alert","wry","satisfied"]
+const WEAPON_EFFECT := ["Desliza para cortar en arco", "Mantén para disparar ráfagas", "Toca para bombardear un área"]
+var merchant_copy: Label
+var merchant_next: Button
+var merchant_reveal := 0.
 var shift_notice := ""
 var shift_notice_time := 0.0
 var freight_hint_pending := false
@@ -278,15 +281,13 @@ func _fit() -> void:
 			card.scale = Vector2.ONE*pause_scale
 			card.position = Vector2(center-195*pause_scale,safe_top+(size.y-safe_top-safe_bottom-panel_height*pause_scale)*.5)
 		elif overlay_name=="arms_port" and world.merchant_scene:
-			var talk := not state.merchant_intro_seen
-			var compact := .78 if not wide else minf(1.,(size.y-safe_top-safe_bottom)/723.)
+			var usable := size.y-safe_top-safe_bottom
+			var compact := minf(1.12,minf((size.x-safe_right-26.)/card.size.x,(usable-24.)/card.size.y))
 			card.scale = Vector2.ONE*compact
-			if wide:
-				card.position = Vector2(size.x-safe_right-390.*compact-14.,(size.y-844.*compact)*.5)
-			else:
-				var target_bottom := 500. if talk else 634.
-				card.position = Vector2(center-195.*compact,size.y-safe_bottom-24.-target_bottom*compact)
-			_fit_modal_header(card)
+			var extent := card.size*compact
+			card.position = Vector2(size.x-safe_right-extent.x-16.,safe_top+(usable-extent.y)*.5) if wide else Vector2(center-extent.x*.5,size.y-safe_bottom-extent.y-16.)
+			# Frame the live actor in the space left by the conversation or catalogue.
+			world.merchant_frame = Vector2(card.position.x*.5/size.x,.43) if wide else Vector2(center/size.x,card.position.y*.47/size.y)
 		elif overlay_name=="dynamo" and is_instance_valid(cargo_menu):
 			cargo_menu.fit_sheet(center,safe_top,safe_bottom)
 		elif overlay_name=="cargo":
@@ -385,6 +386,9 @@ func _process(dt: float) -> void:
 		return
 	if overlay_name=="arms_port" and pause_reasons==0:
 		state.update_visor(dt)
+		if world.merchant_scene and not state.merchant_intro_seen:
+			merchant_reveal += dt*49.
+			merchant_copy.visible_characters = -1 if state.reduced else int(merchant_reveal)
 	var current_dir := movement
 	if current_dir.length_squared() < .001:
 		current_dir = Input.get_vector("ui_left","ui_right","ui_up","ui_down")
@@ -461,15 +465,8 @@ func _process(dt: float) -> void:
 				for refresh: Callable in shop_cash_refresh:
 					refresh.call()
 	if overlay_name=="" or (overlay_name=="arms_port" and world.merchant_scene and pause_reasons==0):
-		var scare_before: float = world.merchant_scare_time
 		var frozen:bool = pause_reasons!=0 and (state.in_pump or state.in_siding or world.pump_apron.shot>0.)
 		world.update_yard(state,0. if frozen else dt,-1 if state.indoors else state.nearest_site(),current_dir)
-		if scare_before>=0. and overlay_name=="arms_port":
-			if scare_before<.97 and world.merchant_scare_time>=.97:
-				_play("heavy_pick")
-			if world.merchant_scare_time<0.:
-				overlay.get_node("Card").show()
-				state.react("unsure")
 		world.destination.visible = not route.path.is_empty()
 		if world.destination.visible:
 			var end := route.path[-1]
@@ -897,7 +894,7 @@ func _show_watch() -> void:
 func _hud() -> void:
 	var night := state.phase=="night"
 	var bridge_shot: bool = not night and world.bridge_following and overlay_name==""
-	var cinematic: bool = state.blackout_left>0. or bridge_shot or (not night and world.freight_shot>=0 and overlay_name=="")
+	var cinematic: bool = world.merchant_scene or state.blackout_left>0. or bridge_shot or (not night and world.freight_shot>=0 and overlay_name=="")
 	top.visible = not cinematic
 	vault_note.visible = night and state.watch.blocked_cash>0
 	if vault_note.visible:
@@ -1689,32 +1686,13 @@ func _start_action(target := "") -> void:
 		"mend": _mend(state.nearby_panel())
 
 func arms_port_menu() -> void:
-	var present := state.merchant_present()
-	if present and state.visor=="neutral":
-		state.react("unsure")
-	var sheet := _sheet("arms_port","Contrabandista","Embarcadero del Desguace")
-	world.merchant_scene = present
-	if present:
-		world.set_menu_open(false)
-		overlay.get_node("Shade").color = Color("#07121e24")
-		var panel := sheet.get_node("ModalPanel") as Panel
-		panel.add_theme_stylebox_override("panel",_look(Color("#162a36ed"),LINE,13))
-		_fit()
-	if present and not state.merchant_intro_seen:
-		if merchant_line==0:
-			_play("radio",-3.,.86)
-		var line: String = MERCHANT_BROKEN_GREETING if merchant_line==0 and state.arms_port_day==0 else MERCHANT_LINES[merchant_line]
-		_help_text(sheet,line,Rect2(31,225,329,176),20)
-		var tap := _button(sheet,"",Rect2(31,225,329,176),_advance_merchant_line)
-		tap.accessibility_name = "Avanzar conversación"
-		for style in ["normal","hover","pressed","focus"]:
-			tap.add_theme_stylebox_override(style,StyleBoxEmpty.new())
-		var next := _button(sheet,"Seguir  ›" if merchant_line<MERCHANT_LINES.size()-1 else "Ver la tienda  ›",Rect2(31,419,328,53),_advance_merchant_line,true)
-		next.name = "MerchantNext"
+	if state.merchant_present():
+		_open_deck()
 		return
+	var sheet := _sheet("arms_port","Contrabandista","Embarcadero del Desguace")
 	if state.merchant_state() in ["approaching","mooring"]:
 		_label(sheet,"Lancha en maniobra de amarre",Rect2(31,250,328,55),19)
-	elif not present:
+	else:
 		var remaining := maxi(0,3-state.day) if state.day<3 else (1 if state.day%2==0 else 2)
 		_label(sheet,"Próxima visita en %d noches" % remaining,Rect2(31,231,328,55),20)
 		if state.arms_port_day==0:
@@ -1725,37 +1703,92 @@ func arms_port_menu() -> void:
 			var repair := _button(sheet,"Reparar · %s" % Yard.money(Yard.ARMS_PORT_PRICE),Rect2(31,370,328,54),_repair_arms_port,ready)
 			repair.name = "RepairPort"
 			repair.disabled = not ready
+
+func _open_deck() -> void:
+	_close()
+	route.cancel()
+	_clear_touch()
+	world.merchant_scene = true
+	overlay_name = "arms_port"
+	overlay = Control.new()
+	add_child(overlay)
+	var shade := ColorRect.new()
+	shade.name = "Shade"
+	shade.color = Color("#07121e13")
+	overlay.add_child(shade)
+	var talk := not state.merchant_intro_seen
+	var card := _panel(overlay,Rect2(0,0,360,182 if talk else 464),Color("#142323fa"),Color("#486063"),12)
+	card.name = "Card"
+	_label(card,"Contrabandista" if talk else "Arsenal",Rect2(18,9,230,34),19,YELLOW)
+	var close := _button(card,"×",Rect2(304,4,50,47),_close,false,27)
+	close.accessibility_name = "Cerrar"
+	close.name = "CloseModal"
+	if talk:
+		merchant_copy = _help_text(card,"",Rect2(18,52,324,74),18)
+		var tap := _button(card,"",Rect2(10,48,340,78),_reveal_or_advance)
+		tap.accessibility_name = "Leer o avanzar"
+		for style in ["normal","hover","pressed","focus"]:
+			tap.add_theme_stylebox_override(style,StyleBoxEmpty.new())
+		_button(card,"Omitir",Rect2(12,127,99,46),_finish_merchant)
+		merchant_next = _button(card,"",Rect2(119,127,229,46),_advance_merchant_line,true)
+		merchant_next.name = "MerchantNext"
+		_show_merchant_line()
 	else:
+		_label(card,Yard.money(state.cash),Rect2(142,10,153,33),17,INK,true,HORIZONTAL_ALIGNMENT_RIGHT).name = "ModalKicker"
 		for i in 3:
-			var yy := 218+130*i
-			var row := _panel(sheet,Rect2(29,yy,332,120),Color("#304e60"),Color("#172737"),12)
-			world.art.preview(world,row,i,state.watch.arsenal[i])
-			_label(row,Raids.ARM_NAMES[i],Rect2(67,9,250,33),21)
+			var row := _panel(card,Rect2(9,55+135*i,342,128),Color("#263b40"),Color("#43575a"),8)
 			var level: int = state.watch.arsenal[i]
-			_label(row,"Nivel %d / 3" % level,Rect2(67,45,250,23),14,MUTED)
-			if i==state.featured_arm():
-				_label(row,"Destacada",Rect2(199,45,110,23),14,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
+			world.art.preview(world,row,i,level)
+			_label(row,Raids.ARM_NAMES[i],Rect2(69,5,182,30),19)
+			_label(row,"Niv. %d/3" % level,Rect2(248,5,81,30),15,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
+			_label(row,WEAPON_EFFECT[i],Rect2(69,34,267,29),15,MUTED,false)
 			var price := state.watch.arm_price(i)
-			var b := _button(row,"Máximo" if price<0 else ("Comprar" if level==0 else "Mejorar")+" · %s" % Yard.money(price),Rect2(14,77,304,35),_buy_arm.bind(i,level),price>=0 and state.cash>=price,15)
+			var action := "Comprar" if level==0 else "Mejorar"
+			var b := _button(row,"Máximo" if price<0 else action+" · "+Yard.money(price),Rect2(10,70,322,48),_buy_arm.bind(i,level),price>=0 and state.cash>=price,17)
 			b.disabled = price<0
-			b.button_down.connect(state.react.bind("unsure"))
+	_fit()
+	_hud()
+
+func _show_merchant_line() -> void:
+	var i := state.merchant_line
+	var copy: String = MERCHANT_LINES[i]
+	if i==0 and state.arms_port_day==0:
+		copy = "El noray apenas aguanta el cabo. Tendré que salir antes de que suba la marea."
+	elif i==2 and state.car_repaired:
+		copy = "Reconozco ese motor. Se oye desde el otro lado de la bahía."
+	merchant_copy.text = copy
+	merchant_reveal = 0.
+	merchant_copy.visible_characters = -1 if state.reduced else 0
+	merchant_next.text = "Ver el arsenal  ›" if i==MERCHANT_LINES.size()-1 else "Seguir  ›"
+	world.art.expression = MERCHANT_POSES[i]
+	_play("radio",-7.,.82+.045*i)
+
+func _reveal_or_advance() -> void:
+	if not state.reduced and merchant_reveal<merchant_copy.get_total_character_count():
+		merchant_reveal = merchant_copy.get_total_character_count()
+		merchant_copy.visible_characters = -1
+	else:
+		_advance_merchant_line()
 
 func _advance_merchant_line() -> void:
-	if not state.merchant_present() or state.merchant_intro_seen or world.merchant_scare_time>=0.:
+	if not world.merchant_scene or not state.merchant_present() or state.merchant_intro_seen:
 		return
-	merchant_line += 1
-	_play("radio",-3.,.84+.07*merchant_line)
-	if merchant_line>=MERCHANT_LINES.size():
-		merchant_line = 0
-		state.merchant_intro_seen = true
-		_save()
-		state.react("happy")
-	else:
-		state.react("angry" if merchant_line==1 else "unsure")
-	arms_port_menu()
-	if merchant_line==1 and not state.merchant_intro_seen and not state.reduced:
-		world.merchant_scare_time = 0.
-		overlay.get_node("Card").hide()
+	if state.merchant_line==MERCHANT_LINES.size()-1:
+		_finish_merchant()
+		return
+	state.merchant_line += 1
+	_show_merchant_line()
+	_save()
+
+func _finish_merchant() -> void:
+	if not world.merchant_scene or not state.merchant_present() or state.merchant_intro_seen:
+		return
+	state.merchant_line = 0
+	state.merchant_intro_seen = true
+	_save()
+	_open_deck()
+	world.art.expression = "satisfied"
+	_play("hatch",-5.,.85)
 
 func _repair_arms_port() -> void:
 	if state.repair_arms_port():
@@ -1779,10 +1812,14 @@ func _use_freight(index: int) -> void:
 func _buy_arm(kind: int,level: int) -> void:
 	if state.buy_weapon(kind,level):
 		_flush_event()
+		_save()
 		arms_port_menu()
+		world.art.expression = "satisfied"
 	elif state.merchant_present():
 		var price := state.watch.arm_price(kind)
 		if price>state.cash:
+			world.art.expression = "wary"
+			_play("refuse",-4.)
 			overlay.get_node("Card/ModalKicker").text = "Faltan "+Yard.money(price-state.cash)
 
 func _event() -> void:
@@ -2099,8 +2136,6 @@ func _fit_modal_header(card: Control) -> void:
 	var panel := card.get_node("ModalPanel") as Panel
 	panel.position.y = minf(101.0,header_y-6.0)
 	var panel_bottom := 807.
-	if overlay_name=="arms_port" and world.merchant_scene:
-		panel_bottom = 497. if not state.merchant_intro_seen else 627.
 	panel.size.y = panel_bottom-panel.position.y
 	close.set_meta("fit_box",Vector2.ONE*hit)
 	close.set_meta("fit_font",roundi(hit*.59))
@@ -2120,7 +2155,7 @@ func _fit_modal_header(card: Control) -> void:
 func _close() -> void:
 	if is_instance_valid(world):
 		world.merchant_scene = false
-		world.end_merchant_scare()
+		world.art.expression = "neutral"
 	overlay_name = ""
 	shop_cash_refresh_pending = false
 	shop_cash_refresh.clear()
