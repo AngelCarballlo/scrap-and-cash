@@ -177,7 +177,7 @@ func build(w,y):
 func sync(w,y):
 	for id in gates.size():
 		var open:bool = y.station_open(id)
-		var lifting:=id==reveal and not y.in_siding
+		var lifting:bool=id==reveal and not y.in_siding
 		gates[id].visible = not open or lifting
 		gates[id].position.y = -1.32*smoothstep(.15,1.23,1.85-remaining) if lifting else 0.
 		lamps[id].material_override = w._mat(ICE if open else GOLD,true)

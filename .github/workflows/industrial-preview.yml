@@ -36,7 +36,8 @@ jobs:
             project="$GITHUB_WORKSPACE"
             if [[ "$version" = before ]]; then project="$RUNNER_TEMP/base-game"; fi
             /tmp/godot --headless --path "$project" --editor --import >/tmp/import.log 2>&1
-            xvfb-run -a /tmp/godot --path "$project" --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 --script res://tools/industrial_preview.gd -- "$RUNNER_TEMP/frames/$version" ${{ matrix.orientation }} "$version" 2>&1 | tee /tmp/reel.log
+            if grep -q "SCRIPT ERROR:" /tmp/import.log; then cat /tmp/import.log; exit 1; fi
+            timeout 480 xvfb-run -a /tmp/godot --path "$project" --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 --script res://tools/industrial_preview.gd -- "$RUNNER_TEMP/frames/$version" ${{ matrix.orientation }} "$version" 2>&1 | tee /tmp/reel.log
             if grep -q 'SCRIPT ERROR:' /tmp/reel.log; then exit 1; fi
           done
           test -s "$RUNNER_TEMP/frames/before/central-patio.jpg"
