@@ -2,7 +2,7 @@ name: First watch visual review
 on:
   push:
     branches: [codex/issue-53-first-night-merchant]
-    paths: ['tools/first_watch_reel.gd', '.github/workflows/first-watch-preview.yml']
+    paths: ['scripts/**', 'tests/**', 'tools/first_watch_reel.gd', '.github/workflows/first-watch-preview.yml']
 permissions:
   contents: read
 jobs:
@@ -31,6 +31,15 @@ jobs:
           curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o /tmp/godot.zip
           unzip -q /tmp/godot.zip -d /tmp
           mv /tmp/Godot_v4.8-stable_linux.x86_64 /tmp/godot
+          /tmp/godot --headless --path "$GITHUB_WORKSPACE" --editor --import >/tmp/combined-import.log 2>&1
+          if grep -Eq 'SCRIPT ERROR:|Parse Error:' /tmp/combined-import.log; then cat /tmp/combined-import.log; exit 1; fi
+          if [[ "${{ matrix.orientation }}" == portrait ]]; then
+            for suite in east_port_dialogue port_mission scrappyard cabin_touch siding_district industrial_rows pump_station; do
+              echo "Verifying $suite"
+              timeout 90 /tmp/godot --headless --fixed-fps 60 --path "$GITHUB_WORKSPACE" --script "res://tests/$suite.gd" 2>&1 | tee /tmp/combined-test.log
+              if grep -Eq 'SCRIPT ERROR:|Parse Error:|^ERROR:' /tmp/combined-test.log; then exit 1; fi
+            done
+          fi
           cp tools/first_watch_reel.gd "$RUNNER_TEMP/base-game/tools/"
           for version in before after; do
             project="$GITHUB_WORKSPACE"
