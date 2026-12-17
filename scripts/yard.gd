@@ -67,7 +67,6 @@ const VEHICLE_REPAIR_PARTS := {
 	"V04": {6:1,9:1},
 }
 const CAR_SPEED := 10.0
-const COIL_REPAIR_COST := 90
 const BARGE_REPAIR_COST := 350
 const MISSIONS_ENABLED := false
 const WORKSHOP_ORDER := {1:2,2:1}
@@ -711,40 +710,6 @@ func mend(i: int) -> bool:
 	_emit("mended",i)
 	return true
 
-func can_rewire() -> bool:
-	return not civic.has("expansion") and day>=2 and phase=="day" and not indoors and near(SHOP) and watch.towers[0]==0 and cash>=COIL_REPAIR_COST
-
-func rewire() -> bool:
-	if not can_rewire():
-		return false
-	cash -= COIL_REPAIR_COST
-	watch.towers[0] = 1
-	_emit("upgrade")
-	return true
-
-func can_mend_post(site: int) -> bool:
-	return not civic.has("expansion") and phase=="day" and not indoors and near(SHOP) and watch.post_disabled(site) and cash>=watch.post_repair_cost(site)
-
-func mend_post(site: int) -> bool:
-	if not can_mend_post(site):
-		return false
-	var price := watch.post_repair_cost(site)
-	if not watch.restore_post(site):
-		return false
-	cash -= price
-	_emit("upgrade")
-	return true
-
-func install(site: int, kind: int) -> bool:
-	if civic.has("expansion") or day<2 or phase!="day" or indoors or not near(SHOP) or site<=0 or site>=watch.towers.size() or kind<1 or kind>3:
-		return false
-	if watch.towers[site]!=0 or cash<Raids.COST[kind]:
-		return false
-	cash -= Raids.COST[kind]
-	watch.towers[site] = kind
-	_emit("upgrade")
-	return true
-
 func repair_piece() -> int:
 	for i in range(3):
 		if bag[i]+warehouse[i]>0:
@@ -1339,6 +1304,7 @@ func tick(dt: float) -> void:
 		night_clock = minf(Raids.LIMIT,night_clock+dt)
 		if watch.advance(self,night_clock,previous_clock):
 			cash -= watch.lost
+			_credit(watch.retire_posts())
 			for reward: Dictionary in watch.boss_rewards:
 				var item := reward.duplicate()
 				item.x = clampf(item.x,-12.8,12.8)
@@ -2801,6 +2767,10 @@ func restore(data: Dictionary) -> bool:
 	belt = int(data["belt"])
 	day = int(data["day"])
 	phase = data["phase"]
+	# A night save replays from dusk. Preserve its paid posts and theft budget
+	# until dawn, then refund once from the same slots as a daytime migration.
+	if phase=="day":
+		_credit(watch.retire_posts())
 	night_clock = float(data["night"]) if data.has("watch") else 0.
 	day_clock = float(saved_day_clock)
 	passive_watch = saved_passive
@@ -2910,14 +2880,9 @@ func _restock_at_dawn() -> void:
 func _emit(event: String,value := 0,part := -1) -> void:
 	if event=="civic_built":
 		if Civic.IDS[value]=="expansion":
-			var refund := COIL_REPAIR_COST if watch.towers[0]>0 else 0
-			for i in range(1,watch.towers.size()):
-				refund += Raids.COST[watch.towers[i]]
-			watch.towers.fill(0)
+			_credit(watch.retire_posts())
 			watch.panels.fill(watch.fence_hp())
 			field.clear_civic_paths(self)
-			watch.disabled_posts = 0
-			_credit(refund)
 		_register_civic_solids()
 	match event:
 		"picked","cache_opened","fed","car_boarded","loader_boarded","car_exited","machine":

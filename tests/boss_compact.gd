@@ -14,7 +14,6 @@ func reach_hammer() -> Dictionary:
 	y.energy=0
 	y.watch.upgrade_fence()
 	y.watch.upgrade_fence()
-	y.watch.towers.assign([1,0,0,0,0])
 	y.watch.arsenal[0]=3
 	check(y.close_shift(),"Open actual N5")
 	var w:=y.watch

@@ -10,9 +10,11 @@ func exercise() -> void:
 		await frames(2)
 		var y: Yard = game.state
 		y.intro_step = Yard.Intro.DONE
-		var starter: Node3D = game.world.night_view.towers[0]
-		check(starter.has_node("Outage") and starter.position.y>1.3 and not y.rewire(),"First shift: unpowered starter on the rail")
+		var view = game.world.night_view
 		check(not y.dog and y.watch.towers.count(0)==5,"No free guard")
+		y.position = Yard.SHOP
+		y.cash = 800
+		await check_store(y)
 		y.central_awake = true
 		y.position = Yard.REST
 		y.energy = 0
@@ -20,32 +22,34 @@ func exercise() -> void:
 		game._story_frame(9.7)
 		await frames(2)
 		var cam: Camera3D = game.world.cam
-		var focus := cam.unproject_position(starter.position+Vector3.UP*.75)/Vector2(game.world.viewport.size)
-		check(focus.distance_to(Vector2(.5,.5))<.18 and starter.has_node("Outage"),"Third shot shows the broken mount, not the empty plaza")
+		var focus := cam.unproject_position(game.world.vault_body.position+Vector3.UP*.65)/Vector2(game.world.viewport.size)
+		check(focus.distance_to(Vector2(.5,.5))<.18 and "caja" in game.line.text,"The third shot shows the safe at risk")
+		check(not view.legacy_posts.visible and view.towers.is_empty(),"No broken starter in the opening story")
 		game._end_story()
 		y.tick(42.)
+		y.position = Yard.SHOP
 		check(y.day==2 and y.watch.stopped==0 and y.watch.told,"Skipping the tale does not provide guards")
+		await frames(2)
+		await check_store(y)
+		# A save from an unfinished watch still needs its paid guards until dawn.
+		y.position = Yard.REST
+		y.energy = 0
+		check(y.close_shift(),"Second night")
+		var legacy := y.snapshot()
+		legacy.watch.posts = [1,0,2,0,0]
+		legacy.watch.disabled_posts = 4
+		check(y.restore(legacy),"Load a night with paid legacy guards")
+		y.reduced = true
+		await frames(3)
+		check(view.legacy_posts.is_visible_in_tree() and view.towers.size()==2,"Each old guard has a visible model during replay")
+		check(view.towers.has(2) and view.towers[2].has_node("Outage"),"A disabled paid device remains identifiable in a saved night")
+		y.tick(42.)
+		y.position = Yard.SHOP
+		await frames(2)
+		check(not view.legacy_posts.visible and view.towers.is_empty(),"No old guards remain at dawn")
 		y.zone = 3
 		y.day = 7
-		y.central_awake = true
-		y.position = Yard.SHOP
-		y.cash = 5000
-		check(y.rewire(),"Starter coil")
-		for i in 4:
-			check(y.install(i+1,[1,3,2,1][i]),"Install wall post")
-		await frames(2)
-		var view = game.world.night_view
-		for i in Yard.Raids.PADS.size():
-			var post: Node3D = view.towers[i]
-			check(post.position.y>1.3 and Vector2(post.position.x,post.position.z)==Yard.Raids.PADS[i],"Wall seat matches gameplay")
-		check(not starter.has_node("Outage"),"A paid repair removes the outage marker")
-		y.watch.disabled_posts = 4
-		y.reduced = true
-		await frames(2)
-		check(view.towers[2].has_node("Outage"),"Broken post reads in reduced motion")
 		y.civic._built = 1279
-		y.watch.towers.fill(0)
-		y.watch.disabled_posts = 0
 		y.position = Yard.REST
 		y.energy = 0
 		check(y.close_shift(),"Start expanded watch")
@@ -62,3 +66,26 @@ func exercise() -> void:
 		await frames(2)
 	print("Wall touch and framing: ","FAIL" if failed else "PASS")
 	quit(1 if failed else 0)
+
+func check_store(y: Yard) -> void:
+	game._shop_page("security")
+	await frames(2)
+	var view = game.world.night_view
+	check(view.legacy_posts.get_child_count()==0 and not view.legacy_posts.visible,"No starter model by day")
+	for old in ["Bobina","Foco","Sirena","Sur O.","Sur E."]:
+		check(_find_button(old)==null,"No device or post selector: "+old)
+	var labels := PackedStringArray()
+	for label: Label in game.overlay.find_children("*","Label",true,false):
+		labels.append(label.text)
+	var copy := " ".join(labels)
+	check("Fundición" in copy and "desliza" in copy and "Bobina" not in copy,"Teach manual combat and crafting from day one")
+	check(_find_button("1")!=null and _find_button("7")!=null,"The fence remains accessible")
+	if y.day==2:
+		var price := y.fence_repair_cost(1)
+		var repair := _find_button("Reparar · "+str(price))
+		var before := y.cash
+		check(repair!=null and not repair.disabled and price>0,"Repairing a breach is available at dawn")
+		if repair:
+			await _touch_button(repair)
+			check(y.watch.panels[1]==y.watch.fence_hp() and y.cash==before-price,"Touch repairs exactly the chosen section")
+	game._close()

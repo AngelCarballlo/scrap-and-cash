@@ -17,7 +17,6 @@ func exercise() -> void:
 	y.cash = 1000
 	y.central_awake = true
 	y.watch.told = true
-	y.watch.towers.assign([1,1,2,1,3])
 	y.watch.arsenal.assign([1,1,1])
 	y._open_night(false)
 	# The saved state contains a lingering blast trail from an intentional miss.

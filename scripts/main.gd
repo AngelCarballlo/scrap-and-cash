@@ -509,8 +509,8 @@ func _flush_event() -> void:
 const TALE := [
 	"Al cerrar el taller, el pequeño robot soñó que la lluvia golpeaba el tejado.",
 	"Pero no llovía. Los ladrones arrancaron la malla y abrieron un boquete.",
-	"«Mañana pagaré la reparación de la valla y arreglaré la bobina», pensó el robot.",
-	"Pero aún faltaba para el alba. Solo quedabas tú. Desliza el dedo para lanzar tajos de plasma antes de que lleguen a la caja."
+	"«¡Van a por la caja! Cuando amplíe el patio, podré fabricar defensas en la Fundición», pensó el robot.",
+	"Esta noche te toca defenderla. Desliza el dedo sobre los ladrones para atacar con la cuchilla."
 ]
 var tale_time := 0.
 var narrator: Panel
@@ -2224,21 +2224,11 @@ func shop(starter_boots_paid := false) -> void:
 			var magnet_rank := mini(3,state.magnet_level+1)
 			_shop_row(sheet,4,"magnet",Yard.MAGNETS[magnet_rank],"Recoge chatarra desde más lejos.")
 
-var chosen_post := 0
 var chosen_panel := 1
-
-func _select_post(i: int) -> void:
-	chosen_post = i
-	shop()
 
 func _select_panel(i: int) -> void:
 	chosen_panel = i
 	shop()
-
-func _install_watch(kind: int) -> void:
-	if state.install(chosen_post,kind):
-		_flush_event()
-		shop()
 
 func _mend(i: int) -> void:
 	if state.mend(i):
@@ -2250,65 +2240,31 @@ func _mend(i: int) -> void:
 		receipt_text = "Faltan %s" % Yard.money(maxi(0,state.fence_repair_cost(i)-state.cash))
 		receipt_time = 1.8
 
-func _rewire() -> void:
-	if state.rewire():
-		_flush_event()
-		_save()
-		shop()
-
-func _mend_post(i: int) -> void:
-	if state.mend_post(i):
-		_flush_event()
-		shop()
-
 func _watch_shop(sheet: Control) -> void:
 	var w := state.watch
-	if state.civic.has("expansion"):
-		_label(sheet,"Defensas del perímetro",Rect2(30,249,324,30),19)
-		_help_text(sheet,"Construye las defensas nuevas en la Fundición.",Rect2(31,286,328,62),16)
-	else:
-		_label(sheet,"Puestos de guardia",Rect2(30,249,324,30),19)
-		_label(sheet,"Primera noche a mano · Abre al amanecer" if state.day==1 else "Elige un puesto de la valla.",Rect2(31,278,330,24),13,MUTED,false)
-		for i in range(5):
-			var x := 30+67*i
-			var btn := _button(sheet,Raids.SITES[i],Rect2(x,312,63,44),_select_post.bind(i),chosen_post==i,13)
-			var color := ALARM if w.post_disabled(i) else Color(Raids.TINT[w.towers[i]])
-			_panel(btn,Rect2(8,37,47,3),color,color,1)
-		var installed := w.towers[chosen_post]
-		var broken := w.post_disabled(chosen_post)
-		if chosen_post==0:
-			_panel(sheet,Rect2(30,366,330,81),SHEET,LINE,9)
-			_icon(sheet,GLYPHS.energy,Rect2(41,380,22,22)).modulate = YELLOW
-			_label(sheet,"Bobina activa" if installed and not broken else "Bobina averiada",Rect2(72,378,172,26),16)
-			_label(sheet,("Valla sur · 3 de daño" if state.day>=4 else "Valla sur · frente a la caja") if installed and not broken else "Valla sur · Reparar",Rect2(43,410,193,23),13,MUTED)
-			var price: int = w.post_repair_cost(0) if broken else Yard.COIL_REPAIR_COST
-			var repair := _button(sheet,"Lista" if installed and not broken else Yard.money(price),Rect2(249,383,101,46),_mend_post.bind(0) if broken else _rewire,true,14)
-			_watch_shop_cash(func():
-				repair.disabled = not state.can_mend_post(0) if broken else not state.can_rewire()
-				_skin_button(repair,not repair.disabled))
-		for kind in range(1,4) if chosen_post else []:
-			var y: int = 366+(kind-1)*60
-			var tint := Color(Raids.TINT[kind])
-			_panel(sheet,Rect2(30,y,330,55),SHEET,LINE,9)
-			_icon(sheet,GLYPHS[["","energy","light","deter"][kind]],Rect2(40,y+14,24,24)).modulate = tint
-			_label(sheet,Raids.TYPES[kind],Rect2(74,y+3,182,24),15,tint)
-			_label(sheet,["","Descarga individual","Frena y anula escudos","Pulso de área"][kind],Rect2(74,y+25,184,22),12,INK,false)
-			var needs_repair: bool = broken and kind==installed
-			var price: int = w.post_repair_cost(chosen_post) if needs_repair else Raids.COST[kind]
-			var copy: String = "Reparar "+Yard.money(price) if needs_repair else ("Instalada" if installed==kind else ("Ocupado" if installed else Yard.money(price)))
-			var order := _button(sheet,copy,Rect2(263,y+6,89,43),_mend_post.bind(chosen_post) if needs_repair else _install_watch.bind(kind),false,13)
-			_watch_shop_cash(func():
-				order.disabled = not state.can_mend_post(chosen_post) if needs_repair else state.day<2 or installed!=0 or state.cash<price
-				_skin_button(order,not order.disabled))
-	if chosen_post==0 or state.civic.has("expansion"):
-		_panel(sheet,Rect2(30,455,330,81),SHEET,LINE,9)
-		_icon(sheet,GLYPHS.paw,Rect2(41,469,22,22)).modulate = Color("#74e2ce")
-		_label(sheet,"Tuerca",Rect2(72,467,160,26),16)
-		_label(sheet,"Persigue a los intrusos",Rect2(43,499,200,23),13,MUTED)
-		var hire := _button(sheet,"En casa" if state.dog else "● 280",Rect2(249,472,101,46),_buy.bind("dog"),true,14)
-		_watch_shop_cash(func():
-			hire.disabled = state.energy<=0 or not state.requirement("dog").is_empty()
-			_skin_button(hire,not hire.disabled))
+	_panel(sheet,Rect2(30,251,330,88),SHEET,LINE,9)
+	_icon(sheet,arm_icons[0],Rect2(41,265,24,24))
+	_label(sheet,"Guardia nocturna",Rect2(72,260,266,26),16)
+	_help_text(sheet,"Duerme en la cama y desliza el dedo sobre los intrusos para defender la caja.",Rect2(43,290,304,43),14,MUTED)
+	_panel(sheet,Rect2(30,350,330,94),SHEET,LINE,9)
+	_icon(sheet,GLYPHS.shield,Rect2(41,362,22,22)).modulate = YELLOW
+	_label(sheet,"Defensas automáticas",Rect2(72,359,266,26),16)
+	var hint := "Fabrica defensas con chatarra en la Fundición."
+	if not state.civic.has("warehouse"):
+		hint = "Repara el Almacén y amplía el perímetro a partir del día 2 para abrir la Fundición."
+	elif not state.civic.has("expansion"):
+		hint = "Amplía el perímetro a partir del día 2 y construye la Fundición."
+	elif not state.civic.has("foundry"):
+		hint = "Construye la Fundición para fabricar defensas con chatarra."
+	_help_text(sheet,hint,Rect2(43,388,304,52),14,MUTED)
+	_panel(sheet,Rect2(30,455,330,81),SHEET,LINE,9)
+	_icon(sheet,GLYPHS.paw,Rect2(41,469,22,22)).modulate = Color("#74e2ce")
+	_label(sheet,"Tuerca",Rect2(72,467,160,26),16)
+	_label(sheet,"Persigue a los intrusos",Rect2(43,499,200,23),13,MUTED)
+	var hire := _button(sheet,"En casa" if state.dog else "● 280",Rect2(249,472,101,46),_buy.bind("dog"),true,14)
+	_watch_shop_cash(func():
+		hire.disabled = state.energy<=0 or not state.requirement("dog").is_empty()
+		_skin_button(hire,not hire.disabled))
 	_label(sheet,"Valla · "+Raids.FENCE_NAMES[w.fence_tier],Rect2(30,552,211,28),18)
 	_label(sheet,"%d brechas" % w.gaps(),Rect2(241,552,116,28),14,ALARM if w.gaps() else YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in Raids.PORTS.size():
@@ -2939,13 +2895,13 @@ const HELP_SECTIONS := [
 	["day","Turno y descanso","Del día a la noche",[
 		["day","Reloj de sol y luna","El disco de arriba a la derecha avanza hacia la luna. Tiembla en los últimos tics del atardecer, salvo si usas movimiento reducido."],
 		["drink","Recarga extra","Desde el día 3, con el Taller abierto, puedes comprar una expendedora para recuperar energía sin dormir."],
-		["night","Vuelve a la cama","Toca la cama para descansar aunque te quede batería. Si te pilla la noche fuera, solo actúan tus defensas."],
+		["night","Vuelve a la cama","Duerme en la cama para defender la caja. Si te pilla la noche fuera, solo actúan tus defensas automáticas."],
 		["energy","Al amanecer","Si te apagaste, despiertas donde caíste, con tu carga. Recuperas toda la batería y puedes consultar lo ocurrido en la caja."]]],
 	["shield","Defensa nocturna","Protege el dinero",[
-		["hit","Ataca con el dedo","Desliza el dedo para cortar con la cuchilla. La batería nocturna se regenera. El puerto vende nuevas armas cada dos noches."],
-		["deter","Aurora de la Central","Con Cuchilla, toca un robot para enlazar hasta tres. Si la Luciérnaga abre las alas, tócala para frenar al grupo en vez de acelerarlo."],
+		["hit","Ataca con el dedo","Desliza el dedo sobre los intrusos para cortar con la cuchilla. La batería nocturna se regenera. El puerto vende nuevas armas cada dos noches."],
+		["deter","Aurora de la Central","Desde el día 3, con la Central abierta, toca con la cuchilla para enlazar hasta tres. Toca la Luciérnaga al abrir las alas para frenarlos."],
 		["repair","Vallas","Repara pagando dinero en la tienda o tocando un tramo dañado. Mejora a acero y blindada: aguantan más, pero reparar cuesta más."],
-		["paw","Defensas automáticas","Los saboteadores pueden inutilizar un puesto. Repáralo con dinero en Guardia sin volver a comprar el dispositivo."]]],
+		["shield","Fundición","Repara el Almacén y amplía el perímetro desde el día 2. Construye la Fundición para fabricar defensas con chatarra."]]],
 	["helmet","Expansión y ayudas","Haz crecer el desguace",[
 		["lock","Nuevas zonas","Toca la puerta iluminada. Necesitas dinero, palanca y chatarra procesada. La propia puerta muestra los requisitos."],
 		["helmet","Recolectores","Contrata robots en Patio cuando abras el Taller. Recogen y venden por su cuenta. El segundo ayuda al primero."],

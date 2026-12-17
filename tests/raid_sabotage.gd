@@ -20,7 +20,7 @@ func _initialize() -> void:
 	y.phase="night"
 	y.watch.towers[3]=2
 	y.watch.panels.fill(0)
-	y.watch.begin(y)
+	y.watch.begin(y,true)
 	var marked := 0
 	for e in y.watch.enemies:
 		if e.get("can_sabotage",false):
@@ -32,7 +32,6 @@ func _initialize() -> void:
 		if y.watch.advance(y,mid) or y.watch.post_disabled(3):
 			break
 	check(y.watch.post_disabled(3) and y.watch.towers[3]==2,"A sabotage blanks the light, not its installation")
-	check(y.watch.post_repair_cost(3)==60 and y.watch.post_repair_cost(0)==0,"Sabotage creates a positive and repairable bill")
 	check(y.watch.lost>0,"Other intruders keep stealing from the vault")
 	var saved: Dictionary = JSON.parse_string(JSON.stringify(y.watch.pack()))
 	var replay = Yard.new()
@@ -48,11 +47,12 @@ func _initialize() -> void:
 	y.watch.advance(y,next)
 	for shot in y.watch.shots:
 		check(shot.post!=3,"A disabled defense cannot fire")
-	y.watch.advance(y,42.)
+	y.night_clock = next
+	y.tick(42.)
+	check(y.phase=="day" and y.cash==1000-y.watch.lost+180,"Return the full cost of a sabotaged light after losses")
 	var live: Dictionary = JSON.parse_string(JSON.stringify(y.watch.pack()))
 	var next_day = Yard.new()
-	check(next_day.watch.unpack(live) and next_day.watch.post_disabled(3),"Damage remains after the raid and reload")
-	check(next_day.watch.restore_post(3) and not next_day.watch.post_disabled(3) and next_day.watch.towers[3]==2 and not next_day.watch.restore_post(3),"Repair recovers the original defense once")
+	check(next_day.watch.unpack(live) and next_day.watch.disabled_posts==0 and next_day.watch.towers.count(0)==5,"No broken device survives migration")
 	var old = Yard.new()
 	old.day=3
 	old.zone=1
@@ -70,7 +70,7 @@ func _initialize() -> void:
 	stop.phase="night"
 	stop.watch.towers[3]=2
 	stop.watch.panels.fill(0)
-	stop.watch.begin(stop)
+	stop.watch.begin(stop,true)
 	var interrupted := false
 	for i in range(1,1261):
 		if stop.watch.advance(stop,i/30.):

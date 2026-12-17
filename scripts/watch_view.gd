@@ -9,7 +9,7 @@ var fence_variants := []
 var fence_meshes := {}
 var displayed_fence_tier := -1
 var story_debris := Node3D.new()
-var towers := []
+var towers := {}
 var agents := []
 var effects := {}
 var civic_effects := {}
@@ -144,14 +144,7 @@ func build(world) -> void:
 	night_only.add_child(legacy_night)
 	for span in Raid.fence_spans():
 		_span(span[0],span[1],span[2])
-	# Save compatibility can change the replay simulation, never the artwork.
-	for i in Raid.PADS.size():
-		var pad := Node3D.new()
-		legacy_posts.add_child(pad)
-		pad.position = _at(Raid.PADS[i],1.55)
-		if i in [1,4]:
-			pad.rotation.y = -PI*.5 if i==1 else PI*.5
-		towers.append(pad)
+	legacy_posts.hide()
 	_glow(night_only,Vector3(-4.2,2.4,8.35),"#ffbf57",4.6,3.)
 	_glow(night_only,Vector3(3.2,2.1,8.0),"#ff9b48",3.9,1.7)
 	actor = _agent(false,"runner")
@@ -164,16 +157,30 @@ func build(world) -> void:
 	story_debris.hide()
 	night_only.hide()
 
-func _post(pad: Node3D,kind: int,disabled := false) -> void:
-	for old in pad.get_children():
-		pad.remove_child(old)
-		old.queue_free()
-	pad.set_meta("type",kind)
-	pad.set_meta("disabled",disabled)
-	if kind==0 and pad!=towers[0]:
-		return
-	var unpowered := disabled or kind==0
-	var tint: String = "#8b6352" if unpowered else Raid.TINT[kind]
+# Only an in-progress save with paid guards can need these meshes.
+func _sync_posts(watch: Raid) -> void:
+	for i in watch.towers.size():
+		var kind := watch.towers[i]
+		if kind==0:
+			continue
+		var disabled := watch.post_disabled(i)
+		var pad: Node3D = towers.get(i)
+		if pad and pad.get_meta("disabled")==disabled:
+			continue
+		if pad:
+			pad.queue_free()
+		pad = Node3D.new()
+		towers[i] = pad
+		legacy_posts.add_child(pad)
+		var on_wall: bool = watch.post_at(i)==Raid.PADS[i]
+		pad.position = _at(watch.post_at(i),1.55 if on_wall else .68)
+		if on_wall and i in [1,4]:
+			pad.rotation.y = -PI*.5 if i==1 else PI*.5
+		pad.set_meta("disabled",disabled)
+		_post(pad,kind,disabled)
+
+func _post(pad: Node3D,kind: int,disabled: bool) -> void:
+	var tint: String = "#8b6352" if disabled else Raid.TINT[kind]
 	# Two jaws grip the upper rail; the signal is on top for the overhead camera.
 	var steel := Node3D.new()
 	w._box(steel,Vector3(0,.12,0),Vector3(.94,.24,.84),"#303e4d")
@@ -185,12 +192,6 @@ func _post(pad: Node3D,kind: int,disabled := false) -> void:
 			w._cyl(steel,Vector3(side*.47,.39,end*.29),.058,.09,"#384e55",6)
 	w._cyl(steel,Vector3.UP*.31,.43,.20,"#152536",10)
 	match kind:
-		0:
-			# The unpaid starter is a dead, buckled coil, not a free guard.
-			w._cyl(steel,Vector3.UP*.60,.22,.47,"#493e39",10)
-			for i in 3:
-				w._torus(steel,Vector3.UP*(.48+i*.16),.22,.38,"#a9633b")
-				steel.get_child(-1).rotation.z = .12+i*.18
 		1:
 			w._cyl(steel,Vector3.UP*.68,.23,.69,"#364359",10)
 			for i in 3:
@@ -215,8 +216,8 @@ func _post(pad: Node3D,kind: int,disabled := false) -> void:
 	shell.mesh = w.batches.bake(steel)
 	steel.free()
 	pad.add_child(shell)
-	if unpowered:
-		var mark := _joint(pad,Vector3.UP*(1.01 if kind==0 else 1.24))
+	if disabled:
+		var mark := _joint(pad,Vector3.UP*1.24)
 		mark.name = "Outage"
 		for sign_ in [-1,1]:
 			var bar = w._box(mark,Vector3.ZERO,Vector3(1.13,.09,.16),"#ff6844")
@@ -490,7 +491,7 @@ func update(y,dt: float) -> void:
 	night_only.visible = active
 	var expanded: bool = y.civic.enabled and y.civic.has("expansion")
 	legacy_fence.visible = not expanded
-	legacy_posts.visible = not expanded
+	legacy_posts.visible = active and watch.legacy_posts_active
 	legacy_night.visible = not expanded
 	for index: int in automatic_gates.keys():
 		var gate: Array = automatic_gates[index]
@@ -522,11 +523,12 @@ func update(y,dt: float) -> void:
 		section[3].visible = not expanded and hp>0 and hp<max_hp and (active or y.position.distance_to(Raid.PORTS[i])<6.)
 		if section[3].visible:
 			w._paint_bar(section[3],float(hp)/max_hp)
-	if not expanded:
-		for i in towers.size():
-			var pad: Node3D = towers[i]
-			if pad.get_meta("type",-1)!=watch.towers[i] or pad.get_meta("disabled",false)!=watch.post_disabled(i):
-				_post(pad,watch.towers[i],watch.post_disabled(i))
+	if legacy_posts.visible:
+		_sync_posts(watch)
+	elif not towers.is_empty():
+		for pad: Node3D in towers.values():
+			pad.queue_free()
+		towers.clear()
 	if not active:
 		if previous_night:
 			for a in agents:
