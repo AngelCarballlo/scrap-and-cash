@@ -59,7 +59,7 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 	grid.cell_size = Vector2.ONE*STEP
 	grid.region = Rect2i(-13,-11,27,25) if inside else Rect2i(-193,-206,386,267)
 	if inside and (y.in_pump or y.in_siding):
-		var floor_rect := Yard.Siding.FLOOR if y.in_siding else Yard.Pump.FLOOR
+		var floor_rect := Yard.Siding.room_floor(y.station) if y.in_siding else Yard.Pump.FLOOR
 		grid.region = Rect2i(Vector2i((floor_rect.position/STEP).round()),Vector2i((floor_rect.size/STEP).round())+Vector2i.ONE)
 	elif mounted and y.boat.occupied:
 		var sea := Yard.Arch.SEA
@@ -83,7 +83,8 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 			_wall(grid,rect)
 	elif inside:
 		if y.in_siding:
-			_wall(grid,Yard.Siding.obstacle(y.station))
+			for rect in Yard.Siding.room_obstacles(y.station):
+				_wall(grid,rect)
 		else:
 			for rect: Rect2 in [Yard.Cabin.BED,Yard.Cabin.DESK,Yard.Cabin.STOVE]:
 				_wall(grid,rect)

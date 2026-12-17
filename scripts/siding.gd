@@ -16,6 +16,10 @@ const LOFT_HOOK := Vector2(-1.9,2.30)
 const LOFT_STOP := 1.85
 const LOFT_LANE_Y := Vector2(1.78,3.15)
 const FAULT := Rect2(37.25,-10.65,3.4,1.3)
+const GridLayout := preload("res://scripts/siding_grid_layout.gd")
+const Faro := preload("res://scripts/siding_faro_layout.gd")
+const LoftLayout := preload("res://scripts/siding_loft_layout.gd")
+const SaltLayout := preload("res://scripts/siding_salt_layout.gd")
 const Art := preload("res://scripts/workyard_art.gd")
 const DARK := "#223142"
 const PORCELAIN := "#f4edc8"
@@ -116,23 +120,78 @@ static func obstacle(id:int) -> Rect2:
 		return Rect2(-2.87,.76,1.74,.88)
 	return Rect2(-2.84,2.17,.71,.64)
 
+static func room_floor(id:int) -> Rect2:
+	match id:
+		SALT: return SaltLayout.FLOOR
+		STEAM: return STEAM_FLOOR
+		LIGHT: return Faro.FLOOR
+		LOFT: return LoftLayout.FLOOR
+	return GridLayout.FLOOR if id==GRID else FLOOR
+
+static func room_obstacles(id:int) -> Array[Rect2]:
+	var obstacles:Array[Rect2] = []
+	if id==GRID:
+		obstacles.assign(GridLayout.OBSTACLES)
+	elif id==STEAM:
+		obstacles.assign(STEAM_SOLIDS)
+	elif id==LIGHT:
+		obstacles.assign(Faro.OBSTACLES)
+	elif id==LOFT:
+		obstacles.assign(LoftLayout.OBSTACLES)
+	else:
+		obstacles.append(obstacle(id))
+		if id==SALT: obstacles.append_array(SaltLayout.DECK_SOLIDS)
+	return obstacles
+
+static func room_entry(id:int) -> Vector2:
+	return GridLayout.ENTRY if id==GRID else ENTRY
+
+static func room_exit(id:int) -> Vector2:
+	return GridLayout.EXIT if id==GRID else EXIT
+
+static func room_camera_width(id:int) -> float:
+	if id==LOFT: return LoftLayout.CAMERA_WIDTH
+	if id==SALT: return SaltLayout.CAMERA_WIDTH
+	return GridLayout.CAMERA_WIDTH if id==GRID else 7.12
+
+static func room_camera_focus(id:int) -> Vector2:
+	if id==LOFT: return LoftLayout.CAMERA_FOCUS
+	if id==SALT: return SaltLayout.CAMERA_FOCUS
+	return GridLayout.CAMERA_FOCUS if id==GRID else Vector2(0.,-.02)
+
 static func walk(id:int,at:Vector2,step:Vector2) -> Vector2:
-	var block:=obstacle(id)
-	for axis in 2:
-		var candidate:=at
-		candidate[axis]+=step[axis]
-		candidate=candidate.clamp(FLOOR.position,FLOOR.end)
-		if not block.has_point(candidate):
-			at=candidate
+	var floor_rect:=room_floor(id)
+	var solids:=room_obstacles(id)
+	# Sweep custom layouts so a large frame cannot skip over a thin wall.
+	var count:=maxi(1,ceili(step.length()/.10)) if floor_rect!=FLOOR or solids.size()!=1 else 1
+	var delta:=step/float(count)
+	for part in count:
+		for axis in 2:
+			var candidate:=at
+			candidate[axis]+=delta[axis]
+			candidate=candidate.clamp(floor_rect.position,floor_rect.end)
+			var blocked:=false
+			for block in solids:
+				if block.has_point(candidate):
+					blocked=true
+					break
+			if not blocked:
+				at=candidate
 	return at
 
 static func in_loft_lane(at:Vector2) -> bool:
 	return at.y>=LOFT_LANE_Y.x and at.y<=LOFT_LANE_Y.y
 
 static func controls(id:int) -> Array:
+	if id==GRID:
+		return GridLayout.CONTROLS
+	if id==STEAM:
+		return STEAM_CONTROLS
 	var coords := [Vector2(-2.,1.16),Vector2(0.,1.16),Vector2(2.,1.16)]
 	if id==LOFT:
 		coords[0] = LOFT_HOOK
+	elif id==SALT:
+		coords[2] = SaltLayout.CLUTCH
 	elif id in [WEATHER,REED]:
 		coords[1].y = 1.92
 	elif id in [ORE,LIGHT]:
@@ -342,3 +401,8 @@ func _bay(w,closed:Node3D,restored:Node3D,id:int,size:Vector2) -> void:
 
 func BRASS_COLOR() -> String:
 	return "#b88b4c"
+
+# The two working bays share the pit-free crosswalk behind their equipment.
+const STEAM_FLOOR := Rect2(-3.4,-3.6,6.8,7.6)
+const STEAM_SOLIDS := [Rect2(-3.4,-2.48,2.30,2.80),Rect2(.93,-3.01,2.48,2.66)]
+const STEAM_CONTROLS := [Vector2(-2.04,.74),Vector2(-.37,-.30),Vector2(2.16,.41)]
