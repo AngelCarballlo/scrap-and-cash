@@ -32,7 +32,7 @@ func exercise() -> void:
 	game._hud()
 	check(game.status_panel.visible and game.status_label.text=="Toca para subir","Keep the prompt to board on foot")
 	var actor: Node3D = w.worker
-	var charge: MeshInstance3D = w.helmet_charge
+	var charge: MeshInstance3D = w.helmet_bars[0]
 	var magnet: Node3D = w.equipped_magnet
 	var head := actor.find_child("Head",true,false) as Node3D
 	var expected_orange := Color("#ff7823")
@@ -57,7 +57,8 @@ func exercise() -> void:
 	check(w.interaction_at(helmet_pixel,targets)=="car","Tapping the rider still targets the bike")
 	y.battery_tier = 1
 	w.update_yard(y,1./60.,-1,Vector2.ZERO)
-	check(is_equal_approx(charge.scale.x,52./140.),"A better battery changes the displayed fraction even if current charge is unchanged")
+	check(is_equal_approx(charge.scale.x,52./70.) and w.helmet_wells[1].is_visible_in_tree() and not w.helmet_bars[1].visible,
+		"The upgraded helmet on the bike shows one partly filled and one empty cell, still at 52 energy")
 	y.reduced = false
 	y.steering = -1.
 	for i in 20:

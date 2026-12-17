@@ -387,8 +387,8 @@ func _shift() -> void:
 		cue("low")
 	previous_energy = energy
 	var step := floori(y.day_progress()*24.+.00001)
-	if dial>=0 and step>dial and step>20:
-		cue("switch",-4.,.87+.09*(step-20))
+	if y.phase=="day" and dial>=0 and step>dial and step>20:
+		cue("switch",-1.5 if step>=23 else -4.,.87+.09*(step-20))
 	dial = step
 	if y.freight.building>=0:
 		var stage := int((1.-y.freight.build_left/Yard.Freight.BUILD_SECONDS)*5.)

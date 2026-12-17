@@ -23,8 +23,14 @@ func exercise() -> void:
 	assert(absf(dawn.r-env.background_color.r)>.06)
 	assert(sun.light_energy>.94)
 	for j in 170:
+		model.sync(1./60.,.88,false,0.,0,cam,false,false)
+	assert(sun.light_energy<.72 and env.background_color.r>dawn.r)
+	for j in 160:
 		model.sync(1./60.,1.,false,0.,0,cam,false,false)
-	assert(sun.light_energy<.62 and env.background_color.r>dawn.r)
+	var last_day := env.background_color
+	assert(last_day.b>last_day.r+.11 and sun.light_energy<.32)
+	model.sync(1./60.,1.,true,0.,0,cam,false,false)
+	assert(absf(last_day.r-env.background_color.r)<.004 and absf(last_day.b-env.background_color.b)<.004)
 	for j in 180:
 		model.sync(1./60.,0.,true,.5,4,cam,false,false)
 	assert(sun.light_energy>.30 and sun.light_energy<.37)

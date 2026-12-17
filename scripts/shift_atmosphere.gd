@@ -121,6 +121,10 @@ func sync(dt: float,day_progress: float,is_night: bool,night_progress: float,bio
 	_bay_mist(step,biome_index==MAP_FOG,fast_render)
 	_weather(step,biome_index,camera,reduced,fast_render)
 
+# Start from the last warm light, reach moonlight before the play clock closes.
+static func nightfall(progress: float) -> float:
+	return smoothstep(.88,.992,progress)
+
 func _light(dt: float,progress: float,is_night: bool,night: float) -> void:
 	var index := mini(3,floori(progress*4.))
 	var f := smoothstep(0.,1.,progress*4.-index)
@@ -129,15 +133,7 @@ func _light(dt: float,progress: float,is_night: bool,night: float) -> void:
 	var sun: Color = SUN[index].lerp(SUN[index+1],f)
 	var direct := lerpf(DIRECT[index],DIRECT[index+1],f)
 	var ambient := lerpf(AMBIENT[index],AMBIENT[index+1],f)
-	if is_night:
-		# Start each raid already blue/legible; horizon cools a little more afterwards.
-		var blue := .87+.13*smoothstep(0.,.18,night)
-		sky = SKY[4].lerp(NIGHT_SKY,blue)
-		fill = FILL[4].lerp(NIGHT_FILL,blue)
-		sun = SUN[4].lerp(NIGHT_SUN,blue)
-		direct = lerpf(.43,.34,blue)
-		ambient = lerpf(.46,.43,blue)
-	elif cloud_cover>.001:
+	if not is_night and cloud_cover>.001:
 		# Desaturate direct light in the west, keep the low sun in the bay,
 		# and give iron and frost a colder, sharper edge on the high pass.
 		var shade := smoothstep(0.,1.,cloud_cover)
@@ -160,6 +156,15 @@ func _light(dt: float,progress: float,is_night: bool,night: float) -> void:
 				sun = sun.lerp(Color("#deedff"),shade*.78)
 				direct *= 1.-shade*.14
 				ambient += shade*.063
+	var dusk := 1. if is_night else nightfall(progress)
+	var blue := .87+.13*smoothstep(0.,.18,night) if is_night else .87
+	sky = sky.lerp(SKY[4].lerp(NIGHT_SKY,blue),dusk)
+	fill = fill.lerp(FILL[4].lerp(NIGHT_FILL,blue),dusk)
+	sun = sun.lerp(SUN[4].lerp(NIGHT_SUN,blue),dusk)
+	# Enter clear moonlight, then let the existing raid lighting settle in.
+	var settled := smoothstep(0.,.12,night) if is_night else 0.
+	direct = lerpf(direct,lerpf(.25,.34,settled),dusk)
+	ambient = lerpf(ambient,lerpf(.34,.43,settled),dusk)
 	var blend := 1.-exp(-dt*3.4) if did_sync else 1.
 	did_sync = true
 	environment.background_color = environment.background_color.lerp(sky,blend)
