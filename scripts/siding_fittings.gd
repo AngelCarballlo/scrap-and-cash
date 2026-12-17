@@ -213,9 +213,28 @@ static func machinery(r,n:Node3D,id:int) -> void:
 static func control(r,pivot:Node3D,id:int,slot:int) -> void:
 	match id:
 		S.GRID:
-			box(r,pivot,Vector3.ZERO,Vector3(.70,.14,.56),IRON)
-			box(r,pivot,Vector3(0,.15,-.15),Vector3(.16,.16,.55),S.COPPER)
-			box(r,pivot,Vector3(0,.24,-.35),Vector3(.26,.17,.16),S.PORCELAIN)
+			box(r,pivot,Vector3.ZERO,Vector3(.86,.12,.67),IRON)
+			if slot==0:
+				# Opposing bus contacts and a visible hinged knife.
+				for z in [-.24,.24]:
+					box(r,pivot,Vector3(0,.08,z),Vector3(.34,.14,.17),BRASS)
+				var blade:=Node3D.new()
+				blade.name="GridBlade"
+				pivot.add_child(blade)
+				blade.position=Vector3(0,.15,-.24)
+				box(r,blade,Vector3(0,0,.24),Vector3(.20,.08,.54),S.COPPER)
+				box(r,blade,Vector3(0,.09,.43),Vector3(.30,.14,.17),S.PORCELAIN)
+			else:
+				# A dark socket gap remains visible below the raised fuse.
+				for side in [-1,1]:
+					box(r,pivot,Vector3(.32*side,.10,0),Vector3(.15,.16,.39),BRASS)
+					box(r,pivot,Vector3(.25*side,.035,0),Vector3(.18,.065,.37),S.STEEL)
+				var fuse:=Node3D.new()
+				fuse.name="GridFuse"
+				pivot.add_child(fuse)
+				cyl(r,fuse,Vector3.ZERO,.14,.50,S.PORCELAIN,12).rotation.z=PI*.5
+				for side in [-1,1]:
+					cyl(r,fuse,Vector3(.24*side,0,0),.15,.12,S.COPPER,12).rotation.z=PI*.5
 		S.LOFT:
 			cyl(r,pivot,Vector3.ZERO,.26,.25,IRON)
 			box(r,pivot,Vector3(.23,.18,0),Vector3(.54,.13,.10),BRASS)

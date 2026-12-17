@@ -16,6 +16,8 @@ var action_labels:Array[Label3D] = []
 var sight_pin:MeshInstance3D
 var haul_rope:MeshInstance3D
 var device:Node3D
+var grid_wires:Array[MeshInstance3D] = []
+var grid_bus:MeshInstance3D
 
 func socket(pixel:Vector2) -> int:
 	for i in knobs.size():
@@ -119,6 +121,8 @@ func _furnish(id:int):
 		w.interact_meshes.erase("siding_exit")
 	knobs.clear()
 	status.clear()
+	grid_wires.clear()
+	grid_bus=null
 	action_labels.clear()
 	sight_pin=null
 	haul_rope=null
@@ -173,26 +177,57 @@ func _furnish(id:int):
 		knob.position=point+Vector3.UP*.11
 		knobs.append(knob)
 		Fittings.control(self,knob,id,i)
-		var label:=Label3D.new()
-		assembly.add_child(label)
-		label.position=point+Vector3(0,.91,.40) if id==S.LOFT else point+Vector3(0,.66,.40)
-		label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-		label.font_size=42
-		label.pixel_size=.0058
-		label.outline_size=9
-		label.modulate=Color(S.PORCELAIN)
-		label.text="Enganchar" if id==S.LOFT else S.ACTIONS[id][i]
-		action_labels.append(label)
+		if id!=S.GRID:
+			var label:=Label3D.new()
+			assembly.add_child(label)
+			label.position=point+Vector3(0,.91,.40) if id==S.LOFT else point+Vector3(0,.66,.40)
+			label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+			label.font_size=42
+			label.pixel_size=.0058
+			label.outline_size=9
+			label.modulate=Color(S.PORCELAIN)
+			label.text="Enganchar" if id==S.LOFT else S.ACTIONS[id][i]
+			action_labels.append(label)
 		status.append(_box(assembly,point.x,.96,point.z+.52,1.23,.096,.112,BLACK))
+	if id==S.GRID:
+		# Three conduits join the breaker and cradles on the accessible apron.
+		for x in [-2.,0.,2.]:
+			_box(n,x,.055,1.10,.14,.062,.64,S.STEEL)
+			grid_wires.append(_box(assembly,x,.092,1.10,.064,.03,.64,BLACK))
+		_box(n,0,.055,1.41,4.14,.062,.15,S.STEEL)
+		grid_wires.append(_box(assembly,0,.092,1.41,4.07,.03,.062,BLACK))
+		_box(n,0,1.32,-1.89,.81,.48,.16,S.DARK)
+		grid_bus=_box(assembly,0,1.33,-1.79,.56,.11,.08,BLACK)
 	Art.batch(w,assembly,n,"Machinery",Vector3.ZERO)
 	notice=Label3D.new()
 	assembly.add_child(notice)
+	notice.visible=id!=S.GRID
 	notice.position=Vector3(0,3.55,-2.20) if id in [S.LIGHT,S.LOFT] else Vector3(0,3.72,-2.85)
 	notice.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	notice.font_size=42
 	notice.pixel_size=.007
 	notice.outline_size=9
 	notice.modulate=Color(S.PORCELAIN)
+
+func _view_distribution(code:int,open:bool,reduced:bool,dt:float):
+	var isolated:=not open and S.digit(code,0)==1
+	var both:=S.digit(code,1)==1 and S.digit(code,2)==1
+	var blade:=knobs[0].get_node("GridBlade") as Node3D
+	var hinge:float=-1.07 if isolated else 0.
+	blade.rotation.x=hinge if reduced else move_toward(blade.rotation.x,hinge,dt*7.)
+	var breaker_action:=not open and (not isolated or both)
+	status[0].material_override=w._mat(S.ICE if open else (S.GOLD if breaker_action else BLACK),open or breaker_action)
+	for i in [1,2]:
+		var fitted:=S.digit(code,i)==1
+		var fuse:=knobs[i].get_node("GridFuse") as Node3D
+		var height:float=.15 if fitted else .48
+		fuse.position.y=height if reduced else move_toward(fuse.position.y,height,dt*2.7)
+		var fuse_action:=isolated and not fitted
+		status[i].material_override=w._mat(S.ICE if fitted else (S.GOLD if fuse_action else BLACK),fitted or fuse_action)
+	for wire in grid_wires:
+		wire.material_override=w._mat(S.ICE if open else BLACK,open)
+	grid_bus.material_override=w._mat(S.ICE if open else ("#a64a35" if not isolated else BLACK),open)
+
 
 func view(y,dt:float):
 	if y.station!=active:
@@ -210,8 +245,11 @@ func view(y,dt:float):
 	w.snap_camera_next=true
 	var open:bool=y.station_open(active)
 	var code:int=S.GOALS[active] if open else y.circuits[active]
-	notice.text=S.RESULTS[active] if open else S.instruction(active,code)
-	for i in knobs.size():
+	if active==S.GRID:
+		_view_distribution(code,open,y.reduced,dt)
+	else:
+		notice.text=S.RESULTS[active] if open else S.instruction(active,code)
+	for i in (0 if active==S.GRID else knobs.size()):
 		var value := S.digit(code,i)
 		var correct := open or (value>0 and value==S.digit(S.GOALS[active],i))
 		var goal := -PI*.5*value
