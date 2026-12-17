@@ -2713,6 +2713,7 @@ func event(yard: Yard) -> void:
 			_send_batch(yard.event_part,yard)
 			_gesture("drop",yard)
 		"sold": _sell_batch(yard.event_part,yard)
+		"civic_built": civic_view.Workshops.activate(civic_view.additions,yard)
 	if yard.state_event == "cache_opened" and not yard.reduced:
 		var origin := crates[yard.event_part].position+Vector3.UP*.65
 		_chips(origin,8,true)
