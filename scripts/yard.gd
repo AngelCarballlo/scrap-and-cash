@@ -1855,7 +1855,7 @@ func _begin_feed(port: int,mass: int,value: int,keep_kit := false,from_bag := tr
 	if keep_kit:
 		bag[1] = 1
 		bag[2] = 1
-	dynamo.recover(self,mass if from_bag and port==Port.MAIN else 0)
+	dynamo.recover(self,mass if from_bag else 0,port==Port.MAIN)
 	_emit("fed",mass,port)
 	return mass
 
@@ -2876,7 +2876,7 @@ func _value(items: Array) -> int:
 func _restock_at_dawn() -> void:
 	shovel.charge = 100.
 	shovel.used_cells = 0
-	dynamo.returned = 0
+	dynamo.reset_day()
 	for i in range(stock.size()):
 		if sites[i]["zone"] <= zone:
 			var limit: int = sites[i]["limit"]
