@@ -1848,7 +1848,8 @@ func arms_port_menu() -> void:
 		var tap := _button(sheet,"",Rect2(0,0,350,120),_advance_merchant_line)
 		tap.name = "MerchantRead"
 		tap.accessibility_name = "Avanzar conversación"
-		for style in ["normal","hover","pressed","focus"]:
+		# This hit area sits above the words, even before input is armed.
+		for style in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
 			tap.add_theme_stylebox_override(style,StyleBoxEmpty.new())
 		var next := _button(sheet,_merchant_next_copy(),Rect2(0,0,142,48),_advance_merchant_line,true)
 		next.name = "MerchantNext"
