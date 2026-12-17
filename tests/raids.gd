@@ -14,8 +14,7 @@ func _initialize() -> void:
 	y.position = y.SHOP
 	y.bag[1] = 1
 	y.warehouse[2] = 1
-	check(not y.buy("dog") and not y.install(2,1),"Opening night has no paid help")
-	check(not y.rewire() and y.bag[1]==1,"No partial repairs")
+	check(not y.buy("dog") and not y.buy("fence"),"Opening night has no paid help")
 	y.position = y.REST
 	y.energy = 0
 	check(y.close_shift(),"Sleep")
@@ -25,11 +24,11 @@ func _initialize() -> void:
 		check(e.panel in [1,4],"Existing gaps take priority")
 	y.position = y.SHOP
 	var funds := y.cash
-	y.cash=y.COIL_REPAIR_COST-1
-	check(not y.rewire() and y.cash==y.COIL_REPAIR_COST-1,"Insufficient cash leaves the coil broken")
-	y.cash=funds
-	check(y.rewire() and not y.rewire() and y.watch.towers[0]==1,"Repair once")
-	check(y.bag[1]==1 and y.warehouse[2]==1 and y.cash==funds-y.COIL_REPAIR_COST,"Exact repair cost")
+	for command in ["rewire","install","mend_post"]:
+		check(not y.has_method(command),"No alternate post purchase or repair: "+command)
+	for id in ["tower","mortar","coil","flak"]:
+		check(not y.buy(id),"The store cannot sell a Foundry defense: "+id)
+	check(y.cash==funds and y.bag[1]==1 and y.warehouse[2]==1,"Rejected purchases consume nothing")
 	check(y.buy("dog") and not y.buy("dog"),"Buy once")
 	for i in [1,4]:
 		y.bag[1] = 1
@@ -37,7 +36,7 @@ func _initialize() -> void:
 		check(y.mend(i),"Mend the mesh")
 	check(y.watch.gaps()==0,"No gap")
 	var copy := Yard.new()
-	check(copy.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and copy.dog and copy.watch.towers[0]==1,"Purchases persist")
+	check(copy.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and copy.dog and copy.watch.towers.count(0)==5,"Tuerca persists without a starter post")
 	copy.position = copy.REST
 	copy.energy = 0
 	check(copy.close_shift(),"Second night")

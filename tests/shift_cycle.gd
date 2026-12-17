@@ -55,10 +55,9 @@ func exercise() -> void:
 	repair.watch.towers[0] = 1
 	repair.watch.disabled_posts = 1
 	repair.cash = 100
-	check(not repair.mend_post(0),"The robot has to visit the shop to repair the damaged post")
-	repair.position = Yard.SHOP
-	check(repair.mend_post(0) and repair.cash==10 and repair.watch.towers[0]==1
-		and not repair.watch.post_disabled(0),"Repair is a one-off payment and retains the installed defense")
-	check(not repair.mend_post(0) and repair.cash==10,"An intact defense cannot be billed again")
+	var migrated := Yard.new()
+	check(migrated.restore(repair.snapshot()) and migrated.cash==190 and not migrated.watch.post_disabled(0)
+		and migrated.watch.towers[0]==0,"An old sabotaged starter is refunded without a trip to the store")
+	check(repair.restore(migrated.snapshot()) and repair.cash==190,"The starter cannot be refunded again")
 	print("Shift clock and two night paths: ", "PASS" if failures==0 else "FAIL")
 	quit(int(failures>0))

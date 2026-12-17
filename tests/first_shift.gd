@@ -15,6 +15,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	yard.begin_intro()
+	check(yard.watch.towers.count(0)==5 and yard.watch.disabled_posts==0,"No paid or broken guard at the start")
 	check(yard.intro_step==0,"A fresh shift starts with a pickup objective")
 	yard.position = yard.SHOP
 	yard.cash = 500
@@ -51,10 +52,16 @@ func _initialize() -> void:
 	check(yard.close_shift(),"Fatigue allows closing at the bed")
 	yard.tick(1.05)
 	check(yard.watch.wave==1,"First night announces a real intruder within about a second")
+	var defender = Yard.new()
+	check(defender.restore(yard.snapshot()),"Resume the first night")
+	defender.tick(.1)
+	var hp: int = defender.watch.enemies[0].hp
+	check(defender.watch.tap(0) and defender.watch.enemies[0].hp==hp-1,"A manual hit works without an installed guard")
 	var integrity_before: int = yard.integrity
 	yard.tick(4.3)
 	check(yard.watch.entered>0 and yard.integrity==integrity_before,"Ignoring the first threat resolves the attack at the safe, not the press")
 	yard.tick(42)
 	check(yard.day==2 and yard.energy==100 and yard.stock[1]>spent_stock,"Restocking and energy happen at dawn")
+	check(yard.watch.towers.count(0)==5 and yard.watch.shots.is_empty() and yard.watch.stopped==0,"Dawn adds no automatic defenses")
 	print("First shift: onboarding, earned boots, night alert, and slower restock ", "PASS" if failures==0 else "FAIL")
 	quit(0 if failures==0 else 1)

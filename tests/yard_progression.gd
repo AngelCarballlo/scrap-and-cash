@@ -24,9 +24,10 @@ func _initialize() -> void:
 	check(y.mend(1) and y.cash==cash-cost and y.watch.panels[1]==3,"Repair consumes only money")
 	check(y.buy("fence") and y.watch.fence_hp()==6 and y.watch.panels[1]==6,"Fence upgrade increases health")
 	check(y.fence_repair_cost(4)>cost,"Higher tier repairs cost more")
-	var before_coil := y.cash
+	var before_mend := y.cash
 	var before_bag := y.bag.duplicate()
-	check(y.rewire() and y.cash==before_coil-Yard.COIL_REPAIR_COST and y.bag==before_bag,"Coil repair uses cash only")
+	var steel_cost := y.fence_repair_cost(4)
+	check(y.mend(4) and y.cash==before_mend-steel_cost and y.bag==before_bag,"Steel fence repair uses cash only")
 	var clone := Yard.new()
 	check(clone.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and clone.max_energy()==200 and clone.watch.fence_hp()==6,"Tiers persist")
 	var legacy := y.snapshot()

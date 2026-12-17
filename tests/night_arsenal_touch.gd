@@ -19,6 +19,7 @@ func touch(at: Vector2, down: bool) -> void:
 func exercise() -> void:
 	root.size=Vector2i(390,844)
 	game=(load("res://main.tscn") as PackedScene).instantiate()
+	game.play_cutscenes = false
 	game.save_path="user://night-arsenal-touch-%d.json" % Time.get_ticks_usec()
 	root.add_child(game)
 	await frames(5)
@@ -36,8 +37,8 @@ func exercise() -> void:
 	enemy.max=8
 	var p: Vector2=game._combat_screen(enemy.at)
 	check(not game.world.worker.is_visible_in_tree(),"Day worker is not the night player")
-	var starter: Node3D = game.world.night_view.towers[0]
-	check(starter.get_child_count()>0 and starter.position.y>1.3 and starter.position.z==game.state.Raids.PADS[0].y,"The starter is on the rail, never a ground avatar")
+	var posts: Node3D = game.world.night_view.legacy_posts
+	check(not posts.is_visible_in_tree() and posts.get_child_count()==0,"No starter coil or outage marker during the opening night")
 	for weapon_name in ["A01","A02","A03"]:
 		check(not game.world.night_view.night_only.has_node(weapon_name),"No player weapon model on the battlefield: "+weapon_name)
 	check(not game.night_top.get_global_rect().has_point(p) and not game.night_bottom.get_global_rect().has_point(p),"Target is in playable area")

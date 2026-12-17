@@ -29,6 +29,7 @@ func _initialize():
 	var water := false
 	for i in range(1,601):
 		watch.advance(y,i*Raids.STEP)
+		assert(watch.shots.is_empty() and not watch.legacy_posts_active)
 		for shot in watch.civic_shots:
 			seen[shot.kind] = true
 		for e in watch.enemies:
@@ -59,5 +60,12 @@ func _initialize():
 	var old := Raids.new()
 	old.begin(y)
 	assert(not old.is_expanded and old.raid_ports==Raids.PORTS and old.enemies.size()==5 and old.panels[1]==0 and old.panels[4]==0)
-	print("Official civic raids: land+sea+air, four defenses, replay and legacy day 1 PASS")
+	for day in [1,2]:
+		y.day = day
+		var bare := Raids.new()
+		bare.panels.fill(0) # No damage from breaching a fence.
+		bare.begin(y)
+		bare.advance(y,8.)
+		assert(not bare.legacy_posts_active and bare.shots.is_empty() and bare.civic_shots.is_empty() and bare.stopped==0)
+	print("Official civic raids: land+sea+air, four defenses, replay and manual start PASS")
 	quit()

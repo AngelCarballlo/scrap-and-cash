@@ -50,14 +50,15 @@ func _initialize() -> void:
 	y.watch._boss_ability(boss)
 	check(y.watch.panels[2]<3 and y.watch.panels[4]<3,"Hammer damages neighboring panels")
 	y.day=10
-	y.watch.begin(y)
+	y.watch.towers[0]=1
+	y.watch.begin(y,true) # A saved night with an electrical guard.
 	check(y.watch.enemies[-1].kind=="boss_spider","Second boss")
 	var spider: Dictionary = y.watch.enemies[-1]
 	spider.at = y.watch.PADS[0]
 	spider.ability_wait = 0.
-	y.watch.towers[0]=1
 	y.watch._boss_ability(spider)
 	check(y.watch.jammed[0]>2.,"Spider interrupts electrical defenses")
+	y.watch.retire_posts()
 	y.day=15
 	y.watch.begin(y)
 	check(y.watch.enemies[-1].kind=="boss_king","Third boss")

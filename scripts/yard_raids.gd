@@ -42,13 +42,12 @@ static func fence_spans() -> Array[Array]:
 	return _spans
 
 const NAMES := ["Oeste · naves","Oeste · barriles","Sur · caja","Sur · vías","Sur · tienda","Este · muelle","Este · camiones"]
-# The starter shares the fixed south rail facing the safe. Seat indices
-# are persistent: old purchases and disabled posts must keep their slots.
+# Only saved incursions can still use the five original posts. Their rail
+# positions and combat rules are part of the fixed-step replay format.
 const PADS := [Vector2(-5.05,12.72),Vector2(-14.45,7.325),Vector2(-3.5,12.72),Vector2(4,12.72),Vector2(14.45,7.)]
 const OLD_PADS := [Vector2(-5.65,9.54),Vector2(-10.25,7.44),Vector2(-.96,10.96),Vector2(6.65,7.32),Vector2(11.9,6.45)]
-const SITES := ["Bobina","Oeste","Sur O.","Sur E.","Este"]
-const TYPES := ["Libre","Bobina","Foco","Sirena"]
-const COST := [0,320,180,255]
+const LEGACY_STARTER_COST := 90
+const LEGACY_POST_COST := [0,320,180,255]
 const RANGE := [0.,4.7,5.6,4.0]
 const TINT := ["#8da0af","#53f3eb","#ffd077","#e5a2ff"]
 const STEP := 1.0/30.0
@@ -72,7 +71,7 @@ func upgrade_fence() -> void:
 	for i in panels.size():
 		panels[i] = ceili(float(panels[i])*fence_hp()/previous)
 var towers: Array[int] = [0,0,0,0,0]
-const POST_REPAIR_COST := [0,90,60,75]
+var legacy_posts_active := false
 const SABOTAGE_SECONDS := 1.15
 var disabled_posts := 0
 var _dusk_disabled := 0
@@ -335,14 +334,18 @@ static func normal(i: int) -> Vector2:
 func post_disabled(index: int) -> bool:
 	return index>=0 and index<towers.size() and (disabled_posts & (1<<index))!=0
 
-func post_repair_cost(index: int) -> int:
-	return POST_REPAIR_COST[towers[index]] if post_disabled(index) else 0
-
-func restore_post(index: int) -> bool:
-	if not post_disabled(index):
-		return false
-	disabled_posts &= ~(1<<index)
-	return true
+func retire_posts() -> int:
+	# Ownership, including a sabotaged post, is the sole proof of payment.
+	# Consuming the slots makes a new snapshot safe to load repeatedly.
+	var refund := LEGACY_STARTER_COST if towers[0]>0 else 0
+	for i in range(1,towers.size()):
+		refund += LEGACY_POST_COST[towers[i]]
+	towers.fill(0)
+	disabled_posts = 0
+	_dusk_disabled = 0
+	legacy_posts_active = false
+	shots.clear()
+	return refund
 
 func pack() -> Dictionary:
 	# Restart the fixed-step simulation from dusk on load. Money changes only at dawn.
@@ -458,6 +461,7 @@ func begin(y, replaying := false) -> void:
 	blocked_cash = 0
 	last_block = -1.
 	is_expanded = y.civic.has("expansion")
+	legacy_posts_active = replaying and not is_expanded and towers.count(0)<towers.size()
 	raid_ports.assign(y.civic_ports() if is_expanded else PORTS)
 	_civic_mounts.clear()
 	_civic_ready.clear()
@@ -554,7 +558,7 @@ func begin(y, replaying := false) -> void:
 		# lower west approach. No new bodies, boss slots or resource drops.
 		if _late_watch and is_expanded and y.zone>=3 and i in [2,3,8,9]:
 			enemies.back().flank = true
-		if kind=="sapper" and _sabotage_rules and not assigned_sapper:
+		if legacy_posts_active and kind=="sapper" and _sabotage_rules and not assigned_sapper:
 			enemies.back().can_sabotage = true
 			assigned_sapper = true
 	if y.day%5==0:
@@ -847,7 +851,7 @@ func _steal(y, demand: int) -> void:
 		last_block = time
 	lost += exposed
 
-func _defend(dog: bool) -> void:
+func _defend_legacy_posts() -> void:
 	for i in towers.size():
 		var kind := towers[i]
 		cooldown[i] -= STEP
@@ -881,8 +885,8 @@ func _defend(dog: bool) -> void:
 				for e in enemies:
 					if e.state not in ["waiting","done"] and origin.distance_to(e.at)<radius:
 						_hurt(e,2)
-	if not dog:
-		return
+
+func _defend_dog() -> void:
 	bite = maxf(0,bite-STEP)
 	var nearest := INF
 	var prey := {}
@@ -996,7 +1000,10 @@ func _simulate(y,clock: float) -> bool:
 		if not reinforcements.is_empty():
 			enemies.append_array(reinforcements)
 			reinforcements.clear()
-		_defend(y.dog)
+		if legacy_posts_active:
+			_defend_legacy_posts()
+		if y.dog:
+			_defend_dog()
 		if is_expanded:
 			for i in range(civic_shots.size()-1,-1,-1):
 				if civic_shots[i].end<time:
