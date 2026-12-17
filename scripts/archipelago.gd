@@ -90,8 +90,35 @@ static func water_at(p: Vector2) -> bool:
 			return false
 	return true
 
+# Keep one fixed deck from the landing to a bow's length short of the berth.
+# On the tiny Ancla only the last step fits between land and the moored stern.
+const PIER_HALF_WIDTH := .85
+
+static func pier_length(i: int) -> float:
+	var land: Vector2 = PORTS[i][1]
+	return maxf(.36,land.distance_to(PORTS[i][2])-1.40)
+
+static func pier_blocks(i: int,point: Vector2,pad := 0.) -> bool:
+	var land: Vector2 = PORTS[i][1]
+	var berth: Vector2 = PORTS[i][2]
+	var axis := land.direction_to(berth)
+	var delta := point-land
+	var length := pier_length(i)
+	var along := delta.dot(axis)
+	var across := delta.cross(axis)
+	var closest := Vector2(clampf(across,-PIER_HALF_WIDTH,PIER_HALF_WIDTH),clampf(along,0.,length))
+	# Leave a grid cell at the berth even when the island has room for only a step.
+	var radius := minf(1.13+pad,land.distance_to(berth)-length-.16)
+	return closest.distance_squared_to(Vector2(across,along))<radius*radius
+
+static func pier_at(p: Vector2) -> int:
+	for i in PORTS.size():
+		if p.distance_squared_to(PORTS[i][1])<36. and pier_blocks(i,p):
+			return i
+	return -1
+
 static func navigable(p: Vector2,barge := false) -> bool:
-	if barge and BARGE.grow(.55).has_point(p):
+	if pier_at(p)>=0 or (barge and BARGE.grow(.55).has_point(p)):
 		return false
 	for obstacle:Rect2 in OBSTACLES:
 		if obstacle.grow(.37).has_point(p):

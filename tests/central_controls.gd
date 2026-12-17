@@ -74,7 +74,7 @@ func exercise():
 
 	approach(by_belt)
 	var belt_pixel := project(world.power_switch.global_position)
-	check(game.status_panel.visible and game.status_label.text.contains("Compra una cinta")
+	check(game.status_panel.visible and game.status_label.text.contains("Cinta automática") and game.status_label.text.contains("Planta")
 		and game._object_at(belt_pixel)=="conveyor","A nearby unowned belt is identified, not sold as a cart repair")
 	press(belt_pixel)
 	y.conveyor.tick(y,1./60.)
@@ -82,7 +82,7 @@ func exercise():
 
 	y.belt = 1
 	approach(by_belt)
-	check(game.status_panel.visible and game.status_label.text.contains("Activar cinta"),"The purchased conveyor has its own action")
+	check(game.status_panel.visible and game.status_label.text.contains("Activar envío automático") and game.status_label.text.contains("La Mandíbula"),"The purchased conveyor has its own action")
 	press(project(world.power_switch.global_position))
 	check(y.conveyor.enabled and y.freight.repaired(1) and y.freight.jobs.size()==1 and y.cash==30,"Only the genuine belt touch toggles the belt")
 	y.conveyor.tick(y,1./60.)

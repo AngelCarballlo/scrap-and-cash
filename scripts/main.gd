@@ -989,7 +989,14 @@ func _hud() -> void:
 			hint = "Busca una batería"
 		status_label.text = "%d%% · %d/%d kg · %s" % [ceili(state.shovel.charge),state._mass(state.shovel.cargo),state.shovel.capacity(),hint]
 	elif state.conveyor.can_reach(state):
-		status_label.text = "Compra una cinta en Planta" if state.belt==0 else ("Detener cinta" if state.conveyor.enabled else "Activar cinta")
+		if state.belt==0:
+			status_label.text = "Cinta automática · Instálala en Planta"
+		elif not state.conveyor.enabled:
+			status_label.text = "Activar envío automático a La Mandíbula"
+		elif state.conveyor.source>=0:
+			status_label.text = "Chatarra hacia La Mandíbula · Toca para parar"
+		else:
+			status_label.text = "Cinta activa · Recoge chatarra del patio"
 	elif state.near_loader():
 		status_label.text = "Subir a la pala" if state.shovel.repaired else "Reparar pala"
 	elif state.near_car():
