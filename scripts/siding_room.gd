@@ -2,6 +2,7 @@ extends Node3D
 
 const S := preload("res://scripts/siding.gd")
 const Art := S.Art
+const Fittings := preload("res://scripts/siding_fittings.gd")
 const ZINC := "#94acb3"
 const DECK := "#435462"
 const BLACK := "#152437"
@@ -121,66 +122,11 @@ func _furnish(id:int):
 	if id==S.GRID:
 		_hall(n)
 	else:
-		_box(n,0,-.24,0,9.7,.45,8.7,BLACK)
-		for j in 17:
-			_box(n,0,-.037,-3.9+j*.49,9.48,.085,.475,"#896147" if id in [S.LOFT,S.REED,S.SALT] else DECK)
-		for side in [-1,1]:
-			_box(n,side*3.79,.44,.28,1.43,.88,7.88,paint)
-			for k in 6:
-				_box(n,side*3.79,.94,k*1.25-2.95,1.28,.13,1.12,S.DARK)
-				w._cyl(n,Vector3(side*3.8,1.18,k*1.25-2.95),.39,.45,S.COPPER if id in [S.STEAM,S.ORE] else ZINC,10)
-			_box(n,side*1.92,.1,4.02,2.,.18,.18,S.GOLD)
-		for x in range(-4,5):
-			_box(n,x,1.48,-4.06,.98,3.14,.2,paint)
-			_box(n,x,1.74,-3.9,.77,1.3,.16,"#9dd2d4")
-			_box(n,x,1.75,-3.8,.086,1.4,.15,S.STEEL)
-		_box(n,0,3.1,-3.91,9.65,.23,.49,S.DARK)
-		var apron:=Node3D.new()
-		_box(apron,0,0,0,1.83,.07,.71,S.STEEL)
-		for side in [-1,1]:
-			_box(apron,side*.19,.07,0,.48,.037,.104,S.PORCELAIN).rotation.y=side*.57
-		w.register_interaction_mesh("siding_exit",Art.batch(w,assembly,apron,"Exit",Vector3(0,.04,4.03)))
+		Fittings.deck(self,n,id)
 	device=Node3D.new()
 	assembly.add_child(device)
 	device.position=Vector3(0,1.56,-2.2)
-	match id:
-		S.GRID,S.STEAM:
-			for x in [-2,0,2]:
-				w._cyl(n,Vector3(x,1.24,-2.34),.75,2.48,paint,16)
-				for j in 6:
-					w._cyl(n,Vector3(x,.26+j*.39,-2.34),.79,.12,S.COPPER if id==S.GRID else ZINC,16)
-				Art._pipe(w,n,Vector3(x,2.49,-2.34),Vector3(x,2.49,-3.85),.18,S.COPPER)
-		S.LOFT,S.REED,S.SALT:
-			for side in [-1,1]:
-				_box(n,side*2.35,1.4,-2.28,.26,2.8,.29,"#96623f")
-				Art._pipe(w,n,Vector3(side*2.35,2.68,-2.24),Vector3(side*1.1,.38,-.27),.049,S.PORCELAIN)
-			_box(n,0,2.81,-2.25,5.24,.24,.31,"#ae7646")
-			if id==S.LOFT:
-				for x in [-1,0,1]:
-					w._cyl(device,Vector3(x,0,0),.48,.28,S.GOLD,14).rotation.x=PI*.5
-					Art._pipe(w,device,Vector3(x,.4,0),Vector3(x,1.23,0),.046,S.PORCELAIN)
-			else:
-				for j in (8 if id==S.REED else 4):
-					var spin := Node3D.new()
-					device.add_child(spin)
-					spin.rotation.z=TAU*j/(8. if id==S.REED else 4.)
-					_box(spin,0,.73,0,.16,1.45,.14,S.GOLD)
-					_box(spin,.22,1.,0,.47,.86,.27,"#965735" if id==S.REED else S.PORCELAIN)
-				w._cyl(device,Vector3.ZERO,.32,.54,S.COPPER,12).rotation.x=PI*.5
-		S.ORE:
-			for i in 7:
-				w._cyl(n,Vector3((i-3)*.65,.53,-2.3),.34,2.5,ZINC,12).rotation.x=PI*.5
-			_box(device,0,0,0,4.76,.29,.45,S.GOLD)
-			for side in [-1,1]:
-				_box(device,side*1.91,-.41,0,.78,.7,.76,S.STEEL)
-		S.LIGHT,S.WEATHER:
-			for i in 3:
-				var pos := Vector3((i-1)*1.87,1.03,-2.34)
-				w._cyl(n,pos,.16,2.,S.STEEL,10)
-				w._cyl(n,pos+Vector3.UP*.8,.58,.73,S.ICE if id==S.LIGHT else S.PORCELAIN,12)
-				w._cyl(n,pos+Vector3.UP*1.23,.66,.17,paint,12)
-				if id==S.WEATHER:
-					_box(n,pos.x,2.54,-2.34,1.64,.065,.11,S.GOLD).rotation.y=.63*i
+	Fittings.machinery(self,n,id)
 	if id in [S.GRID,S.STEAM,S.SALT]:
 		var anchor:=S.obstacle(id).get_center()
 		w._cyl(n,Vector3(anchor.x,.33,anchor.y),.29,.69,S.STEEL,10)
@@ -197,17 +143,15 @@ func _furnish(id:int):
 		assembly.add_child(knob)
 		knob.position=point+Vector3.UP*.11
 		knobs.append(knob)
-		w._cyl(knob,Vector3.ZERO,.4,.16,S.STEEL,12)
-		_box(knob,0,.12,-.17,.12,.12,.43,S.GOLD)
-		w._cyl(knob,Vector3(0,.18,-.34),.086,.16,S.COPPER,10)
+		Fittings.control(self,knob,id,i)
 		status.append(_box(assembly,point.x,.96,point.z+.52,1.23,.096,.112,BLACK))
 	Art.batch(w,assembly,n,"Machinery",Vector3.ZERO)
 	notice=Label3D.new()
 	assembly.add_child(notice)
-	notice.position=Vector3(0,3.42,-2.6)
+	notice.position=Vector3(0,3.72,-2.85)
 	notice.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	notice.font_size=42
-	notice.pixel_size=.0057
+	notice.pixel_size=.007
 	notice.outline_size=9
 	notice.modulate=Color(S.PORCELAIN)
 
@@ -216,7 +160,7 @@ func view(y,dt:float):
 		_furnish(y.station)
 	show()
 	w.sun.hide()
-	w.env.background_color=Color("#132338")
+	w.env.background_color=Color(["#132338","#2d2726","#302c2a","#24373a","#263747","#27373c","#3a3028","#243b32"][active])
 	w.env.ambient_light_color=Color("#adc7e6")
 	w.env.ambient_light_energy=.49
 	w.cam.projection=Camera3D.PROJECTION_ORTHOGONAL
@@ -245,3 +189,9 @@ func view(y,dt:float):
 		device.position.y=1.56+.12*(S.digit(code,0)+S.digit(code,2))
 	elif active in [S.SALT,S.REED] and open and not y.reduced:
 		device.rotation.z+=dt*.88
+	elif active==S.WEATHER:
+		device.rotation.y=0. if y.reduced else device.rotation.y+dt*(1.4 if open else .12)
+	elif active==S.LIGHT:
+		device.rotation.y=-PI*.5*S.digit(code,1)
+	elif active==S.STEAM:
+		device.rotation.z=-.12*(S.digit(code,0)+S.digit(code,1)+S.digit(code,2))
