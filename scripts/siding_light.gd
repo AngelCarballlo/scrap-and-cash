@@ -41,9 +41,9 @@ func configure(id:int) -> void:
 			_place(bounce,Vector3(-2.64,4.92,-3.37),"#8ed7e9",1.88,5.35)
 			_place(practical,Vector3(1.48,5.33,-2.92),"#ffe2a6",1.28,5.2)
 		S.WEATHER:
-			# High clouded daylight from the panoramic glazing.
-			_place(bounce,Vector3(-1.77,2.48,-3.05),"#a7d9ff",1.82,5.85)
-			_place(practical,Vector3(2.39,3.2,-1.21),"#d5e8e9",1.22,5.35)
+			# Diffuse snow through the four panes, warm task lamp in the cabin.
+			_place(bounce,Vector3(2.45,3.7,-.85),"#bfdeff",1.54,5.75)
+			_place(practical,Vector3(-1.28,1.96,.25),"#ffcf94",1.38,4.15)
 		S.SALT:
 			# Deep shutter light in the plaster mill, direct sun over the open drying deck.
 			_place(bounce,Vector3(-2.52,2.06,-2.28),"#d9eef4",1.26,5.28)

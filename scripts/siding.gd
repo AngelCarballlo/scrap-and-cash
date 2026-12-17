@@ -22,6 +22,7 @@ const OreLayout := preload("res://scripts/siding_ore_layout.gd")
 const Faro := preload("res://scripts/siding_faro_layout.gd")
 const LoftLayout := preload("res://scripts/siding_loft_layout.gd")
 const SaltLayout := preload("res://scripts/siding_salt_layout.gd")
+const WeatherLayout := preload("res://scripts/siding_weather_layout.gd")
 const Art := preload("res://scripts/workyard_art.gd")
 const DARK := "#223142"
 const PORCELAIN := "#f4edc8"
@@ -130,6 +131,7 @@ static func room_floor(id:int) -> Rect2:
 		LOFT: return LoftLayout.FLOOR
 		ORE: return OreLayout.FLOOR
 		REED: return ReedLayout.FLOOR
+		WEATHER: return WeatherLayout.FLOOR
 	return GridLayout.FLOOR if id==GRID else FLOOR
 
 static func room_obstacles(id:int) -> Array[Rect2]:
@@ -146,6 +148,8 @@ static func room_obstacles(id:int) -> Array[Rect2]:
 		obstacles.assign(OreLayout.DIVIDERS+OreLayout.STANDS)
 	elif id==REED:
 		obstacles.assign(ReedLayout.OBSTACLES)
+	elif id==WEATHER:
+		obstacles.assign(WeatherLayout.OBSTACLES)
 	else:
 		obstacles.append(obstacle(id))
 		if id==SALT: obstacles.append_array(SaltLayout.DECK_SOLIDS)
@@ -160,6 +164,7 @@ static func room_exit(id:int) -> Vector2:
 	return GridLayout.EXIT if id==GRID else EXIT
 
 static func room_camera_width(id:int) -> float:
+	if id==WEATHER: return 6.90
 	if id==REED: return ReedLayout.CAMERA_WIDTH
 	if id==ORE: return OreLayout.CAMERA_WIDTH
 	if id==LOFT: return LoftLayout.CAMERA_WIDTH
@@ -167,6 +172,7 @@ static func room_camera_width(id:int) -> float:
 	return GridLayout.CAMERA_WIDTH if id==GRID else 7.12
 
 static func room_camera_focus(id:int) -> Vector2:
+	if id==WEATHER: return Vector2(.16,.42)
 	if id==REED: return ReedLayout.CAMERA_FOCUS
 	if id==ORE: return OreLayout.CAMERA_FOCUS
 	if id==LOFT: return LoftLayout.CAMERA_FOCUS
@@ -197,6 +203,8 @@ static func in_loft_lane(at:Vector2) -> bool:
 	return at.y>=LOFT_LANE_Y.x and at.y<=LOFT_LANE_Y.y
 
 static func controls(id:int) -> Array:
+	if id==WEATHER:
+		return WeatherLayout.CONTROLS
 	if id==GRID:
 		return GridLayout.CONTROLS
 	if id==STEAM:
