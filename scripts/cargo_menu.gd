@@ -12,6 +12,7 @@ var weights: Array[Label] = []
 var gauges: Array[Panel] = []
 var slots: Array[Dictionary] = []
 var note: Label
+var notice: Panel
 var ghost: Panel
 var ghost_icon: TextureRect
 var pointer := -2
@@ -50,13 +51,33 @@ func build(owner,paired: bool) -> void:
 		lists.append(grid)
 	var hint: Label = game._label(self,"Toca o arrastra al otro panel." if dual else "Arrastra una pieza fuera para soltarla.",Rect2(33,669,326,31),15,Color("#eed29a"),true,HORIZONTAL_ALIGNMENT_CENTER)
 	hint.name = "CargoHint"
-	note = game._label(self,"",Rect2(33,704,326,43),14,Color("#dce4d9"),false,HORIZONTAL_ALIGNMENT_CENTER)
+	notice = game._notice_panel(self)
+	notice.position = Vector2(33,704)
+	note = game._notice_label(notice)
 	note.name = "CargoFeedback"
+	notice.hide()
 	ghost = game._panel(self,Rect2(0,0,62,62),Color("#9c7139"),Color("#ffe4a3"),8)
 	ghost.z_index = 8
 	ghost_icon = game._icon(ghost,null,Rect2(2,2,58,58))
 	ghost.hide()
 	_refresh()
+
+func fit_feedback() -> void:
+	if not is_instance_valid(notice):
+		return
+	notice.visible = not note.text.is_empty()
+	var hint := get_node("CargoHint") as Label
+	if not notice.visible:
+		hint.show()
+		return
+	var scale_y := get_global_transform().get_scale().y
+	var point: int = game._notice_point(15.,scale_y)
+	var height: float = game._notice_text(note,Vector2(12,6),302.,point)+12.
+	var safe_bottom: float = (game.notice_safe.end.y-get_global_transform().origin.y-12.)/scale_y
+	notice.position.y = minf(704.,safe_bottom-height)
+	notice.size = Vector2(326.,height)
+	# Feedback replaces, rather than colliding with, the helper on short screens.
+	hint.visible = notice.position.y>=hint.position.y+hint.size.y+3.
 
 func _refresh() -> void:
 	var y = game.state
@@ -174,8 +195,9 @@ func _release(at: Vector2,displacement: Vector2) -> bool:
 			outside = outside and not panel.get_global_rect().has_point(at)
 		if outside:
 			success = game.state.drop_piece(part)
-			note.text = "En el suelo · tócala para recogerla" if success else "Aquí no se puede dejar la pieza."
+			note.text = "Pieza en el suelo. Tócala para recogerla." if success else "Aquí no puedes dejar la pieza."
 			tried=true
+	fit_feedback()
 	cancel()
 	if success:
 		game._flush_event()

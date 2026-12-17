@@ -61,6 +61,9 @@ var gate_hint: Label
 var recipe_part := -1
 var recipe_need := 0
 var status_panel: Panel
+var notice_pixels := 1.
+var notice_safe := Rect2()
+var notice_rail_end := 58.
 var status_label: Label
 var jump_hold := 0.
 var jump_armed := false
@@ -98,6 +101,8 @@ var gain_pill: Panel
 var cash_visible := 0.0
 var receipt_time := 0.0
 var receipt_text := ""
+var freight_receipt_at := -1
+var freight_receipt_text := ""
 const MERCHANT_NOTICE := "Algo aguarda en el puerto"
 const MERCHANT_LINES := [
 	"¿Has arreglado tú el puerto? No contaba con poder amarrar aquí.",
@@ -264,6 +269,10 @@ func _fit() -> void:
 			var left := maxf(0,safe.position.x*size.x/screen.x)
 			safe_right = maxf(0,(screen.x-safe.end.x)*size.x/screen.x)
 			center += (left-safe_right)*.5
+	notice_safe = Rect2(maxf(0.,2.*center-size.x+safe_right),safe_top,0.,0.)
+	notice_safe.end = Vector2(size.x-safe_right,size.y-safe_bottom)
+	var physical := Vector2(get_window().size)
+	notice_pixels = maxf(.25,minf(physical.x/maxf(1.,size.x),physical.y/maxf(1.,size.y)))
 	var wide := size.x>=680
 	var hud_scale := 1.36 if wide else 1.0
 	top.position = Vector2(center-195*hud_scale,maxf(26,safe_top+8))
@@ -292,6 +301,7 @@ func _fit() -> void:
 			else:
 				card.position = Vector2(center-195.*compact,size.y-safe_bottom-24.-634.*compact)
 			_fit_modal_header(card)
+			_fit_merchant_purchase_notice(card)
 		elif overlay_name=="dynamo" and is_instance_valid(cargo_menu):
 			cargo_menu.fit_sheet(center,safe_top,safe_bottom)
 		elif overlay_name=="cargo":
@@ -299,6 +309,8 @@ func _fit() -> void:
 			card.scale = Vector2.ONE*cargo_scale
 			card.position = Vector2(center-195.*cargo_scale,safe_top+(size.y-safe_top-safe_bottom-706.*cargo_scale)*.5-101.*cargo_scale)
 			_fit_modal_header(card)
+			if is_instance_valid(cargo_menu):
+				cargo_menu.fit_feedback()
 		else:
 			card.position = Vector2(center-195,(size.y-844)*.5)
 			_fit_modal_header(card)
@@ -335,8 +347,9 @@ func _build_hud() -> void:
 	settings.add_theme_stylebox_override("pressed",_look(Color("#14201bb0"),Color("#ffffff24"),5))
 	shift_dial.name = "ShiftDial"
 	add_child(shift_dial)
-	status_panel = _panel(top,Rect2(17,58,356,29),Color("#192525c9"),Color("#697a6d78"),5)
-	status_label = _label(status_panel,"",Rect2(8,0,340,29),13,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+	status_panel = _notice_panel(top)
+	status_panel.name = "FieldStatus"
+	status_label = _notice_label(status_panel)
 
 	cargo_button = _button(bottom,"",Rect2(324,778,51,51),_show_backpack)
 	cargo_button.name = "BackpackButton"
@@ -344,10 +357,11 @@ func _build_hud() -> void:
 	cargo_button.accessibility_name = "Mochila"
 	_icon(cargo_button,GLYPHS["bag"],Rect2(10,9,31,32)).modulate = Color("#ffcf83")
 
-	intro_card = _panel(top,Rect2(17,58,356,57),Color("#192525e8"),Color("#a688567a"),5)
-	intro_icon = _icon(intro_card,INTRO_PART,Rect2(14,11,38,38))
-	intro_title = _label(intro_card,"",Rect2(62,5,288,24),16,YELLOW)
-	intro_line = _label(intro_card,"",Rect2(62,29,288,23),12,INK,false)
+	intro_card = _notice_panel(top,Color("#a58d61"))
+	intro_card.name = "FieldObjective"
+	intro_icon = _icon(intro_card,INTRO_PART,Rect2(12,11,32,32))
+	intro_title = _notice_label(intro_card,Color("#ffcf83"),true)
+	intro_line = _notice_label(intro_card)
 	intro_meter = ColorRect.new()
 	intro_meter.position = Vector2(12,54)
 	intro_meter.size = Vector2(0,2)
@@ -363,18 +377,21 @@ func _build_hud() -> void:
 	west_icon = _icon(west_mark,null,Rect2(6,6,32,32))
 	west_mark.hide()
 	move_child(west_mark,2)
-	gain_pill = _panel(top,Rect2(17,123,202,33),Color("#1c382cdb"),Color("#a9dfad66"),5)
-	receipt = _label(gain_pill,"",Rect2(12,0,184,36),17,Color("#d0f0b5"))
+	gain_pill = _notice_panel(top)
+	gain_pill.name = "FieldReceipt"
+	receipt = _notice_label(gain_pill)
 	_night_hud()
 
-	gate_card = _panel(self,Rect2(18,560,354,78),Color("#192525e8"),Color("#a688567a"),5)
+	gate_card = _notice_panel(self,Color("#a58d61"))
+	gate_card.name = "FieldGate"
 	gate_card.visible = false
 	gate_skip = _button(bottom,"Saltar",Rect2(151,778,88,48),_start_action.bind("gate"))
 	gate_skip.name = "GateSkip"
 	gate_skip.hide()
-	gate_name = _label(gate_card,"",Rect2(16,8,207,33),22)
-	gate_cost = _label(gate_card,"",Rect2(223,10,113,29),18,YELLOW,true,HORIZONTAL_ALIGNMENT_RIGHT)
-	gate_hint = _label(gate_card,"",Rect2(17,44,318,27),14,MUTED,false)
+	gate_name = _notice_label(gate_card,Color("#ffcf83"),true)
+	gate_cost = _notice_label(gate_card,Color("#ffcf83"),true)
+	gate_cost.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	gate_hint = _notice_label(gate_card)
 
 func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
 	var img := TextureRect.new()
@@ -522,10 +539,10 @@ func _flush_event() -> void:
 		_event()
 
 const TALE := [
-	"Al cerrar el taller, el pequeño robot soñó que la lluvia golpeaba el tejado.",
-	"Pero no llovía. Los ladrones arrancaron la malla y abrieron un boquete.",
-	"«¡Van a por la caja! Puedo reparar la Fundición y montar sus defensas en una valla ampliada», pensó el robot.",
-	"Esta noche te toca defenderla. Desliza el dedo sobre los ladrones para atacar con la cuchilla."
+	"Al cerrar el taller, el robot soñó con lluvia en el tejado.",
+	"Pero no llovía. Los ladrones habían arrancado la malla y abierto un boquete.",
+	"«Van a por la caja. Repararé la Fundición y montaré defensas en la valla ampliada».",
+	"Esta noche, defiende la caja. Desliza sobre los ladrones para usar la cuchilla."
 ]
 var tale_time := 0.
 var narrator: Panel
@@ -555,7 +572,7 @@ func _story_frame(dt: float) -> void:
 		_play("break",0.,.69)
 	world.night_view.story = tale_time
 	line.text = TALE[scene]
-	chapter.text = "LA PRIMERA GUARDIA    /    0%d" % (scene+1)
+	chapter.text = "Primera guardia · %d/4" % (scene+1)
 	line.modulate.a = 1. if state.reduced else clampf(minf(fmod(tale_time,4.),4.-fmod(tale_time,4.))*6.,.15,1.)
 
 func _tap_aurora(at: Vector2) -> void:
@@ -750,10 +767,10 @@ func _draw_combat() -> void:
 				combat_canvas.draw_arc(b,30.+(1.-alpha)*25.,0.,TAU,32,tint,3.,true)
 
 func _night_hud() -> void:
-	narrator = _panel(self,Rect2(0,0,358,146),Color("#192525f5"),Color("#a4804e"),5)
-	chapter = _label(narrator,"",Rect2(19,12,315,24),13,YELLOW)
-	line = _label(narrator,"",Rect2(19,37,319,96),18,INK,false)
-	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	narrator = _notice_panel(self,Color("#a58d61"))
+	narrator.name = "FieldNarration"
+	chapter = _notice_label(narrator,Color("#ffcf83"),true)
+	line = _notice_label(narrator)
 	skip = _button(self,"Saltar  ›",Rect2(0,0,97,46),_end_story)
 	combat_canvas = Control.new()
 	combat_canvas.size = size
@@ -921,24 +938,26 @@ func _hud() -> void:
 	pump_pause_back.visible = state.in_pump or state.in_siding
 	bottom.visible = not night and (not cinematic or bridge_shot)
 	cargo_button.visible = not cinematic and not night and not state.indoors and not state.driving and overlay_name==""
-	_hud_gate()
 	shift_dial.visible = not cinematic and not _story_open() and overlay_name==""
 	shift_dial.set_cycle(night,state.night_clock/Raids.LIMIT if night else state.day_progress(),state.reduced,get_process_delta_time())
 	narrator.visible = not cinematic and _story_open()
 	skip.visible = narrator.visible
-	narrator.position = Vector2((size.x-358)*.5,bottom.position.y+660)
+	if narrator.visible:
+		_layout_narrator()
 	skip.position = Vector2(size.x-115,maxf(18.,top.position.y))
 	night_top.visible = night and not cinematic and not _story_open()
 	night_bottom.visible = night_top.visible and not state.passive_watch
 	if not night_top.visible:
 		boss_panel.hide()
 	if cinematic:
+		_hud_gate()
 		status_panel.hide()
 		intro_card.hide()
 		gain_pill.hide()
 		world.set_interaction_highlights([])
 		return
 	if night:
+		_hud_gate()
 		cash_label.text = Yard.money(maxi(0,state.cash-state.watch.lost))
 		cash_label.add_theme_color_override("font_color",ALARM if state.watch.lost>0 else Color("#fff0cf"))
 		intro_card.hide()
@@ -981,14 +1000,17 @@ func _hud() -> void:
 			var load_kg: int = state.freight_load()
 			if state.freight.station_busy(near_toll):
 				status_label.text = "Lote en camino a la prensa"
+				# The short receipt already names this same shipment and includes the weight.
+				if near_toll==freight_receipt_at and receipt_time>0. and receipt_text==freight_receipt_text:
+					status_panel.hide()
 			else:
-				status_label.text = "Enviar %d kg a la prensa" % load_kg if load_kg>0 else "Tolva lista · Sin carga"
+				status_label.text = "Enviar %d kg a la prensa" % load_kg if load_kg>0 else "Tolva lista. Trae chatarra."
 		if near_toll==1 and status_panel.visible:
 			status_label.text = "T-02 · "+status_label.text
 	elif state.mass_pending>0:
-		status_label.text = "%d kg  →  %s  ·  %d s" % [state.mass_pending,Yard.money(state.money_pending),maxi(1,ceili(state.process_left))]
+		status_label.text = "En la Mandíbula: %d kg · %s · %d s" % [state.mass_pending,Yard.money(state.money_pending),maxi(1,ceili(state.process_left))]
 	elif crane_hold:
-		status_label.text = "Venta: sal y vuelve"
+		status_label.text = "Sal y vuelve para vender."
 	elif state.active_machine()!=null:
 		var machine := state.active_machine()
 		var hint := "Toca el depósito"
@@ -1016,13 +1038,88 @@ func _hud() -> void:
 	else:
 		status_label.text = "Caja llena · %s pendiente" % Yard.money(state.cash_claim)
 	_hud_guide(night)
-	intro_card.position.y = 93 if status_panel.visible else 58
-	gain_pill.visible = receipt_time>0 and overlay_name==""
-	gain_pill.position.y = intro_card.position.y+65 if intro_card.visible else (93 if status_panel.visible else 58)
+	gain_pill.visible = receipt_time>0 and overlay_name=="" and not receipt_text.is_empty()
 	gain_pill.modulate.a = 1.0 if state.reduced else minf(1,receipt_time/.28)
 	receipt.text = receipt_text
+	_layout_field_notices()
+	_hud_gate()
 	cash_label.add_theme_color_override("font_color",Color("#cfeca5") if receipt_time>0 else YELLOW)
 	world.set_interaction_highlights(_available_objects())
+
+func _notice_panel(parent: Control, stroke := Color("#769184")) -> Panel:
+	# Same ink, warm type and soft border as the port conversation, without
+	# a speaker header or controls pretending these are dialogue.
+	return _panel(parent,Rect2(),Color("#182931f5"),stroke,12)
+
+func _notice_label(parent: Control, tint := Color("#f6ead1"), bold := false) -> Label:
+	var label := _label(parent,"",Rect2(),18,tint,bold)
+	fitted_text.erase(label) # These cards fit their copy, not the reverse.
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	label.add_theme_constant_override("line_spacing",2)
+	return label
+
+func _notice_point(physical: float, local_scale := 1.) -> int:
+	return maxi(17,ceili(physical/maxf(.25,notice_pixels*local_scale)))
+
+func _notice_font(label: Label) -> Font:
+	var font := label.get_theme_font("font")
+	if "●" in label.text and (font==FACE or font==BOLD):
+		font = bold_money if font==BOLD else regular_money
+		label.add_theme_font_override("font",font)
+	return font
+
+func _notice_single_width(label: Label, point: int) -> float:
+	return ceilf(_notice_font(label).get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,point).x)
+
+func _notice_text(label: Label, at: Vector2, width: float, point: int) -> float:
+	label.position = at
+	var key := [label.text,width,point]
+	if label.get_meta("notice_fit",[])==key:
+		return label.size.y
+	var font := _notice_font(label)
+	label.add_theme_font_size_override("font_size",point)
+	label.size.x = width
+	var rows := maxi(1,label.get_line_count())
+	var height := ceilf(font.get_height(point)*rows)+label.get_theme_constant("line_spacing")*(rows-1)+6.
+	label.size.y = height
+	label.set_meta("notice_fit",key)
+	return height
+
+func _layout_field_notices() -> void:
+	var y := 58.
+	var span := minf(430.,notice_safe.size.x/top.scale.x-28.)
+	var left := (390.-span)*.5
+	var point := _notice_point(15.,top.scale.y)
+	if status_panel.visible:
+		var width := minf(span,maxf(116.,_notice_single_width(status_label,point)+32.))
+		status_panel.position = Vector2(left,y)
+		status_panel.size = Vector2(width,_notice_text(status_label,Vector2(14,5),width-28.,point)+10.)
+		y = status_panel.position.y+status_panel.size.y+7.
+	if intro_card.visible:
+		intro_card.position = Vector2(left,y)
+		var title_h := _notice_text(intro_title,Vector2(53,8),span-65.,point+2)
+		var body_h := _notice_text(intro_line,Vector2(53,8+title_h),span-65.,point)
+		var height := maxf(57.,8.+title_h+body_h+9.)
+		if intro_meter.visible:
+			height += 4.
+			intro_meter.position = Vector2(12,height-6.)
+			intro_meter.size.x = clampf(float(state.cash)/Yard.INTRO_GOAL,0.,1.)*(span-24.)
+		intro_card.size = Vector2(span,height)
+		y = intro_card.position.y+intro_card.size.y+7.
+	if gain_pill.visible:
+		var width := minf(span,maxf(99.,_notice_single_width(receipt,point)+32.))
+		gain_pill.position = Vector2(left,y)
+		gain_pill.size = Vector2(width,_notice_text(receipt,Vector2(14,5),width-28.,point)+10.)
+		y = gain_pill.position.y+gain_pill.size.y+7.
+	notice_rail_end = y
+
+func _layout_narrator() -> void:
+	var width := minf(510. if size.x>size.y else 430.,notice_safe.size.x-30.)
+	var chapter_h := _notice_text(chapter,Vector2(15,9),width-30.,_notice_point(13.))
+	var body_y := 9.+chapter_h
+	narrator.size = Vector2(width,body_y+_notice_text(line,Vector2(15,body_y),width-30.,_notice_point(15.))+11.)
+	narrator.position = Vector2(notice_safe.get_center().x-width*.5,notice_safe.end.y-narrator.size.y-28.)
 
 func _boat_status() -> String:
 	var boat := state.boat
@@ -1048,13 +1145,29 @@ func _hud_gate() -> void:
 	if not gate_card.visible:
 		return
 	var edge: Vector2 = _combat_screen(Yard.Road.GATES[state.zone])
-	var left := clampf(edge.x-177,18,maxf(18,size.x-372))
-	var top_y := clampf(edge.y-98,top.position.y+215*top.scale.y,maxf(top.position.y+215*top.scale.y,size.y-110))
-	gate_card.position = Vector2(left,top_y)
 	gate_name.text = Yard.WORKS[state.zone]
-	gate_cost.text = Yard.money(state.price("zone"))
+	gate_cost.text = Yard.money(state.price("zone")).replace(" "," ")
 	var requirement := state.requirement("zone")
-	gate_hint.text = ("Reparar compuerta y subestación" if state.zone==1 else "Toca para construir") if requirement.is_empty() else requirement
+	gate_hint.text = ("Reparar compuerta y subestación" if state.zone==1 else "Toca para construir") if requirement.is_empty() else requirement.replace("Palanca N","Palanca N")
+	var point := _notice_point(15.)
+	var cost_width := maxf(76.,_notice_single_width(gate_cost,point)+4.)
+	var name_width := _notice_single_width(gate_name,point+1)+4.
+	var width := minf(maxf(410.,name_width+cost_width+34.),notice_safe.size.x-30.)
+	var stacked := name_width>width-cost_width-34. or cost_width>width-24.
+	var name_height := _notice_text(gate_name,Vector2(12,8),width-24. if stacked else width-cost_width-34.,point+1)
+	var cost_y := 9.+name_height if stacked else 8.
+	cost_width = minf(cost_width,width-24.)
+	var cost_height := _notice_text(gate_cost,Vector2(width-cost_width-12.,cost_y),cost_width,point)
+	var hint_y := 1.+maxf(8.+name_height,cost_y+cost_height)
+	gate_card.size = Vector2(width,hint_y+_notice_text(gate_hint,Vector2(12,hint_y),width-24.,point)+9.)
+	var left := clampf(edge.x-width*.5,notice_safe.position.x+14.,notice_safe.end.x-width-14.)
+	var high := notice_safe.end.y-gate_card.size.y-16.
+	var low := minf(high,top.position.y+(notice_rail_end+12.)*top.scale.y)
+	var yy := clampf(edge.y-gate_card.size.y-18.,low,high)
+	# If the clamp would cover the projected object, put the notice below it.
+	if yy+gate_card.size.y>edge.y-8. and edge.y+18.<=high:
+		yy = maxf(low,edge.y+18.)
+	gate_card.position = Vector2(left,yy)
 
 func _unlock_gate() -> void:
 	if not state.advance_work(Yard.BUILD_SECONDS):
@@ -1080,58 +1193,58 @@ func _hud_guide(night: bool) -> void:
 		intro_meter.hide()
 		intro_icon.texture = BED_ART
 		intro_title.text = "Cabaña del desguace"
-		intro_line.text = "Cama a la izquierda  ·  Salida por abajo"
+		intro_line.text = "Cama a la izquierda. Salida abajo."
 		if state.at_bed():
 			intro_line.text = "Descansando…" if state.can_close() else ("Esperando a la prensa…" if state.mass_pending>0 else "Toca la cama para descansar.")
 		return
 	var tired := state.energy<=0 and not night
 	intro_card.visible = not night and (tired or state.intro_step<Yard.Intro.DONE or _port_objective()) and overlay_name==""
 	intro_meter.visible = not tired and state.intro_step==Yard.Intro.BOOTS
-	intro_meter.size.x = minf(341,float(state.cash)/Yard.INTRO_GOAL*341.0)
 	if tired:
 		intro_icon.texture = BED_ART
 		intro_title.text = "Sin energía"
-		intro_line.text = "Cama o expendedora · ● 45 por +35 de energía" if state.vending and state.cash>=Yard.DRINK_COST else "Sigue la flecha hasta la cama del cobertizo."
+		intro_line.text = "Descansa o compra +35 de energía por ● 45." if state.vending and state.cash>=Yard.DRINK_COST else "Sigue la flecha a la cama del cobertizo."
 		if state.kg()>0:
 			intro_icon.texture = GLYPHS.press
-			intro_line.text = "Aún puedes vender lo que llevas en el saco."
+			intro_line.text = "Aún puedes vender la chatarra que llevas."
 		elif state.mass_pending>0:
-			intro_line.text = "La prensa sigue procesando tu última carga."
+			intro_line.text = "La Mandíbula sigue con tu última carga."
 		return
 	if state.intro_step==Yard.Intro.DONE and _port_objective():
 		intro_icon.texture = GLYPHS.repair
 		intro_title.text = "Día 2 · Repara el puerto" if state.day==2 else "Repara el puerto"
-		intro_line.text = "En la costa este · " + Yard.money(Yard.ARMS_PORT_PRICE)
+		intro_line.text = "En la costa este. Coste: " + Yard.money(Yard.ARMS_PORT_PRICE).replace(" "," ")
 		return
 	match state.intro_step:
 		Yard.Intro.PICK:
 			intro_icon.texture = INTRO_PART
-			intro_title.text = "1/3  Recoge chatarra"
-			intro_line.text = "Acércate a las piezas para recogerlas."
+			intro_title.text = "Recoge chatarra · 1/3"
+			intro_line.text = "Pasa junto a las piezas para recogerlas."
 		Yard.Intro.SELL:
 			intro_icon.texture = GLYPHS["press"]
 			if state.mass_pending > 0:
-				intro_title.text = "2/3  Procesando tu carga"
-				intro_line.text = "Puedes seguir recogiendo mientras tanto." if state.kg()<state.capacity() else "La prensa sigue procesando tu tanda."
+				intro_title.text = "Triturando · 2/3"
+				intro_line.text = "Sigue recogiendo." if state.kg()<state.capacity() else "Espera a que termine."
 			elif state.kg()==0:
 				intro_icon.texture = INTRO_PART
-				intro_title.text = "2/3  Recoge otra carga"
-				intro_line.text = "Recoge piezas antes de volver a la prensa."
+				intro_title.text = "Recoge otra carga · 2/3"
+				intro_line.text = "Vuelve a la prensa cuando tengas chatarra."
 			else:
-				intro_title.text = "2/3  Vende tu primera carga"
-				intro_line.text = "Acércate a la prensa o tócala."
+				intro_title.text = "Vende tu primera carga · 2/3"
+				intro_line.text = "Acércate a la Mandíbula o tócala."
 		Yard.Intro.BOOTS:
 			intro_icon.texture = BOOT_ART
-			intro_title.text = "3/3  Compra las botas" if state.cash>=Yard.INTRO_GOAL else "3/3  Consigue ● 500"
+			intro_title.text = "Compra las botas · 3/3" if state.cash>=Yard.INTRO_GOAL else "Ahorra para las botas · 3/3"
 			if state.cash>=Yard.INTRO_GOAL:
-				intro_line.text = "Acércate y toca el puesto de mejoras."
+				intro_line.text = "Toca el puesto de mejoras."
 			elif state.boots_funded_by_sale():
-				intro_line.text = "Este cobro paga las botas." if state.mass_pending>0 else "Vende tu carga · Ya alcanza para las botas."
+				intro_line.text = "Con este cobro podrás pagar las botas." if state.mass_pending>0 else "Vende la carga y te dará para las botas."
 			else:
 				var next := "Recoge otra carga"
 				if state.kg()>=state.capacity()-1:
 					next = "Vende tu carga" if state.mass_pending==0 else "Espera a que termine la prensa"
-				intro_line.text = "%s  ·  %s / ● 500" % [next,Yard.money(state.cash)]
+				var progress := ("%s / %d" % [Yard.money(state.cash),Yard.INTRO_GOAL]).replace(" "," ")
+				intro_line.text = next+"\n"+progress
 
 func _update_intro_target(dt := 0.) -> void:
 	intro_pointer.hide()
@@ -1207,7 +1320,9 @@ func _point_intro_at(target: Vector2,dock := false) -> void:
 		# Project from the render surface into HUD coordinates, including Fluidez.
 		screen_at *= world.size/Vector2(world.viewport.size)
 	intro_pointer.scale = Vector2.ONE*(1.45 if dock else 1.)
-	var bounded := Vector2(clampf(screen_at.x,22.0,size.x-24.0),clampf(screen_at.y,top.position.y+157.0*top.scale.y,size.y-135.0))
+	var rail_floor := top.position.y+maxf(157.,notice_rail_end+26.)*top.scale.y
+	var bottom_limit := size.y-135.
+	var bounded := Vector2(clampf(screen_at.x,22.0,size.x-24.0),clampf(screen_at.y,minf(rail_floor,bottom_limit),bottom_limit))
 	intro_pointer.position = bounded-Vector2(13,25)
 	intro_pointer.rotation = (screen_at-bounded).angle()+PI*.5 if bounded.distance_squared_to(screen_at)>9 else PI
 	intro_pointer.visible = true
@@ -1620,7 +1735,7 @@ func _start_action(target := "") -> void:
 			_flush_event()
 		else:
 			_play("refuse")
-			receipt_text = "No cabe en la mochila"
+			receipt_text = "No cabe en la mochila."
 			receipt_time = 1.4
 		return
 	if target=="dynamo":
@@ -1695,7 +1810,7 @@ func _start_action(target := "") -> void:
 					_flush_event()
 				else:
 					_play("refuse")
-					receipt_text = "Busca espacio para bajar"
+					receipt_text = "Busca sitio para bajar."
 					receipt_time = 1.5
 			elif state.car_repaired:
 				if state.board_car():
@@ -1898,7 +2013,26 @@ func _buy_arm(kind: int,level: int) -> void:
 	elif state.merchant_present():
 		var price := state.watch.arm_price(kind)
 		if price>state.cash:
-			overlay.get_node("Card/ModalKicker").text = "Faltan "+Yard.money(price-state.cash)
+			var card := overlay.get_node("Card") as Control
+			var note := card.get_node_or_null("MerchantFundsNotice") as Panel
+			if not note:
+				note = _notice_panel(card,Color("#a58d61"))
+				note.name = "MerchantFundsNotice"
+				_notice_label(note).name = "MerchantFundsCopy"
+			card.get_node("ModalKicker").hide()
+			note.get_node("MerchantFundsCopy").text = "Faltan "+Yard.money(price-state.cash)
+			_fit_merchant_purchase_notice(card)
+
+func _fit_merchant_purchase_notice(card: Control) -> void:
+	var note := card.get_node_or_null("MerchantFundsNotice") as Panel
+	if not note:
+		return
+	var copy := note.get_node("MerchantFundsCopy") as Label
+	var point := _notice_point(15.,card.scale.y)
+	var width := minf(328.,maxf(128.,_notice_single_width(copy,point)+29.))
+	var height := _notice_text(copy,Vector2(12.,3.),width-24.,point)+6.
+	note.position = Vector2(31.,213.-height)
+	note.size = Vector2(width,height)
 
 func _event() -> void:
 	world.event(state)
@@ -1918,13 +2052,15 @@ func _event() -> void:
 			if state.event_part==1:
 				freight_hint_pending = true
 		"freight_sent":
-			receipt_text = "%d kg · En camino" % state.event_value
+			receipt_text = "En camino a la prensa: %d kg" % state.event_value
 			if state.dynamo.level>0:
 				receipt_text += " · sin recarga"
+			freight_receipt_at = state.event_part
+			freight_receipt_text = receipt_text
 			receipt_time = 2.6
 			_play("freight_cart" if state.event_part in [1,2] else "freight_cable")
 		"dumping" when state.dynamo.level>0:
-			receipt_text = "Solo la mochila recarga"
+			receipt_text = "Dínamo: solo con mochila."
 			receipt_time = 1.8
 		"fed","freight_waiting" when state.dynamo.gain>0:
 			var inlet := "Dínamo" if state.state_event=="fed" else "Segunda entrada"
@@ -1934,7 +2070,7 @@ func _event() -> void:
 			receipt_text = ("2ª · " if state.state_event=="freight_waiting" else "")+state.dynamo.reason
 			receipt_time = 1.9
 		"freight_waiting":
-			receipt_text = "Lote en la segunda entrada"
+			receipt_text = "La segunda entrada tiene un lote."
 			receipt_time = 2.2
 
 		"cleared":
@@ -1952,7 +2088,7 @@ func _event() -> void:
 			shift_notice_time = 4.8
 			_play("cache")
 		"sold","order","salvage","visitor","cash_arrived":
-			receipt_text = "+"+Yard.money(state.event_value)+("  ·  Venta" if state.state_event=="sold" else "") if state.event_value>0 else "Caja llena · cobro pendiente"
+			receipt_text = "+"+Yard.money(state.event_value)+("  ·  Venta" if state.state_event=="sold" else "") if state.event_value>0 else "Caja llena. Cobro pendiente."
 			receipt_time = 1.9
 			if state.event_value>0:
 				_play("press_cash" if state.state_event=="sold" and state.event_part==Yard.Port.MAIN else "weigh_sale")
@@ -2174,6 +2310,7 @@ func _open_cargo(stockroom: bool) -> void:
 	cargo_menu = CargoMenu.new()
 	card.add_child(cargo_menu)
 	cargo_menu.build(self,stockroom)
+	cargo_menu.fit_feedback()
 
 func _sheet(name_: String,title: String,kicker: String,dialogue := false) -> Control:
 	_close()
