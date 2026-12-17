@@ -48,8 +48,11 @@ static func deck(r,n:Node3D,id:int) -> void:
 		SaltArt.deck(r,n)
 	elif id==S.REED:
 		ReedArt.deck(r,n)
+		return
 	elif id==S.STEAM:
 		ThermalPlant.deck(r.w,n)
+	elif id==S.ORE:
+		OreWorks.deck(r,n)
 	else:
 		var wood:bool=id==S.LOFT
 		var floor_color:String=OAK if wood else "#596674"
@@ -75,13 +78,6 @@ static func deck(r,n:Node3D,id:int) -> void:
 					box(r,n,Vector3(side*4.3,1.5,z),Vector3(.28,3.2,.3),OAK)
 				beam(r,n,Vector3(side*4.3,3.12,-3.6),Vector3(0,4.05,-3.6),.24,.24,paint)
 			box(r,n,Vector3(0,3.48,-3.68),Vector3(8.7,.26,.28),IRON)
-		S.ORE:
-			box(r,n,Vector3(0,-.19,-1.55),Vector3(7.7,.36,4.2),STONE)
-			for i in 9:
-				var x:float=(i-4)*.83
-				box(r,n,Vector3(x,.9,-3.4),Vector3(.8,1.8+(i%3)*.35,.67),STONE)
-			for side in [-1,1]:
-				beam(r,n,Vector3(side*3.1,.05,-2.8),Vector3(side*3.1,2.95,-2.8),.24,.28,IRON)
 		S.LIGHT:
 			cyl(r,n,Vector3(0,-.17,-1.35),3.72,.34,STONE,32)
 			for i in range(13):
@@ -167,15 +163,7 @@ static func machinery(r,n:Node3D,id:int) -> void:
 			pipe(r,n,Vector3(0,1.52,-2.65),Vector3(0,2.85,-2.65),.15,BRASS)
 			SaltArt.machinery(r,n)
 		S.REED:
-			wheel(r,device,Vector3(0,-.48,0),1.02,OAK,10)
-			pipe(r,n,Vector3(-1.55,1.08,-2.2),Vector3(1.55,1.08,-2.2),.15,IRON)
-			for z in [-3.7,-.64]:
-				for side in [-1,1]:
-					box(r,n,Vector3(side*.91,.72,z),Vector3(.16,1.44,.24),OAK)
-				if z< -1.0:
-					for x in [-.64,-.32,0,.32,.64]:
-						box(r,n,Vector3(x,.40,z),Vector3(.075,.78,.12),IRON)
-			box(r,n,Vector3(0,.055,-.11),Vector3(2.45,.16,.75),OAK)
+			ReedArt.wheel(r,n,device)
 
 # Controls remain at the existing tested hit positions but look like the
 # component the robot actually manipulates rather than identical safe dials.
