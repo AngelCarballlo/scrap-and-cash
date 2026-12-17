@@ -48,6 +48,7 @@ jobs:
             if grep -q 'SCRIPT ERROR:' "/tmp/$test.log"; then exit 1; fi
           done
       - name: Record before and after captures
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -euo pipefail

@@ -2631,7 +2631,7 @@ func restore(data: Dictionary) -> bool:
 			if saved_collectors[i].area>=0 and (carried[i]>=0 or (saved_freight>=0 and saved_freight_second==bool(i))):
 				return false
 	var record:Variant = data.get("installations",{"version":1,"circuits":[0,0,0,0,0,0,0,0]})
-	if not record is Dictionary or not record.get("version") in [1,2] or not record.get("circuits") is Array or record.circuits.size()!=Siding.DOORS.size():
+	if not record is Dictionary or (record.get("version")!=1 and record.get("version")!=2) or not record.get("circuits") is Array or record.circuits.size()!=Siding.DOORS.size():
 		return false
 	for value in record.circuits:
 		if not _int(value,0,Siding.COMPLETE):
