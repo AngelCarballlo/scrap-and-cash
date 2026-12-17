@@ -2536,7 +2536,7 @@ func _buy(id: String) -> void:
 	shop()
 
 const VEHICLE_REPAIR_COPY := {
-	"car": ["Moto","Recorre el desguace más rápido. No recoge chatarra mientras conduces."],
+	"car": ["Moto","Recorre el desguace más rápido y recoge chatarra en tu mochila al pasar."],
 	"loader": ["Pala","Recoge chatarra al pasar. Las baterías verdes recargan la pala hasta un 40 % por unidad."],
 	"V03": ["Barco","Recupera piezas sumergidas y vuelve al embarcadero para descargar."],
 	"V04": ["Excavadora","Recupera las piezas encajadas en la cantera."],
