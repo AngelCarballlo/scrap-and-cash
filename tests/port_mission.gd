@@ -55,29 +55,21 @@ func exercise() -> void:
 	y.visit_time = 3.
 	y.position = Yard.ARMS_PORT
 	game._start_action("arms_port")
-	check(dialogue_contains(game,"arreglado tú el puerto"),"The repaired dock and time at sea introduce the trader")
-	var next: Button = game.overlay.find_child("MerchantNext",true,false)
-	if is_instance_valid(next):
-		next.pressed.emit()
-	check(not game.overlay.get_node("Card").visible,"The dialogue hides while the throw plays")
+	check(dialogue_contains(game,"baliza"),"The trader noticed the repaired dock")
+	var card = game.overlay.get_node("Card")
+	var next: Button = card.find_child("MerchantNext",true,false)
+	next.pressed.emit()
+	check(card.visible and game.overlay.get_node("Card")==card,"The same conversation stays on screen")
+	check(dialogue_contains(game,"volvió el sol") and game.world.art.expression=="alert","The trader watches the horizon")
+	var restored := Yard.new()
+	check(restored.restore(y.snapshot()) and restored.merchant_line==1,"Interrupted conversation survives reload")
 	var player_at := y.position
-	for i in 45:
-		await process_frame
-	var prop := game.world.stage.find_child("MerchantSpanner",false,false) as Node3D
-	check(is_instance_valid(prop) and prop.visible and game.world.worker.rotation.x>.20,"The spanner flies in 3D while the robot ducks")
-	if is_instance_valid(prop):
-		var cam: Camera3D = game.world.cam
-		var frame := Rect2(Vector2.ZERO,Vector2(game.world.viewport.size))
-		check(not cam.is_position_behind(prop.global_position) and frame.has_point(cam.unproject_position(prop.global_position)),"The wrench stays in the vertical camera frame at the dodge")
-		check(not cam.is_position_behind(game.world.art.head.global_position) and frame.has_point(cam.unproject_position(game.world.art.head.global_position)),"The merchant is in the shot during the throw")
-	for i in 50:
-		await process_frame
-	check(game.overlay.get_node("Card").visible and y.position==player_at,"The dodge returns to dialogue without moving or hurting the player")
-	check(dialogue_contains(game,"volvió el sol") and dialogue_contains(game,"venderme por piezas"),"Mistrust explains the trader’s experience without a speech")
+	game._close()
+	game.arms_port_menu()
+	check(dialogue_contains(game,"volvió el sol") and y.position==player_at,"Resume on the same line at the mooring")
 	next = game.overlay.find_child("MerchantNext",true,false)
-	if is_instance_valid(next):
-		next.pressed.emit()
-	check(dialogue_contains(game,"oeste") and dialogue_contains(game,"motillo"),"Trader gives a practical hint about the west and old bike")
+	next.pressed.emit()
+	check(dialogue_contains(game,"oeste") and dialogue_contains(game,"moto"),"Trader gives a hint about the bike")
 	for i in 2:
 		next = game.overlay.find_child("MerchantNext",true,false)
 		if is_instance_valid(next):
@@ -87,7 +79,7 @@ func exercise() -> void:
 	y.merchant_intro_seen = false
 	y.arms_port_day = 0
 	game._start_action("arms_port")
-	check(not dialogue_contains(game,"arreglado tú el puerto"),"The unrepaired variant still sounds natural")
+	check(dialogue_contains(game,"noray"),"The unrepaired variant still sounds natural")
 	check(y.requirement("zone")!="Repara primero el puerto","Already unlocked saves are not relocked")
 	game.queue_free()
 	await process_frame

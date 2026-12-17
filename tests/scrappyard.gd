@@ -12,8 +12,9 @@ func run():
 	y.workers=2
 	w.update_yard(y,.016,-1,Vector2.ZERO)
 	assert(w.dog and w.staff.size()==2)
-	for id in ["neutral","unsure","happy","angry"]:
-		y.react(id)
+	for id in ["neutral","wary","wry","alert","satisfied"]:
+		w.art.expression = id
+		y.react("angry")
 		w.art.react(y,0.)
 		for key in w.art.faces:
 			assert(w.art.faces[key].visible==(key==id))

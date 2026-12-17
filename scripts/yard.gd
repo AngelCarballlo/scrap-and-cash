@@ -246,6 +246,7 @@ var belt := 0
 var watch := Raids.new()
 var arms_port_day := 0
 var merchant_intro_seen := false
+var merchant_line := 0
 var watch_modules: Array[int] = [0,0,0]
 var vibration := true
 var show_blood := true
@@ -2368,7 +2369,7 @@ func snapshot() -> Dictionary:
 	return {
 		"island_layout":1,"ridge":ridge_open,
 		"construction":construction,"visit_time":visit_time,
-		"arms_port_day":arms_port_day,"merchant_intro_seen":merchant_intro_seen,"vibration":vibration,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
+		"arms_port_day":arms_port_day,"merchant_intro_seen":merchant_intro_seen,"merchant_line":merchant_line,"vibration":vibration,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
 		"freight":freight.pack(),
 		"V03":boat.pack(),"V04":digger.pack(),
 		"loader":shovel.pack(),
@@ -2663,7 +2664,8 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var saved_port_day: Variant = data.get("arms_port_day",0)
 	var seen_merchant: Variant = data.get("merchant_intro_seen",false)
-	if not seen_merchant is bool:
+	var saved_line: Variant = data.get("merchant_line",0)
+	if not seen_merchant is bool or not _int(saved_line,0,3):
 		return false
 	var saved_modules: Variant = data.get("watch_modules",[0,0,0])
 	var saved_loot: Variant = data.get("night_loot",[])
@@ -2720,6 +2722,7 @@ func restore(data: Dictionary) -> bool:
 	expression_left = 0.
 	arms_port_day = int(saved_port_day)
 	merchant_intro_seen = seen_merchant
+	merchant_line = 0 if seen_merchant else int(saved_line)
 	show_blood = data.get("show_blood",true) if data.get("show_blood",true) is bool else true
 	watch_modules.assign(saved_modules)
 	night_loot.assign(saved_loot)

@@ -43,6 +43,7 @@ var gates := -1
 var winding := false
 var previous_energy := -1
 var foot_after := 0.
+var last_visit := ""
 var previous_load := [-1,-1]
 var dial := -1
 var hopper := -1
@@ -418,6 +419,16 @@ func advance(dt: float) -> void:
 		cue("switch",-4.,.81)
 	panel = menu
 	if menu=="" and y.phase=="day":
+		var visit := y.merchant_state()
+		var distance := y.position.distance_to(Yard.ARMS_PORT)
+		var volume := 1.-smoothstep(3.,16.,distance)
+		_bed("boat",volume*.68 if visit=="approaching" else 0.,dt)
+		if visit=="mooring" and last_visit=="approaching" and volume>.02:
+			cue("board",linear_to_db(volume),.8)
+			cue("splash",linear_to_db(volume)-3.,.71)
+		if visit=="trading" and last_visit=="mooring" and volume>.02:
+			cue("foot_deck",linear_to_db(volume),.83)
+		last_visit = visit
 		_vehicles(dt)
 		_movement()
 		_crew()
@@ -436,12 +447,11 @@ func advance(dt: float) -> void:
 		_bed("forge",.16 if y.pump_stage==0 else 0.,dt)
 		_bed("wheel",.26 if y.pump_stage==0 else .58,dt)
 		previous_time = -1.
-	elif game._story_open() and menu=="" and game.tale_time<4.:
-		# Rain on the roof in the first dream, before the fence actually breaks.
-		_bed("wind",0.,dt)
+	elif game._story_open() and menu=="":
+		_bed("wind",.15+.34*smoothstep(3.9,4.6,game.tale_time),dt)
 		_bed("forge",0.,dt)
 		_bed("wheel",0.,dt)
-		_bed("rain",.72*(1.-smoothstep(3.,4.,game.tale_time)),dt)
+		_bed("rain",0.,dt)
 	else:
 		previous_time = -1.
 		_stop_beds()

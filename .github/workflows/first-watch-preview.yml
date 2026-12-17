@@ -1,0 +1,60 @@
+name: First watch visual review
+on:
+  push:
+    branches: [codex/issue-53-first-night-merchant]
+    paths: ['scripts/**', 'tests/**', 'tools/first_watch_reel.gd', '.github/workflows/first-watch-preview.yml']
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        orientation: [portrait, landscape]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b3320fa7bdef36935c13bf39cb9f79acd9d638b4
+          path: base-game
+          persist-credentials: false
+      - name: Record Godot scenes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mv base-game "$RUNNER_TEMP/base-game"
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb ffmpeg libgl1-mesa-dri
+          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          mv /tmp/Godot_v4.8-stable_linux.x86_64 /tmp/godot
+          /tmp/godot --headless --path "$GITHUB_WORKSPACE" --editor --import >/tmp/combined-import.log 2>&1
+          if grep -Eq 'SCRIPT ERROR:|Parse Error:' /tmp/combined-import.log; then cat /tmp/combined-import.log; exit 1; fi
+          if [[ "${{ matrix.orientation }}" == portrait ]]; then
+            for suite in east_port_dialogue port_mission scrappyard cabin_touch siding_district industrial_rows pump_station; do
+              echo "Verifying $suite"
+              timeout 90 /tmp/godot --headless --fixed-fps 60 --path "$GITHUB_WORKSPACE" --script "res://tests/$suite.gd" 2>&1 | tee /tmp/combined-test.log
+              if grep -Eq 'SCRIPT ERROR:|Parse Error:|^ERROR:' /tmp/combined-test.log; then exit 1; fi
+            done
+          fi
+          cp tools/first_watch_reel.gd "$RUNNER_TEMP/base-game/tools/"
+          for version in before after; do
+            project="$GITHUB_WORKSPACE"
+            if [[ "$version" = before ]]; then project="$RUNNER_TEMP/base-game"; fi
+            /tmp/godot --headless --path "$project" --editor --import >/tmp/import.log 2>&1
+            xvfb-run -a /tmp/godot --path "$project" --audio-driver Dummy --fixed-fps 60 --script res://tools/first_watch_reel.gd -- "$RUNNER_TEMP/frames/$version" ${{ matrix.orientation }} "$version" 2>&1 | tee /tmp/reel.log
+            if grep -q 'SCRIPT ERROR:' /tmp/reel.log; then exit 1; fi
+          done
+          cd "$RUNNER_TEMP/frames/after"
+          for scene in night deck; do
+            ffmpeg -loglevel error -framerate 12 -i "$scene-%03d.jpg" -c:v libx264 -pix_fmt yuv420p -crf 18 -movflags +faststart "$scene.mp4"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: first-watch-${{ matrix.orientation }}
+          path: ${{ runner.temp }}/frames
+          retention-days: 7
+          if-no-files-found: error
