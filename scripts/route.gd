@@ -131,6 +131,9 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 					_open_rect(grid,Yard.Road.LINKS[i])
 			if y.barge_state>0 and not mounted:
 				_open_rect(grid,Rect2(-4.,Yard.COAST.BARGE_END,1.8,4.2))
+		for id in Yard.Siding.CACHES.size():
+			if not y.station_open(id):
+				_wall(grid,Yard.Siding.sealed_area(y,id))
 		if y.pump_stage<2 and island<0:
 			_wall(grid,Yard.Pump.CROSS)
 			_wall(grid,Yard.Pump.SPUR)

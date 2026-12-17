@@ -143,8 +143,6 @@ func _draw() -> void:
 		draw_texture_rect(Crane,Rect2(xy(Shore.CRANE)-Vector2(7,7),Vector2(14,14)),false)
 		if shows_dispatch():
 			draw_texture_rect(Crate,Rect2(xy(Shore.DISPATCH)-Vector2(7,7),Vector2(14,14)),false)
-	if yard.zone>=2 and focus_part<0:
-		draw_texture_rect(Feed,Rect2(xy(Shore.RELAY)-Vector2(7,7),Vector2(14,14)),false)
 	var you := xy(yard.position)
 	draw_circle(you,6,Color("#fcf4d7"))
 	draw_circle(you,4,Color("#f04d28"))

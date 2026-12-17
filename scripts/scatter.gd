@@ -116,7 +116,8 @@ func clear_of_props(p: Vector2,yard,original := false) -> bool:
 		if original and _service_rail(yard.solids[i]):
 			continue
 		return false
-	for station: Vector2 in [yard.HOME,yard.REST,yard.SCALE,yard.SERVICE,yard.STASH,yard.SHOP,yard.COAST.CRANE,yard.COAST.RELAY,yard.COAST.DISPATCH]:
+	# Keep the former loading apron reserved for deterministic v6 seeds.
+	for station: Vector2 in [yard.HOME,yard.REST,yard.SCALE,yard.SERVICE,yard.STASH,yard.SHOP,yard.COAST.CRANE,Vector2(39.,-10.),yard.COAST.DISPATCH]:
 		if station.distance_squared_to(p)<1.55:
 			return false
 	for entry: Array in yard.COAST.CACHES:

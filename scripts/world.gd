@@ -53,10 +53,6 @@ var machine: Press
 var freight_view: FreightView
 var service_jig: Node3D
 var gate_zones: Array[Node3D] = []
-var power_panel: MeshInstance3D
-var power_switch: MeshInstance3D
-var belt_markers: Array[MeshInstance3D] = []
-var belt_piece: MeshInstance3D
 var siding := Yard.Siding.new()
 const SidingRoom := preload("res://scripts/siding_room.gd")
 var siding_room: SidingRoom
@@ -130,8 +126,6 @@ var crates: Array[Node3D] = []
 var lids: Array[MeshInstance3D] = []
 var sockets: Array[MeshInstance3D] = []
 var magnet: Node3D
-var relay_signal: MeshInstance3D
-var relay_hatch: MeshInstance3D
 var crate_glow: Array[MeshInstance3D] = []
 var crate_open: Array[float] = []
 var crate_contents: Array[Node3D] = []
@@ -258,7 +252,7 @@ func setup(yard: Yard) -> void:
 		wreck.visible = yard.blocked(i)
 		wrecks.append(wreck)
 		_register_meshes("wreck_%d" % i,wreck)
-	for port in [Yard.Port.MAIN,Yard.Port.RELAY,Yard.Port.CRANE]:
+	for port in [Yard.Port.MAIN,Yard.Port.CRANE]:
 		var indicator := _cyl(stage,_intake(port)+Vector3(0,.075,.08),.076,.065,"#6c8271",12)
 		indicator.name = "IntakeStatus%d" % port
 		indicator.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -354,7 +348,6 @@ func _build(yard: Yard) -> void:
 	_build_crane()
 	_register_stage("crane",crane_begin)
 	_build_barge()
-	_build_relay()
 	_build_dispatch()
 	_register_meshes("dispatch",dispatch_siding)
 	_build_shelter()
@@ -737,39 +730,7 @@ func _build_marinas() -> void:
 		_register_meshes("dock_%d" % i,pier)
 
 func _build_recovery(yard: Yard) -> void:
-	var panel := Yard.Conveyor.PANEL
-	power_panel = _box(stage,Vector3(panel.x,.45,panel.y),Vector3(.66,.9,.64),"#425761")
-	_box(power_panel,Vector3(0,.52,-.04),Vector3(.23,.18,.23),"#32454f")
-	var head := _box(power_panel,Vector3(0,.68,.01),Vector3(.61,.24,.41),"#233842")
-	_cyl(head,Vector3(0,.123,.04),.173,.048,"#95846e",12)
-	power_switch = _cyl(head,Vector3(0,.157,.04),.130,.058,"#d7904f",12)
-	var belt_plate := Label3D.new()
-	belt_plate.text = "A LA PRENSA"
-	belt_plate.font_size = 24
-	belt_plate.pixel_size = .005
-	belt_plate.outline_size = 0
-	belt_plate.modulate = Color("#fff0cf")
-	belt_plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	head.add_child(belt_plate)
-	belt_plate.position = Vector3(0,0,.209)
-	_register_meshes("conveyor",power_panel)
-	var belt_at := Vector3(panel.x,.0,panel.y)
-	for gap in [.39,3.06]:
-		_box(stage,belt_at+Vector3(gap,.055,0),Vector3(.33,.10,.55),"#46555b")
-		_cyl(stage,belt_at+Vector3(gap,.19,0),.14,.62,"#778990",12).rotation.x = PI*.5
-	_box(stage,belt_at+Vector3(1.725,.30,0),Vector3(2.67,.04,.57),"#2a3840")
-	for index in 5:
-		for side in [-1,1]:
-			var bar := _box(stage,belt_at+Vector3(.66+index*.47,.328,side*.091),Vector3(.055,.014,.235),"#ba9b57")
-			bar.rotation.y = -side*.74
-			belt_markers.append(bar)
-	for side: float in [-1,1]:
-		_box(stage,belt_at+Vector3(1.72,.24,side*.32),Vector3(2.91,.16,.062),"#425761")
-	siding.build(self,belt_at)
-	belt_piece = MeshInstance3D.new()
-	stage.add_child(belt_piece)
-	belt_piece.position = belt_at+Vector3.UP*.37
-	belt_piece.scale = Vector3.ONE*.63
+	siding.build(self,yard)
 	_build_marinas()
 	var capstan := maritime.capstan(self)
 	salvage_boat.channel(self)
@@ -821,14 +782,6 @@ func _build_recovery(yard: Yard) -> void:
 
 func _sync_recovery(yard: Yard) -> void:
 	maritime.sync(0.0 if yard.reduced else ticker)
-	power_switch.material_override = _mat("#72eaba" if yard.conveyor.enabled else "#d7904f",yard.conveyor.enabled)
-	var flow: String = yard.conveyor.state()
-	if power_panel.get_meta("state","")!=flow:
-		power_panel.set_meta("state",flow)
-		var lit := flow in ["transport","sorting"]
-		var marking := _mat("#f8ce78" if lit else "#ba9b57",lit)
-		for bar in belt_markers:
-			bar.material_override = marking
 	siding.sync(self,yard)
 	for machine in [yard.boat,yard.digger]:
 		var parts: Array = recovery_models[machine.id()]
@@ -1187,25 +1140,6 @@ func _build_barge() -> void:
 	_box(barge_spares,Vector3(0,.26,0),Vector3(.79,.52,.65),"#a47c46")
 	_box(barge_spares,Vector3(0,.54,0),Vector3(.87,.10,.69),OYSTER)
 	_box(barge_spares,Vector3(0,.36,.33),Vector3(.16,.12,.038),"#e0b172")
-
-func _build_relay() -> void:
-	var p := Vector3(Shore.RELAY.x,0,Shore.RELAY.y)
-	var badge := _pad(Shore.RELAY,"#5d7164","feed",Vector2(1.92,1.29),"#ffda82","relay")
-	stations["relay"] = badge
-	_pad(Shore.DISMANTLE,"#566759","repair",Vector2(1.24,1.22),"#c4ab70","dismantle")
-	# Keep the central rails traversable; the relay loads explicitly from its green pad.
-	var by_track := p+Vector3(-2.44,0,.01)
-	_solid(by_track,Vector3(.80,0,1.43))
-	_box(stage,by_track+Vector3(0,.026,0),Vector3(.98,.052,1.64),"#7e7b66")
-	_box(stage,p+Vector3(-1.22,.024,.46),Vector3(1.86,.032,.10),"#ad9669")
-	_box(stage,by_track+Vector3(0,.15,0),Vector3(.80,.30,1.43),IRON)
-	_box(stage,by_track+Vector3(0,.41,0),Vector3(.68,.24,1.19),SAGE)
-	for z: float in [-.45,-.03,.41]:
-		_box(stage,by_track+Vector3(0,.57,z),Vector3(.71,.068,.075),ORANGE)
-	relay_hatch = _box(stage,by_track+Vector3(0,.61,0),Vector3(.61,.07,.87),"#485e54")
-	var narrow := p+Vector3(.85,0,-.52)
-	_box(stage,narrow+Vector3(0,.41,0),Vector3(.17,.82,.22),IRON)
-	relay_signal = _box(stage,narrow+Vector3(0,.84,0),Vector3(.27,.19,.24),ORANGE)
 
 func _build_dispatch() -> void:
 	dispatch_siding = Node3D.new()
@@ -2276,15 +2210,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var at := Shore.DISPATCH if key=="dispatch" else Vector2(badge.position.x,badge.position.z-.42)
 		var adjacent := yard.near(at)
 		match key:
-			"relay": badge.visible = yard.phase=="day" and yard.relay_open()
-			"dismantle": badge.visible = yard.phase=="day" and yard.zone>=2 and yard.tool>=2 and not yard.at_dismantle()
 			"dispatch": badge.visible = yard.phase=="day" and not yard.at_dispatch()
 			"drink": badge.visible = yard.phase=="day" and not yard.near_vending()
 			"bed": badge.visible = yard.phase=="day" and yard.energy>0 and not yard.at_bed()
 			"press": badge.visible = yard.phase=="day" and yard.kg()>0 and yard.position.distance_to(Yard.SCALE)>.63 and yard.mass_pending==0
 			_: badge.visible = yard.phase=="day" and not adjacent
-		if key == "relay":
-			badge.modulate = Color("#d0b686") if yard.mass_pending > 0 else Color("#bcf1d0")
 		if key == "press":
 			badge.texture = preload("res://assets/ui/feed.svg")
 		badge.modulate.a = 1.0 if yard.position.distance_to(at) < 2.4 else .94
@@ -2315,9 +2245,6 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	moored_barge.visible = yard.barge_state>0
 	barge_spares.visible = yard.barge_state==1
 	vendor_body.visible = yard.vending
-	var relay_busy := yard.mass_pending > 0 and yard.batch_port == Yard.Port.RELAY
-	relay_hatch.rotation.x = -.50 if relay_busy and not yard.reduced else 0.0
-	relay_signal.material_override = _mat("#99ddb1",true) if yard.relay_open() and not relay_busy else _mat("#ad7545")
 	aim.visible = selection >= 0
 	var blocked := yard.prybar_blocked_site() if selection<0 else -1
 	prybar_hint.visible = blocked>=0
@@ -2464,13 +2391,11 @@ func _tint_coast_sky() -> void:
 
 func _intake(port: int) -> Vector3:
 	match port:
-		Yard.Port.RELAY: return Vector3(Shore.RELAY.x-1.07,.69,Shore.RELAY.y)
 		Yard.Port.CRANE: return Vector3(Shore.CRANE.x+.55,.35,Shore.CRANE.y)
 		_: return machine.to_global(Vector3(0,.39,1.30))
 
 func _throat(port: int) -> Vector3:
 	match port:
-		Yard.Port.RELAY: return _intake(port)+Vector3(-.03,-.33,0)
 		Yard.Port.CRANE: return _intake(port)+Vector3(0,1.68,-.46)
 		_: return machine.to_global(Vector3(0,.55,.13))
 

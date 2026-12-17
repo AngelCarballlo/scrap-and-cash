@@ -62,7 +62,6 @@ func _ready() -> void:
 	was_riding = y.driving
 	add_child(motor)
 	y.construction_changed.connect(_build)
-	y.conveyor.flow_changed.connect(_belt)
 	y.watch.fired.connect(_fired)
 	y.watch.impact.connect(_impact)
 	y.watch.reconstructed.connect(_night.bind(false))
@@ -167,7 +166,6 @@ func event(key: String) -> void:
 			# The main press has its own intake and compression, synced to the jaws.
 			if y.event_part!=Yard.Port.MAIN or y.active_machine()!=null:
 				cue("drop",-3.)
-		"dismantled": cue("break")
 		"barge_moored": cue("splash")
 		"closed":
 			last_fx.clear()
@@ -191,13 +189,6 @@ func _build(_id: String, stage: int) -> void:
 		cue("ram")
 	elif y.construction>0.:
 		cue("girder" if stage==1 else "weld",0.,1.-y.zone*.045)
-
-func _belt(mode: String, part: int) -> void:
-	if y.position.distance_squared_to(Yard.Conveyor.PANEL)<49.:
-		if part<0 and mode!="complete":
-			cue("switch",0.,.77 if mode=="off" else 1.15)
-		elif mode=="sorting":
-			cue("socket",-6.)
 
 func _fired(kind: int, tier: int, _a: Vector2, _b: Vector2) -> void:
 	if kind>=0 and kind<FIRED.size():
