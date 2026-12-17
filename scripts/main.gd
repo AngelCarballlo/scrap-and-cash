@@ -429,7 +429,7 @@ func _process(dt: float) -> void:
 		elif not route.path.is_empty():
 			current_dir = route.steer(state,step)
 		if move_finger!=-2 and not dragged and pressed_object=="" and state.can_jump() and world.freight_shot<0 and not world.bridge_following:
-			jump_hold = minf(.85,jump_hold+step)
+			jump_hold = minf(.85,jump_hold+step*state.jump_charge_rate())
 			jump_armed = jump_hold>=.24
 		if jump_armed or state.jump_left>0.:
 			current_dir = Vector2.ZERO
@@ -2088,11 +2088,11 @@ func _event() -> void:
 				recipe_part = -1
 				recipe_need = 0
 		"cache_opened":
-			receipt_text = "+"+Yard.money(state.event_value) if state.event_value>0 else "Cobro pendiente"
-			receipt_time = 2.4
-			shift_notice = Shore.CACHE_NAMES[state.event_part]+" · "+Shore.CACHE_REWARDS[state.event_part]
+			# Retire the previous transaction receipt; the upgrade is not a sale.
+			receipt_time = 0.
+			shift_notice = Shore.CACHE_NAMES[state.event_part]+"\n"+Shore.CACHE_REWARDS[state.event_part]
 			shift_notice_time = 4.8
-			_play("cache")
+			_play("cache",-1.)
 		"sold","order","salvage","visitor","cash_arrived":
 			receipt_text = "+"+Yard.money(state.event_value)+("  ·  Venta" if state.state_event=="sold" else "") if state.event_value>0 else "Caja llena. Cobro pendiente."
 			receipt_time = 1.9
@@ -3167,7 +3167,7 @@ const HELP_SECTIONS := [
 		["lock","Nuevas zonas","Toca la puerta iluminada. Necesitas dinero, palanca y chatarra procesada. La propia puerta muestra los requisitos."],
 		["helmet","Recolectores","Contrata robots en Patio cuando abras el Taller. Recogen y venden por su cuenta. El segundo ayuda al primero."],
 		["jobs","Encargos y obras","Consulta los encargos en Planta. En Dársena compra obras y repara la grúa con dinero."],
-		["chart","Costa y atajos","Busca cofres y tócalos al iluminarse. Contienen dinero, piezas de grúa y mejoras permanentes exclusivas. La maza abre atajos."]]]
+		["chart","Costa y atajos","Busca cofres y tócalos al iluminarse. Cada cofre da una mejora permanente. Cuatro de esas mejoras llevan además los repuestos de la grúa. La maza abre atajos."]]]
 ]
 
 func _help_text(parent: Control,copy: String,rect: Rect2,n: int,tint: Color=INK,bold := false) -> Label:

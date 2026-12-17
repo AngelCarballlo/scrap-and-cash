@@ -1,0 +1,130 @@
+name: One-shot QA - Scrapyard chest 06
+on:
+  push:
+    branches: [nyx/qa-cofres-render]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-cofres-render-once
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    if: >-
+      github.repository == 'AngelCarballlo/scrap-and-cash' &&
+      github.ref == 'refs/heads/nyx/qa-cofres-render' &&
+      github.event_name == 'push' &&
+      github.event.created == true &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_BASE: f31210373aba03139eb514cad9707b7b6408aa5b
+      EXPECTED_GAME_TREE: 7c0535c5f90258e366e1bcdcf9415ad3098c2e78
+      GAME_PATCH_SHA256: 5a18d8cd4521f1008cc3cadf2dbd6f5b7a047ec56cc2d39f27127bc3f801b172
+      GODOT_ZIP_SHA256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      LP_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MESA_SHADER_CACHE_DISABLE: "true"
+      MESA_GLTHREAD: "false"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check the exact QA input
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/qa-cofres-evidence"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $EXPECTED_BASE"
+          test "$(git status --porcelain --untracked-files=no)" = ""
+          # Reconstruct the gameplay tree by dropping only the two QA files
+          # from a temporary local index. No local refs or remote refs are changed.
+          tmp="$(mktemp -d "$RUNNER_TEMP/qa-cofres-index.XXXXXX")"
+          export GIT_INDEX_FILE="$tmp/index"
+          git read-tree HEAD
+          git update-index --force-remove -- .github/workflows/qa-cofres-render.yml tools/qa/cofres_render_06.gd
+          game_tree="$(git write-tree)"
+          {
+            printf 'source=%s\nsource_tree=%s\nbase=%s\n' "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$EXPECTED_BASE"
+            printf 'game_tree=%s\ngame_patch_sha256=%s\n' "$game_tree" "$GAME_PATCH_SHA256"
+            printf 'workflow_ref=%s\ncanvas=320x568\npreset=Fluidez\ncheckpoint=06-core\nrun_attempt=%s\n' "$GITHUB_WORKFLOW_REF" "$GITHUB_RUN_ATTEMPT"
+            sha256sum .github/workflows/qa-cofres-render.yml tools/qa/cofres_render_06.gd
+          } | tee "$out/provenance.txt"
+          test "$game_tree" = "$EXPECTED_GAME_TREE"
+
+      - name: Install the pinned editor and private renderer
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/qa-cofres-evidence"
+          exec > >(tee "$out/setup.log") 2>&1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri
+          name=Godot_v4.8-stable_linux.x86_64
+          curl -fsSL --max-time 90 "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/$name.zip" -o "$RUNNER_TEMP/godot-4.8.zip"
+          printf '%s  %s\n' "$GODOT_ZIP_SHA256" "$RUNNER_TEMP/godot-4.8.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot-4.8.zip" -d "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/$name" "$RUNNER_TEMP/godot-4.8"
+          "$RUNNER_TEMP/godot-4.8" --version | tee "$out/godot-version.txt"
+          grep -Fx '4.8.stable.official.6b1d9928d' "$out/godot-version.txt"
+
+      - name: Import assets without drawing
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/qa-cofres-evidence"
+          "$RUNNER_TEMP/godot-4.8" --headless --editor --import --path "$GITHUB_WORKSPACE" 2>&1 | tee "$out/import.log"
+          if grep -E '^(SCRIPT ERROR|ERROR):' "$out/import.log"; then exit 1; fi
+          git diff --exit-code -- .
+
+      - name: Capture the single native opening frame
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/qa-cofres-evidence"
+          trap 'printf "exit_code=%s\n" "$?" > "$out/render-status.txt"' EXIT
+          profile="$(mktemp -d "$RUNNER_TEMP/qa-cofres-profile.XXXXXX")"
+          export HOME="$profile" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config"
+          export XDG_CACHE_HOME="$profile/cache" XDG_RUNTIME_DIR="$profile/runtime"
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          # One invocation, no loop/retry. Soft stop at 85s, hard stop by 90s.
+          timeout --kill-after=5s 85s xvfb-run -a -s '-screen 0 1024x1024x24 -nolisten tcp' \
+            "$RUNNER_TEMP/godot-4.8" --display-driver x11 --rendering-method gl_compatibility \
+            --audio-driver Dummy --fixed-fps 60 --single-threaded-scene --path "$GITHUB_WORKSPACE" \
+            --script res://tools/qa/cofres_render_06.gd -- "$out/06-core.png" 2>&1 | tee "$out/render.log"
+          if grep -E '^(SCRIPT ERROR|ERROR|QA FAIL):' "$out/render.log"; then exit 1; fi
+          python3 - "$out/06-core.png" <<'PY' | tee "$out/resolution.txt"
+          from pathlib import Path
+          import struct
+          import sys
+          image = Path(sys.argv[1])
+          with image.open("rb") as fp:
+              header = fp.read(24)
+          if len(header) != 24 or header[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR":
+              raise SystemExit("Not a PNG with an IHDR")
+          width, height = struct.unpack(">II", header[16:24])
+          if (width, height) != (320, 568):
+              raise SystemExit(f"Unexpected native canvas: {width}×{height}")
+          siblings = [f.name for f in image.parent.iterdir() if f.suffix.lower() in {".png", ".jpg", ".jpeg"}]
+          if siblings != ["06-core.png"]:
+              raise SystemExit(f"Not exactly one native image: {siblings}")
+          print(f"native PNG {width}×{height}; {image.stat().st_size} bytes")
+          PY
+          (cd "$out" && sha256sum 06-core.png > sha256.txt)
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: qa-cofres-06-${{ github.sha }}
+          path: ${{ runner.temp }}/qa-cofres-evidence
+          retention-days: 3
+          if-no-files-found: error

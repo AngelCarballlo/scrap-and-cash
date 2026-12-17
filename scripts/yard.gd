@@ -148,7 +148,7 @@ func dismantle_wreck() -> bool:
 
 var field := preload("res://scripts/scatter.gd").new()
 func pickup_radius() -> float:
-	return TOOL_REACH[magnet_level]+(.16 if has_cache(5) else 0.)+(.10 if has_cache(3) else 0.)
+	return TOOL_REACH[magnet_level]+(.28 if has_cache(5) else 0.)+(.10 if has_cache(3) else 0.)
 
 var pickup_points: Array[Vector2] = []
 
@@ -193,6 +193,9 @@ func raised_level(at: Vector2) -> float:
 
 func can_jump() -> bool:
 	return jump_boots>0 and not indoors and not driving and not on_island() and energy>0 and phase=="day" and jump_left<=0.
+
+func jump_charge_rate() -> float:
+	return 1.45 if has_cache(COAST.Cache.JUMP_COIL) else 1.
 
 func start_jump(direction: Vector2, charge: float) -> bool:
 	if not can_jump() or direction.length_squared()<.001:
@@ -664,10 +667,14 @@ func capacity() -> int:
 	return PACKS[pack]+TOOL_LOAD[tool]
 func storage_capacity() -> int:
 	return 34 + 14*pack
+func motorcycle_speed() -> float:
+	return CAR_SPEED*(1.2 if has_cache(COAST.Cache.MOTOR_GEAR) else 1.)
+
 func speed() -> float:
 	if driving:
-		return CAR_SPEED
-	return 4.25 + (1.22 if boots>0 else 0.0) + .68*maxi(0,boots-1) - .35*float(kg())/capacity()+(.35 if has_cache(4) else 0.)+(.15 if has_cache(0) else 0.)
+		return motorcycle_speed() if on_bike() else CAR_SPEED
+	var weight_penalty := (.09 if has_cache(0) else .35)*float(kg())/capacity()
+	return 4.25 + (1.22 if boots>0 else 0.0) + .68*maxi(0,boots-1) - weight_penalty+(.60 if has_cache(4) else 0.)+(.15 if has_cache(0) else 0.)
 func throughput(_at_integrity := -1) -> float:
 	return (3.15 + .85*belt + (Projects.SORTER_THROUGHPUT if projects["sorter"] else 0.0))*(1.10 if has_cache(1) else 1.)
 func _batch_duration(mass: int,condition := -1) -> float:
@@ -1115,14 +1122,15 @@ func _ride(input: Vector2,dt: float) -> Vector2:
 		return shovel.move(input,dt,self)
 	# Match walking: screen-relative movement with no steering inertia or reverse mode.
 	var target := input.limit_length()
-	bike_speed = CAR_SPEED*target.length()
+	var top_speed := motorcycle_speed()
+	bike_speed = top_speed*target.length()
 	steering = 0.
 	if not target.is_zero_approx():
 		var new_heading := atan2(target.x,target.y)
 		steering = clampf(angle_difference(car_heading,new_heading),-.75,.75)
 		car_heading = new_heading
 	var traction := minf(1.,(.95 if bike_grip else .82)+(.08 if has_cache(10) else 0.)) if in_mud(position) else 1.
-	return target*CAR_SPEED*dt*traction
+	return target*top_speed*dt*traction
 
 func walk(direction: Vector2,dt: float) -> void:
 	if phase=="night":
@@ -1207,8 +1215,6 @@ func nearby_cache() -> int:
 		elif i>=COAST.FIRST_JUMP_CACHE:
 			if jump_left>0. or not (COAST.CORRAL if i==COAST.FIRST_JUMP_CACHE else COAST.JUMP_PLATFORM).has_point(position):
 				continue
-			if i==COAST.FIRST_JUMP_CACHE and kg()+PARTS[3][1]>capacity() and ground_drops.size()>=DROP_LIMIT:
-				continue
 		chosen = i
 		closest = distance
 	return chosen
@@ -1217,14 +1223,10 @@ func recover() -> int:
 	var i := nearby_cache()
 	if i<0:
 		return -1
+	# The discovery bit is the upgrade. No item to overflow the bag and
+	# no secondary payout to repeat on legacy saves.
 	salvage |= 1 << i
-	if i==COAST.FIRST_JUMP_CACHE:
-		if kg()+PARTS[3][1]<=capacity():
-			bag[3] += 1
-		else:
-			ground_drops.append({"part":3,"count":1,"at":COAST.CORRAL.get_center()})
-	var credited := _credit(int(COAST.CACHES[i][2]))
-	_emit("cache_opened",credited,i)
+	_emit("cache_opened",0,i)
 	return i
 
 func crew_parts() -> int:
