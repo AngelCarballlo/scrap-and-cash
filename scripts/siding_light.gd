@@ -23,8 +23,8 @@ func configure(id:int) -> void:
 			_place(practical,Vector3(3.21,2.39,-1.61),"#a7d8f0",1.33,4.85)
 		S.LOFT:
 			# Side opening onto the quay and task lamp fitted under the hoist.
-			_place(bounce,Vector3(-3.10,2.55,-.58),"#b8daef",1.52,5.52)
-			_place(practical,Vector3(2.35,2.66,-1.62),"#ffcc91",1.39,4.24)
+			_place(bounce,Vector3(-3.60,2.16,-.93),"#d8dcc7",1.53,5.52)
+			_place(practical,Vector3(3.34,2.14,-1.61),"#f6c68b",1.43,4.42)
 		S.ORE:
 			# The built-in amber caged lamp lights the ditch under the rollers;
 			# it is not the indication of success. Spare cold fill on the rock.

@@ -2,6 +2,7 @@ extends RefCounted
 
 const S := preload("res://scripts/siding.gd")
 const Art := S.Art
+const LoftLayout := preload("res://scripts/siding_loft_layout.gd")
 
 const INK := "#21313d"
 const LIMESTONE := "#c4cec7"
@@ -15,6 +16,7 @@ const TAR := "#30343f"
 var beam:MeshInstance3D
 var motes:Node3D
 var cradle:Node3D
+var loft_layout:LoftLayout
 var catch_:Node3D
 var dust:Node3D
 var dust_remaining := 0.
@@ -157,6 +159,8 @@ func _faro(r,n:Node3D):
 	motes.hide()
 
 func _galpon(r,n:Node3D):
+	loft_layout=LoftLayout.new()
+	loft_layout.build(r,n)
 	# Iron quay edges, staggered pitch planks, and a distinct raised steel track.
 	_box(r,n,Vector3(0,-.20,-.73),Vector3(8.42,.38,6.31),TAR)
 	_box(r,n,Vector3(0,-.13,2.33),Vector3(6.10,.26,4.12),TAR)
@@ -168,27 +172,20 @@ func _galpon(r,n:Node3D):
 			var x:float=(ends.x+ends.y)*.5
 			_box(r,n,Vector3(x,.015,z),Vector3(ends.y-ends.x,.05,.308),planks[posmod(row+int(signf(x)),4)])
 	for side in [-1,1]:
-		var x:float=side*2.97
-		_box(r,n,Vector3(x,.058,2.25),Vector3(.25,.113,3.93),INK)
-		for z in [.72,1.31,1.91,2.50,3.10,3.71]:
-			_cyl(r,n,Vector3(x,.127,z),.053,.044,BRASS,8)
 		for z in [-3.45,-1.57,.28]:
-			var post:float=side*3.75
-			_box(r,n,Vector3(post,1.44,z),Vector3(.22,2.91,.27),FIR)
-			_box(r,n,Vector3(post,.14,z),Vector3(.31,.28,.35),INK)
-			_beam(r,n,Vector3(post,2.72,z),Vector3(post-side*.47,3.05,z),.14,.11,RUST)
-		for b in 3:
-			_box(r,n,Vector3(side*(3.28+b*.22),.27,-.67-b*.35),Vector3(.36,.52,.49),FIR)
-			_box(r,n,Vector3(side*(3.28+b*.22),.37,-.40-b*.35),Vector3(.38,.083,.045),INK)
+			var post:float=side*2.49
+			_box(r,n,Vector3(post,1.32,z),Vector3(.18,2.63,.24),FIR)
+			_box(r,n,Vector3(post,.14,z),Vector3(.26,.28,.30),INK)
+			_beam(r,n,Vector3(post,2.50,z),Vector3(post-side*.47,2.83,z),.14,.11,RUST)
 	# Behind the hoist: slatted loading shutters and reinforced truss, not a flat wall.
-	for i in 13:
-		var x:float=(i-6)*.54
+	for i in 9:
+		var x:float=(i-4)*.54
 		_box(r,n,Vector3(x,.81,-3.77),Vector3(.516,1.57,.12),planks[i%4])
 		_box(r,n,Vector3(x,2.18,-3.77),Vector3(.515,.93,.12),"#345864" if i%2==0 else "#395e65")
 		for y in [1.32,2.02]:
 			_box(r,n,Vector3(x,y,-3.65),Vector3(.51,.058,.081),INK)
 	for side in [-1,1]:
-		_beam(r,n,Vector3(side*3.8,2.93,-3.78),Vector3(0,3.74,-3.78),.22,.19,FIR)
+		_beam(r,n,Vector3(side*2.49,2.58,-3.78),Vector3(0,3.19,-3.78),.22,.19,FIR)
 	_exit(r,"#85716b")
 
 	var gantry:=Node3D.new()
@@ -259,6 +256,7 @@ func beacon(open:bool,reduced:bool,dt:float):
 		motes.get_child(i).position=p
 
 func haul(pull:float,open:bool,reduced:bool,dt:float):
+	loft_layout.animate(pull,reduced,dt)
 	if previous_pull>=0. and pull>previous_pull+.00005 and not open and not reduced:
 		dust_remaining=.20
 	if previous_pull>=0. and open and not previous_locked and not reduced:
