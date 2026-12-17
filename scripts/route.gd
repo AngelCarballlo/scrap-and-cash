@@ -100,6 +100,16 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 			_wall(grid,obstacle.grow(.8))
 		if y.barge_state>0:
 			_wall(grid,Yard.Arch.BARGE.grow(.90))
+		# Rasterise just the few cells around each oriented jetty. Give the
+		# steering tolerance room to round the corners without grazing a post.
+		for i in Yard.Arch.PORTS.size():
+			var port: Array = Yard.Arch.PORTS[i]
+			var bounds := Rect2i(_cell(port[1]),Vector2i.ZERO).expand(_cell(port[2])).grow(4)
+			for x in range(bounds.position.x,bounds.end.x+1):
+				for z in range(bounds.position.y,bounds.end.y+1):
+					var cell := Vector2i(x,z)
+					if Yard.Arch.pier_blocks(i,Vector2(cell)*STEP,.22):
+						grid.set_point_solid(cell)
 		destination = Yard.Arch.berth_target(destination,y)
 	else:
 		# Fill horizontal spans instead of testing every cell against every coastline.

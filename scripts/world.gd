@@ -815,7 +815,6 @@ func _build_recovery(yard: Yard) -> void:
 
 func _sync_recovery(yard: Yard) -> void:
 	maritime.sync(0.0 if yard.reduced else ticker)
-	maritime.clear_gangways(yard.boat,yard.reduced or yard.fast_render)
 	power_switch.material_override = _mat("#72eaba" if yard.conveyor.enabled else "#d7904f",yard.conveyor.enabled)
 	power_panel.set_meta("state",yard.conveyor.state())
 	siding.sync(self,yard)
@@ -1644,8 +1643,6 @@ func interaction_at(pixel: Vector2,keys: Array[String]) -> String:
 			var hit: Variant = mesh.get_aabb().grow(.035).intersects_ray(origin,local_dir)
 			if hit is Vector3:
 				var point: Vector3 = mesh.global_transform*hit
-				if key.begins_with("dock_") and point.y< -.4:
-					continue # Submerged boards do not steal steering taps.
 				var distance := ray.distance_squared_to(point)
 				if distance<nearest:
 					nearest = distance

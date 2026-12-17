@@ -213,6 +213,11 @@ func unpack(y,d: Variant,save: Dictionary) -> bool:
 		return false
 	if target>=0 and (not d.occupied or d.cargo>=capacity() or extracted & (1<<target) or at.distance_to(sources()[target])>2.351):
 		return false
+	# A boat saved above an old hinged gangway must resume in open water.
+	if marine and d.occupied:
+		var pier := Arch.pier_at(at)
+		if pier>=0:
+			at = Arch.PORTS[pier][2]
 	remaining = d.remaining
 	repaired = d.repaired
 	occupied = d.occupied
