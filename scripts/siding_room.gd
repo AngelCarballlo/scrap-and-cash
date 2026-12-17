@@ -106,12 +106,9 @@ func _furnish(id:int):
 			w._cyl(n,Vector3(anchor.x,.33,anchor.y),.29,.69,S.STEEL,10)
 			w._cyl(n,Vector3(anchor.x,.71,anchor.y),.31,.1,S.GOLD,10)
 	if id==S.LIGHT:
-		# The needle follows the operator against the lens scale.
-		_box(n,0.,.94,-.69,2.4,.90,.18,S.DARK)
-		for side in [-1,1]:
-			_box(n,side*.19,.94,-.58,.10,.26,.045,S.PORCELAIN)
-			_box(n,0.,.94+side*.19,-.58,.26,.10,.045,S.PORCELAIN)
-		sight_pin=_box(assembly,0.,.94,-.53,.14,.14,.065,S.GOLD)
+		# The needle is housed in the keeper's wired alignment receiver.
+		var face:=S.Faro.SIGHT_FACE
+		sight_pin=_box(assembly,face.x,face.y,face.z,.14,.14,.048,S.GOLD)
 		sight_pin.rotation.z=PI*.25
 	if id==S.LOFT:
 		haul_rope=_box(assembly,0.,0.,0.,.052,.052,1.,S.PORCELAIN)
@@ -259,12 +256,19 @@ func view(y,dt:float):
 		weather.show_state(self,code,open,y.reduced,dt)
 		weather_art.sync(code,y.reduced,dt)
 	elif active==S.LIGHT:
+		var deck_y:=S.Faro.height(y.room_position)
+		w.worker.position.y=position.y+deck_y+.062
+		w.boot_shadow.position.y=position.y+S.Faro.contact_height(y.room_position)
+		var tower_focus:=S.ORIGIN+Vector3(.06,1.52+deck_y*.16,-.64)
+		w.cam.size=maxf(10.52,7.60*w.size.y/w.size.x)
+		w.cam.position=tower_focus+Vector3(0,13.4,10.8)
+		w.cam.look_at(tower_focus,Vector3.UP)
 		coast_cues.show_stage(open)
 		coast_art.beacon(open,y.reduced,dt)
 		var delta:Vector2=y.room_position-S.OPTICS_MARK
 		var offset_x:=clampf(delta.x*.65,-1.03,1.03)
 		var offset_y:=clampf(-delta.y*.35,-.32,.32)
-		sight_pin.position=Vector3(0.,.94,-.53) if open else Vector3(offset_x,.94+offset_y,-.53)
+		sight_pin.position=S.Faro.SIGHT_FACE if open else S.Faro.SIGHT_FACE+Vector3(offset_x,offset_y,0.)
 		sight_pin.material_override=w._mat(S.ICE if open else S.GOLD,open)
 	elif active==S.STEAM:
 		var pressure:=S.digit(code,0)

@@ -1453,6 +1453,11 @@ func _walk_to(at: Vector2) -> void:
 	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
 	var origin: Vector3 = world.cam.project_ray_origin(pixel)
 	var direction: Vector3 = world.cam.project_ray_normal(pixel)
+	if state.in_siding and state.station==Yard.Siding.LIGHT:
+		var floor_hit:=Yard.Siding.Faro.ray_floor(origin-state.room_origin(),direction)
+		if floor_hit.is_finite():
+			route.plan(state,floor_hit)
+		return
 	var hit: Variant = Plane(Vector3.UP,0).intersects_ray(origin,direction)
 	if hit is Vector3:
 		var point: Vector3 = hit

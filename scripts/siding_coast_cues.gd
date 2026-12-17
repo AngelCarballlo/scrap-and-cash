@@ -48,13 +48,14 @@ func _optics(room):
 		_box(room,room.assembly,Vector3(x,.107,mark.y-.10),Vector3(.24,.025,.27),PORCELAIN)
 		_box(room,room.assembly,Vector3(x,.107,mark.y+.12),Vector3(.15,.025,.13),PORCELAIN)
 	result=_piece(room,"LensLive")
-	# Filled lamp and four raised shutters give a shape change, not just cyan.
-	var lit:MeshInstance3D=room.w._cyl(result,Vector3(0,1.67,-1.56),.31,.10,S.ICE,20)
+	# The fitted jewel and its shutters are proud of the same receiver face.
+	var face:=S.Faro.SIGNAL_FACE
+	var lit:MeshInstance3D=room.w._cyl(result,face,.151,.064,S.ICE,20)
 	lit.rotation.x=PI*.5
 	lit.material_override=room.w._mat(S.ICE,true)
 	for axis in [Vector2.RIGHT,Vector2.LEFT,Vector2.UP,Vector2.DOWN]:
-		var offset:Vector2=axis*.44
-		var shutter:MeshInstance3D=_box(room,result,Vector3(offset.x,1.67+offset.y,-1.49),Vector3(.21,.065,.09),PORCELAIN)
+		var offset:Vector2=axis*.239
+		var shutter:MeshInstance3D=_box(room,result,face+Vector3(offset.x,offset.y,.021),Vector3(.14,.047,.045),PORCELAIN)
 		shutter.rotation.z=Vector2.RIGHT.angle_to(axis)
 		shutter.material_override=room.w._mat(PORCELAIN,true)
 	result.hide()

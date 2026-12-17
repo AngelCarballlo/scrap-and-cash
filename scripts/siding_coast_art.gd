@@ -2,6 +2,7 @@ extends RefCounted
 
 const S := preload("res://scripts/siding.gd")
 const Art := S.Art
+const Tower := preload("res://scripts/siding_faro_tower.gd")
 
 const INK := "#21313d"
 const LIMESTONE := "#c4cec7"
@@ -13,6 +14,8 @@ const RUST := "#8c4c39"
 const TAR := "#30343f"
 
 var beam:MeshInstance3D
+var beam_origin:=Vector3.ZERO
+var beam_end:=Vector3.ZERO
 var motes:Node3D
 var cradle:Node3D
 var catch_:Node3D
@@ -58,9 +61,8 @@ func _exit(r, surface:String):
 	r.w.register_interaction_mesh("siding_exit",Art.batch(r.w,r.assembly,landing,"Exit",Vector3(0,.04,4.03)))
 
 func _faro(r,n:Node3D):
-	# Blue-grey flagstones and a limestone drum with inset sea windows.
-	_cyl(r,n,Vector3(0,-.20,-1.03),3.53,.39,INK,24)
-	_cyl(r,n,Vector3(0,.008,-1.04),3.46,.032,"#4c676d",24)
+	# The keeper occupies the low annex; the stripes mark the adjoining ascent.
+	Tower.build(r.w,n,r.assembly)
 	_box(r,n,Vector3(0,-.17,2.38),Vector3(5.95,.32,4.02),INK)
 	var stone_tiles:=["#526a70","#5a7375","#617b7d","#587077"]
 	for row in 7:
@@ -78,27 +80,16 @@ func _faro(r,n:Node3D):
 		_box(r,n,Vector3(bx,.56,.47),Vector3(.32,.08,.23),BRASS)
 		for i in 3:
 			_cyl(r,n,Vector3(bx+(i-1)*.14,.65,.16),.055,.16,"#7daaa1",10)
-	for i in 7:
-		var az:float=PI+(i+.5)*PI/7.
-		var radial:=Vector3(cos(az),0,sin(az))
-		var sill:=Vector3(0,0,-1.03)+radial*3.53
-		var frame:=_root(n,"GalleryBay")
-		frame.position=sill
-		frame.rotation.y=-az-PI*.5
-		_box(r,frame,Vector3(0,.64,0),Vector3(1.47,1.30,.26),STONE)
-		_box(r,frame,Vector3(0,.82,.16),Vector3(1.45,.077,.10),LIMESTONE)
-		_box(r,frame,Vector3(0,2.54,0),Vector3(1.52,.38,.28),LIMESTONE)
-		_box(r,frame,Vector3(0,1.66,-.13),Vector3(1.26,1.53,.10),"#396d80")
-		_box(r,frame,Vector3(0,1.62,-.06),Vector3(1.23,.105,.05),"#83b1b8")
-		_box(r,frame,Vector3(0,1.55,-.025),Vector3(1.20,.025,.02),"#bad8cf")
-		for x in [-.66,.66]:
-			_box(r,frame,Vector3(x,1.63,.02),Vector3(.18,1.70,.30),LIMESTONE)
-		_box(r,frame,Vector3(0,1.79,-.015),Vector3(1.31,.044,.08),INK)
-		_box(r,frame,Vector3(0,1.64,.01),Vector3(.069,1.48,.10),INK)
+	# Low backsplash instead of a second full-height lantern deck at ground level.
+	_box(r,n,Vector3(-.57,.49,.41),Vector3(4.62,.98,.18),STONE)
+	_box(r,n,Vector3(-.57,1.02,.42),Vector3(4.70,.115,.22),LIMESTONE)
+	for x in [-2.54,-1.92,.75,1.39]:
+		_box(r,n,Vector3(x,.67,.53),Vector3(.34,.18,.04),INK)
+		_box(r,n,Vector3(x,.67,.56),Vector3(.268,.105,.017),BRASS)
 	_exit(r,LIMESTONE)
 
 	var lens:=Node3D.new()
-	var center:=Vector3(0,0,-2.20)
+	var center:=Vector3.ZERO
 	_cyl(r,lens,center+Vector3.UP*.13,1.21,.26,"#425963",18)
 	_cyl(r,lens,center+Vector3.UP*.42,.97,.37,INK,18)
 	_cyl(r,lens,center+Vector3.UP*.65,.93,.12,COPPER,18)
@@ -108,9 +99,9 @@ func _faro(r,n:Node3D):
 	for i in prisms.size():
 		var y:float=1.10+i*.139
 		var radius:float=prisms[i]
-		var glass:String="#78aaa0" if i%2==0 else "#93cabb"
+		var glass:String="#a5a18e" if i%2==0 else "#cbc19f"
 		_cyl(r,lens,center+Vector3.UP*y,radius,.126,glass,24)
-		_cyl(r,lens,center+Vector3.UP*(y+.057),radius+.006,.021,"#bbded0",24)
+		_cyl(r,lens,center+Vector3.UP*(y+.057),radius+.006,.021,"#e5d4a0",24)
 	_cyl(r,lens,center+Vector3.UP*2.29,.72,.10,BRASS,20)
 	_cyl(r,lens,center+Vector3.UP*2.39,.60,.14,COPPER,18)
 	_cyl(r,lens,center+Vector3.UP*2.49,.33,.13,INK,14)
@@ -123,12 +114,14 @@ func _faro(r,n:Node3D):
 	for j in 8:
 		var az:float=j*TAU/8.
 		_cyl(r,lens,center+Vector3(cos(az)*1.04,.28,sin(az)*1.04),.065,.044,BRASS,8)
-	_pipe(r,lens,Vector3(.95,.43,-2.2),Vector3(2.42,.43,-2.2),.083,COPPER)
-	_pipe(r,lens,Vector3(2.42,.43,-2.2),Vector3(2.42,.43,-3.04),.083,COPPER)
-	Art.batch(r.w,r.assembly,lens,"FresnelLantern",Vector3.ZERO)
+	_pipe(r,lens,Vector3(.85,.43,0.),Vector3(1.08,.43,0.),.083,COPPER)
+	var lantern:=Art.batch(r.w,r.assembly,lens,"FresnelLantern",Vector3(0.,S.Faro.LANDING_Y,-3.18))
+	lantern.scale=Vector3(.72,.74,.72)
 
-	var from:=Vector3(.46,1.82,-2.30)
-	var into:=Vector3(3.15,2.04,-3.66)
+	beam_origin=Vector3(.32,S.Faro.LANDING_Y+1.34,-3.15)
+	beam_end=Vector3(2.45,S.Faro.LANDING_Y+1.52,-3.90)
+	var from:=beam_origin
+	var into:=beam_end
 	var cone:=CylinderMesh.new()
 	cone.bottom_radius=.082
 	cone.top_radius=.25
@@ -253,7 +246,7 @@ func beacon(open:bool,reduced:bool,dt:float):
 	time+=dt
 	for i in motes.get_child_count():
 		var fraction:=fposmod(time*.23+i*.197,1.)
-		var p:=Vector3(.51,1.81,-2.34).lerp(Vector3(3.06,2.01,-3.62),fraction)
+		var p:=beam_origin.lerp(beam_end,fraction)
 		p.y+=sin(time*2.1+i*3.)*.087
 		p.z+=cos(time*1.2+i*4.)*.07
 		motes.get_child(i).position=p

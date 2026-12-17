@@ -16,6 +16,7 @@ const LOFT_HOOK := Vector2(-1.9,2.30)
 const LOFT_STOP := 1.85
 const LOFT_LANE_Y := Vector2(1.78,3.15)
 const FAULT := Rect2(37.25,-10.65,3.4,1.3)
+const Faro := preload("res://scripts/siding_faro_layout.gd")
 const GridLayout := preload("res://scripts/siding_grid_layout.gd")
 const Art := preload("res://scripts/workyard_art.gd")
 const DARK := "#223142"
@@ -118,12 +119,16 @@ static func obstacle(id:int) -> Rect2:
 	return Rect2(-2.84,2.17,.71,.64)
 
 static func room_floor(id:int) -> Rect2:
+	if id==LIGHT:
+		return Faro.FLOOR
 	return GridLayout.FLOOR if id==GRID else FLOOR
 
 static func room_obstacles(id:int) -> Array[Rect2]:
 	var obstacles:Array[Rect2] = []
 	if id==GRID:
 		obstacles.assign(GridLayout.OBSTACLES)
+	elif id==LIGHT:
+		obstacles.assign(Faro.OBSTACLES)
 	else:
 		obstacles.append(obstacle(id))
 	return obstacles
