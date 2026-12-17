@@ -76,7 +76,12 @@ static func instruction(id:int,code:int) -> String:
 			return "Abre la compuerta"
 	return HINT[id]
 
+# Reserve a service area, not just the original chest footprint. Keep
+# the landing and approach outside these plots; the coast still owns land.
+const BAY_SIZES := [Vector2(4.6,3.2),Vector2(2.8,2.4),Vector2(4.2,3.0),
+	Vector2(2.7,2.2),Vector2(3.0,2.2),Vector2(2.2,2.0),Vector2(3.5,2.4),Vector2(3.8,2.6)]
 var gates: Array[MeshInstance3D] = []
+var opened: Array[MeshInstance3D] = []
 var lamps: Array[MeshInstance3D] = []
 var fault: MeshInstance3D
 var reveal := -1
@@ -85,7 +90,7 @@ var previous := -1
 
 func show_result(w,y,dt:float,movement:Vector2):
 	if y.in_siding:
-		if previous==y.station and not y.reduced and y.station_open(y.station) and gates[y.station].visible:
+		if previous==y.station and not y.reduced and y.station_open(y.station) and reveal!=y.station and gates[y.station].visible:
 			reveal=y.station
 			remaining=1.85
 		previous=y.station
@@ -146,7 +151,8 @@ static func at_door(y,id:int) -> bool:
 
 static func sealed_area(y,id:int) -> Rect2:
 	var center:Vector2 = y.COAST.CACHES[CACHES[id]][0]
-	return Rect2(center-Vector2(1.05,.88),Vector2(2.1,1.76))
+	var size:Vector2=BAY_SIZES[id]
+	return Rect2(center-size*.5,size)
 
 static func digit(code:int,index:int) -> int:
 	return int(code/[100,10,1][index])%10
@@ -222,16 +228,14 @@ func build(w,y):
 		var door:=Art.batch(w,w.stage,n,"ServiceHatch%d"%id,Vector3(at.x,0,at.y-.33))
 		w.register_interaction_mesh("workshop_%d"%id,door)
 		lamps.append(w._box(door,Vector3(0,1.46,.37),Vector3(.82,.084,.085),GOLD))
-		n = Node3D.new()
-		for side in [-1,1]:
-			for z in [-.79,.79]:
-				w._box(n,Vector3(side*.98,.62,z),Vector3(.106,1.24,.106),STEEL)
-			for h in [.22,.68,1.14]:
-				w._box(n,Vector3(side*.98,h,0),Vector3(.09,.1,1.63),TINT[id])
-				w._box(n,Vector3(0,h,side*.79),Vector3(1.97,.1,.09),TINT[id])
-			w._box(n,Vector3(side*.43,.71,.83),Vector3(1.27,.14,.08),GOLD).rotation.z=side*.67
-		var cache:Vector2 = y.COAST.CACHES[CACHES[id]][0]
-		gates.append(Art.batch(w,w.stage,n,"SafetyShutter%d"%id,Vector3(cache.x,0,cache.y)))
+		var bay:=sealed_area(y,id)
+		var center:=bay.get_center()
+		var base:=Vector3(center.x,0,center.y)
+		var closed_parts:=Node3D.new()
+		var open_parts:=Node3D.new()
+		_bay(w,closed_parts,open_parts,id,bay.size)
+		gates.append(Art.batch(w,w.stage,closed_parts,"BlockedPlant%d"%id,base))
+		opened.append(Art.batch(w,w.stage,open_parts,"RepairedPlant%d"%id,base))
 	var wiring := Node3D.new()
 	for i in 12:
 		for side in [-1,1]:
@@ -245,7 +249,98 @@ func sync(w,y):
 		var open:bool = y.station_open(id)
 		var lifting:bool=id==reveal and not y.in_siding
 		gates[id].visible = not open or lifting
-		gates[id].position.y = -1.32*smoothstep(.15,1.23,1.85-remaining) if lifting else 0.
+		var progress:=smoothstep(.15,1.23,1.85-remaining) if lifting else 0.
+		gates[id].position.y = 0.
+		gates[id].scale=Vector3.ONE
+		if lifting:
+			match id:
+				LOFT: gates[id].position.y=2.4*progress
+				ORE: gates[id].position.y=-1.05*progress
+				SALT,REED,STEAM: gates[id].scale.y=maxf(.02,1.-progress)
+				_: gates[id].scale=Vector3.ONE*maxf(.02,1.-progress)
+		opened[id].visible=open and (not lifting or progress>=.6)
 		lamps[id].material_override = w._mat(ICE if open else GOLD,true)
 	fault.visible = not y.station_open(GRID)
 	fault.position.y = .0 if y.reduced else .04*sin(w.ticker*18.)
+
+# Closed and restored plants are independently baked. All restored
+# walk surfaces are flush and retain the original cache as secondary loot.
+func _bay(w,closed:Node3D,restored:Node3D,id:int,size:Vector2) -> void:
+	var x:=size.x*.5
+	var z:=size.y*.5
+	var paint:String=TINT[id]
+	var ground:String=["#455764","#726049","#777575","#58747b","#657b80","#777c77","#bfad88","#667b55"][id]
+	w._box(restored,Vector3(0,.014,0),Vector3(size.x,.035,size.y),ground)
+	match id:
+		GRID:
+			for side in [-1,1]:
+				for j in 3:
+					w._cyl(closed,Vector3(side*(x-.35),.44,(j-1)*z*.65),.23,.84,PORCELAIN,12)
+					w._cyl(closed,Vector3(side*(x-.35),.84,(j-1)*z*.65),.29,.10,COPPER,12)
+				for k in 5:
+					var v:float=(k-2)*x*.36
+					Art._pipe(w,closed,Vector3(v,.18,side*z*.78),Vector3(v+.38,.65,-side*z*.78),.064,ICE)
+				w._box(restored,Vector3(0,.036,side*(z-.19)),Vector3(size.x-.32,.026,.13),GOLD)
+			for i in 5:
+				w._box(restored,Vector3((i-2)*.50,.044,z-.42),Vector3(.28,.023,.24),PORCELAIN)
+		LOFT:
+			w._box(closed,Vector3(0,.74,0),Vector3(size.x-.16,1.25,size.y-.20),paint)
+			for side in [-1,1]:
+				Art._pipe(w,closed,Vector3(side*x*.73,1.30,0),Vector3(0,2.35,0),.043,PORCELAIN)
+				w._box(restored,Vector3(side*(x-.1),.05,0),Vector3(.12,.10,size.y),GOLD)
+			for i in 7:
+				w._box(closed,Vector3(0,.74,(i-3)*z*.27),Vector3(size.x-.10,.095,.07),STEEL)
+				w._box(restored,Vector3(0,.045,(i-3)*z*.26),Vector3(size.x-.24,.035,.075),DARK)
+		ORE:
+			for i in 11:
+				var p:=Vector3(sin(i*2.39)*x*.78,.24+float(i%3)*.10,cos(i*2.39)*z*.75)
+				var rock:MeshInstance3D=w._box(closed,p,Vector3(.64,.52+float(i%3)*.17,.77),["#67666a","#85766d","#4d5a60"][i%3])
+				rock.rotation=Vector3(.17*i,.41*i,.12*i)
+			for side in [-1,1]:
+				w._box(restored,Vector3(side*(x-.2),.052,0),Vector3(.095,.06,size.y-.2),STEEL)
+				for i in 5:
+					w._box(restored,Vector3(side*(x-.2),.064,(i-2)*z*.40),Vector3(.44,.028,.12),COPPER)
+		STEAM:
+			w._box(closed,Vector3(0,.16,0),Vector3(size.x,.32,size.y),"#576b71")
+			for i in 5:
+				w._cyl(closed,Vector3((i-2)*x*.36,.51+float(i%2)*.21,0),.25,.84,PORCELAIN,12)
+			for side in [-1,1]:
+				w._box(restored,Vector3(side*(x-.17),.044,0),Vector3(.12,.035,size.y-.12),GOLD)
+			for i in 6:
+				w._box(restored,Vector3(0,.035,(i-2.5)*z*.31),Vector3(size.x-.2,.026,.085),STEEL)
+		LIGHT:
+			for i in 6:
+				w._box(closed,Vector3((i-2.5)*x*.30,.27,0),Vector3(.37,.53,size.y*.86),DARK).rotation.y=.30
+			for i in 5:
+				var p:=Vector3((i-2)*x*.36,.043,0)
+				w._box(restored,p,Vector3(.21,.024,size.y*.80),PORCELAIN)
+			for side in [-1,1]:
+				w._box(restored,Vector3(side*(x-.10),.042,0),Vector3(.10,.024,size.y),GOLD)
+		WEATHER:
+			w._box(closed,Vector3(0,.20,0),Vector3(size.x,.38,size.y),DARK)
+			for i in 3:
+				w._box(closed,Vector3((i-1)*x*.58,.64,0),Vector3(.18,.84,.18),COPPER)
+				w._box(closed,Vector3((i-1)*x*.58,1.1,0),Vector3(.64,.10,.27),STEEL).rotation.y=i*.72
+			for i in 12:
+				var a:float=TAU*i/12.
+				w._box(restored,Vector3(cos(a)*x*.76,.043,sin(a)*z*.76),Vector3(.15,.024,.21),PORCELAIN).rotation.y=-a
+			w._box(restored,Vector3(0,.044,-z*.32),Vector3(.16,.025,z*.78),GOLD)
+		SALT:
+			w._box(closed,Vector3(0,.085,0),Vector3(size.x,.16,size.y),"#73a4a9")
+			for side in [-1,1]:
+				w._box(closed,Vector3(side*(x-.11),.14,0),Vector3(.20,.29,size.y),paint)
+				w._box(restored,Vector3(side*(x-.11),.044,0),Vector3(.18,.032,size.y),"#e6dcc0")
+			for i in 8:
+				w._box(restored,Vector3((i-3.5)*x*.20,.042,z*.75),Vector3(.20,.023,.36),PORCELAIN)
+		REED:
+			w._box(closed,Vector3(0,.086,0),Vector3(size.x,.17,size.y),"#345f62")
+			for i in 12:
+				var p:=Vector3(sin(i*2.4)*x*.87,.25,cos(i*2.4)*z*.86)
+				w._box(closed,p,Vector3(.13,.5,.13),"#768646").rotation.z=.15*sin(i)
+			for i in 8:
+				w._box(restored,Vector3(0,.047,(i-3.5)*z*.22),Vector3(size.x-.15,.05,.22),"#91734e")
+			for side in [-1,1]:
+				w._box(restored,Vector3(side*(x-.1),.048,0),Vector3(.12,.05,size.y),"#64533d")
+
+func BRASS_COLOR() -> String:
+	return "#b88b4c"

@@ -154,9 +154,13 @@ func _draw() -> void:
 			var color := Color("#6feab3") if yard.station_open(id) else Color("#ffb44c")
 			draw_rect(Rect2(pin-Vector2(4,4),Vector2(8,8)),Dark)
 			draw_rect(Rect2(pin-Vector2(2,2),Vector2(4,4)),color)
+			var cache := xy(Shore.CACHES[yard.Siding.CACHES[id]][0])
 			if not yard.station_open(id):
-				var cache := xy(Shore.CACHES[yard.Siding.CACHES[id]][0])
 				draw_dashed_line(pin,cache,color,1.,3.)
+			else:
+				# A repaired installation reveals its service plot on the chart.
+				draw_line(pin,cache,color,1.5,true)
+				draw_arc(cache,6.,0.,TAU,20,color,1.6,true)
 	var you := xy(yard.position)
 	draw_circle(you,6,Color("#fcf4d7"))
 	draw_circle(you,4,Color("#f04d28"))

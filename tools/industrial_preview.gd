@@ -72,19 +72,17 @@ func run():
 	for id in DOORS.size():
 		y.position=DOORS[id]+Vector2.DOWN*.48
 		await frame("%02d-puerta"%id)
-		if args[2]=="before":
-			if id==0:
-				y.enter_siding()
-				await frame("00-interior")
-				y.leave_siding()
-			continue
+		y.position=y.COAST.CACHES[y.Siding.CACHES[id]][0]+Vector2.DOWN*1.14
+		await frame("%02d-bloqueado"%id)
+		y.position=DOORS[id]+Vector2.DOWN*.48
 		if not y.enter_siding(id):
 			push_error("Cannot enter "+str(id))
 			quit(1)
 			return
 		await frame("%02d-interior"%id)
-		for i in SOLVE[id].size():
-			var slot:int=SOLVE[id][i]
+		var solution:Array=SOLVE[id] if args[2]!="before" else [[0,2,1,1],[0,0,2,2,1],[1,1,1,0,0,2,2],[0,0,1,1,2,2],[1,1,2],[0,0,1,2,2,2],[2,2,1,0,0,0],[2,2,2,1,1,0]][id]
+		for i in solution.size():
+			var slot:int=solution[i]
 			y.room_position=y.Siding.controls(id)[slot]
 			if not y.operate_station(slot):
 				quit(1)

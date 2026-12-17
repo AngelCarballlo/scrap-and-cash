@@ -36,6 +36,10 @@ func exercise():
 				y.leave_siding()
 				check(y.enter_siding(id),"Re-enter")
 		check(y.station_open(id) and not y.operate_station(1) and y.energy==initial,"Latched once without energy")
+		var legacy:=y.snapshot()
+		legacy.installations.version=1
+		var loaded:=Yard.new()
+		check(loaded.restore(legacy) and loaded.station_open(id),"Legacy completion "+str(id))
 		y.leave_siding()
 		check(y.land(point),"Bay opens "+str(id))
 		follow(point)

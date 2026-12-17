@@ -139,8 +139,13 @@ func _furnish(id:int):
 		var point:=Vector3(at.x,.91,at.y-.88)
 		_box(n,point.x,.41,point.z,1.53,.81,1.15,paint)
 		_box(n,point.x,.85,point.z,1.63,.13,1.23,S.DARK)
-		for k in target:
-			_box(n,point.x+(k-(target-1)*.5)*.24,.98,point.z-.47,.155,.14,.18,S.PORCELAIN)
+		# A reference mark belongs only to adjustable axes, not latches.
+		if (id==S.ORE and i!=1) or (id==S.LIGHT and i!=2) or (id==S.WEATHER and i==0):
+			var angle:float=-PI*.5*target
+			var marker:=Vector2(0,-.52).rotated(-angle)
+			_box(n,point.x+marker.x,.97,point.z+marker.y,.14,.12,.14,S.PORCELAIN)
+		elif id==S.STEAM and i==0:
+			_box(n,point.x,.98,point.z-.47,.38,.13,.13,"#69efb5")
 		var knob := Node3D.new()
 		assembly.add_child(knob)
 		knob.position=point+Vector3.UP*.11
