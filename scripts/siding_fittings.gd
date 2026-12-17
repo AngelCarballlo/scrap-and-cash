@@ -131,9 +131,11 @@ static func machinery(r,n:Node3D,id:int) -> void:
 			box(r,n,Vector3(0,3.36,-2.5),Vector3(5.6,.34,.36),S.GOLD)
 			wheel(r,n,Vector3(0,3.02,-2.44),.47,BRASS,6)
 			for x in [-1.4,1.4]:
-				pipe(r,device,Vector3(x,-.25,0),Vector3(x,1.12,0),.035,S.PORCELAIN)
-				pipe(r,n,Vector3(x,2.85,-2.2),Vector3(0,3.16,-2.2),.035,S.PORCELAIN)
+				pipe(r,device,Vector3(x,-.25,0),Vector3(0,1.35,-.3),.045,S.PORCELAIN)
+			box(r,device,Vector3(0,1.65,-.3),Vector3(.34,.32,.50),IRON)
 			box(r,device,Vector3(0,-.46,0),Vector3(3.25,.52,1.18),paint)
+			for i in 4:
+				box(r,n,Vector3(-.72+i*.72,.066,2.30),Vector3(.36,.03,.075),S.GOLD).rotation.y=-.48
 			for x in [-1.42,1.42]:
 				box(r,device,Vector3(x,-.43,.63),Vector3(.18,.6,.12),IRON)
 			wheel(r,n,Vector3(3.49,.72,-.85),.56,paint)

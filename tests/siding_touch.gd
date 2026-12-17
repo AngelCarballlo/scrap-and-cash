@@ -63,6 +63,25 @@ func exercise():
 		check(y.in_siding and y.station==id,"Enter "+str(id))
 		if y.station!=id:
 			break
+		if id==S.LOFT:
+			check(w.siding_room.knobs.size()==1,"Aparejos has one hook, no crank taps")
+			var start_x:float=w.siding_room.device.position.x
+			var hook:=screen(w.siding_room.knobs[0].global_position)
+			check(game._object_at(hook)=="siding_0","Visible hook")
+			tap(hook)
+			await settle()
+			check(w.siding_room.haul_rope.visible,"Rope visibly attached")
+			tap(screen(S.ORIGIN+Vector3(.25,0.,S.LOFT_HOOK.y)))
+			await settle()
+			check(w.siding_room.device.position.x>start_x+.50 and not y.station_open(id),"Load slides on the rail")
+			tap(screen(S.ORIGIN+Vector3(S.LOFT_STOP+.15,0.,S.LOFT_HOOK.y)))
+			await settle()
+			check(y.station_open(id) and not w.siding_room.haul_rope.visible,"Loft completion releases rope")
+			tap(target("siding_exit"))
+			await settle()
+			check(not y.indoors and y.position.distance_to(S.DOORS[id])<.6,"Safe loft exit")
+			await frames(140)
+			continue
 		if id==S.LIGHT:
 			check(w.siding_room.knobs.is_empty(),"Optics uses the floor marks, not three tap targets")
 			check(screen(w.siding_room.notice.global_position).y>59.,"Optics heading clears the HUD band")

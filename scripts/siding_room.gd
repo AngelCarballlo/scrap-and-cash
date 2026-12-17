@@ -14,10 +14,13 @@ var status:Array[MeshInstance3D] = []
 var notice:Label3D
 var action_labels:Array[Label3D] = []
 var sight_pin:MeshInstance3D
+var haul_rope:MeshInstance3D
 var device:Node3D
 
 func socket(pixel:Vector2) -> int:
 	for i in knobs.size():
+		if not knobs[i].visible:
+			continue
 		var center:Vector2=w.cam.unproject_position(knobs[i].global_position)
 		var edge:Vector2=w.cam.unproject_position(knobs[i].global_position+Vector3.RIGHT*.83)
 		if pixel.distance_to(center)<center.distance_to(edge):
@@ -118,6 +121,7 @@ func _furnish(id:int):
 	status.clear()
 	action_labels.clear()
 	sight_pin=null
+	haul_rope=null
 	active = id
 	assembly = Node3D.new()
 	add_child(assembly)
@@ -147,7 +151,11 @@ func _furnish(id:int):
 			_box(n,0.,.94+side*.19,-.58,.26,.10,.045,S.PORCELAIN)
 		sight_pin=_box(assembly,0.,.94,-.53,.14,.14,.065,S.GOLD)
 		sight_pin.rotation.z=PI*.25
-	for i in (0 if id==S.LIGHT else 3):
+	if id==S.LOFT:
+		haul_rope=_box(assembly,0.,0.,0.,.052,.052,1.,S.PORCELAIN)
+		haul_rope.hide()
+	var control_count:=0 if id==S.LIGHT else (1 if id==S.LOFT else 3)
+	for i in control_count:
 		var target:int = S.digit(S.GOALS[id],i)
 		var at:Vector2=S.controls(id)[i]
 		var point:=Vector3(at.x,.91,at.y-.88)
@@ -167,19 +175,19 @@ func _furnish(id:int):
 		Fittings.control(self,knob,id,i)
 		var label:=Label3D.new()
 		assembly.add_child(label)
-		label.position=point+Vector3(0,.66,.40)
+		label.position=point+Vector3(0,.91,.40) if id==S.LOFT else point+Vector3(0,.66,.40)
 		label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 		label.font_size=42
 		label.pixel_size=.0058
 		label.outline_size=9
 		label.modulate=Color(S.PORCELAIN)
-		label.text=S.ACTIONS[id][i]
+		label.text="Enganchar" if id==S.LOFT else S.ACTIONS[id][i]
 		action_labels.append(label)
 		status.append(_box(assembly,point.x,.96,point.z+.52,1.23,.096,.112,BLACK))
 	Art.batch(w,assembly,n,"Machinery",Vector3.ZERO)
 	notice=Label3D.new()
 	assembly.add_child(notice)
-	notice.position=Vector3(0,3.55,-2.20) if id==S.LIGHT else Vector3(0,3.72,-2.85)
+	notice.position=Vector3(0,3.55,-2.20) if id in [S.LIGHT,S.LOFT] else Vector3(0,3.72,-2.85)
 	notice.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	notice.font_size=42
 	notice.pixel_size=.007
@@ -213,7 +221,17 @@ func view(y,dt:float):
 	if active==S.ORE:
 		device.rotation.z=.13*(S.digit(code,0)-S.digit(code,2))
 	elif active==S.LOFT:
-		device.position.y=1.56+.30*S.digit(code,1)
+		var attached:=not open and S.digit(code,0)==1
+		device.position.x=lerpf(-1.35,1.35,1. if open else y.loft_pull)
+		knobs[0].visible=not attached and not open
+		action_labels[0].visible=knobs[0].visible
+		haul_rope.visible=attached
+		if attached:
+			var start:=Vector3(y.room_position.x,.62,y.room_position.y)
+			var finish:=device.position+Vector3(0.,-.43,.64)
+			var span:=finish-start
+			haul_rope.transform=Transform3D(Basis.looking_at(span,Vector3.UP),(start+finish)*.5)
+			haul_rope.scale.z=span.length()
 	elif active in [S.SALT,S.REED] and open and not y.reduced:
 		device.rotation.z+=dt*.88
 	elif active==S.WEATHER:

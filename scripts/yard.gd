@@ -389,6 +389,7 @@ var in_siding := false
 var station := -1
 var circuits := [0,0,0,0,0,0,0,0]
 var arc_cooldown := 0.
+var loft_pull := 0.
 
 func station_open(id:int) -> bool:
 	return circuits[id]==Siding.COMPLETE or has_cache(Siding.CACHES[id])
@@ -413,6 +414,9 @@ func enter_siding(id:int) -> bool:
 	station = id
 	doorway_held = true
 	room_position = Siding.ENTRY
+	if id==Siding.LOFT:
+		# A legacy lift at its final notch still has a short pull to finish.
+		loft_pull = minf(.84,Siding.digit(circuits[id],1)/3.)
 	reset_work()
 	return true
 
@@ -506,6 +510,18 @@ func walk_inside(direction: Vector2,dt: float) -> void:
 			var closest:=Geometry2D.get_closest_point_to_segment(Siding.OPTICS_MARK,before,room_position)
 			if closest.distance_to(Siding.OPTICS_MARK)<=Siding.OPTICS_RADIUS:
 				circuits[station]=Siding.COMPLETE
+		if station==Siding.LOFT and phase=="day" and not station_open(station) and Siding.digit(circuits[station],0)==1:
+			var step_right:=room_position.x-before.x
+			# Only add distance walked while the sling is taut in the marked aisle.
+			# Crossing outside the aisle never jumps the cargo to the player's X.
+			if step_right>0. and Siding.in_loft_lane(before) and Siding.in_loft_lane(room_position):
+				var track:=Siding.LOFT_STOP-Siding.LOFT_HOOK.x
+				loft_pull=minf(1.,loft_pull+step_right/track)
+				if is_equal_approx(loft_pull,1.):
+					circuits[station]=Siding.COMPLETE
+				else:
+					var held:=Siding.digit(circuits[station],1)
+					circuits[station]+=maxi(0,floori(loft_pull*3.)-held)*10
 		if room_position.y>=3.91 and absf(room_position.x)<.89 and direction.y>.1:
 			leave_siding()
 		return

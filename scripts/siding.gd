@@ -12,6 +12,9 @@ const ENTRY := Vector2(0.,3.31)
 const EXIT := Vector2(0.,4.)
 const OPTICS_MARK := Vector2(0.,2.31)
 const OPTICS_RADIUS := .26
+const LOFT_HOOK := Vector2(-1.9,2.30)
+const LOFT_STOP := 1.85
+const LOFT_LANE_Y := Vector2(1.78,3.15)
 const FAULT := Rect2(37.25,-10.65,3.4,1.3)
 const Art := preload("res://scripts/workyard_art.gd")
 const DARK := "#223142"
@@ -51,9 +54,7 @@ static func instruction(id:int,code:int) -> String:
 			if b==0 or c==0: return "Encaja los fusibles"
 			return "Restablece la alimentación"
 		LOFT:
-			if a==0: return "Sujeta la carga al cable"
-			if b<3: return "Eleva la carga con el cabrestante"
-			return "Bloquea el trinquete"
+			return "Engancha la eslinga" if a==0 else "Tira de la carga hacia la derecha"
 		ORE:
 			if a!=2 or c!=2: return "Libera y alinea los rodillos"
 			return "Engrana el embrague"
@@ -125,9 +126,14 @@ static func walk(id:int,at:Vector2,step:Vector2) -> Vector2:
 			at=candidate
 	return at
 
+static func in_loft_lane(at:Vector2) -> bool:
+	return at.y>=LOFT_LANE_Y.x and at.y<=LOFT_LANE_Y.y
+
 static func controls(id:int) -> Array:
 	var coords := [Vector2(-2.,1.16),Vector2(0.,1.16),Vector2(2.,1.16)]
-	if id in [LOFT,WEATHER,REED]:
+	if id==LOFT:
+		coords[0] = LOFT_HOOK
+	elif id in [WEATHER,REED]:
 		coords[1].y = 1.92
 	elif id in [ORE,LIGHT]:
 		coords[0].y = 1.85
@@ -174,11 +180,7 @@ static func adjust(id:int,code:int,index:int) -> int:
 				if index==1: b=1
 				else: c=1
 		LOFT:
-			# The hoist cannot lift until the sling is attached; the load
-			# must reach its stop before the ratchet holds it.
-			if index==0 and b==0: a=1
-			elif index==1 and a==1: b=mini(3,b+1)
-			elif index==2 and b==3: return COMPLETE
+			if index==0 and a==0: a=1
 		ORE:
 			# Two independent roller clearances and an interlocked clutch.
 			if index==0: a=(a+1)%3

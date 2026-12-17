@@ -1,6 +1,6 @@
 extends "res://tests/siding_touch.gd"
 
-const SOLUTIONS := [[0,1,2,0],[0,1,1,1,2],[0,2,0,2,1],
+const SOLUTIONS := [[0,1,2,0],[],[0,2,0,2,1],
 	[0,0,0,1,2],[],[0,0,1,2,2],[0,1,2],[2,0,1]]
 
 func follow(to:Vector2):
@@ -26,6 +26,17 @@ func exercise():
 			continue
 		var initial:=y.energy
 		check(not y.operate_station(-1),"Invalid control")
+		if id==S.LOFT:
+			y.room_position=S.LOFT_HOOK
+			check(y.operate_station(0),"Engage the loft hook")
+			y.walk_inside(Vector2.RIGHT,.52)
+			check(S.digit(y.circuits[id],1)==1 and not y.station_open(id),"Partial pull")
+			var copy:=Yard.new()
+			check(copy.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and copy.circuits==y.circuits and not copy.indoors,"Partial loft restore")
+			y.leave_siding()
+			check(y.enter_siding(id),"Re-enter loft")
+			y.room_position=S.LOFT_HOOK
+			y.walk_inside(Vector2.RIGHT,1.30)
 		if id==S.LIGHT:
 			y.room_position=Vector2(.65,2.75)
 			check(not y.operate_station(1),"Optics no longer has a control socket")
