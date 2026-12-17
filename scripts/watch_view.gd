@@ -1,4 +1,5 @@
 extends Node3D
+const FirstWatch := preload("res://scripts/first_watch.gd")
 const Raid = preload("res://scripts/yard_raids.gd")
 const Civic := preload("res://scripts/civic_progress.gd")
 const Firefly = preload("res://scripts/firefly.gd")
@@ -22,7 +23,8 @@ var legacy_posts := Node3D.new()
 var legacy_night := Node3D.new()
 var clock := 0.
 var actor
-var story_crew: Array = []
+var lookout: Array
+var contact_light := OmniLight3D.new()
 var story := -1.
 var previous_night := false
 var death_props: Array[Node3D] = []
@@ -160,8 +162,12 @@ func build(world) -> void:
 	_glow(night_only,Vector3(-4.2,2.4,8.35),"#ffbf57",4.6,3.)
 	_glow(night_only,Vector3(3.2,2.1,8.0),"#ff9b48",3.9,1.7)
 	actor = _agent(false,"runner")
-	story_crew.append(_agent(true,"brute"))
-	story_crew.append(_agent(false,"dasher"))
+	lookout = _agent(false,"runner")
+	night_only.add_child(contact_light)
+	contact_light.position = _at(Raid.PORTS[1],1.22)
+	contact_light.light_color = Color("#ffb557")
+	contact_light.omni_range = 3.9
+	contact_light.hide()
 	night_only.add_child(story_debris)
 	for i in 12:
 		var scrap: MeshInstance3D = w._box(story_debris,Vector3.ZERO,Vector3(.07,.08,.28+.075*(i%4)),"#b0a387" if i%3==0 else "#5c797d")
@@ -526,7 +532,7 @@ func update(y,dt: float) -> void:
 		var hp: int = watch.panels[i]
 		# The intro stages the same two scripted starting breaches before play begins.
 		if active and y.day==1 and story>=0 and i in [1,4]:
-			hp = watch.fence_hp() if story<6.2 else 0
+			hp = watch.fence_hp() if story<FirstWatch.IMPACT else hp
 		var max_hp: int = watch.fence_hp()
 		var section: Array = panels[i]
 		section[0].visible = hp>0
@@ -614,9 +620,12 @@ func update(y,dt: float) -> void:
 				var key := "%s@%.6f"%[shot.kind,shot.end]
 				if not civic_effects.has(key):
 					civic_effects[key] = [shot.end,_civic_cast(shot)]
-	story_debris.visible = story>=6.2 and story<7.8
+	contact_light.visible = story>=FirstWatch.FENCE and story<FirstWatch.WAKE
+	if contact_light.visible:
+		contact_light.light_energy = 1.4 if y.reduced else 1.4+4.2*(1.-smoothstep(.0,.21,absf(story-FirstWatch.IMPACT)))
+	story_debris.visible = not y.reduced and story>=FirstWatch.IMPACT and story<FirstWatch.WAKE
 	if story_debris.visible:
-		var elapsed := story-6.2
+		var elapsed := story-FirstWatch.IMPACT
 		var origin := _at(Raid.PORTS[1],.72)
 		for i in story_debris.get_child_count():
 			var shard := story_debris.get_child(i) as Node3D
@@ -627,37 +636,34 @@ func update(y,dt: float) -> void:
 	_update_story(y)
 
 func _update_story(y) -> void:
-	actor[0].visible = (story>=4 and story<8) or story>=12
-	actor[2].hide()
-	actor[3].hide()
-	for a in story_crew:
-		a[0].visible = story>=4.8 and story<8.0 or story>=12.
+	# Two runners use the same open lanes as wave one. At spawn the simulated
+	# unit takes over from its preview in the exact same world position.
+	var prying := story>=FirstWatch.FENCE and story<FirstWatch.WAKE
+	var revealing := story>=FirstWatch.PULLBACK
+	for index in 2:
+		var a: Array = actor if index==0 else lookout
+		var model: Node3D = a[0]
 		a[2].hide()
 		a[3].hide()
-	if story<4 or (story>=8 and story<12):
-		return
-	var gate: Vector2 = Raid.PORTS[1]
-	var model: Node3D = actor[0]
-	model.rotation.y = PI*.5
-	var action := "sneak"
-	if story<8:
-		var advance := smoothstep(4.,5.65,story)
-		var crossed := smoothstep(6.2,7.8,story)
-		model.position = _at(gate+Vector2(-3.1+advance*2.70+crossed*1.35,0),.04)
-		action = "pry" if story>=5.65 and story<6.2 else ("dash" if story>=6.2 else "sneak")
-	else:
-		model.position = _at(gate+Vector2(.6+(story-12.)*.95,0),.04)
-		action = "walk"
-	_pose_agent(actor,story,action,y.reduced)
-	for i in story_crew.size():
-		var a: Array = story_crew[i]
-		var follower: Node3D = a[0]
-		follower.rotation.y = PI*.5
-		var lag := .60+i*.53
-		if story<8:
-			var progress := smoothstep(4.5+lag,6.1+lag,story)
-			follower.position = _at(gate+Vector2(-3.8+progress*3.1+smoothstep(6.4+lag,8.0,story)*1.2,(i-.5)*.8),.04)
-			_pose_agent(a,story+lag,"sneak" if story<6.2 else "walk",y.reduced)
-		else:
-			follower.position = _at(gate+Vector2(-.5+(story-12.)*.95-lag,(i-.5)*.8),.04)
-			_pose_agent(a,story+lag,"walk",y.reduced)
+		var holding: bool = story<0 and y.day==1 and y.watch.told and not y.passive_watch and y.watch.enemies.size()>index and y.watch.enemies[index].state=="waiting"
+		model.visible = prying or revealing or holding
+		if not model.visible:
+			continue
+		var id := 1 if index==0 else 4
+		var normal := Raid.normal(id)
+		var distance := 2.65
+		var pose := "idle"
+		if prying:
+			distance = .52 if y.reduced else lerpf(2.65,.52,smoothstep(FirstWatch.FENCE,5.48,story))
+			pose = "sneak" if story<5.48 else "pry"
+		elif revealing and not y.reduced:
+			distance += .82*(1.-smoothstep(FirstWatch.PULLBACK,FirstWatch.PULLBACK+1.3,story))
+			pose = "walk" if distance>2.66 else "idle"
+		model.rotation.y = atan2(-normal.x,-normal.y)
+		model.position = _at(Raid.PORTS[id]+normal*distance,.04)
+		_pose_agent(a,story if story>=0 else clock,pose,y.reduced)
+		if pose=="pry" and not y.reduced:
+			var release := smoothstep(FirstWatch.IMPACT-.16,FirstWatch.IMPACT,story)
+			var recoil := 1.-smoothstep(FirstWatch.IMPACT,FirstWatch.IMPACT+.35,story)
+			a[1].body.rotation.x = lerpf(-.18,.27,release)*recoil
+			a[1].arms[1].rotation.x = lerpf(-1.64,-.42,release)

@@ -1,4 +1,5 @@
 extends SubViewportContainer
+const FirstWatch := preload("res://scripts/first_watch.gd")
 
 signal scrap_landed(weight: int)
 signal scoop_landed(weight: int)
@@ -1957,12 +1958,9 @@ func _overhead(yard: Yard) -> void:
 		target = Vector3(1.,0.,12.45) if portrait else Vector3(0.,0.,12.2)
 		cam.size = maxf(69.,30.6/aspect) if portrait else maxf(31.,51./aspect)
 	if night_view.story>=0:
-		var t: float = night_view.story
-		var shot := mini(3,int(t/4.))
-		target = [Vector3(2.75,.8,11.),Vector3(-15.9+smoothstep(4.,7.5,t)*1.5,.9,9.),vault_body.position+Vector3.UP*.65,Vector3(-12.4,.7,9.)][shot]
-		offset = [Vector3(3,6,9),Vector3(-5,3.4,6.6),Vector3(-4,4,7),Vector3(3,5,5)][shot]
-		cam.size = maxf(3.3,(4.5)/aspect)*(1. if yard.reduced else 1.06-fmod(t,4.)*.041)
-		target.y -= .18
+		FirstWatch.exterior(self,night_view.story,yard.reduced,target,offset,cam.size)
+		snap_camera_next = true
+		return
 	cam.position = target+offset
 	cam.look_at(target,Vector3.UP)
 	snap_camera_next = true
@@ -1985,10 +1983,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		_clear_bridge_camera()
 	freight_view.sync(yard,dt)
 	_freight_pan(yard,dt,movement)
-	var dreaming := sleeping and night_view.story>=0 and night_view.story<4.
+	var at_cot := sleeping and FirstWatch.in_cabin(night_view.story)
+	var at_safe := sleeping and night_view.story>=0. and night_view.story<FirstWatch.COT
 	worker.set_meta("action",yard.robot_action)
 	var on_bike := yard.phase=="day" and not yard.indoors and yard.driving and not yard.shovel.occupied and yard.active_machine()==null
-	worker.visible = blackout or ((not sleeping or dreaming) and (not yard.driving or on_bike))
+	worker.visible = blackout or ((not sleeping or at_cot or at_safe) and (not yard.driving or on_bike))
 	worker.rotation.x = 0.
 	worker.rotation.z = 0.
 	boot_shadow.visible = not sleeping and not yard.driving
@@ -2006,7 +2005,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	worker.position = Vector3(yard.position.x,.03,yard.position.y)
 	if yard.indoors and not sleeping:
 		worker.position = yard.room_origin()+Vector3(yard.room_position.x,.062,yard.room_position.y)
-	elif (cabin and cabin.visible and not dreaming) or (pump_room and pump_room.visible) or (siding_room and siding_room.visible):
+	elif (cabin and cabin.visible and not at_cot) or (pump_room and pump_room.visible) or (siding_room and siding_room.visible):
 		if siding_room:
 			siding_room.hide()
 		if cabin:
@@ -2035,7 +2034,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if dynamo_shop:
 		dynamo_shop.sync(self,yard,dt)
 	for eye in eyes:
-		eye.scale.y = .12 if dreaming or (not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105) else 1.0
+		eye.scale.y = .12 if at_cot or (not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105) else 1.0
 	gesture = maxf(0,gesture-dt)
 	var carrying := yard.kg()!=0
 	var grounded := not (sleeping or blackout or yard.driving or yard.reduced or merchant_scene or yard.jump_left>0.)
@@ -2073,15 +2072,10 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	else:
 		for eye in eyes:
 			eye.visible = true
-	if dreaming:
+	if at_cot:
 		shift_atmosphere.suspend()
 		_room_view(yard)
-		worker.position = Cabin.ORIGIN+Vector3(-2.18,1.08,.87)
-		worker.rotation = Vector3(-PI*.5,0,0)
-		var focus_cot := Cabin.ORIGIN+Vector3(-1.75,.85,.05)
-		cam.position = focus_cot+Vector3(3,6,4)
-		cam.look_at(focus_cot,Vector3.UP)
-		cam.size = maxf(3.7,3.8*size.y/size.x)*(1. if yard.reduced else 1.06-night_view.story*.038)
+		FirstWatch.bedroom(self,night_view.story,yard.reduced,Cabin.ORIGIN)
 		return
 	if yard.indoors and not sleeping:
 		shift_atmosphere.suspend()
@@ -2355,6 +2349,7 @@ func _sync_cargo(yard: Yard) -> void:
 			slot += 1
 
 func _update_safe(yard: Yard,dt: float) -> void:
+	vault_dial.rotation.z = -1.57*(1.-smoothstep(.50,1.24,night_view.story)) if night_view.story>=0. and not yard.reduced else 0.
 	var robbed := yard.phase=="night" and yard.watch.lost>0
 	vault_latch.visible = yard.projects.reinforce
 	var since: float = yard.watch.time-yard.watch.last_block

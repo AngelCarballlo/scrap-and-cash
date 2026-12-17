@@ -1,4 +1,5 @@
 extends Control
+const FirstWatch := preload("res://scripts/first_watch.gd")
 
 const Yard := preload("res://scripts/yard.gd")
 const PartArt := preload("res://scripts/part_art.gd")
@@ -263,6 +264,11 @@ func _fit() -> void:
 			safe_right = maxf(0,(screen.x-safe.end.x)*size.x/screen.x)
 			center += (left-safe_right)*.5
 	var wide := size.x>=680
+	if is_instance_valid(skip):
+		skip.position = Vector2(size.x-safe_right-103.,safe_top+16.)
+		next_cut.position = skip.position-Vector2(116,0)
+		narrator.scale = Vector2.ONE*minf(1.,(size.x-24.)/346.)
+		narrator.position = Vector2(center-173.*narrator.scale.x,size.y-safe_bottom-78.)
 	var hud_scale := 1.36 if wide else 1.0
 	top.position = Vector2(center-195*hud_scale,maxf(26,safe_top+8))
 	top.scale = Vector2.ONE*hud_scale
@@ -465,7 +471,7 @@ func _process(dt: float) -> void:
 				for refresh: Callable in shop_cash_refresh:
 					refresh.call()
 	if overlay_name=="" or (overlay_name=="arms_port" and world.merchant_scene and pause_reasons==0):
-		var frozen:bool = pause_reasons!=0 and (state.in_pump or state.in_siding or world.pump_apron.shot>0.)
+		var frozen:bool = pause_reasons!=0 and (_story_open() or state.in_pump or state.in_siding or world.pump_apron.shot>0.)
 		world.update_yard(state,0. if frozen else dt,-1 if state.indoors else state.nearest_site(),current_dir)
 		world.destination.visible = not route.path.is_empty()
 		if world.destination.visible:
@@ -503,16 +509,10 @@ func _flush_event() -> void:
 		seen = state.serial
 		_event()
 
-const TALE := [
-	"Al cerrar el taller, el pequeño robot soñó que la lluvia golpeaba el tejado.",
-	"Pero no llovía. Los ladrones arrancaron la malla y abrieron un boquete.",
-	"«¡Van a por la caja! Cuando amplíe el patio, podré fabricar defensas en la Fundición», pensó el robot.",
-	"Esta noche te toca defenderla. Desliza el dedo sobre los ladrones para atacar con la cuchilla."
-]
 var tale_time := 0.
 var narrator: Panel
 var line: Label
-var chapter: Label
+var next_cut: Button
 var skip: Button
 
 func _story_open() -> bool:
@@ -525,20 +525,37 @@ func _end_story() -> void:
 	world.night_view.story = -1.
 	narrator.hide()
 	skip.hide()
+	next_cut.hide()
+	world.update_yard(state,0.,-1,Vector2.ZERO)
+	_hud()
 	_save()
 
 func _story_frame(dt: float) -> void:
+	if pause_reasons!=0:
+		return
+	var before := tale_time
 	tale_time += dt
-	if tale_time>=16.:
+	if tale_time>=FirstWatch.END:
 		_end_story()
 		return
-	var scene := mini(3,int(tale_time/4.))
-	if tale_time-dt<6.2 and tale_time>=6.2:
-		_play("break",0.,.69)
+	for cue in FirstWatch.SOUND:
+		if before<cue[0] and tale_time>=cue[0]:
+			_play(cue[1],cue[2],cue[3])
 	world.night_view.story = tale_time
-	line.text = TALE[scene]
-	chapter.text = "LA PRIMERA GUARDIA    /    0%d" % (scene+1)
-	line.modulate.a = 1. if state.reduced else clampf(minf(fmod(tale_time,4.),4.-fmod(tale_time,4.))*6.,.15,1.)
+	line.text = ""
+	if tale_time>=FirstWatch.SAFE and tale_time<FirstWatch.PULLBACK:
+		line.text = "Van a por la caja."
+	elif tale_time>=FirstWatch.GESTURE:
+		line.text = "Desliza sobre el intruso para cortar."
+
+func _next_cut() -> void:
+	if not _story_open() or pause_reasons!=0:
+		return
+	for cut in FirstWatch.CUTS:
+		if cut>tale_time:
+			tale_time = cut
+			_story_frame(0.)
+			return
 
 func _tap_aurora(at: Vector2) -> void:
 	var w := state.watch
@@ -683,7 +700,11 @@ func _combat_screen(at: Vector2,height := 0.) -> Vector2:
 	return world.cam.unproject_position(Vector3(at.x,.9+height,at.y))*world.size/Vector2(world.viewport.size)+world.global_position
 
 func _draw_combat() -> void:
-	if state.phase!="night" or _story_open():
+	if state.phase!="night":
+		return
+	if _story_open():
+		if tale_time>=FirstWatch.GESTURE:
+			FirstWatch.hint(combat_canvas,_combat_screen(Raids.PORTS[1]+Vector2.LEFT*2.65),tale_time,state.reduced)
 		return
 	if state.watch.charging_firefly():
 		var firefly: Dictionary = state.watch.enemies[state.watch.firefly_index]
@@ -732,11 +753,10 @@ func _draw_combat() -> void:
 				combat_canvas.draw_arc(b,30.+(1.-alpha)*25.,0.,TAU,32,tint,3.,true)
 
 func _night_hud() -> void:
-	narrator = _panel(self,Rect2(0,0,358,146),Color("#192525f5"),Color("#a4804e"),5)
-	chapter = _label(narrator,"",Rect2(19,12,315,24),13,YELLOW)
-	line = _label(narrator,"",Rect2(19,37,319,96),18,INK,false)
-	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	skip = _button(self,"Saltar  ›",Rect2(0,0,97,46),_end_story)
+	narrator = _panel(self,Rect2(0,0,346,48),Color("#101b22eb"),Color.TRANSPARENT,9)
+	line = _label(narrator,"",Rect2(9,3,328,42),18,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+	skip = _button(self,"Saltar",Rect2(0,0,87,46),_end_story)
+	next_cut = _button(self,"Avanzar  ›",Rect2(0,0,107,46),_next_cut)
 	combat_canvas = Control.new()
 	combat_canvas.size = size
 	combat_canvas.mouse_filter = MOUSE_FILTER_IGNORE
@@ -895,7 +915,7 @@ func _hud() -> void:
 	var night := state.phase=="night"
 	var bridge_shot: bool = not night and world.bridge_following and overlay_name==""
 	var cinematic: bool = world.merchant_scene or state.blackout_left>0. or bridge_shot or (not night and world.freight_shot>=0 and overlay_name=="")
-	top.visible = not cinematic
+	top.visible = not cinematic and not _story_open()
 	vault_note.visible = night and state.watch.blocked_cash>0
 	if vault_note.visible:
 		vault_note.text = "%d a salvo" % state.watch.blocked_cash
@@ -906,10 +926,9 @@ func _hud() -> void:
 	_hud_gate()
 	shift_dial.visible = not cinematic and not _story_open() and overlay_name==""
 	shift_dial.set_cycle(night,state.night_clock/Raids.LIMIT if night else state.day_progress(),state.reduced,get_process_delta_time())
-	narrator.visible = not cinematic and _story_open()
-	skip.visible = narrator.visible
-	narrator.position = Vector2((size.x-358)*.5,bottom.position.y+660)
-	skip.position = Vector2(size.x-115,maxf(18.,top.position.y))
+	skip.visible = not cinematic and _story_open()
+	next_cut.visible = skip.visible and tale_time<FirstWatch.GESTURE
+	narrator.visible = skip.visible and not line.text.is_empty()
 	night_top.visible = night and not cinematic and not _story_open()
 	night_bottom.visible = night_top.visible and not state.passive_watch
 	if not night_top.visible:
@@ -1324,8 +1343,11 @@ func _input(e: InputEvent) -> void:
 		return
 	if state.phase=="night":
 		if _story_open():
-			if e is InputEventKey and e.pressed and e.keycode in [KEY_ESCAPE,KEY_SPACE,KEY_ENTER]:
-				_end_story()
+			if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_SPACE,KEY_ENTER]:
+				if e.keycode==KEY_ESCAPE:
+					_end_story()
+				else:
+					_next_cut()
 				get_viewport().set_input_as_handled()
 			return
 		_combat_input(e)
