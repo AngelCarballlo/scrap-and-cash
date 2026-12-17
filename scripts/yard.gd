@@ -846,6 +846,8 @@ func _quarry_exit_crosses(origin: Vector2, at: Vector2, wall: Rect2) -> bool:
 
 func free_exit(origin: Vector2, quarry := false) -> Vector2:
 	var parked := parked_bounds(quarry,quarry)
+	if shovel.occupied and not quarry:
+		parked.append_array(shovel.parked_bucket())
 	for radius in [1.78,2.1,2.45]:
 		for direction in [0,4,2,6,1,5,3,7]:
 			var at: Vector2 = origin+Vector2.RIGHT.rotated(direction*PI/4)*radius
@@ -898,6 +900,7 @@ func parked_bounds(helper := false, omit_digger := false) -> Array[Rect2]:
 		obstacles.append(car_bounds().grow(.18))
 	if (shovel.repaired or zone>=2) and (helper or not shovel.occupied):
 		obstacles.append(Rect2(shovel.at-Vector2.ONE,Vector2.ONE*2.))
+		obstacles.append_array(shovel.parked_bucket())
 	if not omit_digger and ridge_open and (helper or not digger.occupied):
 		obstacles.append(Rect2(digger.at-Vector2.ONE,Vector2.ONE*2.))
 	return obstacles

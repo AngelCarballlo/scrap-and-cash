@@ -68,6 +68,7 @@ var loader_root := Node3D.new()
 var loader_front := Node3D.new()
 var bucket := Node3D.new()
 var bucket_load := Node3D.new()
+var bucket_marks: Array[MeshInstance3D] = []
 var bucket_pieces := {}
 var bucket_cargo: Array[int] = []
 var drive_van: Node3D
@@ -835,17 +836,16 @@ func _build_loader() -> void:
 	for side in [-1,1]:
 		for z in [-.67,.66]:
 			_cyl(loader_front if z>0 else loader_root,Vector3(side*.65,.39,z),.39,.33,"#242b32",12).rotation.z = PI*.5
-		hydraulic.append(_box(loader_front,Vector3(side*.42,.61,.72),Vector3(.15,.23,1.42),"#d39338"))
-	_box(bucket,Vector3.ZERO,Vector3(1.72,.12,.76),"#6a747b")
-	_box(bucket,Vector3(0,.24,-.36),Vector3(1.72,.5,.1),"#6a747b")
+		var arm := _box(loader_front,Vector3(side*.42,.61,.52),Vector3(.15,.23,1.),"#d39338")
+		_box(arm,Vector3(0,.154,0),Vector3(.094,.094,.89),art.TRIM)
+		hydraulic.append(arm)
+	_build_bucket()
 	_box(loader_root,Vector3(0,1.79,-.38),Vector3(1.08,.12,1.03),art.GOLD)
 	_box(loader_root,Vector3(0,1.86,-.38),Vector3(.58,.04,.48),art.STEEL)
 	_box(loader_root,Vector3(0,1.89,-.38),Vector3(.94,.05,.35),art.IRON)
 	loader_gauge = _box(loader_root,Vector3(0,1.93,-.38),Vector3(.84,.045,.23),art.TRIM)
 	for side in [-1,1]:
 		art.light(self,loader_root,Vector3(side*.37,1.91,.02),Vector3(.15,.14,.12),art.AMBER)
-		_box(bucket,Vector3(side*.83,.24,0),Vector3(.08,.47,.77),art.GOLD)
-		_box(loader_front,Vector3(side*.43,.77,.64),Vector3(.094,.094,.91),art.TRIM)
 		_box(loader_root,Vector3(side*.43,1.34,.04),Vector3(.067,.81,.079),art.GOLD)
 		_box(loader_root,Vector3(side*.46,1.4,-.37),Vector3(.037,.47,.54),"#6297a7")
 		for z in [-.67,.66]:
@@ -853,11 +853,37 @@ func _build_loader() -> void:
 			hub.rotation.z=PI/2
 			loader_hubs.append(hub)
 			_box(hub,Vector3(0,-side*.027,0),Vector3(.32,.026,.076),art.IRON)
-	for i in 7:
-		_box(bucket,Vector3((i-3)*.255,0,.42),Vector3(.135,.095,.19),art.TRIM)
 	bucket_load.name = "Load"
 	bucket.add_child(bucket_load)
 	_register_meshes("loader",loader_root)
+
+func _build_bucket() -> void:
+	# One wear assembly; only the four lamps, the load and the lift move.
+	var plates := Node3D.new()
+	_box(plates,Vector3.ZERO,Vector3(1.72,.12,.76),art.STEEL)
+	_box(plates,Vector3(0,.22,-.35),Vector3(1.72,.5,.11),art.IRON)
+	_box(plates,Vector3(0,.02,.335),Vector3(1.74,.115,.114),"#536575")
+	_box(plates,Vector3(0,.48,-.338),Vector3(1.66,.09,.205),art.GLASS)
+	for side in [-1,1]:
+		_box(plates,Vector3(side*.82,.14,-.01),Vector3(.108,.34,.74),"#ce7320")
+		_box(plates,Vector3(side*.82,.321,-.046),Vector3(.123,.165,.75),art.GOLD).rotation.x=.41
+		_box(plates,Vector3(side*.82,.358,-.275),Vector3(.106,.238,.226),art.AMBER)
+		_cyl(plates,Vector3(side*.879,.225,-.218),.119,.04,art.IRON,12).rotation.z=PI*.5
+		_cyl(plates,Vector3(side*.90,.225,-.218),.064,.05,art.TRIM,8).rotation.z=PI*.5
+		for i in 2:
+			_box(plates,Vector3(side*.876,.155,.078+i*.123),Vector3(.019,.203,.068),art.IRON).rotation.x=.38
+		_box(plates,Vector3(side*.665,.477,-.338),Vector3(.211,.108,.217),art.GOLD)
+	for i in 7:
+		var x := (i-3)*.248
+		_box(plates,Vector3(x,.02,.355),Vector3(.172,.122,.15),art.IRON)
+		_box(plates,Vector3(x,-.002,.446),Vector3(.13,.08,.13),art.TRIM).rotation.x=.1
+	art.Workyard.batch(self,bucket,plates,"CuttingEdge",Vector3.ZERO)
+	for i in 4:
+		var lamp_at := Vector3((i-1.5)*.258,.537,-.338)
+		var mark := _box(bucket,lamp_at,Vector3(.215,.042,.143),art.AMBER)
+		mark.name = "LoadCell%d"%i
+		mark.material_override = _mat(art.AMBER,true)
+		bucket_marks.append(mark)
 
 func _sync_loader(yard: Yard) -> void:
 	for i in loader_cells.size():
@@ -880,21 +906,28 @@ func _sync_loader(yard: Yard) -> void:
 			hub.rotate_object_local(Vector3.UP,-last_loader.distance_to(machine.at)/.39)
 	last_loader=machine.at
 	loader_root.rotation.y = machine.heading
-	loader_front.rotation.y = machine.joint
+	loader_front.rotation.y = machine.joint if machine.occupied else 0.
 	var fill := yard._mass(machine.cargo)/float(machine.capacity())
 	var dump := 1.-machine.dump_left/machine.DUMP_SECONDS if machine.dump_left>0. and not yard.reduced else 0.
 	var lift := smoothstep(0.,.42,dump)*(1.-smoothstep(.72,1.,dump))
 	var tip := smoothstep(.33,.61,dump)*(1.-smoothstep(.68,.92,dump))
 	fill *= 1.-smoothstep(.5,.71,dump)
 	bucket_load.visible = dump<.71
+	for i in bucket_marks.size():
+		bucket_marks[i].visible = fill>i*.25
+	bucket_marks[-1].material_override = _mat("#ff6545" if fill>=1. else art.AMBER,true)
 	var curl := 0. if yard.reduced or lift>0. else sin(PI*clampf(machine.pickup_wait/machine.SCOOP_TIME,0.,1.))
 	bucket.position = Vector3(0,.16+.35*fill+lift+.12*curl,1.42)
 	bucket.rotation.x = tip*1.3-.22*curl
+	# The silver piston and lift arm share the backplate pin as it curls.
+	var hinge := Vector3(0,.61,.01)
+	var pin_at := bucket.transform*Vector3(0,.25,-.395)
+	var reach := pin_at-hinge
+	var middle := (pin_at+hinge)*.5
 	for rod in hydraulic:
-		var rise := bucket.position.y-.36
-		rod.position.y=.61+rise*.5
-		rod.rotation.x=-atan2(rise,1.42)
-		rod.scale.z=Vector2(1.42,rise).length()/1.42
+		rod.position = Vector3(rod.position.x,middle.y,middle.z)
+		rod.rotation.x = -atan2(reach.y,reach.z)
+		rod.scale.z = reach.length()
 	bucket.set_meta("state",machine.bucket(yard))
 
 func _sync_loader_cargo(yard: Yard) -> void:
@@ -980,9 +1013,12 @@ func _bucket_piece(key: Vector2i) -> MeshInstance3D:
 	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bucket_load.add_child(piece)
 	var floor_y := .09+.48*(1.-exp(-floorf(i/10.)*.45))
-	piece.position = Vector3((i%5-2)*.275,floor_y-.44*piece.mesh.get_aabb().position.y,-.13 if i%10<5 else .12)
 	piece.rotation = Vector3(.35*sin(i*1.1),fmod(i*2.39,TAU),.25*cos(i*1.7))
 	piece.scale = Vector3.ONE*.44
+	# Load from the centre out. Account for each part's tilt before seating it.
+	var rest := piece.transform*piece.mesh.get_aabb()
+	var x: float = [0.,-.28,.28,-.56,.56][i%5]
+	piece.position = Vector3(x,floor_y-rest.position.y,.125 if i%10<5 else -.12)
 	bucket_pieces[key] = piece
 	return piece
 

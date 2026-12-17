@@ -39,6 +39,18 @@ func bucket(y) -> String:
 		return "scooping"
 	return "carrying" if y._mass(cargo)>0 else "low"
 
+# The parked front straightens to the saved heading. Narrow strips follow
+# the cutting edge on diagonals instead of blocking an empty square around it.
+func parked_bucket() -> Array[Rect2]:
+	var forward := Vector2(sin(heading),cos(heading))
+	var across := forward.orthogonal()
+	var half := forward.abs()*.46+across.abs()*.22+Vector2.ONE*.22
+	var strips: Array[Rect2] = []
+	for i in 4:
+		var middle := at+forward*1.48+across*((i-1.5)*.44)
+		strips.append(Rect2(middle-half,half*2.))
+	return strips
+
 func move(input: Vector2,dt: float,y) -> Vector2:
 	if dump_left>0.:
 		return Vector2.ZERO
