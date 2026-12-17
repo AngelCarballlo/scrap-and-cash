@@ -57,7 +57,13 @@ func exercise() -> void:
 	game._start_action("arms_port")
 	check(dialogue_contains(game,"arreglado tú el puerto"),"The repaired dock and time at sea introduce the trader")
 	var next: Button = game.overlay.find_child("MerchantNext",true,false)
-	if is_instance_valid(next):
+	# A real player cannot advance before the opening shot reveals the card.
+	for frame in 60:
+		if not is_instance_valid(next) or not next.disabled:
+			break
+		await process_frame
+	check(is_instance_valid(next) and not next.disabled,"The opening greeting becomes available after the camera settles")
+	if is_instance_valid(next) and not next.disabled:
 		next.pressed.emit()
 	check(not game.overlay.get_node("Card").visible,"The dialogue hides while the throw plays")
 	var player_at := y.position

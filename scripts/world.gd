@@ -172,6 +172,8 @@ var merchant_scare_time := -1.
 var merchant_spanner: Node3D
 var merchant_throw_from := Vector3.ZERO
 var merchant_blend := 0.
+var merchant_cue := -1
+var merchant_cue_age := 0.
 const CollectorActing := preload("res://scripts/collector_acting.gd")
 var staff: Array[CollectorActing] = []
 var staff_loads: Array[Node3D] = []
@@ -685,6 +687,45 @@ func _update_arms_port(yard: Yard) -> void:
 		loot_nodes[i].visible = yard.phase=="day"
 		loot_nodes[i].position = Vector3(item.x,0,item.z)
 
+func cue_merchant(line: int) -> void:
+	merchant_cue = line
+	merchant_cue_age = 0.
+
+func _animate_merchant_exchange(yard: Yard, dt: float) -> void:
+	if not arms_merchant.visible:
+		return
+	art.arm.rotation.z = 0.
+	art.head.rotation.y = 0.
+	if not merchant_scene or merchant_cue<0:
+		return
+	# The captain's expression is not an echo of the player's HUD state.
+	var expression := "angry" if merchant_scare_time>=0. else ("happy" if merchant_cue>=3 else "neutral")
+	for face in art.faces:
+		art.faces[face].visible = face==expression
+	if yard.reduced or merchant_scare_time>=0.:
+		return
+	merchant_cue_age = minf(2.4,merchant_cue_age+minf(dt,.05))
+	var t := merchant_cue_age
+	var beat := smoothstep(.04,.31,t)*(1.-smoothstep(.59,1.08,t))
+	match merchant_cue:
+		0:
+			# A short check of the dock, then eye contact.
+			art.head.rotation.y = -.22*beat
+			art.head.rotation.x += .17*beat
+			art.arm.rotation.x -= .46*beat
+		2:
+			# Indicate the coastline before lowering the hand.
+			art.arm.rotation.z = .78*beat
+			art.arm.rotation.x -= .62*beat
+			art.head.rotation.y = .19*beat
+		3:
+			art.arm.rotation.x -= .94*beat
+			art.arm.rotation.z = .15*beat
+			art.head.rotation.x -= .16*beat
+		4:
+			art.head.rotation.x += .22*beat
+			art.arm.rotation.x = lerpf(art.arm.rotation.x,-.54,beat)
+
 func end_merchant_scare() -> void:
 	merchant_scare_time = -1.
 	if is_instance_valid(merchant_spanner):
@@ -699,10 +740,14 @@ func _animate_merchant_scare(dt: float) -> void:
 	if t>=1.14:
 		end_merchant_scare()
 		return
-	var windup := smoothstep(.08,.30,t)
-	var swing := smoothstep(.30,.44,t)
-	if t<.58:
-		art.arm.rotation.x = lerpf(1.05*windup,-1.80,swing)*(1.-smoothstep(.46,.58,t))
+	var windup := smoothstep(.045,.315,t)
+	var swing := smoothstep(.315,.44,t)
+	var recoil := smoothstep(.44,.55,t)*(1.-smoothstep(.59,.91,t))
+	art.head.rotation.x += .17*windup-.13*swing+.04*recoil
+	art.head.rotation.y = -.14*windup*(1.-swing)
+	art.arm.rotation.z = .17*windup*(1.-swing)
+	if t<.70:
+		art.arm.rotation.x = lerpf(1.05*windup,-1.80,swing)*(1.-smoothstep(.46,.70,t))
 	var hand := art.arm.to_global(Vector3(0,-.55,.09))
 	merchant_spanner.show()
 	if t<.44:
@@ -713,12 +758,16 @@ func _animate_merchant_scare(dt: float) -> void:
 		merchant_throw_from = hand
 	var flight := clampf((t-.44)/.53,0.,1.)
 	var across := (worker.position-merchant_throw_from).slide(Vector3.UP).normalized()
-	var back := worker.position+across*1.35+across.cross(Vector3.UP)*.25
-	merchant_spanner.global_position = merchant_throw_from.lerp(back+Vector3.UP*.15,flight)+Vector3.UP*(.79*sin(PI*flight))
+	var side := across.cross(Vector3.UP)
+	var back := worker.position+across*1.35+side*.25
+	# The prop sweeps beside the visor before curving into the foreground.
+	# Its release, landing and dodge timings are unchanged.
+	var side_arc := smoothstep(0.,.17,flight)*(1.-smoothstep(.24,.54,flight))
+	merchant_spanner.global_position = merchant_throw_from.lerp(back+Vector3.UP*.15,flight)+Vector3.UP*(.79*sin(PI*flight))+side*(.54*side_arc)
 	merchant_spanner.rotation = Vector3(art.arm.global_rotation.x+flight*TAU*1.35,art.arm.global_rotation.y,0)
-	var duck := smoothstep(.55,.69,t)*(1.-smoothstep(.82,1.10,t))
-	worker.position.y -= .32*duck
-	worker.rotation.x = .84*duck
+	var duck := smoothstep(.52,.67,t)*(1.-smoothstep(.80,1.10,t))
+	worker.position.y -= .34*duck
+	worker.rotation.x = .76*duck
 
 func _build_marinas() -> void:
 	var islands := Node3D.new()
@@ -2188,19 +2237,28 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		focus = focus.lerp(freight_shot_focus+Vector3.UP*.8,blend)
 		offset = offset.lerp(Vector3(2.1,10.6,11.85),blend)
 		fov = lerpf(fov,47. if wide else 58.,blend)
-	var portrait := size.x<680.
+	var portrait := size.x<=size.y
+	_animate_merchant_exchange(yard,dt)
 	merchant_blend = move_toward(merchant_blend,1. if merchant_scene else 0.,dt*3.2)
 	if merchant_blend>0.:
 		var head_at: Vector3 = art.head.global_position
 		var forward := (Vector3(head_at.x,worker.position.y,head_at.z)-worker.position).normalized()
 		var right := forward.cross(Vector3.UP)
-		var behind := worker.position-forward*2.3+right*.83+Vector3.UP*2.55
-		var stage_focus := head_at+right*(.18 if portrait else 1.85)+Vector3.UP*(.20 if portrait else -.20)
+		var behind := worker.position-forward*2.2+right*.89+Vector3.UP*2.42
+		# Compose the face in the open part of the frame: left of the
+		# panel on wide screens, above the subtitle strip on portrait.
+		var anchor := Vector2(.53,.37) if portrait else Vector2(.37,.43)
+		var merchant_fov := 48. if portrait else 43.
+		var gaze := (head_at-behind).normalized()
+		var lateral := gaze.cross(Vector3.UP).normalized()
+		var up := lateral.cross(gaze)
+		var field := behind.distance_to(head_at)*tan(deg_to_rad(merchant_fov*.5))
+		var stage_focus := head_at-lateral*((anchor.x*2.-1.)*field*size.x/maxf(1.,size.y))+up*((anchor.y*2.-1.)*field)
 		var blend := 1. if yard.reduced and merchant_scene else smoothstep(0.,1.,merchant_blend)
 		worker.rotation.y = lerp_angle(worker.rotation.y,atan2(forward.x,forward.z),minf(1.,dt*12.))
 		focus = focus.lerp(stage_focus,blend)
 		offset = offset.lerp(behind-stage_focus,blend)
-		fov = lerpf(fov,54. if portrait else 44.,blend)
+		fov = lerpf(fov,merchant_fov,blend)
 	if siding.reveal>=0:
 		var target:Vector2 = Shore.CACHES[Yard.Siding.CACHES[siding.reveal]][0]
 		focus = Vector3(target.x,.35,target.y)

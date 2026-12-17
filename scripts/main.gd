@@ -107,6 +107,7 @@ const MERCHANT_LINES := [
 ]
 const MERCHANT_BROKEN_GREETING := "Ojo con esa tabla. Casi me voy al agua al amarrar."
 var merchant_line := 0
+var merchant_input_armed := false
 var shift_notice := ""
 var shift_notice_time := 0.0
 var freight_hint_pending := false
@@ -281,15 +282,15 @@ func _fit() -> void:
 			var pause_scale := minf(1.0,minf(size.x/390.0,(size.y-safe_top-safe_bottom)/panel_height))
 			card.scale = Vector2.ONE*pause_scale
 			card.position = Vector2(center-195*pause_scale,safe_top+(size.y-safe_top-safe_bottom-panel_height*pause_scale)*.5)
+		elif card.has_node("MerchantLine"):
+			_fit_merchant_dialogue(card,center,safe_top,safe_bottom,safe_right)
 		elif overlay_name=="arms_port" and world.merchant_scene:
-			var talk := not state.merchant_intro_seen
 			var compact := .78 if not wide else minf(1.,(size.y-safe_top-safe_bottom)/723.)
 			card.scale = Vector2.ONE*compact
 			if wide:
 				card.position = Vector2(size.x-safe_right-390.*compact-14.,(size.y-844.*compact)*.5)
 			else:
-				var target_bottom := 500. if talk else 634.
-				card.position = Vector2(center-195.*compact,size.y-safe_bottom-24.-target_bottom*compact)
+				card.position = Vector2(center-195.*compact,size.y-safe_bottom-24.-634.*compact)
 			_fit_modal_header(card)
 		elif overlay_name=="dynamo" and is_instance_valid(cargo_menu):
 			cargo_menu.fit_sheet(center,safe_top,safe_bottom)
@@ -479,6 +480,11 @@ func _process(dt: float) -> void:
 			if world.merchant_scare_time<0.:
 				overlay.get_node("Card").show()
 				state.react("unsure")
+		if overlay_name=="arms_port" and overlay.has_node("Card/MerchantLine"):
+			var talk_card := overlay.get_node("Card") as Control
+			var was_visible := talk_card.modulate.a>=.99
+			talk_card.modulate.a = 1. if state.reduced else smoothstep(.40,.92,world.merchant_blend)
+			_update_merchant_input(talk_card,was_visible and talk_card.modulate.a>=.99)
 		world.destination.visible = not route.path.is_empty()
 		if world.destination.visible:
 			var end := route.path[-1]
@@ -1703,28 +1709,36 @@ func _start_action(target := "") -> void:
 
 func arms_port_menu() -> void:
 	var present := state.merchant_present()
+	var talking := present and not state.merchant_intro_seen
 	if present and state.visor=="neutral":
 		state.react("unsure")
-	var sheet := _sheet("arms_port","Contrabandista","Embarcadero del Desguace")
+	var sheet := _sheet("arms_port","Contrabandista","Embarcadero del Desguace",talking)
 	world.merchant_scene = present
 	if present:
 		world.set_menu_open(false)
-		overlay.get_node("Shade").color = Color("#07121e24")
+		overlay.get_node("Shade").color = Color("07121e0e") if talking else Color("07121e24")
 		var panel := sheet.get_node("ModalPanel") as Panel
-		panel.add_theme_stylebox_override("panel",_look(Color("#162a36ed"),LINE,13))
-		_fit()
-	if present and not state.merchant_intro_seen:
+		panel.add_theme_stylebox_override("panel",_look(Color("182931f5"),Color("769184"),14) if talking else _look(Color("162a36ed"),LINE,13))
+	if talking:
 		if merchant_line==0:
 			_play("radio",-3.,.86)
-		var line: String = MERCHANT_BROKEN_GREETING if merchant_line==0 and state.arms_port_day==0 else MERCHANT_LINES[merchant_line]
-		_help_text(sheet,line,Rect2(31,225,329,176),20)
-		var tap := _button(sheet,"",Rect2(31,225,329,176),_advance_merchant_line)
+		var line := _help_text(sheet,_merchant_line_copy(),Rect2(0,0,350,120),19,Color("f6ead1"))
+		line.name = "MerchantLine"
+		line.add_theme_constant_override("line_spacing",2)
+		var tap := _button(sheet,"",Rect2(0,0,350,120),_advance_merchant_line)
+		tap.name = "MerchantRead"
 		tap.accessibility_name = "Avanzar conversación"
 		for style in ["normal","hover","pressed","focus"]:
 			tap.add_theme_stylebox_override(style,StyleBoxEmpty.new())
-		var next := _button(sheet,"Seguir  ›" if merchant_line<MERCHANT_LINES.size()-1 else "Ver la tienda  ›",Rect2(31,419,328,53),_advance_merchant_line,true)
+		var next := _button(sheet,_merchant_next_copy(),Rect2(0,0,142,48),_advance_merchant_line,true)
 		next.name = "MerchantNext"
+		sheet.modulate.a = 1. if state.reduced else smoothstep(.40,.92,world.merchant_blend)
+		world.cue_merchant(merchant_line)
+		_fit()
+		_update_merchant_input(sheet,false)
 		return
+	if present:
+		_fit()
 	if state.merchant_state() in ["approaching","mooring"]:
 		_label(sheet,"Lancha en maniobra de amarre",Rect2(31,250,328,55),19)
 	elif not present:
@@ -1753,8 +1767,82 @@ func arms_port_menu() -> void:
 			b.disabled = price<0
 			b.button_down.connect(state.react.bind("unsure"))
 
+func _merchant_line_copy() -> String:
+	return MERCHANT_BROKEN_GREETING if merchant_line==0 and state.arms_port_day==0 else MERCHANT_LINES[merchant_line]
+
+func _merchant_next_copy() -> String:
+	return "Seguir  ›" if merchant_line<MERCHANT_LINES.size()-1 else "Ver la tienda  ›"
+
+func _fit_merchant_dialogue(card: Control, center: float, safe_top: float, safe_bottom: float, safe_right: float) -> void:
+	# Use the actual window/canvas ratio: a logical 53px button was only 27px
+	# on a narrow phone. The dialogue owns just a strip, not the shop sheet.
+	var physical := Vector2(get_window().size)
+	var pixels := minf(physical.x/maxf(1.,size.x),physical.y/maxf(1.,size.y))
+	var wide := size.x>size.y
+	var inset := 14.
+	var usable_width := 2.*minf(center,size.x-safe_right-center)
+	var body_size := maxi(17,ceili(15./maxf(.25,pixels)))
+	var title_size := maxi(13,ceili(11.5/maxf(.25,pixels)))
+	var hit := ceilf(44./maxf(.25,pixels))
+	var margin := 14.
+	var line := card.get_node("MerchantLine") as Label
+	var font := line.get_theme_font("font")
+	var title := card.get_node("ModalTitle") as Label
+	var title_width := title.get_theme_font("font").get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,title_size).x
+	var next_width := maxf(hit*2.35,ceilf(font.get_string_size("Ver la tienda  ›",HORIZONTAL_ALIGNMENT_LEFT,-1,body_size).x)+26.)
+	var title_x := margin+hit+9.
+	var full_footer := ceilf(title_x+title_width+12.+next_width+margin)
+	var card_width := minf(maxf(416.,full_footer) if wide else 388.,usable_width-2.*inset)
+	var text_width := card_width-2.*margin
+	var measured := font.get_multiline_string_size(line.text,HORIZONTAL_ALIGNMENT_LEFT,text_width-4.,body_size)
+	var rows := maxi(1,roundi(measured.y/font.get_height(body_size)))
+	var body_height := ceilf(measured.y)+2.*(rows-1)+3.
+	var buttons_y := 9.+body_height+4.
+	var height := buttons_y+hit+8.
+	# The copy can grow upwards, while both controls always stay put.
+	var edge := clampf(size.y*.70,safe_top+inset+height,size.y-safe_bottom-inset) if wide else size.y-safe_bottom-inset
+	card.scale = Vector2.ONE
+	card.position = Vector2(size.x-safe_right-card_width-18. if wide else center-card_width*.5,edge-height)
+	var panel := card.get_node("ModalPanel") as Panel
+	panel.position = Vector2.ZERO
+	panel.size = Vector2(card_width,height)
+	var read_rect := Rect2(margin,9.,text_width,body_height)
+	_merchant_control_rect(line,read_rect,body_size)
+	_merchant_control_rect(card.get_node("MerchantRead"),read_rect,body_size)
+	_merchant_control_rect(card.get_node("CloseModal"),Rect2(margin,buttons_y,hit,hit),roundi(hit*.56))
+	var next_x := card_width-margin-next_width
+	_merchant_control_rect(card.get_node("MerchantNext"),Rect2(next_x,buttons_y,next_width,hit),body_size)
+	title.add_theme_color_override("font_color",Color("dfca8c"))
+	var title_rect := Rect2(title_x,buttons_y,next_x-title_x-8.,hit)
+	# The speaker is already in frame. Omit the optional tag on narrow
+	# layouts rather than shrinking it between the two full-size buttons.
+	title.visible = title_width<=title_rect.size.x-4.
+	if title.visible:
+		_merchant_control_rect(title,title_rect,title_size)
+
+func _merchant_control_rect(control: Control, rect: Rect2, point: int) -> void:
+	control.position = rect.position
+	if control is Button:
+		control.custom_minimum_size = rect.size
+	control.size = rect.size
+	control.set_meta("fit_box",rect.size)
+	control.set_meta("fit_font",point)
+	_fit_text(control)
+
+func _update_merchant_input(card: Control, faded_in: bool) -> void:
+	# Readable dialogue is a modal, not a hit target before it is drawn.
+	# A press made before the fade finishes must lift before being eligible.
+	if not card.visible or (not state.reduced and not faded_in):
+		merchant_input_armed = false
+	elif not merchant_input_armed and purchase_pointers.is_empty():
+		merchant_input_armed = true
+	for key in ["MerchantRead","MerchantNext","CloseModal"]:
+		var button := card.get_node(key) as Button
+		if button.disabled==merchant_input_armed:
+			button.disabled = not merchant_input_armed
+
 func _advance_merchant_line() -> void:
-	if not state.merchant_present() or state.merchant_intro_seen or world.merchant_scare_time>=0.:
+	if not merchant_input_armed or not state.merchant_present() or state.merchant_intro_seen or world.merchant_scare_time>=0.:
 		return
 	merchant_line += 1
 	_play("radio",-3.,.84+.07*merchant_line)
@@ -1763,12 +1851,19 @@ func _advance_merchant_line() -> void:
 		state.merchant_intro_seen = true
 		_save()
 		state.react("happy")
-	else:
-		state.react("angry" if merchant_line==1 else "unsure")
-	arms_port_menu()
-	if merchant_line==1 and not state.merchant_intro_seen and not state.reduced:
+		arms_port_menu()
+		world.cue_merchant(MERCHANT_LINES.size())
+		return
+	state.react("angry" if merchant_line==1 else "unsure")
+	var card := overlay.get_node("Card") as Control
+	card.get_node("MerchantLine").text = _merchant_line_copy()
+	card.get_node("MerchantNext").text = _merchant_next_copy()
+	_fit()
+	world.cue_merchant(merchant_line)
+	if merchant_line==1 and not state.reduced:
 		world.merchant_scare_time = 0.
-		overlay.get_node("Card").hide()
+		card.hide()
+		_update_merchant_input(card,false)
 
 func _repair_arms_port() -> void:
 	if state.repair_arms_port():
@@ -2070,7 +2165,7 @@ func _open_cargo(stockroom: bool) -> void:
 	card.add_child(cargo_menu)
 	cargo_menu.build(self,stockroom)
 
-func _sheet(name_: String,title: String,kicker: String) -> Control:
+func _sheet(name_: String,title: String,kicker: String,dialogue := false) -> Control:
 	_close()
 	overlay_name = name_
 	world.set_menu_open(true)
@@ -2084,11 +2179,14 @@ func _sheet(name_: String,title: String,kicker: String) -> Control:
 	card.name = "Card"
 	overlay.add_child(card)
 	_panel(card,Rect2(14,101,362,706),COLOR,LINE,13).name = "ModalPanel"
-	var symbol: String = {"shop":"shop","dynamo":"energy","cargo":"bag","jobs":"jobs","guide":"options","chart":"chart","vault":"safe","machine":"press","vending":"drink","moor":"crane","crane_return":"crane","how":"chart"}.get(name_,"repair")
-	_panel(card,Rect2(29,120,40,40),Color("#354134"),Color("#7e7042"),10)
-	_icon(card,GLYPHS[symbol],Rect2(37,128,24,24)).modulate = YELLOW
-	_label(card,title,Rect2(79,119,220,43),26).name = "ModalTitle"
-	_label(card,kicker,Rect2(31,164,270,32),14,MUTED,false).name = "ModalKicker"
+	if dialogue:
+		_label(card,title,Rect2(14,9,180,25),16).name = "ModalTitle"
+	else:
+		var symbol: String = {"shop":"shop","dynamo":"energy","cargo":"bag","jobs":"jobs","guide":"options","chart":"chart","vault":"safe","machine":"press","vending":"drink","moor":"crane","crane_return":"crane","how":"chart"}.get(name_,"repair")
+		_panel(card,Rect2(29,120,40,40),Color("#354134"),Color("#7e7042"),10)
+		_icon(card,GLYPHS[symbol],Rect2(37,128,24,24)).modulate = YELLOW
+		_label(card,title,Rect2(79,119,220,43),26).name = "ModalTitle"
+		_label(card,kicker,Rect2(31,164,270,32),14,MUTED,false).name = "ModalKicker"
 	var close := _button(card,"×",Rect2(309,113,51,51),_close,false,29)
 	close.name = "CloseModal"
 	close.tooltip_text = "Cerrar"
@@ -2097,7 +2195,10 @@ func _sheet(name_: String,title: String,kicker: String) -> Control:
 	close.add_theme_stylebox_override("hover",_look(Color("#b33d36"),Color("#ffd3b3"),10))
 	close.add_theme_stylebox_override("pressed",_look(Color("#7f2529"),Color("#e69783"),10))
 	close.add_theme_stylebox_override("focus",_look(Color("#ae3734"),Color("#fff0b5"),10))
-	_fit()
+	if not dialogue:
+		_fit()
+	else:
+		_skin_button(close,false)
 	return card
 
 func _fit_modal_header(card: Control) -> void:
@@ -2113,7 +2214,7 @@ func _fit_modal_header(card: Control) -> void:
 	panel.position.y = minf(101.0,header_y-6.0)
 	var panel_bottom := 807.
 	if overlay_name=="arms_port" and world.merchant_scene:
-		panel_bottom = 497. if not state.merchant_intro_seen else 627.
+		panel_bottom = 627.
 	panel.size.y = panel_bottom-panel.position.y
 	close.set_meta("fit_box",Vector2.ONE*hit)
 	close.set_meta("fit_font",roundi(hit*.59))
@@ -2131,8 +2232,10 @@ func _fit_modal_header(card: Control) -> void:
 		title.add_theme_font_size_override("font_size",point)
 
 func _close() -> void:
+	merchant_input_armed = false
 	if is_instance_valid(world):
 		world.merchant_scene = false
+		world.cue_merchant(-1)
 		world.end_merchant_scare()
 	overlay_name = ""
 	shop_cash_refresh_pending = false
