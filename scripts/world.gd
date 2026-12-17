@@ -149,6 +149,7 @@ var last_cargo := -1
 var pickup_flights: Dictionary[MeshInstance3D,int] = {}
 var last_position := Yard.HOME
 var economy_fx: Node3D
+var dynamo_shop: Node3D
 var indicators: Dictionary = {}
 var withdraw_fx := 0.0
 var sale_marker := 0.0
@@ -2065,6 +2066,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	last_position = yard.position
 	equipped_magnet.visible = yard.magnet_level>0
 	_update_robot_instruments(yard)
+	if dynamo_shop:
+		dynamo_shop.sync(self,yard,dt)
 	for eye in eyes:
 		eye.scale.y = .12 if dreaming or (not yard.reduced and fmod(ticker,3.8)>.0 and fmod(ticker,3.8)<.105) else 1.0
 	gesture = maxf(0,gesture-dt)
@@ -2675,6 +2678,8 @@ func landing_dust(yard: Yard,at: Vector2,force: float) -> void:
 	scatter.chain().tween_callback(burst.queue_free)
 
 func event(yard: Yard) -> void:
+	if dynamo_shop and yard.state_event in ["fed","freight_waiting"] and yard.dynamo.gain>0 and not yard.reduced:
+		dynamo_shop.charge_left=dynamo_shop.CHARGE_TIME
 	match yard.state_event:
 		"cleared":
 			var wreck := wrecks[yard.event_part]

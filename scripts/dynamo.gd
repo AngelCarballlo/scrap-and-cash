@@ -9,6 +9,7 @@ const LIMIT := [0,10,18,26]
 var level := 0
 var returned := 0
 var gain := 0 # Transient receipt for the last accepted batch only.
+var reason := ""
 
 func at_counter(y) -> bool:
 	return y.civic.has("expansion") and y.phase=="day" and not y.indoors and not y.driving and y.near(FRONT)
@@ -36,16 +37,45 @@ func install(y,stage: int,lanes: Array) -> bool:
 	y._emit("upgrade")
 	return true
 
-func recover(y,mass: int) -> void:
+func yield_for(mass: int,stage: int) -> int:
+	# Each handoff is a separate lot, including the second inlet.
+	@warning_ignore("integer_division")
+	return mass/STEP_KG[stage] if stage>0 else 0
+
+func _empty_reason(y,mass: int) -> String:
+	if level==0:
+		return "Dínamo sin rotor"
+	if y.energy==0:
+		return "Batería vacía"
+	if y.energy==y.max_energy():
+		return "Batería llena"
+	if returned>=LIMIT[level]:
+		return "Límite diario alcanzado"
+	return "%d kg · mínimo %d kg"%[mass,STEP_KG[level]]
+
+func recover(y,mass: int,at_press := true) -> void:
 	gain = 0
+	reason = ""
+	# Automatic loads and the later start of a queued lot are silent.
+	if mass<=0:
+		return
+	if not at_press:
+		if level>0:
+			reason = "Solo en La Mandíbula"
+		return
 	# A final partial effort may pull 12 kg for one point of energy.
 	# Always allow that sale, but an empty battery cannot start the dynamo.
-	if level==0 or y.energy==0 or mass<=0:
-		return
-	@warning_ignore("integer_division")
-	gain = mini(mass/STEP_KG[level],mini(LIMIT[level]-returned,y.max_energy()-y.energy))
+	if level>0 and y.energy>0:
+		gain = mini(yield_for(mass,level),mini(LIMIT[level]-returned,y.max_energy()-y.energy))
+	if gain==0:
+		reason = _empty_reason(y,mass)
 	y.energy += gain
 	returned += gain
+
+func reset_day() -> void:
+	returned = 0
+	gain = 0
+	reason = ""
 
 func pack() -> Dictionary:
 	return {"level":level,"returned":returned}

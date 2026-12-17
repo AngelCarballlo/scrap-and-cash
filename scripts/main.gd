@@ -1797,12 +1797,20 @@ func _event() -> void:
 				freight_hint_pending = true
 		"freight_sent":
 			receipt_text = "%d kg · En camino" % state.event_value
+			if state.dynamo.level>0:
+				receipt_text += " · sin recarga"
 			receipt_time = 2.6
 			_play("freight_cart" if state.event_part in [1,2] else "freight_cable")
+		"dumping" when state.dynamo.level>0:
+			receipt_text = "Solo la mochila recarga"
+			receipt_time = 1.8
 		"fed","freight_waiting" when state.dynamo.gain>0:
 			var inlet := "Dínamo" if state.state_event=="fed" else "Segunda entrada"
 			receipt_text = inlet+" · +%d energía" % state.dynamo.gain
 			receipt_time = 1.55
+		"fed","freight_waiting" when state.civic.has("expansion") and not state.dynamo.reason.is_empty():
+			receipt_text = ("2ª · " if state.state_event=="freight_waiting" else "")+state.dynamo.reason
+			receipt_time = 1.9
 		"freight_waiting":
 			receipt_text = "Lote en la segunda entrada"
 			receipt_time = 2.2
@@ -2025,7 +2033,7 @@ func _build_civic(id: String,station: String) -> void:
 func _dynamo_menu(resume: Array = []) -> void:
 	if not state.dynamo.at_counter(state):
 		return
-	var title := "Dínamo" if state.dynamo.level==0 else "Dínamo · N%d"%state.dynamo.level
+	var title := "Dínamo · N%d"%state.dynamo.level
 	var card := _sheet("dynamo",title,"Descarga la mochila en La Mandíbula")
 	cargo_menu = preload("res://scripts/dynamo_menu.gd").new()
 	if not resume.is_empty():
