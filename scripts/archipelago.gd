@@ -107,7 +107,8 @@ static func pier_blocks(i: int,point: Vector2,pad := 0.) -> bool:
 	var along := delta.dot(axis)
 	var across := delta.cross(axis)
 	var closest := Vector2(clampf(across,-PIER_HALF_WIDTH,PIER_HALF_WIDTH),clampf(along,0.,length))
-	var radius := minf(1.13,land.distance_to(berth)-length-.05)+pad
+	# Leave a grid cell at the berth even when the island has room for only a step.
+	var radius := minf(1.13+pad,land.distance_to(berth)-length-.16)
 	return closest.distance_squared_to(Vector2(across,along))<radius*radius
 
 static func pier_at(p: Vector2) -> int:
