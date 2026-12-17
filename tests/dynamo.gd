@@ -98,9 +98,34 @@ func _initialize() -> void:
 		if copy.mass_total>mass:
 			break
 	check(copy.mass_total>mass and copy.energy==33 and copy.dynamo.returned==1,"Collector does not pay energy")
+	verify_feedback()
 	verify_legacy()
 	print("Dynamo: ", "PASS" if failures==0 else "FAIL")
 	quit(int(failures>0))
+
+func verify_feedback() -> void:
+	var y := Yard.new()
+	var d = y.dynamo
+	d.recover(y,12)
+	check(d.gain==0 and d.reason=="Dínamo sin rotor","Level zero explains the missing rotor")
+	d.level=1
+	y.energy=0
+	d.recover(y,12)
+	check(d.gain==0 and d.reason=="Batería vacía","Empty battery explains why the lot did not recharge")
+	y.energy=y.max_energy()
+	d.recover(y,12)
+	check(d.gain==0 and d.reason=="Batería llena","A full battery does not use the budget")
+	y.energy=50
+	d.recover(y,7)
+	check(d.gain==0 and "8 kg" in d.reason,"Small lot shows the actual level threshold")
+	d.recover(y,12,false)
+	check(d.gain==0 and d.reason=="Solo en La Mandíbula","Other outlets explain where to recharge")
+	d.returned=d.LIMIT[1]
+	d.recover(y,12)
+	check(d.gain==0 and d.reason=="Límite diario alcanzado","Spent budget explains zero gain")
+	d.reset_day()
+	d.recover(y,12)
+	check(d.gain==1 and d.reason.is_empty() and d.returned==1,"Successful return replaces stale feedback")
 
 func verify_legacy() -> void:
 	var y = Yard.new()
