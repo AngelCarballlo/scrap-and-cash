@@ -1427,7 +1427,9 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 	movement = Vector2.ZERO
 	get_viewport().set_input_as_handled()
 	if state.in_siding and target.begins_with("siding_") and target!="siding_exit":
-		if tapped and not canceled and _object_at(at)==target:
+		# A short drag on the selected component is equivalent to operating
+		# its lever/handwheel once; tapping remains available on every device.
+		if not canceled and ((tapped and _object_at(at)==target) or (dragged and aim.length()>=24.)):
 			_use_siding(int(target.get_slice("_",1)))
 		return
 	if armed and not canceled and aim.length()>=11.:

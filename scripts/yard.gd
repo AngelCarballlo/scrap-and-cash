@@ -2375,7 +2375,7 @@ func snapshot() -> Dictionary:
 		"bike_grip":bike_grip,"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied and active_machine()==null,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"jump_boots":jump_boots,
 		"cabin":[room_position.x,room_position.y] if indoors and not in_pump and not in_siding else [],
-		"pump_stage":pump_stage,"installations":{"version":1,"circuits":circuits.duplicate()},
+		"pump_stage":pump_stage,"installations":{"version":2,"circuits":circuits.duplicate()},
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
 		"version":VERSION,"storage_layout":1,"ground_drops":_pack_drops(),"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
 		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"central_awake":central_awake,"zone":zone,"tool":tool,"magnet_level":magnet_level,"pack":pack,"boots":boots,"belt":belt,
@@ -2631,7 +2631,7 @@ func restore(data: Dictionary) -> bool:
 			if saved_collectors[i].area>=0 and (carried[i]>=0 or (saved_freight>=0 and saved_freight_second==bool(i))):
 				return false
 	var record:Variant = data.get("installations",{"version":1,"circuits":[0,0,0,0,0,0,0,0]})
-	if not record is Dictionary or record.get("version")!=1 or not record.get("circuits") is Array or record.circuits.size()!=Siding.DOORS.size():
+	if not record is Dictionary or (record.get("version")!=1 and record.get("version")!=2) or not record.get("circuits") is Array or record.circuits.size()!=Siding.DOORS.size():
 		return false
 	for value in record.circuits:
 		if not _int(value,0,Siding.COMPLETE):
@@ -2830,7 +2830,10 @@ func restore(data: Dictionary) -> bool:
 	music_muted = data.get("music_muted",false)
 	cleared = int(data.cleared) if _int(data.get("cleared"),0,(1<<Wrecks.CENTERS.size())-1) else 0
 	for id in circuits.size():
-		circuits[id] = int(record.circuits[id])
+		var saved_code:int=int(record.circuits[id])
+		# V1 numeric combinations cannot be mapped to the new physical actions.
+		# Keep completed stations (and cache bits); only reset unfinished work.
+		circuits[id] = saved_code if record.version==2 or saved_code==Siding.COMPLETE else 0
 	arc_cooldown = 0.
 	pump_stage = int(data.pump_stage) if _int(data.get("pump_stage"),0,2) else 0
 	in_pump = false

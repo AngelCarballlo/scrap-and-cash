@@ -1,0 +1,71 @@
+name: Issue 56 - industrial redesign checks
+on:
+  push:
+    branches: [codex/issue-56-interiors-test]
+  pull_request:
+    branches: [test]
+    paths:
+      - 'scripts/siding*.gd'
+      - 'tests/siding*.gd'
+      - 'tools/industrial_preview.gd'
+      - '.github/workflows/issue-56-review.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        orientation: [landscape, portrait]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 3284989f3a4cfb319caa85a5af4209bbc22b1326
+          path: base-game
+          persist-credentials: false
+      - name: Install Godot and capture dependencies
+        run: |
+          set -euo pipefail
+          mv base-game "$RUNNER_TEMP/base-game"
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          mv /tmp/Godot_v4.8-stable_linux.x86_64 /tmp/godot
+      - name: Validate scripts and execute regression checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          /tmp/godot --headless --editor --import --path "$GITHUB_WORKSPACE" 2>&1 | tee /tmp/import56.log
+          if grep -q 'SCRIPT ERROR:' /tmp/import56.log; then exit 1; fi
+          for test in siding_district siding_touch pump_station pump_touch pump_wharf island_workshops; do
+            timeout 360 /tmp/godot --headless --path "$GITHUB_WORKSPACE" --fixed-fps 60 --script "res://tests/$test.gd" -- ${{ matrix.orientation }} 2>&1 | tee "/tmp/$test.log"
+            if grep -q 'SCRIPT ERROR:' "/tmp/$test.log"; then exit 1; fi
+          done
+      - name: Record before and after captures
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp tools/industrial_preview.gd "$RUNNER_TEMP/base-game/tools/"
+          /tmp/godot --headless --path "$RUNNER_TEMP/base-game" --editor --import 2>&1 | tee /tmp/import-before.log
+          if grep -q 'SCRIPT ERROR:' /tmp/import-before.log; then exit 1; fi
+          for version in before after; do
+            project="$GITHUB_WORKSPACE"
+            if [[ "$version" = before ]]; then project="$RUNNER_TEMP/base-game"; fi
+            timeout 480 xvfb-run -a /tmp/godot --path "$project" --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 --script res://tools/industrial_preview.gd -- "$RUNNER_TEMP/frames/$version" ${{ matrix.orientation }} "$version" 2>&1 | tee /tmp/reel56.log
+            if grep -q 'SCRIPT ERROR:' /tmp/reel56.log; then exit 1; fi
+            test -s "$RUNNER_TEMP/frames/$version/07-recompensa.jpg"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue-56-${{ matrix.orientation }}
+          path: ${{ runner.temp }}/frames
+          retention-days: 7
+          if-no-files-found: warn
