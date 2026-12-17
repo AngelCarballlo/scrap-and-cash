@@ -1812,7 +1812,10 @@ func _boulder(at: Vector3,factor: float,hex: String) -> void:
 	b.scale = Vector3(factor*1.8,factor*.8,factor)
 
 var equipped_magnet: Node3D
-var helmet_charge: MeshInstance3D
+const BATTERY_BAR_WIDTH := .49
+var helmet_charge: Node3D
+var helmet_wells: Array[Node3D] = []
+var helmet_bars: Array[MeshInstance3D] = []
 var load_lights: Array[MeshInstance3D] = []
 var load_side_lights: Array[MeshInstance3D] = []
 var last_charge := -1
@@ -1824,6 +1827,7 @@ var load_capacity := -1
 var destination := Node3D.new()
 var wrecks: Array[Node3D] = []
 var eyes: Array[MeshInstance3D] = []
+var status_beacon: MeshInstance3D
 var look_ahead := Vector2.ZERO
 var bridge_camera := -1
 var bridge_blend := 0.
@@ -1922,10 +1926,22 @@ func _salvager() -> void:
 	_box(head,Vector3(0,.44,0),Vector3(.12,.022,.46),"#ffdd8e")
 	# Recessed battery gauge on the helmet shell, not a billboard.
 	_box(head,Vector3(0,.456,.024),Vector3(.60,.065,.22),"#263538")
-	_box(head,Vector3(0,.494,.024),Vector3(.51,.012,.16),"#101f20")
-	helmet_charge = _box(head,Vector3(0,.508,.024),Vector3(.49,.022,.135),"#8cf58a")
+	_box(head,Vector3(0,.494,.024),Vector3(.57,.012,.17),"#101f20")
+	# Dínamo spark keeps the same target, whether the cells are full or dark.
+	helmet_charge = Node3D.new()
 	helmet_charge.name = "HelmetCharge"
-	helmet_charge.material_override = _mat("#8cf58a",true)
+	helmet_charge.position = Vector3(0,.508,.024)
+	head.add_child(helmet_charge)
+	for i in Yard.BATTERY_CAPACITY.size():
+		var well := Node3D.new()
+		well.name = "BatteryCell%d" % i
+		helmet_charge.add_child(well)
+		well.position.y = -.003
+		_box(well,Vector3.ZERO,Vector3(BATTERY_BAR_WIDTH,.012,.148),"#4b6261")
+		var bar := _box(well,Vector3(0,.012,0),Vector3(BATTERY_BAR_WIDTH,.022,.133),"#8cf58a")
+		bar.name = "Charge"
+		helmet_wells.append(well)
+		helmet_bars.append(bar)
 
 	for side: float in [-1,1]:
 		var eye := _box(head,Vector3(side*.115,.157,.359),Vector3(.062,.144,.024),dark)
@@ -1934,7 +1950,8 @@ func _salvager() -> void:
 		_cyl(head,Vector3(side*.34,.13,-.028),.145,.096,dark).rotation.z = PI*.5
 		_cyl(head,Vector3(side*.39,.13,-.028),.096,.036,"#ffc24b").rotation.z = PI*.5
 	_box(head,Vector3(-.292,.477,-.14),Vector3(.024,.26,.024),dark).rotation.z = .14
-	_cyl(head,Vector3(-.31,.61,-.14),.043,.065,dark).material_override = _mat("#7bffed",true)
+	status_beacon = _cyl(head,Vector3(-.31,.61,-.14),.043,.065,dark)
+	status_beacon.material_override = _mat("#7bffed",true)
 	_box(torso,Vector3(0,.13,-.225),Vector3(.46,.43,.22),dark)
 	_box(torso,Vector3(0,.14,-.33),Vector3(.39,.34,.115),shell)
 	# Cargo level is a bank of amber physical lamps on the backpack.
@@ -2073,8 +2090,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	_freight_pan(yard,dt,movement)
 	var dreaming := sleeping and night_view.story>=0 and night_view.story<4.
 	worker.set_meta("action",yard.robot_action)
-	var on_bike := yard.phase=="day" and not yard.indoors and yard.driving and not yard.shovel.occupied and yard.active_machine()==null
-	worker.visible = blackout or ((not sleeping or dreaming) and (not yard.driving or on_bike))
+	var on_bike := not sleeping and not yard.indoors and yard.driving and not yard.shovel.occupied and yard.active_machine()==null
+	worker.visible = (not sleeping or dreaming) and (not yard.driving or on_bike)
 	worker.rotation.x = 0.
 	worker.rotation.z = 0.
 	boot_shadow.visible = not sleeping and not yard.driving
@@ -2129,6 +2146,12 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	gait.sync(dt,grounded and (shifted or gesture<=0.),shifted,carrying)
 	if mover and on_bike and not bike_seated:
 		_sit_on_bike()
+	elif mover and not on_bike and blackout and worker.visible:
+		if anim!="shutdown":
+			anim = "shutdown"
+			mover.play("idle")
+			mover.seek(0.,true)
+			mover.pause()
 	elif mover and not on_bike:
 		if bike_seated:
 			anim = ""
@@ -2150,16 +2173,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	if last_cargo != cargo_hash:
 		last_cargo = cargo_hash
 		_sync_cargo(yard)
-	if blackout:
-		var drain := 1.-yard.blackout_left/Yard.BLACKOUT_SECONDS
-		var slump := smoothstep(.33,.86,drain)
-		worker.position.y -= .16*slump
-		worker.rotation.x = .99*slump
-		for eye in eyes:
-			eye.visible = drain<.60 and (drain<.28 or int(drain*20.)%2==0)
-	else:
-		for eye in eyes:
-			eye.visible = true
+	_shutdown_pose(yard,blackout,on_bike)
 	if dreaming:
 		shift_atmosphere.suspend()
 		_room_view(yard)
@@ -2187,6 +2201,9 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 			pump_room.view(yard,dt)
 		else:
 			_room_view(yard)
+			var dusk := 1. if blackout else shift_atmosphere.nightfall(yard.day_progress())
+			env.ambient_light_color = env.ambient_light_color.lerp(Color("#899dcc"),dusk)
+			env.ambient_light_energy = lerpf(env.ambient_light_energy,.31,dusk)
 		return
 	var wide := size.x>size.y
 	# Stable yaw keeps touch steering aligned. Follow actual travel, not stick pressure.
@@ -2217,15 +2234,14 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		offset = Vector3(sin(heading)*distance,lerpf(offset.y,low_offset.y,pan),cos(heading)*distance)
 		focus = focus.lerp(ride_focus,pan)
 	fov += pan*3.
-	if not blackout:
-		# Widen the ordinary field of view, preserving the port shot and other vehicles.
-		var span := lerpf(lerpf(TRAVEL_VIEW_SPAN,1.,approach),1.07 if ride_is_loader else 1.,pan)
-		fov = rad_to_deg(2.*atan(tan(deg_to_rad(fov)*.5)*span))
-	if blackout:
-		var lean := smoothstep(0.,.9,Yard.BLACKOUT_SECONDS-yard.blackout_left)
-		focus = focus.lerp(worker.position+Vector3.UP*.50,lean)
-		offset = offset.lerp(Vector3(2.9,5.6,7.3),lean*.58)
-		fov -= 4.*lean
+	# Preserve the ordinary field of view on the first frame of the shutdown.
+	var span := lerpf(lerpf(TRAVEL_VIEW_SPAN,1.,approach),1.07 if ride_is_loader else 1.,pan)
+	fov = rad_to_deg(2.*atan(tan(deg_to_rad(fov)*.5)*span))
+	if blackout and worker.visible:
+		var lean := smoothstep(.15,1.30,Yard.BLACKOUT_SECONDS-yard.blackout_left)
+		focus = focus.lerp(worker.position+Vector3.UP*.52,lean*.86)
+		offset = offset.lerp(Vector3(2.9,5.6,7.3),lean*.44)
+		fov -= 3.*lean
 	if bridge_camera>=0:
 		# Use the actual gantry position after the build advances this frame.
 		# Moving the robot gives the player their ordinary framing back early.
@@ -2421,19 +2437,64 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		worker.global_transform = van_seat.global_transform.scaled_local(Vector3.ONE*1.08)
 		_hold_handlebars()
 
+func _shutdown_pose(yard: Yard,blackout: bool,on_bike: bool) -> void:
+	var warning := yard.phase=="day" and yard.day_progress()>=21./24.
+	var drain := 1.-yard.blackout_left/Yard.BLACKOUT_SECONDS if blackout else 0.
+	var dim := smoothstep(.26,.65,drain)
+	var eye_tint := "#82ffef"
+	var beacon_tint := "#7bffed"
+	if warning or blackout:
+		eye_tint = "#ffc26b" if dim<.37 else "#ad6737"
+		beacon_tint = "#ffd281" if dim<.67 else "#543a33"
+	var lit := not blackout or dim<.89
+	status_beacon.material_override = _mat(beacon_tint,lit)
+	for eye in eyes:
+		eye.material_override = _mat(eye_tint,lit)
+		eye.visible = lit
+		if blackout:
+			eye.scale.y = maxf(.10,1.-dim)
+	if blackout and dim>=.74:
+		var unpowered := _mat("#46514d")
+		for i in load_lights.size():
+			load_lights[i].material_override = unpowered
+			load_side_lights[i].material_override = unpowered
+		# This is only an unpowered display; keep the real load for dawn.
+		last_load = -1
+	if not blackout or not worker.visible:
+		return
+	if on_bike:
+		# Keep the real rider anchored to the seat and hands to the handlebars.
+		gait.head.rotation.x = lerpf(deg_to_rad(-12.),.48,smoothstep(.22,.80,drain))
+	else:
+		gait.shutdown(drain)
+
 func _update_robot_instruments(yard: Yard) -> void:
 	if last_charge!=yard.energy or charge_capacity!=yard.max_energy():
 		last_charge = yard.energy
 		charge_capacity = yard.max_energy()
 		var amount := clampf(float(yard.energy)/charge_capacity,0,1)
-		helmet_charge.visible = amount>0
-		helmet_charge.scale.x = maxf(.001,amount)
-		helmet_charge.position.x = -.245*(1.0-amount)
+		var count := yard.battery_tier+1
+		var gap := .042
+		var panel := BATTERY_BAR_WIDTH if count==1 else .54
+		var width := (panel-gap*(count-1))/count
 		var green := Color("#73f28d")
 		var yellow := Color("#ffd55a")
 		var red := Color("#ff6048")
 		var tint := red.lerp(yellow,amount/.5) if amount<.5 else yellow.lerp(green,(amount-.5)/.5)
-		helmet_charge.material_override = _mat(tint.to_html(false),true)
+		var lit := _mat(tint.to_html(false),true)
+		for i in helmet_wells.size():
+			var well := helmet_wells[i]
+			well.visible = i<count
+			if not well.visible:
+				continue
+			well.position.x = -.5*panel+.5*width+i*(width+gap)
+			well.scale.x = width/BATTERY_BAR_WIDTH
+			var fraction := clampf(amount*count-i,0.,1.)
+			var bar := helmet_bars[i]
+			bar.visible = fraction>0.
+			bar.scale.x = maxf(.001,fraction)
+			bar.position.x = -.5*BATTERY_BAR_WIDTH*(1.-fraction)
+			bar.material_override = lit
 	if last_load!=yard.kg() or load_capacity!=yard.capacity():
 		last_load = yard.kg()
 		load_capacity = yard.capacity()
@@ -2502,47 +2563,49 @@ func _breaker_phase(seconds: float) -> float:
 	return 0.
 
 func _night(yard: Yard,dt: float) -> void:
-	var active := yard.phase=="night" and yard.blackout_left==0.
+	var night_lighting := yard.phase=="night"
 	var time := yard.day_progress()
+	var twilight := 1. if night_lighting else shift_atmosphere.nightfall(time)
 	var biome := Yard.Road.region(yard.position)
 	# Dry intervals share the same readable time-of-day lighting.
 	if (yard.day+biome)%4==0 or yard.blackout_left>0.:
 		biome = -1
-	var sheltered_shot := freight_shot>=0 or bridge_camera>=0 or (yard.position.distance_to(Yard.ARMS_PORT)<2. and not active)
-	shift_atmosphere.sync(dt,time,active,yard.night_clock/Yard.Raids.LIMIT,biome,cam,yard.reduced,yard.fast_render,sheltered_shot)
-	var sunset := 0. if active else smoothstep(.56,.90,time)
+	var sheltered_shot := twilight==0. and (freight_shot>=0 or bridge_camera>=0 or yard.position.distance_to(Yard.ARMS_PORT)<2.)
+	shift_atmosphere.sync(dt,time,night_lighting,yard.night_clock/Yard.Raids.LIMIT,biome,cam,yard.reduced,yard.fast_render,sheltered_shot)
+	var sunset := smoothstep(.56,.90,time)*(1.-twilight)
 	var phase := 0. if yard.reduced else _breaker_phase(ticker)
 	var speed := 0.
 	var vessel := Vector4.ZERO
 	if yard.zone==3:
 		var boat := yard.boat
 		vessel = Vector4(boat.at.x,boat.at.y,sin(boat.heading),cos(boat.heading))
-		if boat.occupied and not yard.reduced and not active:
+		if boat.occupied and not yard.reduced and not night_lighting:
 			speed = smoothstep(.15,4.6,boat.velocity.length())
 	water.set_shader_parameter("boat_wake",vessel)
 	water.set_shader_parameter("sea_state",Vector4(sunset,shift_atmosphere.cloud_cover,phase,speed))
 	if not sheltered_shot:
 		var height := sin(PI*time)
 		var heading := Vector3(lerpf(-24.,-59.,height),lerpf(-21.,-72.,time),-8.)
-		sun.rotation_degrees = sun.rotation_degrees.lerp(Vector3(-48.,-45.,-8.) if active else heading,1.-exp(-dt*3.4))
+		sun.rotation_degrees = sun.rotation_degrees.lerp(heading.lerp(Vector3(-48.,-45.,-8.),twilight),1.-exp(-dt*3.4))
 	if env.background_mode==Environment.BG_SKY:
-		_tint_coast_sky()
-	lamp.visible = active
-	porch.visible = active
+		_tint_coast_sky(twilight)
+	lamp.visible = twilight>=.62
+	porch.visible = twilight>=.62
 
 
-func _tint_coast_sky() -> void:
+func _tint_coast_sky(twilight: float) -> void:
 	# Keep the new horizon, but let main's daylight/weather palette tint it.
 	# Stepped tint avoids invalidating the sky radiance on every frame.
 	var sky_color := env.background_color
 	var tint := Color(snappedf(sky_color.r,.04),snappedf(sky_color.g,.04),snappedf(sky_color.b,.04))
 	var sky_material := env.sky.sky_material as ProceduralSkyMaterial
-	var horizon := Color("#c1d9d4").lerp(tint,.65)
+	var nightward := snappedf(twilight,.05)
+	var horizon := Color("#c1d9d4").lerp(tint,lerpf(.65,1.,nightward))
 	if sky_material.sky_horizon_color.is_equal_approx(horizon):
 		return
 	sky_material.sky_horizon_color = horizon
 	sky_material.ground_horizon_color = horizon
-	sky_material.sky_top_color = Color("#5794bf").lerp(tint,.47)
+	sky_material.sky_top_color = Color("#5794bf").lerp(tint,lerpf(.47,1.,nightward))
 
 
 func _intake(port: int) -> Vector3:

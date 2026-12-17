@@ -1,0 +1,176 @@
+name: One-shot QA - Scrapyard horizontal battery and shutdown
+'on':
+  push:
+    branches: [nyx/qa-bateria-anochecer-render]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-bateria-anochecer-render-once
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    if: >-
+      github.repository == 'AngelCarballlo/scrap-and-cash' &&
+      github.ref == 'refs/heads/nyx/qa-bateria-anochecer-render' &&
+      github.event_name == 'push' &&
+      github.event.created == true &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXPECTED_BASE: eac1275f5a1f350261c1da4c1d2570e3e35dd277
+      EXPECTED_BASE_TREE: 7c0535c5f90258e366e1bcdcf9415ad3098c2e78
+      EXPECTED_GAME_TREE: a535e6312c80d56fa6d1f4200ddd53d9408267d6
+      EXPECTED_WORLD_BLOB: 39a33b4152e0f64e1321888a42264ceabe90b9d0
+      NIGHT_PATCH_SHA256: 33199f9ee877d757452c2a8c90023459224e88c970afcf7a04d815319ef742e0
+      BATTERY_PATCH_SHA256: bdeabbcfa8b96df6805da819ff563b3bd20e8b8ca9a5b86e1188f32a4c112b73
+      FIXTURE_SHA256: 9285e3cb182dc82e13c2dcae203d2d81041eeadf37c70c25334399a0ed614b44
+      GODOT_ZIP_SHA256: df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      LP_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      MESA_SHADER_CACHE_DISABLE: "true"
+      MESA_GLTHREAD: "false"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Verify frozen candidate and branch provenance
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/qa-bateria-anochecer-evidence"
+          fixture="tools/qa/battery_night_horizontal.gd"
+          workflow=".github/workflows/qa-bateria-anochecer-render.yml"
+          mkdir -p "$out"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $EXPECTED_BASE"
+          test "$(git rev-parse "$EXPECTED_BASE^{tree}")" = "$EXPECTED_BASE_TREE"
+          test "$(git rev-parse HEAD:scripts/world.gd)" = "$EXPECTED_WORLD_BLOB"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          printf '%s  %s\n' "$FIXTURE_SHA256" "$fixture" | sha256sum -c -
+          # Remove exactly the diagnostic files from an isolated local index,
+          # proving that the candidate gameplay tree is unchanged by QA.
+          tmp="$(mktemp -d "$RUNNER_TEMP/qa-bateria-anochecer-index.XXXXXX")"
+          export GIT_INDEX_FILE="$tmp/index"
+          git read-tree HEAD
+          git update-index --force-remove -- "$workflow" "$fixture"
+          game_tree="$(git write-tree)"
+          test "$game_tree" = "$EXPECTED_GAME_TREE"
+          {
+            printf 'source=%s\nsource_tree=%s\nbase=%s\nbase_tree=%s\n' \
+              "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$EXPECTED_BASE" "$EXPECTED_BASE_TREE"
+            printf 'game_tree=%s\nworld_blob=%s\nnight_patch_sha256=%s\nbattery_patch_sha256=%s\n' \
+              "$game_tree" "$EXPECTED_WORLD_BLOB" "$NIGHT_PATCH_SHA256" "$BATTERY_PATCH_SHA256"
+            printf 'workflow_ref=%s\nworkflow_sha=%s\nrun_id=%s\nrun_attempt=%s\n' \
+              "$GITHUB_WORKFLOW_REF" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            printf 'native=640x360\npreset=Fluidez\nmode=candidate-only\ncheckpoints=late-blackout,battery-210\n'
+            sha256sum "$workflow" "$fixture"
+          } | tee "$out/provenance.txt"
+
+      - name: Install pinned editor and private display
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/qa-bateria-anochecer-evidence"
+          exec > >(tee "$out/setup.log") 2>&1
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri
+          name=Godot_v4.8-stable_linux.x86_64
+          curl -fsSL --max-time 90 "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/$name.zip" -o "$RUNNER_TEMP/godot-4.8.zip"
+          printf '%s  %s\n' "$GODOT_ZIP_SHA256" "$RUNNER_TEMP/godot-4.8.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot-4.8.zip" -d "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/$name" "$RUNNER_TEMP/godot-4.8"
+          "$RUNNER_TEMP/godot-4.8" --version | tee "$out/godot-version.txt"
+          grep -Fx '4.8.stable.official.6b1d9928d' "$out/godot-version.txt"
+
+      - name: Import assets without drawing
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/qa-bateria-anochecer-evidence"
+          "$RUNNER_TEMP/godot-4.8" --headless --editor --import --path "$GITHUB_WORKSPACE" 2>&1 | tee "$out/import.log"
+          if grep -E '^(SCRIPT ERROR|ERROR):' "$out/import.log"; then exit 1; fi
+          git diff --exit-code -- .
+
+      - name: Capture at most two isolated native candidate frames
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/qa-bateria-anochecer-evidence"
+          failed=0
+          for scenario in late-blackout battery-210; do
+            target="$out/$scenario"
+            mkdir -p "$target"
+            profile="$(mktemp -d "$RUNNER_TEMP/qa-bateria-profile.XXXXXX")"
+            code=0
+            (
+              export HOME="$profile" XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config"
+              export XDG_CACHE_HOME="$profile/cache" XDG_RUNTIME_DIR="$profile/runtime"
+              mkdir -p "$XDG_RUNTIME_DIR"
+              chmod 700 "$XDG_RUNTIME_DIR"
+              # Fresh Godot/X11 process per distinct real state; never retry.
+              timeout --kill-after=5s 85s xvfb-run -a -s '-screen 0 1024x1024x24 -nolisten tcp' \
+                "$RUNNER_TEMP/godot-4.8" --display-driver x11 --rendering-method gl_compatibility \
+                --audio-driver Dummy --fixed-fps 60 --single-threaded-scene --path "$GITHUB_WORKSPACE" \
+                --script res://tools/qa/battery_night_horizontal.gd -- "$scenario" \
+                "$target/$scenario.png" "$target/frame.json"
+            ) >"$target/render.log" 2>&1 || code=$?
+            cat "$target/render.log"
+            printf 'renderer_exit=%s\n' "$code" > "$target/status.txt"
+            if [ "$code" -ne 0 ] || grep -Eq '^(SCRIPT ERROR|ERROR|QA FAIL):' "$target/render.log"; then
+              failed=1
+              continue
+            fi
+            if [ "$(grep -c '^QA ONE FRAME:' "$target/render.log")" -ne 1 ]; then
+              printf 'bad_frame_marker=true\n' >> "$target/status.txt"
+              failed=1
+              continue
+            fi
+            if ! python3 - "$target" "$scenario" <<'PY' | tee "$target/native.txt"
+          from pathlib import Path
+          import hashlib, json, struct, sys
+          root, case = Path(sys.argv[1]), sys.argv[2]
+          p = root / f"{case}.png"
+          raw = p.read_bytes()
+          assert len(raw)>12000 and raw[:16]==b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR", "No populated native PNG"
+          assert struct.unpack(">II",raw[16:24])==(640,360), "Forged or different raster"
+          pictures=sorted(x.name for x in root.iterdir() if x.suffix.lower() in {".png",".jpg",".jpeg"})
+          assert pictures==[p.name], pictures
+          meta=json.loads((root/"frame.json").read_text())
+          assert meta["checkpoint"]==case and meta["preset"]=="Fluidez" and meta["viewport_updates"]==1
+          assert meta["native"]==[640,360] and meta["canvas"]==[1500,844] and meta["viewport"]==[750,422]
+          assert meta["fixture"]["save"]=="fresh" and meta["game_camera"]["projection"]==0
+          assert all(isinstance(v,(int,float)) for v in meta["game_camera"]["position"])
+          x,y=meta["head_marker"]
+          assert 0<=x<640 and 0<=y<360, (x,y)
+          if case=="late-blackout":
+              assert meta["fixture"]["phase"]=="night" and meta["fixture"]["passive"]
+              assert 0 < meta["fixture"]["blackout_left"] <= .49 and meta["fixture"]["cargo_fixture"]==3
+              assert meta["helmet"]["energy"]==0 and not meta["appearance"]["eye_lit"]
+          else:
+              assert meta["helmet"]=={"energy":210,"capacity":280,"lit":[True,True,True,False]}
+          digest=hashlib.sha256(raw).hexdigest()
+          (root/"sha256.txt").write_text(f"{digest}  {p.name}\n")
+          print(f"native PNG 640x360, {len(raw)} bytes, SHA256 {digest}")
+          PY
+            then
+              printf 'validation_failed=true\n' >> "$target/status.txt"
+              failed=1
+            fi
+          done
+          test "$failed" -eq 0
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: qa-bateria-anochecer-h-${{ github.sha }}
+          path: ${{ runner.temp }}/qa-bateria-anochecer-evidence
+          retention-days: 3
+          if-no-files-found: error
+
