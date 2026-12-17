@@ -170,6 +170,8 @@ var dog_bark: AudioStreamPlayer3D
 var merchant_scene := false
 var merchant_frame := Vector2(.5,.4)
 var merchant_blend := 0.
+var first_watch_prepared := false
+var first_watch_cabin := false
 const CollectorActing := preload("res://scripts/collector_acting.gd")
 var staff: Array[CollectorActing] = []
 var staff_loads: Array[Node3D] = []
@@ -276,6 +278,12 @@ func setup(yard: Yard) -> void:
 		cargo.position = Vector3(0,1.08,.46)
 	night_view.build(self)
 	civic_view.setup(self,yard)
+	# Build the small bedroom before the night cut, not on its first visible frame.
+	if yard.day==1 and not yard.watch.told:
+		cabin = Cabin.new()
+		stage.add_child(cabin)
+		cabin.build(self)
+		cabin.hide()
 	island.herbs.bake(stage,yard,island.SERVICE_WEAR)
 	aim = Node3D.new()
 	stage.add_child(aim)
@@ -639,15 +647,66 @@ func _build_arms_port() -> void:
 		_box(arms_broken,Vector3((i-1.5)*.49,.20,.64),Vector3(.21,.15,1.1),"#95623f").rotation.y = .4*(i-1.5)
 	arms_merchant = Node3D.new()
 	arms_dock.add_child(arms_merchant)
-	_box(arms_merchant,Vector3(0,-.17,3.8),Vector3(2.7,.64,3.8),"#38596b")
-	_box(arms_merchant,Vector3(0,.19,3.8),Vector3(2.48,.15,3.54),"#8c7454")
-	_box(arms_merchant,Vector3(0,.66,4.65),Vector3(1.65,.83,1.04),"#293a49")
-	_box(arms_merchant,Vector3(0,1.13,4.65),Vector3(1.8,.15,1.18),"#d0a264")
+	_build_merchant_deck(arms_merchant)
 	for side in [-1,1]:
 		_box(arms_merchant,Vector3(side*.84,.51,3.36),Vector3(.53,.48,.61),"#aa7951")
 	art.merchant(self,arms_merchant)
 	arms_merchant.hide()
 	_register_meshes("arms_port",arms_dock)
+
+# The captain stands in front of a working wheelhouse, not a featureless horizon.
+# All scenery belongs to the existing boat and stays attached during arrival.
+func _build_merchant_deck(boat: Node3D) -> void:
+	var shell := Node3D.new()
+	boat.add_child(shell)
+	_box(shell,Vector3(0,-.19,3.86),Vector3(2.72,.60,3.77),"#294958")
+	for side in [-1,1]:
+		var bow := _box(shell,Vector3(side*.78,-.13,1.84),Vector3(.38,.47,1.21),"#335b66")
+		bow.rotation.y = side*.60
+		_box(shell,Vector3(side*1.35,.03,3.88),Vector3(.055,.105,3.43),"#bf8051")
+		_box(shell,Vector3(side*1.28,.25,3.88),Vector3(.095,.12,3.42),"#d2ad71")
+		_box(shell,Vector3(side*1.18,-.34,4.05),Vector3(.16,.19,2.88),"#aa553f")
+		for z in [2.44,3.52,4.70,5.48]:
+			_cyl(shell,Vector3(side*1.18,.54,z),.035,.52,"#768b86",8)
+		_box(shell,Vector3(side*1.18,.79,4.02),Vector3(.055,.055,2.98),"#a7b3a5")
+	for i in 15:
+		_box(shell,Vector3(0,.17,2.23+i*.226),Vector3(2.44,.14,.218),"#987b55" if i%3==0 else "#806749")
+	# Tall wheelhouse, front window frames, door, roof overhang and deck fittings.
+	_box(shell,Vector3(0,.86,4.91),Vector3(1.90,1.27,1.24),"#31535a")
+	_box(shell,Vector3(0,.49,4.23),Vector3(1.92,.17,.08),"#b9a372")
+	for side in [-1,1]:
+		_box(shell,Vector3(side*.47,1.13,4.272),Vector3(.79,.49,.055),"#101f2a")
+		_box(shell,Vector3(side*.47,1.16,4.238),Vector3(.65,.37,.025),"#729b9d")
+		_box(shell,Vector3(side*.47,1.29,4.216),Vector3(.63,.055,.018),"#afc9bd")
+		_box(shell,Vector3(side*.97,1.13,4.89),Vector3(.055,.40,.74),"#172b35")
+		_box(shell,Vector3(side*1.005,1.15,4.89),Vector3(.025,.30,.62),"#6b9193")
+		_box(shell,Vector3(side*.94,.55,4.23),Vector3(.055,.41,.13),"#b08a54")
+	_box(shell,Vector3(0,1.52,4.90),Vector3(2.18,.13,1.51),"#bf7951")
+	_box(shell,Vector3(0,1.61,4.90),Vector3(1.96,.07,1.32),"#80604c")
+	_box(shell,Vector3(0,1.14,4.205),Vector3(.08,.58,.085),"#d3b783")
+	_box(shell,Vector3(.83,.56,4.09),Vector3(.21,.30,.21),"#a97545")
+	# Mast, aerial and nav lamps break the flat sky silhouette.
+	_cyl(shell,Vector3(.72,2.31,5.23),.042,1.56,"#8d9f9b",8)
+	_box(shell,Vector3(.72,2.79,5.23),Vector3(.93,.05,.05),"#758987")
+	_cyl(shell,Vector3(.72,3.11,5.23),.025,.48,"#bbc5b2",8)
+	for side in [-1,1]:
+		var signal := _box(shell,Vector3(side*.90,1.68,4.68),Vector3(.13,.15,.13),"#c1aa73")
+		signal.material_override = _mat("#f7b963" if side<0 else "#85d0a6",true)
+		var crate := Vector3(side*.86,.40,5.37)
+		_box(shell,crate,Vector3(.50,.40,.49),"#63513b")
+		for k in [-1,1]:
+			_box(shell,crate+Vector3(k*.15,.22,0),Vector3(.055,.045,.51),"#b59a68")
+		_cyl(shell,Vector3(side*.93,.24,2.42),.10,.23,"#6f8582",10)
+	# Warm local practical light, no new shadow pass.
+	var lantern := OmniLight3D.new()
+	lantern.position = Vector3(0,1.72,3.81)
+	lantern.light_color = Color("#ffc37d")
+	lantern.light_energy = .66
+	lantern.omni_range = 3.8
+	lantern.shadow_enabled = false
+	boat.add_child(lantern)
+	# Batch opaque fittings once; the captain and rocking hull remain dynamic.
+	batches.scenery(shell,0)
 
 func _update_arms_port(yard: Yard) -> void:
 	arms_broken.visible = yard.arms_port_day==0
@@ -1899,10 +1958,47 @@ func _overhead(yard: Yard) -> void:
 	cam.look_at(target,Vector3.UP)
 	snap_camera_next = true
 
+func _update_first_watch(yard: Yard,dt: float) -> void:
+	# The simulation is frozen during the story. Only the actors, camera,
+	# fence and safe need updates. No collection scans, freight, island
+	# workshop updates or idle vehicle synchronization on these frames.
+	ticker += dt
+	var in_cot := FirstWatch.in_cabin(night_view.story)
+	worker.visible = in_cot or night_view.story<FirstWatch.COT
+	worker.rotation.x = 0.
+	worker.rotation.z = 0.
+	boot_shadow.hide()
+	cargo.hide()
+	for eye in eyes:
+		eye.visible = true
+		eye.scale.y = 1.
+	if in_cot:
+		if not first_watch_cabin:
+			shift_atmosphere.suspend()
+		_room_view(yard)
+		FirstWatch.bedroom(self,night_view.story,yard.reduced,Cabin.ORIGIN)
+	else:
+		if first_watch_cabin:
+			if cabin:
+				cabin.hide()
+			sun.show()
+			env.background_mode = Environment.BG_COLOR
+			_night(yard,0.)
+		_overhead(yard)
+	_update_safe(yard,dt)
+	night_view.update(yard,dt)
+	first_watch_cabin = in_cot
+
 func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	current_interaction_yard = yard
 	if not is_setup:
 		return
+	var story_active := yard.phase=="night" and night_view.story>=0.
+	if story_active and first_watch_prepared:
+		_update_first_watch(yard,dt)
+		return
+	first_watch_prepared = story_active
+	first_watch_cabin = story_active and FirstWatch.in_cabin(night_view.story)
 	civic_view.sync(yard,dt)
 	old_quay.visible = not (yard.civic.enabled and yard.civic.has("expansion"))
 	_sync_ground_drops(yard)
@@ -2109,8 +2205,10 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		var head_at: Vector3 = art.head.global_position
 		var forward := (head_at-worker.position).slide(Vector3.UP).normalized()
 		var right := forward.cross(Vector3.UP)
-		var behind := worker.position-forward*1.55+right*.87+Vector3.UP*2.06
-		var lens := 39. if size.x>=680. else 50.
+		# Higher three-quarter view: keep the captain, working deck and
+		# wheelhouse together instead of a giant foreground backpack.
+		var behind := worker.position-forward*1.72+right*1.36+Vector3.UP*2.66
+		var lens := 40. if size.x>=680. else 48.
 		var axis := head_at-behind
 		var width := axis.length()*tan(deg_to_rad(lens*.5))*2.
 		var side := axis.normalized().cross(Vector3.UP).normalized()

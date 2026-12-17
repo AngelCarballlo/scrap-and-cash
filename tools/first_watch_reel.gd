@@ -37,7 +37,10 @@ func record() -> void:
 	y.energy = 0
 	y.close_shift()
 	game._flush_event()
-	for i in (16*FPS if previous else 226):
+	var total := 16*FPS
+	if not previous:
+		total = ceili(float(load("res://scripts/first_watch.gd").END)*FPS)
+	for i in total:
 		if previous and i%FPS!=0:
 			continue
 		game.tale_time = i/float(FPS)

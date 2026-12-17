@@ -654,8 +654,8 @@ func _update_story(y) -> void:
 		var distance := 2.65
 		var pose := "idle"
 		if prying:
-			distance = .52 if y.reduced else lerpf(2.65,.52,smoothstep(FirstWatch.FENCE,5.48,story))
-			pose = "sneak" if story<5.48 else "pry"
+			distance = .52 if y.reduced else lerpf(2.65,.52,smoothstep(FirstWatch.FENCE,FirstWatch.PRY,story))
+			pose = "sneak" if story<FirstWatch.PRY else "pry"
 		elif revealing and not y.reduced:
 			distance += .82*(1.-smoothstep(FirstWatch.PULLBACK,FirstWatch.PULLBACK+1.3,story))
 			pose = "walk" if distance>2.66 else "idle"

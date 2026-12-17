@@ -454,10 +454,11 @@ func _process(dt: float) -> void:
 		if was_inside!=state.indoors:
 			_room_changed()
 			current_dir = Vector2.ZERO
-		saving_timer += step
-		if saving_timer >= 1.2:
-			saving_timer = 0
-			_save()
+		if not _story_open():
+			saving_timer += step
+			if saving_timer >= 1.2:
+				saving_timer = 0
+				_save()
 	else:
 		current_dir = Vector2.ZERO
 		if overlay_name=="shop" and pause_reasons==0:
@@ -468,7 +469,7 @@ func _process(dt: float) -> void:
 					refresh.call()
 	if overlay_name=="" or (overlay_name=="arms_port" and world.merchant_scene and pause_reasons==0):
 		var frozen:bool = pause_reasons!=0 and (_story_open() or state.in_pump or state.in_siding or world.pump_apron.shot>0.)
-		world.update_yard(state,0. if frozen else dt,-1 if state.indoors else state.nearest_site(),current_dir)
+		world.update_yard(state,0. if frozen else dt,-1 if state.indoors or _story_open() else state.nearest_site(),current_dir)
 		world.destination.visible = not route.path.is_empty()
 		if world.destination.visible:
 			var end := route.path[-1]
@@ -479,10 +480,11 @@ func _process(dt: float) -> void:
 	receipt_time = maxf(0,receipt_time-dt)
 	shift_notice_time = maxf(0,shift_notice_time-dt)
 	_hud()
-	if is_instance_valid(combat_canvas):
+	if is_instance_valid(combat_canvas) and (not _story_open() or tale_time>=FirstWatch.GESTURE):
 		combat_canvas.queue_redraw()
-	_fit_all_text()
-	_update_intro_target()
+	if not _story_open():
+		_fit_all_text()
+		_update_intro_target()
 	if sfx.enabled:
 		sfx.advance(minf(dt,.1))
 	if sfx.enabled and biome_audio.unlocked:
@@ -538,11 +540,10 @@ func _story_frame(dt: float) -> void:
 		if before<cue[0] and tale_time>=cue[0]:
 			_play(cue[1],cue[2],cue[3])
 	world.night_view.story = tale_time
-	line.text = ""
-	if tale_time>=FirstWatch.SAFE and tale_time<FirstWatch.PULLBACK:
-		line.text = "Van a por la caja."
-	elif tale_time>=FirstWatch.GESTURE:
-		line.text = "Desliza sobre el intruso para cortar."
+	var caption := "Desliza sobre el intruso para cortar." if tale_time>=FirstWatch.GESTURE else ""
+	if line.text!=caption:
+		line.text = caption
+		_fit_text(line)
 
 func _next_cut() -> void:
 	if not _story_open() or pause_reasons!=0:

@@ -1,24 +1,25 @@
 extends RefCounted
 
 # One timeline for staging, subtitles, foley and the return to the playable camera.
-const COT := 2.85
-const FENCE := 4.30
-const IMPACT := 6.20
-const WAKE := 7.12
-const SAFE := 9.28
-const PULLBACK := 11.85
-const GESTURE := 16.20
-const END := 18.80
-const CUTS := [COT,FENCE,WAKE,SAFE,PULLBACK,GESTURE,END]
+const COT := 2.15
+const FENCE := 2.15
+const PRY := 3.38
+const IMPACT := 4.48
+const WAKE := 5.20
+const SAFE := 7.65
+const PULLBACK := 7.65
+const GESTURE := 10.55
+const END := 13.20
+const CUTS := [FENCE,WAKE,PULLBACK,GESTURE,END]
 const SOUND := [
-	[.74,"socket",-3.,.78],[1.24,"hatch",-2.,.82],[2.98,"switch",-8.,.76],
-	[4.49,"foot_grit",-3.,.87],[4.98,"foot_grit",-2.,.74],[5.53,"girder",-3.,1.16],
-	[IMPACT,"break",1.,.72],[6.58,"drop",-5.,1.1],[7.43,"switch",-3.,1.25],
-	[8.17,"foot_plate",-6.,.74],[9.46,"radio",-8.,.66],[12.06,"foot_grit",-4.,.86]
+	[.45,"socket",-3.,.78],[1.11,"hatch",-2.,.82],
+	[2.34,"foot_grit",-3.,.87],[2.91,"foot_grit",-2.,.74],[3.62,"girder",-3.,1.16],
+	[IMPACT,"break",1.,.72],[4.82,"drop",-5.,1.1],[5.52,"switch",-3.,1.25],
+	[6.28,"foot_plate",-6.,.74],[8.02,"foot_grit",-4.,.86]
 ]
 
 static func in_cabin(t: float) -> bool:
-	return (t>=COT and t<FENCE) or (t>=WAKE and t<SAFE)
+	return t>=WAKE and t<PULLBACK
 
 static func bedroom(w,t: float,reduced: bool,origin: Vector3) -> void:
 	var awake := smoothstep(WAKE+.21,WAKE+.41,t)
@@ -30,10 +31,11 @@ static func bedroom(w,t: float,reduced: bool,origin: Vector3) -> void:
 		eye.scale.y = lerpf(.08,1.08,awake)
 	var close := t>=WAKE
 	var target: Vector3 = w.eyes[0].global_position.lerp(w.eyes[1].global_position,.5) if close else origin+Vector3(-1.83,.96,.08)
-	w.cam.position = target+(Vector3(1.05,3.8,1.36).lerp(Vector3(1.16,1.46,3.7),rise) if close else Vector3(3.,6.,4.))
+	# Keep the cot and the awakened visor in the same shot; no overhead cut.
+	w.cam.position = target+(Vector3(2.15,2.25,3.6).lerp(Vector3(1.6,1.55,3.9),rise) if close else Vector3(3.,6.,4.))
 	w.cam.look_at(target,Vector3.UP)
 	var aspect: float = w.size.x/w.size.y
-	w.cam.size = maxf(1.30,1.45/aspect) if close else maxf(3.55,3.6/aspect)
+	w.cam.size = maxf(2.05,1.68/aspect) if close else maxf(3.55,3.6/aspect)
 
 static func exterior(w,t: float,reduced: bool,target: Vector3,offset: Vector3,span: float) -> void:
 	var aspect: float = w.size.x/w.size.y
@@ -50,15 +52,15 @@ static func exterior(w,t: float,reduced: bool,target: Vector3,offset: Vector3,sp
 	elif t<WAKE:
 		var track := 1. if reduced else smoothstep(FENCE,IMPACT-.4,t)
 		target = gate-Vector3.RIGHT*lerpf(1.45,.38,track)
-		offset = Vector3(-3.23,.89,3.8)
-		span = maxf(2.53,3.09/aspect)
+		offset = Vector3(-3.25,1.75,4.0)
+		span = maxf(3.05,2.72/aspect)
 	elif t<PULLBACK:
 		var push := 0. if reduced else smoothstep(SAFE,PULLBACK,t)
 		target = safe
 		offset = Vector3(-1.4,1.35,4.)
 		span = maxf(1.88,2.23/aspect)*(1.-.08*push)
 	else:
-		var progress := float(t>=PULLBACK+1.) if reduced else smoothstep(PULLBACK+.64,GESTURE,t)
+		var progress := float(t>=PULLBACK+.3) if reduced else smoothstep(PULLBACK+.15,GESTURE,t)
 		target = (gate-Vector3.RIGHT*1.65).lerp(target,progress)
 		offset = Vector3(-4.,3.55,4.6).lerp(offset,progress)
 		span = lerpf(maxf(3.6,5.25/aspect),span,progress)
