@@ -4,6 +4,7 @@ const S := preload("res://scripts/siding.gd")
 const Art := S.Art
 const Fittings := preload("res://scripts/siding_fittings.gd")
 const Boiler := preload("res://scripts/siding_boiler.gd")
+const CoastCues := preload("res://scripts/siding_coast_cues.gd")
 const ZINC := "#94acb3"
 const DECK := "#435462"
 const BLACK := "#152437"
@@ -18,6 +19,7 @@ var sight_pin:MeshInstance3D
 var haul_rope:MeshInstance3D
 var device:Node3D
 var boiler:Boiler
+var coast_cues:CoastCues
 var grid_wires:Array[MeshInstance3D] = []
 var grid_bus:MeshInstance3D
 
@@ -129,6 +131,7 @@ func _furnish(id:int):
 	sight_pin=null
 	haul_rope=null
 	boiler=null
+	coast_cues=null
 	active = id
 	assembly = Node3D.new()
 	add_child(assembly)
@@ -146,15 +149,13 @@ func _furnish(id:int):
 		boiler=Boiler.new()
 		assembly.add_child(boiler)
 		boiler.build(self,n)
+	elif id in [S.LIGHT,S.LOFT]:
+		coast_cues=CoastCues.new(self,id)
 	if id in [S.GRID,S.STEAM,S.SALT]:
 		var anchor:=S.obstacle(id).get_center()
 		w._cyl(n,Vector3(anchor.x,.33,anchor.y),.29,.69,S.STEEL,10)
 		w._cyl(n,Vector3(anchor.x,.71,anchor.y),.31,.1,S.GOLD,10)
 	if id==S.LIGHT:
-		var mark:=S.OPTICS_MARK
-		# Two porcelain ticks frame the marked standing point.
-		for side in [-1,1]:
-			_box(n,mark.x+side*(S.OPTICS_RADIUS+.04),.067,mark.y,.13,.042,.62,S.PORCELAIN)
 		# The needle follows the operator against the lens scale.
 		_box(n,0.,.94,-.69,2.4,.90,.18,S.DARK)
 		for side in [-1,1]:
@@ -185,16 +186,16 @@ func _furnish(id:int):
 			boiler.control(knob,i)
 		else:
 			Fittings.control(self,knob,id,i)
-		if id not in [S.GRID,S.STEAM]:
+		if id not in [S.GRID,S.STEAM,S.LOFT]:
 			var label:=Label3D.new()
 			assembly.add_child(label)
-			label.position=point+Vector3(0,.91,.40) if id==S.LOFT else point+Vector3(0,.66,.40)
+			label.position=point+Vector3(0,.66,.40)
 			label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 			label.font_size=42
 			label.pixel_size=.0058
 			label.outline_size=9
 			label.modulate=Color(S.PORCELAIN)
-			label.text="Enganchar" if id==S.LOFT else S.ACTIONS[id][i]
+			label.text=S.ACTIONS[id][i]
 			action_labels.append(label)
 		status.append(_box(assembly,point.x,.96,point.z+.52,1.23,.096,.112,BLACK))
 	if id==S.GRID:
@@ -209,7 +210,7 @@ func _furnish(id:int):
 	Art.batch(w,assembly,n,"Machinery",Vector3.ZERO)
 	notice=Label3D.new()
 	assembly.add_child(notice)
-	notice.visible=id not in [S.GRID,S.STEAM]
+	notice.visible=id not in [S.GRID,S.STEAM,S.LIGHT,S.LOFT]
 	notice.position=Vector3(0,3.55,-2.20) if id in [S.LIGHT,S.LOFT] else Vector3(0,3.72,-2.85)
 	notice.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	notice.font_size=42
@@ -270,7 +271,7 @@ func view(y,dt:float):
 		var attached:=not open and S.digit(code,0)==1
 		device.position.x=lerpf(-1.35,1.35,1. if open else y.loft_pull)
 		knobs[0].visible=not attached and not open
-		action_labels[0].visible=knobs[0].visible
+		coast_cues.show_stage(open,attached)
 		haul_rope.visible=attached
 		if attached:
 			var start:=Vector3(y.room_position.x,.62,y.room_position.y)
@@ -283,6 +284,7 @@ func view(y,dt:float):
 	elif active==S.WEATHER:
 		device.rotation.y=0. if y.reduced else device.rotation.y+dt*(1.4 if open else .12)
 	elif active==S.LIGHT:
+		coast_cues.show_stage(open)
 		var delta:Vector2=y.room_position-S.OPTICS_MARK
 		var offset_x:=clampf(delta.x*.65,-1.03,1.03)
 		var offset_y:=clampf(-delta.y*.35,-.32,.32)
