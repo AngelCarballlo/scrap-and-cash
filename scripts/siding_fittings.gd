@@ -190,7 +190,6 @@ static func machinery(r,n:Node3D,id:int) -> void:
 				cyl(r,arm,Vector3(.82,0,0),.18,.18,S.COPPER)
 		S.SALT:
 			wheel(r,device,Vector3.ZERO,1.15,OAK,12)
-			wheel(r,n,Vector3(1.58,.91,-2.04),.62,BRASS,9)
 			pipe(r,n,Vector3(0,1.56,-3.37),Vector3(0,1.56,-1.74),.17,IRON)
 			box(r,n,Vector3(0,2.95,-2.36),Vector3(.45,.37,2.1),OAK)
 			pipe(r,n,Vector3(0,1.52,-2.65),Vector3(0,2.85,-2.65),.15,BRASS)
@@ -202,8 +201,9 @@ static func machinery(r,n:Node3D,id:int) -> void:
 			for z in [-3.7,-.64]:
 				for side in [-1,1]:
 					box(r,n,Vector3(side*.91,.72,z),Vector3(.16,1.44,.24),OAK)
-				for x in [-.64,-.32,0,.32,.64]:
-					box(r,n,Vector3(x,.40,z),Vector3(.075,.78,.12),IRON)
+				if z< -1.0:
+					for x in [-.64,-.32,0,.32,.64]:
+						box(r,n,Vector3(x,.40,z),Vector3(.075,.78,.12),IRON)
 			box(r,n,Vector3(0,.055,-.11),Vector3(2.45,.16,.75),OAK)
 
 # Controls remain at the existing tested hit positions but look like the

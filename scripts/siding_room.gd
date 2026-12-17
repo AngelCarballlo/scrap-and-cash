@@ -5,6 +5,7 @@ const Art := S.Art
 const Fittings := preload("res://scripts/siding_fittings.gd")
 const Boiler := preload("res://scripts/siding_boiler.gd")
 const CoastCues := preload("res://scripts/siding_coast_cues.gd")
+const TideCues := preload("res://scripts/siding_tide_cues.gd")
 const ZINC := "#94acb3"
 const DECK := "#435462"
 const BLACK := "#152437"
@@ -20,6 +21,7 @@ var haul_rope:MeshInstance3D
 var device:Node3D
 var boiler:Boiler
 var coast_cues:CoastCues
+var tide_cues:TideCues
 var grid_wires:Array[MeshInstance3D] = []
 var grid_bus:MeshInstance3D
 
@@ -128,10 +130,12 @@ func _furnish(id:int):
 	grid_wires.clear()
 	grid_bus=null
 	action_labels.clear()
+	notice=null
 	sight_pin=null
 	haul_rope=null
 	boiler=null
 	coast_cues=null
+	tide_cues=null
 	active = id
 	assembly = Node3D.new()
 	add_child(assembly)
@@ -184,9 +188,11 @@ func _furnish(id:int):
 		knobs.append(knob)
 		if id==S.STEAM:
 			boiler.control(knob,i)
+		elif TideCues.applies(id):
+			TideCues.control(self,knob,id,i)
 		else:
 			Fittings.control(self,knob,id,i)
-		if id not in [S.GRID,S.STEAM,S.LOFT]:
+		if id not in [S.GRID,S.STEAM,S.LOFT] and not TideCues.applies(id):
 			var label:=Label3D.new()
 			assembly.add_child(label)
 			label.position=point+Vector3(0,.66,.40)
@@ -208,6 +214,10 @@ func _furnish(id:int):
 		_box(n,0,1.32,-1.89,.81,.48,.16,S.DARK)
 		grid_bus=_box(assembly,0,1.33,-1.79,.56,.11,.08,BLACK)
 	Art.batch(w,assembly,n,"Machinery",Vector3.ZERO)
+	if TideCues.applies(id):
+		tide_cues=TideCues.new()
+		tide_cues.build(self,id)
+		return
 	notice=Label3D.new()
 	assembly.add_child(notice)
 	notice.visible=id not in [S.GRID,S.STEAM,S.LIGHT,S.LOFT]
@@ -256,7 +266,7 @@ func view(y,dt:float):
 	var code:int=S.GOALS[active] if open else y.circuits[active]
 	if active==S.GRID:
 		_view_distribution(code,open,y.reduced,dt)
-	else:
+	elif notice!=null:
 		notice.text=S.RESULTS[active] if open else S.instruction(active,code)
 	for i in (0 if active==S.GRID else knobs.size()):
 		var value := S.digit(code,i)
@@ -279,8 +289,8 @@ func view(y,dt:float):
 			var span:=finish-start
 			haul_rope.transform=Transform3D(Basis.looking_at(span,Vector3.UP),(start+finish)*.5)
 			haul_rope.scale.z=span.length()
-	elif active in [S.SALT,S.REED] and open and not y.reduced:
-		device.rotation.z+=dt*.88
+	elif tide_cues!=null:
+		tide_cues.sync(self,active,code,open,y.reduced,dt)
 	elif active==S.WEATHER:
 		device.rotation.y=0. if y.reduced else device.rotation.y+dt*(1.4 if open else .12)
 	elif active==S.LIGHT:
