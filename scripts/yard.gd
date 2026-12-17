@@ -51,7 +51,6 @@ const VEND := Vector2(-4.74,4.90)
 const VENDING_COST := 650
 const DRINK_COST := 45
 const DRINK_ENERGY := 35
-const DISMANTLE_ENERGY := 6
 const HOME := Vector2(0,8.7)
 const REACH := 1.65
 const VERSION := 6
@@ -388,12 +387,31 @@ var pump_notch := 0
 const Siding := preload("res://scripts/siding.gd")
 var in_siding := false
 
-func enter_siding() -> bool:
-	if not Siding.at_door(self):
+var station := -1
+var circuits := [0,0,0,0,0,0,0,0]
+var arc_cooldown := 0.
+
+func station_open(id:int) -> bool:
+	return circuits[id]==Siding.COMPLETE or has_cache(Siding.CACHES[id])
+
+func operate_station(slot:int) -> bool:
+	if not in_siding or phase!="day" or slot<0 or slot>=3 or station_open(station):
+		return false
+	if room_position.distance_to(Siding.controls(station)[slot])>1.1:
+		return false
+	var next := Siding.adjust(station,circuits[station],slot)
+	if next==circuits[station]:
+		return false
+	circuits[station] = next
+	return true
+
+func enter_siding(id:int) -> bool:
+	if not Siding.at_door(self,id):
 		return false
 	# position stays on the actual apron, including during a save or blackout.
 	indoors = true
 	in_siding = true
+	station = id
 	doorway_held = true
 	room_position = Siding.ENTRY
 	reset_work()
@@ -401,14 +419,9 @@ func enter_siding() -> bool:
 
 func leave_siding() -> void:
 	in_siding = false
+	station = -1
 	indoors = false
 	doorway_held = false
-
-func reserve_belt(kind:int) -> bool:
-	if not in_siding or phase!="day" or belt==0 or kind not in Siding.KINDS or room_position.distance_to(Siding.BENCH)>1.1:
-		return false
-	belt_reserve = kind
-	return true
 
 func room_origin() -> Vector3:
 	if in_siding:
@@ -487,7 +500,7 @@ func walk_inside(direction: Vector2,dt: float) -> void:
 		return
 	doorway_held = false
 	if in_siding:
-		room_position = (room_position+direction.limit_length()*dt*3.15).clamp(Siding.FLOOR.position,Siding.FLOOR.end)
+		room_position = Siding.walk(station,room_position,direction.limit_length()*dt*3.15)
 		if room_position.y>=3.91 and absf(room_position.x)<.89 and direction.y>.1:
 			leave_siding()
 		return
@@ -522,9 +535,7 @@ var blackout_left := 0.0
 func day_progress() -> float:
 	return clampf(day_clock/DAY_LIMIT,0.,1.)
 var car_repaired := false
-const Conveyor = preload("res://scripts/conveyor.gd")
-var conveyor := Conveyor.new()
-var belt_reserve := -1
+const LegacyTransit = preload("res://scripts/conveyor.gd")
 const Recovery = preload("res://scripts/recovery_machine.gd")
 const Arch := Recovery.Arch
 var boat := Recovery.new(true)
@@ -657,6 +668,11 @@ func area_at(at: Vector2) -> int:
 	return clampi(Road.region(at),0,3)
 
 func land(at: Vector2, deck_allowed := true) -> bool:
+	for id in Siding.CACHES.size():
+		if Siding.sealed_area(self,id).has_point(at) and not station_open(id):
+			return false
+	if pump_stage<2 and Pump.lane(at):
+		return false
 	if deck_allowed and barge_state>0 and COAST.barge_lane(at.x) and at.y>=COAST.BARGE_END and at.y<=-41.:
 		return true
 	return Road.open(at,4 if ridge_open else zone) or (not driving and boat.repaired and Arch.island_at(at)>=0)
@@ -727,22 +743,6 @@ func jig_repair_edge() -> int:
 		return 0
 	var bonus := Projects.REINFORCE_REPAIR_BONUS if projects["reinforce"] else 0
 	return mini(100-integrity,23+bonus)-repair_gain("quick")
-
-func at_dismantle() -> bool:
-	return intro_step==Intro.DONE and zone>=2 and tool>=2 and phase=="day" and position.distance_squared_to(COAST.DISMANTLE)<=.76*.76
-
-func can_dismantle_motor() -> bool:
-	return at_dismantle() and energy>=DISMANTLE_ENERGY and bag[6]>0
-
-func dismantle_motor() -> bool:
-	if not can_dismantle_motor():
-		return false
-	bag[6] -= 1
-	bag[1] += 1
-	bag[2] += 1
-	energy -= DISMANTLE_ENERGY
-	_emit("dismantled")
-	return true
 
 func at_service() -> bool:
 	return false
@@ -1169,6 +1169,9 @@ func nearby_cache() -> int:
 	for i in COAST.CACHES.size():
 		var entry: Array = COAST.CACHES[i]
 		var distance := position.distance_to(entry[0])
+		var id := Siding.CACHES.find(i)
+		if id>=0 and not station_open(id):
+			continue
 		if distance>closest or entry[1]>zone or has_cache(i):
 			continue
 		if tool<COAST.CACHE_TOOL[i] or (i in [8,11] and not ridge_open):
@@ -1205,9 +1208,6 @@ func crew_parts() -> int:
 		if salvage & (1 << i):
 			count += 1
 	return count
-
-func relay_open() -> bool:
-	return zone >= 2 and bool(salvage & (1 << COAST.RELAY_COMPONENT))
 
 func can_take_crane_return() -> bool:
 	return crane and zone==3 and phase=="day" and energy>0 and near(COAST.CRANE) and kg()==0
@@ -1255,8 +1255,6 @@ func _port_at(radius: float) -> int:
 	var intake_offset := (position-SCALE).abs()
 	if intake_offset.x<=INTAKE_HALF.x and intake_offset.y<=INTAKE_HALF.y:
 		return Port.MAIN
-	if relay_open() and position.distance_squared_to(COAST.RELAY) <= radius_sq:
-		return Port.RELAY
 	if crane and not crane_repair_hold and _crane_intake(radius):
 		return Port.CRANE
 	return Port.NONE
@@ -1277,6 +1275,11 @@ func tick(dt: float) -> void:
 	elapsed += dt
 	update_visor(dt)
 	if phase == "day":
+		arc_cooldown = maxf(0.,arc_cooldown-dt)
+		if not indoors and not driving and not station_open(Siding.GRID) and Siding.FAULT.has_point(position) and arc_cooldown<=0. and energy>1:
+			energy = maxi(1,energy-3)
+			arc_cooldown = 2.5
+			_emit("arc_fault")
 		advance_work(dt)
 		if merchant_state() in ["approaching","mooring"]:
 			visit_time = minf(3.,visit_time+dt)
@@ -1293,7 +1296,6 @@ func tick(dt: float) -> void:
 	_tick_press(dt)
 	if phase=="day":
 		shovel.tick(self,dt)
-	conveyor.tick(self,dt)
 	if phase=="day":
 		freight.tick(self,dt,press_was_busy and mass_pending==0)
 	if phase == "day" and intro_step==Intro.DONE:
@@ -1329,14 +1331,6 @@ func tick(dt: float) -> void:
 			energy = max_energy()
 			_restock_at_dawn()
 			_emit("dawn",watch.lost)
-
-# An already-fed relay load keeps its own clock while the player visits the shop.
-# No other part of the day advances in that modal.
-func tick_relay_at_shop(dt: float) -> bool:
-	if phase!="day" or batch_port!=Port.RELAY or mass_pending<=0 or not near(SHOP) or not is_finite(dt) or dt<=0:
-		return false
-	_tick_press(dt)
-	return mass_pending==0
 
 func _tick_press(dt: float) -> void:
 	if mass_pending > 0:
@@ -1824,8 +1818,6 @@ func feed_touched(port: int) -> int:
 		return 0
 	if port==Port.MAIN and near(SCALE) and not at_service():
 		return _feed_sack(port)
-	if port==Port.RELAY and relay_open() and near(COAST.RELAY):
-		return _feed_sack(port)
 	return 0
 
 func service_surplus_quote() -> Dictionary:
@@ -1867,8 +1859,6 @@ func nearby_sale_quote() -> Dictionary:
 	var radius_sq := 2.10*2.10
 	if position.distance_squared_to(SCALE)<=radius_sq:
 		port = Port.MAIN
-	elif relay_open() and position.distance_squared_to(COAST.RELAY)<=radius_sq:
-		port = Port.RELAY
 	elif crane and position.distance_squared_to(COAST.CRANE)<=radius_sq:
 		port = Port.CRANE
 	if port==Port.NONE or not _accepts_feed(port):
@@ -2380,13 +2370,13 @@ func snapshot() -> Dictionary:
 		"island_layout":1,"ridge":ridge_open,
 		"construction":construction,"visit_time":visit_time,
 		"arms_port_day":arms_port_day,"merchant_intro_seen":merchant_intro_seen,"merchant_line":merchant_line,"vibration":vibration,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
-		"conveyor":conveyor.pack(),"belt_reserve":belt_reserve,"freight":freight.pack(),
+		"freight":freight.pack(),
 		"V03":boat.pack(),"V04":digger.pack(),
 		"loader":shovel.pack(),
 		"bike_grip":bike_grip,"vehicle_id":"V01","car_repaired":car_repaired,"driving":driving and not shovel.occupied and active_machine()==null,"car_x":car_position.x,"car_z":car_position.y,"car_heading":car_heading,
 		"cleared":cleared,"maul":maul,"jump_boots":jump_boots,
 		"cabin":[room_position.x,room_position.y] if indoors and not in_pump and not in_siding else [],
-		"pump_stage":pump_stage,
+		"pump_stage":pump_stage,"installations":{"version":2,"circuits":circuits.duplicate()},
 		"field_seed":field.seed_value,"field_masks":field.saved_masks if field.points.is_empty() else Array(field.masks),
 		"version":VERSION,"storage_layout":1,"ground_drops":_pack_drops(),"stock":stock.duplicate(),"bag":bag.duplicate(),"warehouse":warehouse.duplicate(),"orders":orders.duplicate(),
 		"cash":cash,"cash_claim":cash_claim,"intro_step":intro_step,"central_awake":central_awake,"zone":zone,"tool":tool,"magnet_level":magnet_level,"pack":pack,"boots":boots,"belt":belt,
@@ -2641,10 +2631,20 @@ func restore(data: Dictionary) -> bool:
 				return false
 			if saved_collectors[i].area>=0 and (carried[i]>=0 or (saved_freight>=0 and saved_freight_second==bool(i))):
 				return false
+	var record:Variant = data.get("installations",{"version":1,"circuits":[0,0,0,0,0,0,0,0]})
+	if not record is Dictionary or (record.get("version")!=1 and record.get("version")!=2) or not record.get("circuits") is Array or record.circuits.size()!=Siding.DOORS.size():
+		return false
+	for value in record.circuits:
+		if not _int(value,0,Siding.COMPLETE):
+			return false
+		if value!=Siding.COMPLETE:
+			for k in 3:
+				if Siding.digit(int(value),k)>3:
+					return false
 	var reserve: Variant = data.get("belt_reserve",-1)
 	if not _int(reserve,-1,8) or (reserve!=-1 and (reserve<6 or data.zone<2 or data.belt==0)):
 		return false
-	var line := Conveyor.new()
+	var line := LegacyTransit.new()
 	if data.has("conveyor") and not line.unpack(self,data.conveyor,data):
 		return false
 	var loaded := Loader.new(PARTS.size())
@@ -2750,6 +2750,11 @@ func restore(data: Dictionary) -> bool:
 	service_jig = false
 	projects = saved_projects.duplicate()
 	stock.assign(data["stock"])
+	# v6 removed a piece from the field before it reached the press.
+	# Restore its slot once. If dawn filled it already, pay its sale value.
+	if line.source>=0 and stock[line.source]<sites[line.source].limit:
+		stock[line.source] += 1
+		line.source = -1
 	bag.assign(data["bag"])
 	warehouse.assign(data["warehouse"])
 	ground_drops = restored_drops
@@ -2772,6 +2777,8 @@ func restore(data: Dictionary) -> bool:
 	jump_boots = int(saved_jump) if _int(saved_jump,0,3) else 0
 	jump_left = 0.
 	belt = int(data["belt"])
+	if line.source>=0:
+		_credit(_sale_amount(Port.MAIN,PARTS[sites[line.source].part][2]))
 	day = int(data["day"])
 	phase = data["phase"]
 	# A night save replays from dusk. Preserve its paid posts and theft budget
@@ -2796,8 +2803,6 @@ func restore(data: Dictionary) -> bool:
 	car_position = (position if driving else Vector2(saved_car_x,saved_car_z)) if car_repaired else CAR_HOME
 	car_heading = float(saved_car_heading)
 	shovel = loaded
-	conveyor = line
-	belt_reserve = int(reserve)
 	boat = saved_boat
 	if boat.occupied:
 		position = boat.at # unpack() may have moved an old crossing to the nearest island berth.
@@ -2813,7 +2818,7 @@ func restore(data: Dictionary) -> bool:
 	mass_total = int(data["mass_total"])
 	day_mass = int(data["day_mass"])
 	mass_pending = int(data["mass_pending"])
-	batch_port = int(saved_port)
+	batch_port = Port.MAIN if saved_port==Port.RELAY else int(saved_port)
 	money_pending = int(data["money_pending"])
 	process_left = float(data["process_left"])
 	jobs_done = int(data["jobs_done"])
@@ -2827,9 +2832,16 @@ func restore(data: Dictionary) -> bool:
 	muted = data["muted"]
 	music_muted = data.get("music_muted",false)
 	cleared = int(data.cleared) if _int(data.get("cleared"),0,(1<<Wrecks.CENTERS.size())-1) else 0
+	for id in circuits.size():
+		var saved_code:int=int(record.circuits[id])
+		# V1 numeric combinations cannot be mapped to the new physical actions.
+		# Keep completed stations (and cache bits); only reset unfinished work.
+		circuits[id] = saved_code if record.version==2 or saved_code==Siding.COMPLETE else 0
+	arc_cooldown = 0.
 	pump_stage = int(data.pump_stage) if _int(data.get("pump_stage"),0,2) else 0
 	in_pump = false
 	in_siding = false
+	station = -1
 	pump_notch = 0
 	var room: Variant = data.get("cabin",[])
 	indoors = false
@@ -2843,8 +2855,35 @@ func restore(data: Dictionary) -> bool:
 		if data.get("field_masks") is Array and data.field_masks.size()==sites.size():
 			field.saved_masks = data.field_masks.duplicate()
 	_repark_before_closed_bay()
+	car_position = _dry_position(car_position)
+	shovel.at = _dry_position(shovel.at)
+	if active_machine()==null and not indoors:
+		position = (shovel.at if shovel.occupied else car_position) if driving else _dry_position(position)
 	reset_work()
 	return true
+
+# Only legacy poses in the two drained arms need moving. Search from
+# the saved point outwards, including the footprints of parked machines.
+func _dry_position(at: Vector2) -> Vector2:
+	var trapped := pump_stage<2 and Pump.lane(at)
+	for id in Siding.CACHES.size():
+		if not station_open(id) and Siding.sealed_area(self,id).has_point(at):
+			trapped = true
+	if not trapped:
+		return at
+	var walls := parked_bounds()
+	for i in solids.size():
+		if solid_active(i):
+			walls.append(solids[i].grow(.43))
+	for i in Wrecks.CENTERS.size():
+		if blocked(i):
+			walls.append(Wrecks.bounds(i).grow(.59))
+	for ring in range(1,33):
+		for step in 24:
+			var point := at + Vector2.UP.rotated(step*TAU/24.)*ring*.25
+			if land(point,false) and not walls.any(func(r:Rect2): return r.has_point(point)):
+				return point
+	return Pump.RETURN
 
 # Old saves may be sitting where the protected charger bay was built. As
 # with the breakable bits, unopened stays unopened; only trapped poses move.

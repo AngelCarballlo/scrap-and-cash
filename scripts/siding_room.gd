@@ -1,42 +1,27 @@
 extends Node3D
 
-# A real length of the belt behind a rack of captive reference parts.
-# Nothing here withdraws stock. Only the roller already in flight is shown.
 const S := preload("res://scripts/siding.gd")
 const Art := S.Art
-const BASE := Vector3(-2.10,.95,-.26)
-const PITCH := 1.40
+const Fittings := preload("res://scripts/siding_fittings.gd")
 const ZINC := "#94acb3"
 const DECK := "#435462"
 const BLACK := "#152437"
 var w
-var preview := -1.
-var jaw:MeshInstance3D
-var gate:MeshInstance3D
-var carriage:MeshInstance3D
-var samples:Array[MeshInstance3D]=[]
-var unlinked:MeshInstance3D
-var contact:MeshInstance3D
-var beam:MeshInstance3D
-var travel := -1.
-
-func anchor(i:int) -> Vector3:
-	return S.ORIGIN+BASE+Vector3(i*PITCH,.25,.03)
-
-# The orthographic camera is fixed. Physical detents also define the hit
-# targets, including an open central area for the porcelain handle.
-func slide(pixel:Vector2) -> float:
-	var a:Vector2=w.cam.unproject_position(anchor(0))
-	var b:Vector2=w.cam.unproject_position(anchor(3))
-	return 3.*(pixel.x-a.x)/(b.x-a.x)
+var active := -1
+var assembly:Node3D
+var knobs:Array[Node3D] = []
+var status:Array[MeshInstance3D] = []
+var notice:Label3D
+var action_labels:Array[Label3D] = []
+var device:Node3D
 
 func socket(pixel:Vector2) -> int:
-	var d:=slide(pixel)
-	var a:Vector2=w.cam.unproject_position(anchor(0))
-	var b:Vector2=w.cam.unproject_position(anchor(1))
-	if d<-.46 or d>3.46 or absf(pixel.y-a.y)>(b.x-a.x)*.52:
-		return -1
-	return roundi(d)
+	for i in knobs.size():
+		var center:Vector2=w.cam.unproject_position(knobs[i].global_position)
+		var edge:Vector2=w.cam.unproject_position(knobs[i].global_position+Vector3.RIGHT*.83)
+		if pixel.distance_to(center)<center.distance_to(edge):
+			return i
+	return -1
 
 func _box(n:Node3D,x,y,z,sx,sy,sz,c:String) -> MeshInstance3D:
 	return w._box(n,Vector3(x,y,z),Vector3(sx,sy,sz),c)
@@ -111,132 +96,115 @@ func _hall(n:Node3D):
 		_box(apron,(i-2.5)*.33,.062,0,.285,.034,.75,S.STEEL)
 	for side in [-1,1]:
 		_box(apron,side*.19,.097,0,.48,.037,.104,S.PORCELAIN).rotation.y=side*.57
-	var exit:=Art.batch(w,self,apron,"Exit",Vector3(0,.021,4.05))
+	var exit:=Art.batch(w,assembly,apron,"Exit",Vector3(0,.021,4.05))
 	w.register_interaction_mesh("siding_exit",exit)
 	for i in 3:
 		_box(n,0,-.1-i*.18,4.67+i*.38,2.14,.20,.39,S.STEEL)
 		_box(n,0,-.014-i*.18,4.82+i*.38,2.01,.046,.066,ZINC)
 
-func _rollers(n:Node3D,a:Vector3,b:Vector3,count:int):
-	var axis:=a.direction_to(b)
-	var across:=axis.cross(Vector3.UP)
-	Art._beam(w,n,a,b,.90,.25,BLACK)
-	for side in [-1,1]:
-		var rail:Vector3=across*.46*side+Vector3.UP*.135
-		Art._beam(w,n,a+rail,b+rail,.078,.19,S.ENAMEL)
-	for k in count:
-		var center:=a.lerp(b,(k+.5)/count)+Vector3.UP*.135
-		Art._pipe(w,n,center-across*.39,center+across*.39,.078,ZINC if k%3==0 else S.STEEL)
-
-func _junction(n:Node3D):
-	_box(n,0,.49,-2.38,6.22,1.,2.81,S.DARK)
-	for x in [-2.77,-1.63,1.75,2.79]:
-		_box(n,x,.74,-2.75,.21,1.53,1.84,S.STEEL)
-	_rollers(n,Vector3(3.41,1.21,-1.96),Vector3(-3.38,1.21,-1.96),29)
-	_rollers(n,Vector3(.39,1.21,-2.12),Vector3(-1.42,1.21,-3.33),10)
-	_rollers(n,Vector3(-1.44,1.21,-3.33),Vector3(-2.69,1.21,-3.33),5)
-	for x in [-2.63,-2.29]:
-		_box(n,x,1.55,-3.33,.16,.41,1.01,S.COPPER)
-		_box(n,x,1.81,-3.33,.18,.12,1.09,S.GOLD)
-	for side in [-1,1]:
-		var x:float=side*3.04
-		_box(n,x,2.15,-1.93,.46,.41,1.64,S.ENAMEL)
-		_box(n,x,2.16,-1.13,.44,.4,.08,S.GOLD)
-		_box(n,x,1.63,-1.22,.34,.92,.16,S.STEEL)
-		_box(n,x,1.63,-2.62,.34,.92,.16,S.STEEL)
-	var fork:=Node3D.new()
-	S.tongue(w,fork)
-	gate=Art.batch(w,self,fork,"Diverter",Vector3(.92,1.526,-2.38))
-	gate.scale=Vector3.ONE*1.52
-	carriage=MeshInstance3D.new()
-	add_child(carriage)
-	carriage.position=Vector3(0,1.47,-1.90)
-	carriage.scale=Vector3.ONE*.82
-	# Split high-voltage connection: gap and exposed terminals if unowned.
-	contact=_box(self,0,2.8,-3.82,1.48,.18,.2,S.COPPER)
-	unlinked=_box(self,-.45,2.41,-3.82,.94,.17,.21,S.COPPER)
-	unlinked.rotation.z=-.87
-	for side in [-1,1]:
-		_box(n,side*.75,2.8,-3.83,.19,.42,.31,S.PORCELAIN)
-	beam=_box(self,0,2.81,-3.687,.84,.08,.08,S.ICE)
-
-func _bench(n:Node3D):
-	_box(n,0,.39,-.31,5.95,.78,1.5,S.ENAMEL)
-	_box(n,0,.22,.46,5.74,.35,.14,S.DARK)
-	_box(n,0,.72,-.27,5.84,.27,1.42,S.STEEL)
-	for x in [-2.86,-1.4,0,1.4,2.86]:
-		_box(n,x,.51,.50,.13,.60,.18,ZINC)
-		_box(n,x,.61,.596,.08,.11,.04,S.DARK)
-	# A recessed cradle takes the jaw home. Captive castings sit on their
-	# own trunnions, so none looks like a spare pickup for the backpack.
-	for i in 4:
-		var x:=BASE.x+i*PITCH
-		w._cyl(n,Vector3(x,.895,BASE.z),.585,.11,BLACK,12)
-		if i==0:
-			for side in [-1,1]:
-				_box(n,x+side*.43,.971,BASE.z+.03,.17,.157,.64,S.STEEL)
-				_box(n,x+side*.414,1.06,BASE.z+.28,.153,.033,.113,S.PORCELAIN)
-			_box(n,x,.975,BASE.z-.27,.868,.115,.115,S.GOLD)
-		else:
-			w._cyl(n,Vector3(x,.97,BASE.z),.47,.085,S.STEEL,12)
-			for side in [-1,1]:
-				_box(n,x+side*.49,1.015,BASE.z-.283,.142,.12,.11,S.ENAMEL)
-				w._cyl(n,Vector3(x+side*.49,1.079,BASE.z-.283),.04,.026,S.PORCELAIN,6)
-			var part:=MeshInstance3D.new()
-			add_child(part)
-			part.position=Vector3(x,1.043,BASE.z)
-			part.rotation.y=-.26
-			part.scale=Vector3.ONE*.95
-			S.seat(w,part,S.KINDS[i],1.043)
-			samples.append(part)
-	for z in [-.985,.35]:
-		Art._pipe(w,n,Vector3(-2.84,.951,z),Vector3(2.84,.951,z),.067,ZINC)
-	for side in [-1,1]:
-		_box(n,side*2.91,.931,-.314,.11,.245,1.53,S.COPPER)
-	var grip:=Node3D.new()
-	S.saddle(w,grip)
-	jaw=Art.batch(w,self,grip,"Porcelain",BASE)
-
 func build(scene):
 	w=scene
 	position=S.ORIGIN
-	var n:=Node3D.new()
-	_hall(n)
-	_junction(n)
-	_bench(n)
-	Art.batch(w,self,n,"SwitchHall",Vector3.ZERO)
 	_lamp(Vector3(0,3.6,2.4),"#ffe6be",1.66,6.4)
 	_lamp(Vector3(-2.64,3.64,-2.07),"#79c8ff",1.78,6.86)
 	_lamp(Vector3(2.72,3.4,-2.21),"#ffbb73",1.26,5.8)
 
+func _furnish(id:int):
+	if assembly:
+		assembly.free()
+		w.interact_meshes.erase("siding_exit")
+	knobs.clear()
+	status.clear()
+	action_labels.clear()
+	active = id
+	assembly = Node3D.new()
+	add_child(assembly)
+	var n:=Node3D.new()
+	var paint:String = S.TINT[id]
+	if id==S.GRID:
+		_hall(n)
+	else:
+		Fittings.deck(self,n,id)
+	device=Node3D.new()
+	assembly.add_child(device)
+	device.position=Vector3(0,1.56,-2.2)
+	Fittings.machinery(self,n,id)
+	if id in [S.GRID,S.STEAM,S.SALT]:
+		var anchor:=S.obstacle(id).get_center()
+		w._cyl(n,Vector3(anchor.x,.33,anchor.y),.29,.69,S.STEEL,10)
+		w._cyl(n,Vector3(anchor.x,.71,anchor.y),.31,.1,S.GOLD,10)
+	for i in 3:
+		var target:int = S.digit(S.GOALS[id],i)
+		var at:Vector2=S.controls(id)[i]
+		var point:=Vector3(at.x,.91,at.y-.88)
+		_box(n,point.x,.41,point.z,1.53,.81,1.15,paint)
+		_box(n,point.x,.85,point.z,1.63,.13,1.23,S.DARK)
+		# A reference mark belongs only to adjustable axes, not latches.
+		if (id==S.ORE and i!=1) or (id==S.LIGHT and i!=2) or (id==S.WEATHER and i==0):
+			var angle:float=-PI*.5*target
+			var marker:=Vector2(0,-.52).rotated(-angle)
+			_box(n,point.x+marker.x,.97,point.z+marker.y,.14,.12,.14,S.PORCELAIN)
+		elif id==S.STEAM and i==0:
+			_box(n,point.x,.98,point.z-.47,.38,.13,.13,"#69efb5")
+		var knob := Node3D.new()
+		assembly.add_child(knob)
+		knob.position=point+Vector3.UP*.11
+		knobs.append(knob)
+		Fittings.control(self,knob,id,i)
+		var label:=Label3D.new()
+		assembly.add_child(label)
+		label.position=point+Vector3(0,.66,.40)
+		label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size=42
+		label.pixel_size=.0058
+		label.outline_size=9
+		label.modulate=Color(S.PORCELAIN)
+		label.text=S.ACTIONS[id][i]
+		action_labels.append(label)
+		status.append(_box(assembly,point.x,.96,point.z+.52,1.23,.096,.112,BLACK))
+	Art.batch(w,assembly,n,"Machinery",Vector3.ZERO)
+	notice=Label3D.new()
+	assembly.add_child(notice)
+	notice.position=Vector3(0,3.72,-2.85)
+	notice.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	notice.font_size=42
+	notice.pixel_size=.007
+	notice.outline_size=9
+	notice.modulate=Color(S.PORCELAIN)
+
 func view(y,dt:float):
+	if y.station!=active:
+		_furnish(y.station)
 	show()
 	w.sun.hide()
-	w.env.background_color=Color("#132338")
+	w.env.background_color=Color(["#132338","#2d2726","#302c2a","#24373a","#263747","#27373c","#3a3028","#243b32"][active])
 	w.env.ambient_light_color=Color("#adc7e6")
 	w.env.ambient_light_energy=.49
 	w.cam.projection=Camera3D.PROJECTION_ORTHOGONAL
-	w.cam.size=maxf(8.37,6.49*w.size.y/w.size.x)
+	w.cam.size=maxf(8.76,7.12*w.size.y/w.size.x)
 	var focus:=S.ORIGIN+Vector3(0,.98,-.02)
 	w.cam.position=focus+Vector3(0,13.4,10.8)
 	w.cam.look_at(focus,Vector3.UP)
 	w.snap_camera_next=true
-	var locked:=S.KINDS.find(y.belt_reserve)
-	var goal:=preview if preview>=0. else float(locked)
-	travel=goal if y.reduced or preview>=0. or travel<0. else move_toward(travel,goal,dt*11.)
-	jaw.position.x=BASE.x+PITCH*travel
-	jaw.position.y=BASE.y+.14*absf(sin(PI*travel))
-	gate.rotation.y=lerpf(.055,-.61,clampf(travel,0.,1.))
-	for i in samples.size():
-		var catch:=clampf(1.-absf(travel-i-1.)*3.,0.,1.)
-		var pattern := samples[i]
-		pattern.position.y=1.043-pattern.mesh.get_aabb().position.y*pattern.scale.y+.126*catch
-	contact.visible=y.belt>0
-	unlinked.visible=not contact.visible
-	beam.visible=contact.visible
-	beam.material_override=w._mat(S.ICE if y.conveyor.enabled else S.DARK,y.conveyor.enabled)
-	var source:int=y.conveyor.source
-	carriage.visible=source>=0
-	if source>=0:
-		S.seat(w,carriage,y.sites[source].part,1.437)
-		carriage.position.x=lerpf(-3.32,3.32,clampf(y.conveyor.remaining*y.belt/y.Conveyor.TRAVEL,0.,1.))
+	var open:bool=y.station_open(active)
+	var code:int=S.GOALS[active] if open else y.circuits[active]
+	notice.text=S.RESULTS[active] if open else S.instruction(active,code)
+	for i in 3:
+		var value := S.digit(code,i)
+		var correct := open or (value>0 and value==S.digit(S.GOALS[active],i))
+		var goal := -PI*.5*value
+		knobs[i].rotation.y=goal if y.reduced else rotate_toward(knobs[i].rotation.y,goal,dt*9.)
+		var paint:String="#69efb5" if correct else (S.GOLD if S.adjust(active,code,i)!=code else "#71392e")
+		status[i].material_override=w._mat(paint,correct)
+	if active==S.ORE:
+		device.rotation.z=.13*(S.digit(code,0)-S.digit(code,2))
+	elif active==S.LOFT:
+		device.position.y=1.56+.30*S.digit(code,1)
+	elif active in [S.SALT,S.REED] and open and not y.reduced:
+		device.rotation.z+=dt*.88
+	elif active==S.WEATHER:
+		device.rotation.y=0. if y.reduced else device.rotation.y+dt*(1.4 if open else .12)
+	elif active==S.LIGHT:
+		device.rotation.y=-PI*.5*S.digit(code,1)
+	elif active==S.STEAM:
+		device.rotation.z=-.25*S.digit(code,0)

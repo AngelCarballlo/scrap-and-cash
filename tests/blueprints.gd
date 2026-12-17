@@ -11,6 +11,7 @@ func _initialize() -> void:
 	var y := Yard.new()
 	y.zone = 3
 	y.ridge_open = true
+	y.circuits[Yard.Siding.ORE]=Yard.Siding.COMPLETE
 	y.cash = 10000
 	y.car_repaired = true
 	y.shovel.repaired = true

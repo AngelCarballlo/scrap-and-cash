@@ -461,10 +461,6 @@ func _process(dt: float) -> void:
 	else:
 		current_dir = Vector2.ZERO
 		if overlay_name=="shop" and pause_reasons==0:
-			if state.tick_relay_at_shop(minf(dt,.05)):
-				_flush_event()
-				overlay.get_node("Card/ModalKicker").text = _shop_balance_copy()
-				shop_cash_refresh_pending = true
 			# Never enable a purchase under the finger that pressed it while disabled.
 			if shop_cash_refresh_pending and purchase_pointers.is_empty():
 				shop_cash_refresh_pending = false
@@ -962,7 +958,7 @@ func _hud() -> void:
 	var at_station := (
 		near_toll>=0 or crane_hold or barge_full or (state.near(Yard.SCALE) and (not quote.is_empty() or state.mass_pending>0))
 		or (state.near(Yard.VAULT) and state.cash_claim>0) or state.nearby_panel()>=0
-		or state.near_car() or state.near_loader() or state.conveyor.can_reach(state)
+		or state.near_car() or state.near_loader()
 		or state.boat.can_board(state) or state.digger.can_board(state)
 	)
 	status_panel.visible = overlay_name=="" and (jump_armed or shift_notice_time>0 or machine_occupied or (not riding_bike and at_station))
@@ -1004,15 +1000,6 @@ func _hud() -> void:
 		if state.shovel.charge<=0. and not state.shovel.can_dump(state):
 			hint = "Busca una batería"
 		status_label.text = "%d%% · %d/%d kg · %s" % [ceili(state.shovel.charge),state._mass(state.shovel.cargo),state.shovel.capacity(),hint]
-	elif state.conveyor.can_reach(state):
-		if state.belt==0:
-			status_label.text = "Cinta automática · Instálala en Planta"
-		elif not state.conveyor.enabled:
-			status_label.text = "Activar envío automático a La Mandíbula"
-		elif state.conveyor.source>=0:
-			status_label.text = "Chatarra hacia La Mandíbula · Toca para parar"
-		else:
-			status_label.text = "Cinta activa · Recoge chatarra del patio"
 	elif state.near_loader():
 		status_label.text = "Subir a la pala" if state.shovel.repaired else "Reparar pala"
 	elif state.near_car():
@@ -1153,8 +1140,6 @@ func _update_intro_target() -> void:
 	intro_pointer.modulate = YELLOW
 	if state.energy<=0 and state.kg()>0:
 		target = Yard.SCALE
-		if state.relay_open() and state.position.distance_squared_to(Shore.RELAY)<state.position.distance_squared_to(target):
-			target = Shore.RELAY
 		if state.crane and state.position.distance_squared_to(Shore.CRANE)<state.position.distance_squared_to(target):
 			target = Shore.CRANE
 	elif state.energy<=0:
@@ -1229,8 +1214,6 @@ func _available_objects() -> Array[String]:
 				result.append("press")
 			result.append("loader")
 		return result
-	if state.conveyor.can_reach(state):
-		result.append("conveyor")
 	if state.near_loader():
 		result.append("loader")
 	for i in state.nearby_drop_indices():
@@ -1238,8 +1221,9 @@ func _available_objects() -> Array[String]:
 	if state.driving:
 		result.append("car")
 		return result
-	if Yard.Siding.at_door(state):
-		result.append("siding_door")
+	for id in Yard.Siding.DOORS.size():
+		if Yard.Siding.at_door(state,id):
+			result.append("workshop_%d"%id)
 	if state.can_enter_pump() and state.near(Yard.Pump.DOOR):
 		result.append("pump_door")
 	if state.near_car():
@@ -1254,8 +1238,6 @@ func _available_objects() -> Array[String]:
 	if not quote.is_empty():
 		if quote.port==Yard.Port.MAIN and state.near(Yard.SCALE):
 			result.append("press")
-		elif quote.port==Yard.Port.RELAY and state.near(Shore.RELAY):
-			result.append("relay")
 	if state.near_stockroom():
 		result.append("stockroom")
 	if state.dynamo.at_counter(state):
@@ -1272,8 +1254,6 @@ func _available_objects() -> Array[String]:
 		result.append("moor")
 	if state.near(Shore.CRANE) and state.zone==3:
 		result.append("crane")
-	if state.at_dismantle():
-		result.append("dismantle")
 	if state.near(Yard.SHOP):
 		result.append("shop")
 	if state.at_dispatch():
@@ -1299,12 +1279,14 @@ func _object_at(at: Vector2) -> String:
 		if collector>=0 and collector<state.workers:
 			return "collector_%d" % collector
 	var keys := _available_objects()
-	if state.in_siding and world.siding_room and state.belt>0 and not keys.is_empty():
+	if state.in_siding and world.siding_room and not keys.is_empty():
 		var slot:int = world.siding_room.socket(pixel)
 		if slot>=0:
 			return "siding_"+str(slot)
-	if Yard.Siding.accessible(state) and not state.near(Yard.Siding.DOOR) and world.freight_shot<0 and not world.bridge_following:
-		keys.append("siding_door")
+	if world.freight_shot<0 and not world.bridge_following:
+		for id in Yard.Siding.DOORS.size():
+			if Yard.Siding.accessible(state,id) and not keys.has("workshop_%d"%id):
+				keys.append("workshop_%d"%id)
 	# A remote tap on a control means approach it. Only nearby objects
 	# receive a highlight; never consume a walk past the outside door.
 	if state.in_pump:
@@ -1313,14 +1295,6 @@ func _object_at(at: Vector2) -> String:
 			keys.append("pump_rake" if state.pump_stage==0 else "pump_wheel")
 	elif state.can_enter_pump() and not state.near(Yard.Pump.DOOR) and world.freight_shot<0 and not world.bridge_following:
 		keys.append("pump_door")
-	# Do not tap through the other Central machine, even if it is out of reach.
-	if "freight_1" in keys or "conveyor" in keys:
-		var targets := keys.duplicate()
-		for key in ["freight_1","conveyor"]:
-			if key not in targets:
-				targets.append(key)
-		var hit: String = world.interaction_at(pixel,targets)
-		return hit if hit in keys else ""
 	return world.interaction_at(pixel,keys)
 
 func _jump(direction: Vector2, strength: float) -> void:
@@ -1471,16 +1445,11 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 	move_finger = -2
 	movement = Vector2.ZERO
 	get_viewport().set_input_as_handled()
-	if state.in_siding and world.siding_room and target.begins_with("siding_") and target!="siding_exit":
-		world.siding_room.preview = -1.
-		var slot := _object_at(at)
-		if not canceled and slot.begins_with("siding_") and slot!="siding_exit":
-			var index := int(slot.get_slice("_",1))
-			var current := Yard.Siding.KINDS.find(state.belt_reserve)
-			if tapped and target==slot:
-				_use_siding(0 if index==current else index)
-			elif dragged and target=="siding_"+str(current) and index!=current:
-				_use_siding(index)
+	if state.in_siding and target.begins_with("siding_") and target!="siding_exit":
+		# A short drag on the selected component is equivalent to operating
+		# its lever/handwheel once; tapping remains available on every device.
+		if not canceled and ((tapped and _object_at(at)==target) or (dragged and aim.length()>=24.)):
+			_use_siding(int(target.get_slice("_",1)))
 		return
 	if armed and not canceled and aim.length()>=11.:
 		_jump(world.ground_direction(aim.normalized()),clampf(charge/.85+.18*aim.length()/110.,0.,1.))
@@ -1507,10 +1476,7 @@ func _steer(at: Vector2) -> void:
 	if not dragged and at.distance_to(joystick_from)<8.:
 		return
 	dragged = true
-	if state.in_siding and world.siding_room and pressed_object.begins_with("siding_") and pressed_object!="siding_exit":
-		if pressed_object=="siding_"+str(Yard.Siding.KINDS.find(state.belt_reserve)):
-			var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
-			world.siding_room.preview = clampf(world.siding_room.slide(pixel),0.,3.)
+	if state.in_siding and pressed_object.begins_with("siding_"):
 		return
 	if state.in_pump and pressed_object in ["pump_rake","pump_wheel"] and pressed_object==state.pump_control():
 		if pressed_object=="pump_wheel":
@@ -1530,16 +1496,16 @@ func _room_changed() -> void:
 
 func _set_siding(slot:int) -> void:
 	siding_target = -1
-	if state.reserve_belt(Yard.Siding.KINDS[slot]):
+	if state.operate_station(slot):
 		world.worker.rotation.y = PI
 		world._gesture("pickup",state)
 		_play("wrench",-2.,.93 if slot==0 else 1.15)
 		_save()
 
 func _use_siding(slot:int) -> void:
-	if state.room_position.distance_to(Yard.Siding.BENCH)>1.1:
+	if state.room_position.distance_to(Yard.Siding.controls(state.station)[slot])>1.1:
 		siding_target = slot
-		route.plan(state,Yard.Siding.BENCH)
+		route.plan(state,Yard.Siding.controls(state.station)[slot])
 	else:
 		_set_siding(slot)
 
@@ -1586,11 +1552,12 @@ func _use_pump(target:String,turns := 1) -> void:
 func _start_action(target := "") -> void:
 	if target.is_empty():
 		target = _context()
-	if target=="siding_door" and Yard.Siding.accessible(state):
-		if not state.near(Yard.Siding.DOOR):
-			route.plan(state,Yard.Siding.APPROACH)
-		elif state.enter_siding():
+	if target.begins_with("workshop_"):
+		var id := int(target.get_slice("_",1))
+		if state.enter_siding(id):
 			_room_changed()
+		elif Yard.Siding.accessible(state,id):
+			route.plan(state,Yard.Siding.DOORS[id]+Vector2.DOWN*.48)
 		return
 	if target=="siding_exit" and state.in_siding:
 		route.plan(state,Yard.Siding.EXIT)
@@ -1643,14 +1610,11 @@ func _start_action(target := "") -> void:
 			route.cancel()
 			if state.close_shift(true):
 				_flush_event()
-		"conveyor":
-			state.conveyor.toggle(state)
-			_flush_event()
-		"press","relay":
+		"press":
 			if state.shovel.occupied:
 				state.shovel.start_dump(state)
 			else:
-				state.feed_touched(Yard.Port.MAIN if target=="press" else Yard.Port.RELAY)
+				state.feed_touched(Yard.Port.MAIN)
 			_flush_event()
 		"cache":
 			route.cancel()
@@ -1670,7 +1634,6 @@ func _start_action(target := "") -> void:
 				crane_return()
 			else:
 				crane_repair_menu()
-		"dismantle": dismantle_menu()
 		"moor": moor_menu()
 		"drink": vending_menu()
 		"safe": vault_menu()
@@ -2009,8 +1972,6 @@ func _notification(what: int) -> void:
 
 func _clear_touch() -> void:
 	siding_target = -1
-	if is_instance_valid(world) and world.siding_room:
-		world.siding_room.preview = -1.
 	if is_instance_valid(world) and world.pump_room:
 		world.pump_room.turn_preview = 0.
 	pump_target = ""
@@ -2191,8 +2152,6 @@ func _close() -> void:
 	state.reset_work()
 
 func _shop_balance_copy() -> String:
-	if state.batch_port==Yard.Port.RELAY and state.mass_pending>0:
-		return "Caja %s · Cobro pendiente %s" % [Yard.money(state.cash),Yard.money(state.money_pending)]
 	if state.cash_claim>0:
 		return "Caja %s · Por ingresar %s" % [Yard.money(state.cash),Yard.money(state.cash_claim)]
 	return "Caja disponible: "+Yard.money(state.cash)
@@ -2229,7 +2188,7 @@ func shop(starter_boots_paid := false) -> void:
 		"plant":
 			_shop_row(sheet,1,"pack","Saco de %d kg" % Yard.PACKS[mini(3,state.pack+1)],"Transporta más por viaje.")
 			_shop_row(sheet,2,"efficiency","Correas eficientes","Usa menos energía con las mismas piezas.")
-			_shop_row(sheet,0,"belt","Cinta de la prensa","Procesa más rápido y mejora el valor.")
+			_shop_row(sheet,0,"belt","Motor de La Mandíbula","Procesa más rápido y mejora el valor.")
 			_shop_row(sheet,3,"battery","Batería N%d · %d u." % [mini(4,state.battery_tier+2),Yard.BATTERY_CAPACITY[mini(3,state.battery_tier+1)]],"Más capacidad de energía por turno.")
 			var needs_parts := _upgrade_materials(sheet,"press_intake",Vector2(35,685))
 			var intake_rect := Rect2(202,684,153,44) if needs_parts else Rect2(29,684,197,47)
@@ -2606,29 +2565,6 @@ func _repair_vehicle(id: String) -> void:
 		_flush_event()
 		_save()
 
-func dismantle_menu() -> void:
-	var motor: Array = Yard.PARTS[6]
-	var title := "%s valor base · %d de energía" % [Yard.money(motor[2]),Yard.DISMANTLE_ENERGY]
-	var sheet := _sheet("dismantle","Banco de despiece",title)
-	_part_icon(sheet,6,Rect2(34,215,106,106))
-	_label(sheet,"→",Rect2(143,240,34,52),24,YELLOW)
-	_part_icon(sheet,1,Rect2(179,224,87,87))
-	_part_icon(sheet,2,Rect2(271,224,87,87))
-	_label(sheet,"%d kg" % motor[1],Rect2(34,320,106,30),16,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
-	var retained := int(Yard.PARTS[1][1])+int(Yard.PARTS[2][1])
-	_label(sheet,"%d kg" % retained,Rect2(179,320,179,30),16,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
-	_label(sheet,"Las piezas quedan en tu saco.",Rect2(31,362,322,27),15,MUTED,false)
-	_label(sheet,"No se puede deshacer.",Rect2(31,396,322,27),15,MUTED,false)
-	var allowed: bool = state.can_dismantle_motor()
-	var copy := "Desmontar" if allowed else ("Falta la pieza en tu saco" if state.bag[6]==0 else "Necesitas %d de energía" % Yard.DISMANTLE_ENERGY)
-	var button := _button(sheet,copy,Rect2(30,462,330,53),_dismantle_motor,allowed,17)
-	button.disabled = not allowed
-
-func _dismantle_motor() -> void:
-	if state.dismantle_motor():
-		_close()
-		_flush_event()
-
 func vending_menu() -> void:
 	var sheet := _sheet("vending","Expendedora","Energía %d%%  ·  Caja %s" % [state.energy_percent(),Yard.money(state.cash)])
 	_icon(sheet,GLYPHS["drink"],Rect2(44,238,56,56))
@@ -2963,7 +2899,7 @@ const HELP_SECTIONS := [
 		["boots","Equipo","Compra primero las botas (● 500). Mejora palanca, maza, botas normales y de salto para recoger y explorar mejor."],
 		["magnet","Imán pasivo","Aumenta la distancia de recogida automáticamente. No necesitas activarlo."],
 		["energy","Planta","Amplía la mochila y la batería (100, 140, 200 o 280 unidades). Las correas reducen el consumo."],
-		["press","Trituradora","Mejora la cinta para procesar antes. La trituradora no se desgasta ni necesita reparaciones."]]],
+		["press","Trituradora","Mejora el motor para procesar antes. La trituradora no se desgasta ni necesita reparaciones."]]],
 	["day","Turno y descanso","Del día a la noche",[
 		["day","Reloj de sol y luna","El disco de arriba a la derecha avanza hacia la luna. Tiembla en los últimos tics del atardecer, salvo si usas movimiento reducido."],
 		["drink","Recarga extra","Desde el día 3, con el Taller abierto, puedes comprar una expendedora para recuperar energía sin dormir."],

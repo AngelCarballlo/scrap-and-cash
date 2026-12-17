@@ -76,6 +76,9 @@ func exercise():
 		check(reload_at(y) and y.on_island(),"Reload on "+port[0])
 		for j in y.solids.size():
 			check(not y.solid_active(j) or not y.solids[j].has_point(y.position),"Unobstructed landing at "+port[0])
+		if i>0:
+			check(not y.land(goal),"Cache bay closed on arrival")
+			y.circuits[i+2] = Yard.Siding.COMPLETE
 		check(travel(y,goal,1.05) and y.nearby_cache()==cache,"Walk to "+port[0]+" cache")
 		tap(y,"cache",Vector3(goal.x,.35,goal.y))
 		check(y.has_cache(cache) and reload_at(y) and y.recover()==-1,"One permanent reward for "+port[0])

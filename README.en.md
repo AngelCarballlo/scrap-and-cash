@@ -1,40 +1,78 @@
 <h1 align="center">Scrappyard</h1>
-<p align="center"><strong>Make a living by day. Defend it by night.</strong></p>
+<p align="center"><strong>Salvage. Rebuild. Survive.</strong></p>
+<p align="center">A 3D incremental game about exploration, scrap management and night defense by Gherkin Games.</p>
 <p align="center">
-  <a href="https://gherkin-games.cream-raven-3881.chatgpt.site/play/scrap-and-cash/"><strong>Play in your browser</strong></a>
+  <a href="https://gherkin-games.cream-raven-3881.chatgpt.site/play/scrap-and-cash/"><strong>▶ Play in your browser</strong></a>
   · <a href="README.md">Español</a>
 </p>
 
-![The coastal scrapyard with The Jaw, warehouse, shop and cabin under one roof](docs/preview/store/01-patio-norte.webp)
+![The robot in front of the ruined Foundry, Dynamo and Robotics Workshop](docs/ruinas/01-inicio-talleres.webp)
 
-You start with a sack, a press and a yard by the sea. Gather scrap, feed **The Jaw** and decide what to do with the cash. Buy an upgrade that earns you more tomorrow, or fix the fence that has to hold tonight.
+You are a robot trying to make a living on an abandoned industrial island. Scavenge parts and turn them into cash at **The Jaw**. Rebuild facilities, recover vehicles and open new routes. After dark, protect your safe from raiders who want to steal your earnings.
 
-## Screenshots
+## Your island, your decisions
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="docs/preview/store/02-teleferico.webp" alt="Building the freight cableway, with the interface out of the way"><br><strong>Open routes across the island</strong><br>Haul scrap out of the dump by cableway.</td>
-    <td width="50%" align="center"><img src="docs/preview/store/03-pala.webp" alt="The robot drives the wheel loader through the dump"><br><strong>Fill the bucket</strong><br>Use the loader for the scrap your sack can't carry.</td>
+    <td width="50%" align="center" valign="top"><img src="docs/preview/45-talleres.webp" alt="Rebuilt Foundry and Robotics Workshop by day and night"><br><strong>Rebuild your yard</strong><br>Restore the warehouse, manufacture defenses and assemble collector robots.</td>
+    <td width="50%" align="center" valign="top"><img src="docs/preview/store/03-pala.webp" alt="Wheel loader collecting scrap in the flooded dump"><br><strong>Recover machinery</strong><br>Repair the motorcycle, wheel loader and other vehicles to explore and carry more.</td>
   </tr>
   <tr>
-    <td width="50%" align="center"><img src="docs/preview/store/04-carro.webp" alt="The electric cart at its hopper in the power station"><br><strong>Send scrap back home</strong><br>Repair the station once. Shipping is free.</td>
-    <td width="50%" align="center"><img src="docs/preview/store/05-noche.webp" alt="Night watch at the scrapyard as thieves attack the safe"><br><strong>Hold out till sunrise</strong><br>Protect the safe when thieves get through the fence.</td>
+    <td width="50%" align="center" valign="top"><img src="docs/preview/structure-muelle.webp" alt="Boat beside the dock of an offshore island"><br><strong>Explore beyond the coast</strong><br>Discover islands, docks, wrecks and caches.</td>
+    <td width="50%" align="center" valign="top"><img src="docs/preview/store/05-noche.webp" alt="Night combat against a boss near the perimeter"><br><strong>Defend your earnings</strong><br>Survive raids and bosses until dawn.</td>
   </tr>
 </table>
 
-- **Build up your yard.** Start on foot, then buy better gear, hire a collector or upgrade the press to queue another load.
-- **Make fewer trips.** Repair bridges, recover vehicles and link each biome to the central press by cableway or electric cart.
-- **Keep what you earn.** Reinforce the fence, find Tuerca and defend the yard from above after dark.
+## By day: build your business
 
-**Scrapyard sim · 3D incremental · Night defense · Touch and keyboard**
+- Collect scrap on foot, upgrade your backpack, tools, boots and magnet, and manage the robot's battery.
+- Restore ruined facilities and expand the perimeter. Store parts for crafting, install Dynamo rotors to recover energy while processing scrap, and assign jobs to collector robots.
+- Recover vehicles, repair bridges and link biome hoppers to The Jaw with cableways and freight carts. Repairing a station unlocks free subsequent shipments.
+- Explore facilities such as the pumping station, operate their mechanisms and discover caches with permanent upgrades.
 
-Play the browser demo through Gherkin Games. Sign in to continue a saved game, or start fresh as a guest. The cover shows the [released north yard](https://github.com/AngelCarballlo/scrap-and-cash/commit/b001831e675a554eaf234dabc4f7459b6c03152a); the four gallery screenshots are from the [previous build](https://github.com/AngelCarballlo/scrap-and-cash/commit/33e67340a59ef96b4f0c656dc8d72fffcc9313e9).
+## By night: protect the safe
+
+Defend the first night manually. As the yard grows, reinforce its fence, acquire Tuerca and manufacture automated defenses at the Foundry. A smuggler visits the harbor with weapons and upgrades for the raids. Combine defenses with direct attacks against waves, saboteurs and bosses.
+
+## A world to discover
+
+**Scrapyard · Flooded Dump · Power Station · Ship Graveyard · Iron Mountain**
+
+Five main regions and an offshore archipelago, with distinct materials, landscapes and facilities.
+
+<p align="center"><img src="docs/preview/11-isla.webp" alt="Aerial view of the five main island regions" width="720"></p>
+<p align="center"><sub>Development overview of the main island; does not show the full later maritime expansion.</sub></p>
 
 <details>
-<summary>Development</summary>
+<summary>More screenshots and animations</summary>
 
-To prepare the cinematics locally, install FFmpeg with Theora and Vorbis and run `bash tools/prepare_cinematics.sh` before importing the project in Godot. The opening plays on a new game; the Central wakes separately when the first coin is credited.
+<p align="center"><img src="docs/preview/darsena.gif" alt="Animated dock sequence" width="560"></p>
 
-Open `project.godot` in Godot 4.8 and press F5. Run the tests with `GODOT=/path/to/godot bash tools/test.sh`.
+[Ruined facilities](docs/ruinas/01-inicio-talleres.webp) · [Rebuilt workshops](docs/preview/45-vertical.webp) · [Dynamo in action](docs/preview/dynamo/recarga.webp) · [Power Station bridge](docs/preview/47-puente.webp)
+
+</details>
+
+**3D incremental · Exploration · Management · Night defense · Touch and keyboard**
+
+The browser demo is available through Gherkin Games. The game is in development; screenshots come from several real Godot builds. This documentation describes mechanics integrated into `test`, not pending proposals.
+
+<details>
+<summary>Local development</summary>
+
+Requirements: Godot 4.8 (Compatibility renderer) and FFmpeg with Theora and Vorbis to prepare cinematics.
+
+```bash
+bash tools/prepare_cinematics.sh
+```
+
+Open `project.godot` in Godot and press F5. To run the test suite:
+
+```bash
+GODOT=/path/to/godot bash tools/test.sh
+```
+
+`main` is the primary branch; `test` is the integration branch. The publishing workflow produces a web export identified by its source commit.
+
+[Night combat](docs/night-combat/README.md) · [Player robot](docs/WORKER.md) · [Model credits](assets/perimeter/CREDITS.md) · [Space Grotesk license](assets/fonts/OFL.txt)
 
 </details>

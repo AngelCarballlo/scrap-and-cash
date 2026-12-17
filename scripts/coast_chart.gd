@@ -143,8 +143,24 @@ func _draw() -> void:
 		draw_texture_rect(Crane,Rect2(xy(Shore.CRANE)-Vector2(7,7),Vector2(14,14)),false)
 		if shows_dispatch():
 			draw_texture_rect(Crate,Rect2(xy(Shore.DISPATCH)-Vector2(7,7),Vector2(14,14)),false)
-	if yard.zone>=2 and focus_part<0:
-		draw_texture_rect(Feed,Rect2(xy(Shore.RELAY)-Vector2(7,7),Vector2(14,14)),false)
+	if focus_part<0:
+		for id in yard.Siding.DOORS.size():
+			var door:Vector2 = yard.Siding.DOORS[id]
+			if id>=3 and not yard.boat.repaired:
+				continue
+			if id<3 and (yard.zone<mini(id+2,3) or (id==2 and not yard.ridge_open)):
+				continue
+			var pin := xy(door)
+			var color := Color("#6feab3") if yard.station_open(id) else Color("#ffb44c")
+			draw_rect(Rect2(pin-Vector2(4,4),Vector2(8,8)),Dark)
+			draw_rect(Rect2(pin-Vector2(2,2),Vector2(4,4)),color)
+			var cache := xy(Shore.CACHES[yard.Siding.CACHES[id]][0])
+			if not yard.station_open(id):
+				draw_dashed_line(pin,cache,color,1.,3.)
+			else:
+				# A repaired installation reveals its service plot on the chart.
+				draw_line(pin,cache,color,1.5,true)
+				draw_arc(cache,6.,0.,TAU,20,color,1.6,true)
 	var you := xy(yard.position)
 	draw_circle(you,6,Color("#fcf4d7"))
 	draw_circle(you,4,Color("#f04d28"))

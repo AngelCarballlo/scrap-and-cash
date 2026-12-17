@@ -17,6 +17,11 @@ var layout_revision := 0
 func build(yard) -> void:
 	_seed(yard)
 	_clear_pump(yard)
+	_clear_paths(yard,func(at:Vector2):
+		for id in 3:
+			if yard.Siding.sealed_area(yard,id).grow(.16).has_point(at):
+				return true
+		return false)
 
 func _seed(yard) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -99,6 +104,10 @@ func clear_of_props(p: Vector2,yard,original := false) -> bool:
 		return false
 	if yard.Road.reserved(p) or yard.starter_paving_contains(p) or not Geometry2D.is_point_in_polygon(p,yard.Road.contour(yard.area_at(p))):
 		return false
+	if not original:
+		for id in 3:
+			if yard.Siding.sealed_area(yard,id).grow(.16).has_point(p):
+				return false
 	if not original and (Wrecks.reserved(p) or (yard.civic.enabled and CivicRoads.worksite(p))):
 		return false
 	for i in Wrecks.CENTERS.size():
@@ -116,7 +125,8 @@ func clear_of_props(p: Vector2,yard,original := false) -> bool:
 		if original and _service_rail(yard.solids[i]):
 			continue
 		return false
-	for station: Vector2 in [yard.HOME,yard.REST,yard.SCALE,yard.SERVICE,yard.STASH,yard.SHOP,yard.COAST.CRANE,yard.COAST.RELAY,yard.COAST.DISPATCH]:
+	# Keep the former loading apron reserved for deterministic v6 seeds.
+	for station: Vector2 in [yard.HOME,yard.REST,yard.SCALE,yard.SERVICE,yard.STASH,yard.SHOP,yard.COAST.CRANE,Vector2(39.,-10.),yard.COAST.DISPATCH]:
 		if station.distance_squared_to(p)<1.55:
 			return false
 	for entry: Array in yard.COAST.CACHES:

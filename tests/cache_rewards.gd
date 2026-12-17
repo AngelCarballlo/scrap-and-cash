@@ -24,6 +24,7 @@ func _initialize() -> void:
 	check(clone.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and clone.has_cache(4) and clone.has_cache(5),"Permanent rewards persist")
 	check(clone.recover()==-1,"Reload cannot pay twice")
 	y.zone=3
+	y.circuits.fill(Yard.Siding.COMPLETE)
 	y.position=Yard.COAST.CACHES[6][0]
 	check(y.recover()==6,"Night cell")
 	y.position=Yard.COAST.CACHES[7][0]
@@ -52,7 +53,7 @@ func _initialize() -> void:
 		bonuses.zone = 3
 		bonuses.position = Yard.COAST.CACHES[i][0]
 		check(bonuses.recover()==i,"Crane chest grants its discovery flag")
-	check(bonuses.crew_parts()==4 and bonuses.relay_open(),"Crane and relay progression preserved")
+	check(bonuses.crew_parts()==4,"Crane progression preserved")
 	check(bonuses.speed()>base_speed and bonuses.throughput()>base_press and bonuses.pickup_radius()>base_reach and bonuses.work_duration(0)<base_work,"Every crane component provides a passive bonus")
 	bonuses.shovel.charge = 100.
 	bonuses.shovel.travel_power(bonuses,10.)
