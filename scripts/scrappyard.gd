@@ -15,6 +15,7 @@ var head: Node3D
 var arm: Node3D
 var faces := {}
 var fans: Array[Node3D] = []
+var turbines: Array[RefCounted] = []
 
 func pivot(parent: Node3D,id: String,at: Vector3) -> Node3D:
 	var joint := Node3D.new()
@@ -153,28 +154,23 @@ func districts(w):
 			if z<0.:
 				fans.append(preload("res://scripts/axial_cooler.gd").new().build(w,Vector2(x,z)))
 				continue
-			w._solid(Vector3(x,0,z),Vector3(3.2,0,3.2))
-			w._cyl(base,Vector3(x,2.13,z),1.85,4.6,"#ab9581",16)
-			for h in [1.,3.8,4.51]:
-				w._cyl(base,Vector3(x,h,z),1.94,.18,IRON)
-			var fan := pivot(base,"Rotor",Vector3(x,4.63,z))
-			fans.append(fan)
-			for k in 3:
-				w._box(fan,Vector3.ZERO,Vector3(3.46,.08,.23),TRIM).rotation.y=k*PI/3
+			var turbine := preload("res://scripts/wind_turbine.gd").new()
+			turbine.build(w,Vector2(x,z))
+			turbines.append(turbine)
 		var wreck := pivot(base,"Wreck",Vector3(-28+side*10,.01,-41.8))
 		wreck.rotation.z = .24*side
 		wreck.rotation.y = side*1.26
 		w._solid(wreck.position,Vector3(7.5,0,3.25))
-		w._box(wreck,Vector3.ZERO,Vector3(3.1,2.4,8.),"#a74934")
-		w._box(wreck,Vector3(0,1.2,0),Vector3(3.2,.25,8.),STEEL)
-		w._box(wreck,Vector3(0,2.18,-2),Vector3(2.54,1.83,3.8),"#cab498")
-		w._cyl(wreck,Vector3(0,3.76,-3),.52,1.9,IRON)
-		for k in 6:
-			w._cyl(wreck,Vector3(-1.57*side,.6,k*1.3-3),.23,.09,IRON).rotation.z=PI/2
+		preload("res://scripts/coastal_workboat.gd").new().build(w,wreck,side)
 
 func animate(y,t):
 	for fan in fans:
-		fan.rotation.y = 0. if y.reduced else t*1.7
+		# Preserve the existing northern axial coolers and stop distant motion.
+		var at := fan.global_position
+		if not y.reduced and not y.fast_render and not y.indoors and y.position.distance_squared_to(Vector2(at.x,at.z))<36.*36.:
+			fan.rotation.y = t*1.7
+	for turbine in turbines:
+		turbine.tick(y,t)
 
 func coin(w,p):
 	w._cyl(p,Vector3.ZERO,.121,.046,"#e49913",12).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
