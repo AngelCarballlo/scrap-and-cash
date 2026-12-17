@@ -10,6 +10,8 @@ const ORIGIN := Vector3(172.,0.,0.)
 const FLOOR := Rect2(-2.8,.8,5.6,3.2)
 const ENTRY := Vector2(0.,3.31)
 const EXIT := Vector2(0.,4.)
+const OPTICS_MARK := Vector2(0.,2.31)
+const OPTICS_RADIUS := .26
 const FAULT := Rect2(37.25,-10.65,3.4,1.3)
 const Art := preload("res://scripts/workyard_art.gd")
 const DARK := "#223142"
@@ -26,7 +28,7 @@ const COMPLETE := 1000
 const GOALS := [11,131,212,201,231,212,111,111]
 const HINT := ["Aísla la alimentación antes de tocar los fusibles","Sujeta la carga al cable",
 	"Equilibra los dos rodillos antes de arrancar","Ajusta la presión a dos marcas",
-	"Orienta los espejos hacia el faro","Calibra la veleta con la marca de viento",
+	"Camina hasta las marcas de la lente","Calibra la veleta con la marca de viento",
 	"Quita el freno del eje","Limpia primero la salida del canal"]
 const ORDERS := [[0],[0],[],[],[],[0],[0],[2]]
 const ACTIONS := [
@@ -60,8 +62,7 @@ static func instruction(id:int,code:int) -> String:
 			if a>2: return "Exceso de presión · abre la purga"
 			return "Presión correcta · deriva el vapor"
 		LIGHT:
-			if a!=2 or b!=3: return "Orienta ambos espejos hacia las marcas"
-			return "Enciende la baliza"
+			return HINT[LIGHT]
 		WEATHER:
 			if a!=2: return "Alinea la veleta con el viento"
 			if b==0: return "Calibra el sensor"
@@ -158,7 +159,7 @@ static func digit(code:int,index:int) -> int:
 	return int(code/[100,10,1][index])%10
 
 static func adjust(id:int,code:int,index:int) -> int:
-	if code==COMPLETE or id<0 or id>=DOORS.size() or index<0 or index>2:
+	if code==COMPLETE or id==LIGHT or id<0 or id>=DOORS.size() or index<0 or index>2:
 		return code
 	var a:=digit(code,0)
 	var b:=digit(code,1)
@@ -189,11 +190,6 @@ static func adjust(id:int,code:int,index:int) -> int:
 			if index==0: a=mini(3,a+1)
 			elif index==1: a=maxi(0,a-1)
 			elif a==2: return COMPLETE
-		LIGHT:
-			# Both optical axes must align before the lamp can be powered.
-			if index==0: a=(a+1)%4
-			elif index==1: b=(b+1)%4
-			elif a==2 and b==3: return COMPLETE
 		WEATHER:
 			if index==0:
 				a=(a+1)%4

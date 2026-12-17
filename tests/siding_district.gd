@@ -1,7 +1,7 @@
 extends "res://tests/siding_touch.gd"
 
 const SOLUTIONS := [[0,1,2,0],[0,1,1,1,2],[0,2,0,2,1],
-	[0,0,0,1,2],[0,0,1,1,1,2],[0,0,1,2,2],[0,1,2],[2,0,1]]
+	[0,0,0,1,2],[],[0,0,1,2,2],[0,1,2],[2,0,1]]
 
 func follow(to:Vector2):
 	var route:=Route.new()
@@ -26,6 +26,13 @@ func exercise():
 			continue
 		var initial:=y.energy
 		check(not y.operate_station(-1),"Invalid control")
+		if id==S.LIGHT:
+			y.room_position=Vector2(.65,2.75)
+			check(not y.operate_station(1),"Optics no longer has a control socket")
+			y.walk_inside(Vector2.UP,.14)
+			check(not y.station_open(id),"Parallel path leaves optics closed")
+			y.room_position=Vector2(0.,2.75)
+			y.walk_inside(Vector2.UP,.14)
 		for i in SOLUTIONS[id].size():
 			var slot:int=SOLUTIONS[id][i]
 			y.room_position=S.controls(id)[slot]

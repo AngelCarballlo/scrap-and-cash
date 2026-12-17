@@ -63,6 +63,30 @@ func exercise():
 		check(y.in_siding and y.station==id,"Enter "+str(id))
 		if y.station!=id:
 			break
+		if id==S.LIGHT:
+			check(w.siding_room.knobs.is_empty(),"Optics uses the floor marks, not three tap targets")
+			check(screen(w.siding_room.notice.global_position).y>59.,"Optics heading clears the HUD band")
+			var mark:=S.OPTICS_MARK
+			var entry_pin:Vector3=w.siding_room.sight_pin.position
+			check(entry_pin.y<.72,"Reticle not aligned at central entrance")
+			tap(screen(S.ORIGIN+Vector3(0.,0.,mark.y+.48)))
+			await settle()
+			var middle_pin:Vector3=w.siding_room.sight_pin.position
+			check(not y.station_open(id) and middle_pin.y>entry_pin.y+.08 and middle_pin.y<.88,"Reticle follows straight walking before unlocking")
+			tap(screen(S.ORIGIN+Vector3(.66,0.,mark.y)))
+			await settle()
+			check(not y.station_open(id),"Walking to the side of the sightline keeps the lamp off")
+			tap(screen(S.ORIGIN+Vector3(mark.x,0.,mark.y)))
+			await settle()
+			check(y.station_open(id),"Walking to the floor mark switches on the lamp")
+			var aligned_pin:Vector3=w.siding_room.sight_pin.position
+			check(is_zero_approx(aligned_pin.x) and is_equal_approx(aligned_pin.y,.94),"Reticle centered after alignment")
+			tap(target("siding_exit"))
+			await settle()
+			check(not y.indoors and y.position.distance_to(S.DOORS[id])<.6,"Safe optics exit")
+			# Let the existing exterior reveal finish before moving to the next fixture.
+			await frames(140)
+			continue
 		var slot:int = 0 if S.ORDERS[id].is_empty() else S.ORDERS[id][0]
 		var point := screen(w.siding_room.knobs[slot].global_position)
 		check(game._object_at(point)=="siding_%d"%slot,"Visible control "+str(id))

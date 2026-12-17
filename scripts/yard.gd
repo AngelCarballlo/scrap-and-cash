@@ -499,7 +499,13 @@ func walk_inside(direction: Vector2,dt: float) -> void:
 		return
 	doorway_held = false
 	if in_siding:
+		var before := room_position
 		room_position = Siding.walk(station,room_position,direction.limit_length()*dt*3.15)
+		if station==Siding.LIGHT and phase=="day" and not station_open(station) and not before.is_equal_approx(room_position):
+			# Sweep the movement so an uneven frame cannot miss the sightline.
+			var closest:=Geometry2D.get_closest_point_to_segment(Siding.OPTICS_MARK,before,room_position)
+			if closest.distance_to(Siding.OPTICS_MARK)<=Siding.OPTICS_RADIUS:
+				circuits[station]=Siding.COMPLETE
 		if room_position.y>=3.91 and absf(room_position.x)<.89 and direction.y>.1:
 			leave_siding()
 		return

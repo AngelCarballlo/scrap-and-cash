@@ -13,6 +13,7 @@ var knobs:Array[Node3D] = []
 var status:Array[MeshInstance3D] = []
 var notice:Label3D
 var action_labels:Array[Label3D] = []
+var sight_pin:MeshInstance3D
 var device:Node3D
 
 func socket(pixel:Vector2) -> int:
@@ -116,6 +117,7 @@ func _furnish(id:int):
 	knobs.clear()
 	status.clear()
 	action_labels.clear()
+	sight_pin=null
 	active = id
 	assembly = Node3D.new()
 	add_child(assembly)
@@ -133,14 +135,26 @@ func _furnish(id:int):
 		var anchor:=S.obstacle(id).get_center()
 		w._cyl(n,Vector3(anchor.x,.33,anchor.y),.29,.69,S.STEEL,10)
 		w._cyl(n,Vector3(anchor.x,.71,anchor.y),.31,.1,S.GOLD,10)
-	for i in 3:
+	if id==S.LIGHT:
+		var mark:=S.OPTICS_MARK
+		# Two porcelain ticks frame the marked standing point.
+		for side in [-1,1]:
+			_box(n,mark.x+side*(S.OPTICS_RADIUS+.04),.067,mark.y,.13,.042,.62,S.PORCELAIN)
+		# The needle follows the operator against the lens scale.
+		_box(n,0.,.94,-.69,2.4,.90,.18,S.DARK)
+		for side in [-1,1]:
+			_box(n,side*.19,.94,-.58,.10,.26,.045,S.PORCELAIN)
+			_box(n,0.,.94+side*.19,-.58,.26,.10,.045,S.PORCELAIN)
+		sight_pin=_box(assembly,0.,.94,-.53,.14,.14,.065,S.GOLD)
+		sight_pin.rotation.z=PI*.25
+	for i in (0 if id==S.LIGHT else 3):
 		var target:int = S.digit(S.GOALS[id],i)
 		var at:Vector2=S.controls(id)[i]
 		var point:=Vector3(at.x,.91,at.y-.88)
 		_box(n,point.x,.41,point.z,1.53,.81,1.15,paint)
 		_box(n,point.x,.85,point.z,1.63,.13,1.23,S.DARK)
 		# A reference mark belongs only to adjustable axes, not latches.
-		if (id==S.ORE and i!=1) or (id==S.LIGHT and i!=2) or (id==S.WEATHER and i==0):
+		if (id==S.ORE and i!=1) or (id==S.WEATHER and i==0):
 			var angle:float=-PI*.5*target
 			var marker:=Vector2(0,-.52).rotated(-angle)
 			_box(n,point.x+marker.x,.97,point.z+marker.y,.14,.12,.14,S.PORCELAIN)
@@ -165,7 +179,7 @@ func _furnish(id:int):
 	Art.batch(w,assembly,n,"Machinery",Vector3.ZERO)
 	notice=Label3D.new()
 	assembly.add_child(notice)
-	notice.position=Vector3(0,3.72,-2.85)
+	notice.position=Vector3(0,3.55,-2.20) if id==S.LIGHT else Vector3(0,3.72,-2.85)
 	notice.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	notice.font_size=42
 	notice.pixel_size=.007
@@ -189,7 +203,7 @@ func view(y,dt:float):
 	var open:bool=y.station_open(active)
 	var code:int=S.GOALS[active] if open else y.circuits[active]
 	notice.text=S.RESULTS[active] if open else S.instruction(active,code)
-	for i in 3:
+	for i in knobs.size():
 		var value := S.digit(code,i)
 		var correct := open or (value>0 and value==S.digit(S.GOALS[active],i))
 		var goal := -PI*.5*value
@@ -205,6 +219,10 @@ func view(y,dt:float):
 	elif active==S.WEATHER:
 		device.rotation.y=0. if y.reduced else device.rotation.y+dt*(1.4 if open else .12)
 	elif active==S.LIGHT:
-		device.rotation.y=-PI*.5*S.digit(code,1)
+		var delta:Vector2=y.room_position-S.OPTICS_MARK
+		var offset_x:=clampf(delta.x*.65,-1.03,1.03)
+		var offset_y:=clampf(-delta.y*.35,-.32,.32)
+		sight_pin.position=Vector3(0.,.94,-.53) if open else Vector3(offset_x,.94+offset_y,-.53)
+		sight_pin.material_override=w._mat(S.ICE if open else S.GOLD,open)
 	elif active==S.STEAM:
 		device.rotation.z=-.25*S.digit(code,0)
