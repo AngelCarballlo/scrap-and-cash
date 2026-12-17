@@ -1643,12 +1643,19 @@ func _worker_tick(dt: float, second := false) -> void:
 	else:
 		worker_clock = clock
 
-func can_work(index: int, reach_check := true) -> bool:
-	if (driving and not on_bike()) or phase != "day" or energy <= 0 or index < 0 or index >= sites.size() or stock[index] <= 0:
+func _can_search_work() -> bool:
+	return (not driving or on_bike()) and phase=="day" and energy>0
+
+# Callers doing a full scan compute inventory mass and capacity just once.
+func _work_candidate(index: int, room: int) -> bool:
+	if stock[index]<=0:
 		return false
 	var d: Dictionary = sites[index]
 	var item: Array = PARTS[d["part"]]
-	return d["zone"] <= zone and item[3] <= tool and item[1]+kg() <= capacity() and (not reach_check or position.distance_to(piece_at(index))<=maxf(REACH,pickup_radius()))
+	return d["zone"]<=zone and item[3]<=tool and item[1]<=room
+
+func can_work(index: int, reach_check := true) -> bool:
+	return _can_search_work() and index>=0 and index<sites.size() and _work_candidate(index,capacity()-kg()) and (not reach_check or position.distance_to(piece_at(index))<=maxf(REACH,pickup_radius()))
 
 func prybar_blocked_site() -> int:
 	# A nearby pile needs the first tool, not more energy or carrying room.
@@ -1669,22 +1676,33 @@ func prybar_blocked_site() -> int:
 	return found
 
 func nearest_site() -> int:
+	return nearest_work_site(pickup_radius(),true)
+
+# The tutorial has unlimited range and keeps the first equal-distance site;
+# walkover keeps the last equal-distance site and includes the radius boundary.
+func nearest_work_site(radius: float = INF, last_on_tie := false) -> int:
+	if not _can_search_work():
+		return -1
+	var room := capacity()-kg()
 	var found := -1
-	var distance: float = pickup_radius()
+	var distance := radius*radius
 	for i in range(sites.size()):
-		if not can_work(i,false):
+		if not _work_candidate(i,room):
 			continue
-		var candidate: float = position.distance_to(piece_at(i))
-		if candidate <= distance:
+		var candidate := position.distance_squared_to(piece_at(i))
+		if candidate<distance or (last_on_tie and candidate==distance):
 			distance = candidate
 			found = i
 	return found
 
 func best_site(kind := -1) -> int:
+	if not _can_search_work():
+		return -1
+	var room := capacity()-kg()
 	var found := -1
 	var score := 0.0
 	for i in range(sites.size()):
-		if not can_work(i,false):
+		if not _work_candidate(i,room):
 			continue
 		if kind != -1 and sites[i]["part"] != kind:
 			continue
