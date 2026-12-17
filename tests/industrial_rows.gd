@@ -29,7 +29,7 @@ func exercise():
 	for slots in y.field.points:
 		for p in slots:
 			check(not Rows.on_apron(p),"Clear scrap spawn")
-	# The two towers are vertical-axis rigs with three tapered airfoils
+	# The two towers are horizontal-axis rigs with vertical rotor planes with three tapered airfoils
 	# in a single baked surface per LOD. Existing footprints are retained.
 	var art = game.world.art
 	check(art.turbines.size()==2 and art.fans.size()==2,"Two wind turbines; two original axial coolers")
