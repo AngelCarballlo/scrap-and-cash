@@ -2,6 +2,7 @@ extends Control
 
 const Yard := preload("res://scripts/yard.gd")
 const PartArt := preload("res://scripts/part_art.gd")
+const DockCue := preload("res://scripts/dock_cue.gd")
 const Shore := preload("res://scripts/coast.gd")
 const Score := preload("res://scripts/coast_score.gd")
 const Raids := preload("res://scripts/yard_raids.gd")
@@ -89,6 +90,9 @@ var intro_title: Label
 var intro_line: Label
 var intro_meter: ColorRect
 var intro_pointer: TextureRect
+var west: DockCue
+var west_mark: Panel
+var west_icon: TextureRect
 var receipt: Label
 var gain_pill: Panel
 var cash_visible := 0.0
@@ -353,6 +357,11 @@ func _build_hud() -> void:
 	intro_pointer.modulate = YELLOW
 	intro_pointer.pivot_offset = Vector2(13,13)
 	move_child(intro_pointer,1)
+	west_mark = _panel(self,Rect2(0,0,44,44),Color("#172824ee"),Color("#ffc253cc"),22)
+	west_mark.name = "WestDockHint"
+	west_icon = _icon(west_mark,null,Rect2(6,6,32,32))
+	west_mark.hide()
+	move_child(west_mark,2)
 	gain_pill = _panel(top,Rect2(17,123,202,33),Color("#1c382cdb"),Color("#a9dfad66"),5)
 	receipt = _label(gain_pill,"",Rect2(12,0,184,36),17,Color("#d0f0b5"))
 	_night_hud()
@@ -381,6 +390,10 @@ func _process(dt: float) -> void:
 	if first_frame or not is_instance_valid(world):
 		return
 	if is_instance_valid(opening_video):
+		if west:
+			west = null
+			intro_pointer.hide()
+			west_mark.hide()
 		opening_video.paused = pause_reasons!=0
 		return
 	if overlay_name=="arms_port" and pause_reasons==0:
@@ -479,7 +492,7 @@ func _process(dt: float) -> void:
 	if is_instance_valid(combat_canvas):
 		combat_canvas.queue_redraw()
 	_fit_all_text()
-	_update_intro_target()
+	_update_intro_target(dt)
 	if sfx.enabled:
 		sfx.advance(minf(dt,.1))
 	if sfx.enabled and biome_audio.unlocked:
@@ -1114,8 +1127,11 @@ func _hud_guide(night: bool) -> void:
 					next = "Vende tu carga" if state.mass_pending==0 else "Espera a que termine la prensa"
 				intro_line.text = "%s  ·  %s / ● 500" % [next,Yard.money(state.cash)]
 
-func _update_intro_target() -> void:
-	intro_pointer.visible = false
+func _update_intro_target(dt := 0.) -> void:
+	intro_pointer.hide()
+	west_mark.hide()
+	if _update_west_hint(dt):
+		return
 	if state.indoors:
 		return
 	if not intro_card.visible or state.phase=="night":
@@ -1150,7 +1166,41 @@ func _update_intro_target() -> void:
 		if site<0 and (state.mass_pending>0 or state.kg()==0):
 			return # No useful collecting or unloading target this frame.
 		target = Yard.SCALE if site<0 else state.piece_at(site)
+	_point_intro_at(target)
+
+func _update_west_hint(dt: float) -> bool:
+	if not west:
+		return false
+	if state.phase!="day" or state.arms_port_day!=state.day or state.zone!=0 or state.energy<=0 or state.indoors or state.driving or state.construction>0.:
+		west = null
+		return false
+	# A voluntary route or an active action takes precedence over the suggestion.
+	if state.jump_left>0. or not route.path.is_empty() or world.bridge_following or world.freight_shot>=0:
+		west = null
+		return false
+	if overlay_name!="" or pause_reasons!=0 or not top.visible or world.merchant_scene:
+		return false
+	var first := west.at==Vector2.INF
+	if not west.advance(state,dt):
+		west = null
+		return false
+	if first:
+		west_icon.texture = GLYPHS[west.glyph] if west.source<0 else PartArt.icon(int(state.sites[west.source].part))
+	_point_intro_at(west.at,true)
+	var alpha := smoothstep(0.,.65,west.left)
+	intro_pointer.modulate = Color(YELLOW,alpha)
+	var center := intro_pointer.position+intro_pointer.pivot_offset+Vector2.DOWN.rotated(intro_pointer.rotation)*38.
+	west_mark.position = (center-west_mark.size*.5).clamp(Vector2(5,5),size-west_mark.size-Vector2(5,5))
+	west_mark.modulate.a = alpha
+	west_mark.show()
+	return true
+
+func _point_intro_at(target: Vector2,dock := false) -> void:
 	var screen_at: Vector2 = world.cam.unproject_position(Vector3(target.x,.3,target.y))
+	if dock:
+		# Project from the render surface into HUD coordinates, including Fluidez.
+		screen_at *= world.size/Vector2(world.viewport.size)
+	intro_pointer.scale = Vector2.ONE*(1.45 if dock else 1.)
 	var bounded := Vector2(clampf(screen_at.x,22.0,size.x-24.0),clampf(screen_at.y,top.position.y+157.0*top.scale.y,size.y-135.0))
 	intro_pointer.position = bounded-Vector2(13,25)
 	intro_pointer.rotation = (screen_at-bounded).angle()+PI*.5 if bounded.distance_squared_to(screen_at)>9 else PI
@@ -1722,6 +1772,8 @@ func _advance_merchant_line() -> void:
 
 func _repair_arms_port() -> void:
 	if state.repair_arms_port():
+		if state.zone==0:
+			west = DockCue.new()
 		_flush_event()
 		arms_port_menu()
 
