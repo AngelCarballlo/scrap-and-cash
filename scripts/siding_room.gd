@@ -3,6 +3,7 @@ extends Node3D
 const S := preload("res://scripts/siding.gd")
 const Art := S.Art
 const Fittings := preload("res://scripts/siding_fittings.gd")
+const Lighting := preload("res://scripts/siding_light.gd")
 const GridPlant := preload("res://scripts/siding_distribution_art.gd")
 const Weather := preload("res://scripts/siding_weather.gd")
 const WeatherArt := preload("res://scripts/siding_weather_art.gd")
@@ -30,6 +31,7 @@ var tide_cues:TideCues
 var grid_wires:Array[MeshInstance3D] = []
 var grid_bus:MeshInstance3D
 var grid_plant:GridPlant
+var lighting:Lighting
 
 func socket(pixel:Vector2) -> int:
 	for i in knobs.size():
@@ -44,20 +46,11 @@ func socket(pixel:Vector2) -> int:
 func _box(n:Node3D,x,y,z,sx,sy,sz,c:String) -> MeshInstance3D:
 	return w._box(n,Vector3(x,y,z),Vector3(sx,sy,sz),c)
 
-func _lamp(at:Vector3,color:String,power:float,reach:float):
-	var light:=OmniLight3D.new()
-	add_child(light)
-	light.position=at
-	light.light_color=Color(color)
-	light.light_energy=power
-	light.omni_range=reach
-
 func build(scene):
 	w=scene
 	position=S.ORIGIN
-	_lamp(Vector3(0,3.6,2.4),"#ffe6be",1.66,6.4)
-	_lamp(Vector3(-2.64,3.64,-2.07),"#79c8ff",1.78,6.86)
-	_lamp(Vector3(2.72,3.4,-2.21),"#ffbb73",1.26,5.8)
+	lighting=Lighting.new()
+	add_child(lighting)
 
 func _furnish(id:int):
 	if assembly:
@@ -79,6 +72,7 @@ func _furnish(id:int):
 	weather=Weather.new() if id==S.WEATHER else null
 	weather_art=WeatherArt.new() if weather else null
 	active = id
+	lighting.configure(id)
 	assembly = Node3D.new()
 	add_child(assembly)
 	var n:=Node3D.new()
