@@ -140,19 +140,7 @@ static func machinery(r,n:Node3D,id:int) -> void:
 				box(r,device,Vector3(x,-.43,.63),Vector3(.18,.6,.12),IRON)
 			wheel(r,n,Vector3(3.49,.72,-.85),.56,paint)
 		S.ORE:
-			for side in [-1,1]:
-				box(r,n,Vector3(side*1.08,.60,-2.3),Vector3(.82,1.2,2.1),IRON)
-				var roller:=cyl(r,n,Vector3(side*.48,.94,-2.28),.48,1.95,STONE,16)
-				roller.rotation.x=PI*.5
-				for i in 7:
-					box(r,n,Vector3(side*.48,1.40,-3.06+i*.25),Vector3(.38,.19,.15),IRON)
-				box(r,n,Vector3(side*1.23,1.72,-2.9),Vector3(.25,1.42,1.48),paint).rotation.z=side*.36
-			box(r,n,Vector3(0,.23,-1.1),Vector3(2.7,.42,1.1),STONE)
-			for i in 6:
-				box(r,n,Vector3((i-2.5)*.35,.55,-1.03),Vector3(.28,.22,.28),BRASS).rotation.y=i*.44
-			box(r,device,Vector3(0,.49,0),Vector3(3.8,.23,.30),S.GOLD)
-			for side in [-1,1]:
-				box(r,device,Vector3(side*1.6,-.05,0),Vector3(.61,.77,.71),IRON)
+			_ore_mill(r,n,device,paint)
 		S.STEAM:
 			cyl(r,n,Vector3(0,1.38,-2.56),1.25,2.62,paint,24)
 			for h in [.26,1.1,2.36]:
@@ -238,9 +226,16 @@ static func control(r,pivot:Node3D,id:int,slot:int) -> void:
 			box(r,pivot,Vector3(.23,.18,0),Vector3(.54,.13,.10),BRASS)
 			cyl(r,pivot,Vector3(.45,.29,0),.10,.23,OAK)
 		S.ORE:
-			box(r,pivot,Vector3.ZERO,Vector3(.65,.12,.47),IRON)
-			box(r,pivot,Vector3(0,.13,-.14),Vector3(.14,.14,.55),BRASS)
-			box(r,pivot,Vector3(0,.22,-.37),Vector3(.34,.18,.20),STONE)
+			box(r,pivot,Vector3.ZERO,Vector3(.71,.14,.57),IRON)
+			if slot==1:
+				box(r,pivot,Vector3(0,.23,-.09),Vector3(.11,.42,.13),BRASS).rotation.x=.42
+				box(r,pivot,Vector3(0,.43,-.17),Vector3(.42,.14,.18),S.COPPER)
+			else:
+				r.w._torus(pivot,Vector3(0,.16,0),.24,.39,BRASS)
+				for i in 3:
+					box(r,pivot,Vector3(0,.155,0),Vector3(.63,.08,.075),S.STEEL).rotation.y=i*PI/3.
+				# Porcelain pointer mates with the existing stationary detent.
+				box(r,pivot,Vector3(0,.18,-.41),Vector3(.14,.12,.23),S.PORCELAIN)
 		S.STEAM,S.REED:
 			r.w._torus(pivot,Vector3(0,.13,0),.27,.41,S.COPPER if id==S.STEAM else OAK)
 			for i in 4:
@@ -260,3 +255,53 @@ static func control(r,pivot:Node3D,id:int,slot:int) -> void:
 				var a:float=TAU*i/8.
 				box(r,pivot,Vector3(cos(a)*.33,.06,sin(a)*.33),Vector3(.14,.15,.13),BRASS).rotation.y=-a
 			box(r,pivot,Vector3(0,.15,-.17),Vector3(.12,.12,.42),BRASS)
+
+static func _ore_mill(r,n:Node3D,device:Node3D,paint:String) -> void:
+	for side in [-1,1]:
+		var x:float=side*1.08
+		box(r,n,Vector3(x,.60,-2.36),Vector3(.66,1.2,2.0),IRON)
+		box(r,n,Vector3(side*1.23,1.72,-2.9),Vector3(.25,1.42,1.48),paint).rotation.z=side*.36
+		# Two slotted guides and matching witness marks make the target
+		# height visible even when the status strips are not distinguishable.
+		for dx in [-.15,.15]:
+			box(r,n,Vector3(x+dx,.94,-1.34),Vector3(.10,.94,.13),S.STEEL)
+		box(r,n,Vector3(x,.94,-1.25),Vector3(.35,.07,.07),S.PORCELAIN)
+		pipe(r,n,Vector3(x,.16,-1.26),Vector3(side*2.,.16,.36),.065,BRASS)
+		var rotor:=Node3D.new()
+		cyl(r,rotor,Vector3.ZERO,.40,1.66,STONE,18).rotation.x=PI*.5
+		for i in 8:
+			var a:float=TAU*i/8.
+			var tooth:=Vector2(0.,.39).rotated(a)
+			box(r,rotor,Vector3(tooth.x,tooth.y,0),Vector3(.23,.095,1.53),IRON).rotation.z=a
+		cyl(r,rotor,Vector3(0,0,.91),.22,.19,BRASS,16).rotation.x=PI*.5
+		Art.batch(r.w,device,rotor,"OreRollLeft" if side<0 else "OreRollRight",Vector3(side*.48,-.62,-.13))
+	box(r,n,Vector3(0,.26,-1.1),Vector3(2.7,.42,1.13),STONE)
+	for side in [-1,1]:
+		box(r,n,Vector3(side*1.30,.53,-1.1),Vector3(.12,.27,1.17),IRON)
+	box(r,n,Vector3(0,1.94,-3.18),Vector3(3.8,.24,.31),S.GOLD)
+	box(r,n,Vector3(0,1.30,-1.18),Vector3(.84,.24,.24),IRON)
+	var bolt:=box(r,device,Vector3(0.,-.23,1.17),Vector3(.34,.14,.18),S.COPPER)
+	bolt.name="OreClutchBolt"
+	var feed:=Node3D.new()
+	for i in 3:
+		box(r,feed,Vector3((i-1)*.31,0.,.04*(i%2)),Vector3(.32,.33,.31),BRASS).rotation.y=i*.63
+	Art.batch(r.w,device,feed,"OreFeed",Vector3(0,-.96,.68))
+	var output:=Node3D.new()
+	for i in 7:
+		box(r,output,Vector3((i-3)*.255,0.,.095*(i%2)),Vector3(.14,.12,.16),BRASS).rotation.y=i*.61
+	Art.batch(r.w,device,output,"OreOutput",Vector3(0,-1.03,1.37))
+
+static func view_ore(device:Node3D,code:int,open:bool,reduced:bool,dt:float) -> void:
+	var left:=device.get_node("OreRollLeft") as Node3D
+	var right:=device.get_node("OreRollRight") as Node3D
+	var a:=S.digit(code,0)
+	var c:=S.digit(code,2)
+	left.position.y=-.62-.18*(2-a)
+	right.position.y=-.62+.18*(2-c)
+	left.rotation.z=left.rotation.z+dt*2.7 if open and not reduced else 0.
+	right.rotation.z=right.rotation.z-dt*2.7 if open and not reduced else 0.
+	var bolt:=device.get_node("OreClutchBolt") as MeshInstance3D
+	bolt.position.x=.38 if a==2 and c==2 else 0.
+	bolt.visible=not open
+	(device.get_node("OreFeed") as Node3D).visible=not open
+	(device.get_node("OreOutput") as Node3D).visible=open

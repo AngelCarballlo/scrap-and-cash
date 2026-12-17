@@ -3,6 +3,7 @@ extends Node3D
 const S := preload("res://scripts/siding.gd")
 const Art := S.Art
 const Fittings := preload("res://scripts/siding_fittings.gd")
+const Weather := preload("res://scripts/siding_weather.gd")
 const Boiler := preload("res://scripts/siding_boiler.gd")
 const CoastCues := preload("res://scripts/siding_coast_cues.gd")
 const TideCues := preload("res://scripts/siding_tide_cues.gd")
@@ -19,6 +20,7 @@ var action_labels:Array[Label3D] = []
 var sight_pin:MeshInstance3D
 var haul_rope:MeshInstance3D
 var device:Node3D
+var weather:Weather
 var boiler:Boiler
 var coast_cues:CoastCues
 var tide_cues:TideCues
@@ -136,6 +138,7 @@ func _furnish(id:int):
 	boiler=null
 	coast_cues=null
 	tide_cues=null
+	weather=Weather.new() if id==S.WEATHER else null
 	active = id
 	assembly = Node3D.new()
 	add_child(assembly)
@@ -178,7 +181,7 @@ func _furnish(id:int):
 		_box(n,point.x,.41,point.z,1.53,.81,1.15,paint)
 		_box(n,point.x,.85,point.z,1.63,.13,1.23,S.DARK)
 		# A reference mark belongs only to adjustable axes, not latches.
-		if (id==S.ORE and i!=1) or (id==S.WEATHER and i==0):
+		if id==S.ORE and i!=1:
 			var angle:float=-PI*.5*target
 			var marker:=Vector2(0,-.52).rotated(-angle)
 			_box(n,point.x+marker.x,.97,point.z+marker.y,.14,.12,.14,S.PORCELAIN)
@@ -190,9 +193,11 @@ func _furnish(id:int):
 			boiler.control(knob,i)
 		elif TideCues.applies(id):
 			TideCues.control(self,knob,id,i)
+		elif weather:
+			weather.fit(self,n,i,knob)
 		else:
 			Fittings.control(self,knob,id,i)
-		if id not in [S.GRID,S.STEAM,S.LOFT] and not TideCues.applies(id):
+		if id not in [S.GRID,S.STEAM,S.LOFT,S.ORE,S.WEATHER] and not TideCues.applies(id):
 			var label:=Label3D.new()
 			assembly.add_child(label)
 			label.position=point+Vector3(0,.66,.40)
@@ -203,7 +208,10 @@ func _furnish(id:int):
 			label.modulate=Color(S.PORCELAIN)
 			label.text=S.ACTIONS[id][i]
 			action_labels.append(label)
-		status.append(_box(assembly,point.x,.96,point.z+.52,1.23,.096,.112,BLACK))
+		if weather:
+			status.append(_box(assembly,point.x,.96,point.z+.52,.35,.075,.09,BLACK))
+		else:
+			status.append(_box(assembly,point.x,.96,point.z+.52,1.23,.096,.112,BLACK))
 	if id==S.GRID:
 		# Three conduits join the breaker and cradles on the accessible apron.
 		for x in [-2.,0.,2.]:
@@ -218,9 +226,11 @@ func _furnish(id:int):
 		tide_cues=TideCues.new()
 		tide_cues.build(self,id)
 		return
+	if weather:
+		return
 	notice=Label3D.new()
 	assembly.add_child(notice)
-	notice.visible=id not in [S.GRID,S.STEAM,S.LIGHT,S.LOFT]
+	notice.visible=id not in [S.GRID,S.STEAM,S.LIGHT,S.LOFT,S.ORE]
 	notice.position=Vector3(0,3.55,-2.20) if id in [S.LIGHT,S.LOFT] else Vector3(0,3.72,-2.85)
 	notice.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	notice.font_size=42
@@ -274,9 +284,10 @@ func view(y,dt:float):
 		var goal := -PI*.5*value
 		knobs[i].rotation.y=goal if y.reduced else rotate_toward(knobs[i].rotation.y,goal,dt*9.)
 		var paint:String="#69efb5" if correct else (S.GOLD if S.adjust(active,code,i)!=code else "#71392e")
-		status[i].material_override=w._mat(paint,correct)
+		if not weather:
+			status[i].material_override=w._mat(paint,correct)
 	if active==S.ORE:
-		device.rotation.z=.13*(S.digit(code,0)-S.digit(code,2))
+		Fittings.view_ore(device,code,open,y.reduced,dt)
 	elif active==S.LOFT:
 		var attached:=not open and S.digit(code,0)==1
 		device.position.x=lerpf(-1.35,1.35,1. if open else y.loft_pull)
@@ -292,7 +303,7 @@ func view(y,dt:float):
 	elif tide_cues!=null:
 		tide_cues.sync(self,active,code,open,y.reduced,dt)
 	elif active==S.WEATHER:
-		device.rotation.y=0. if y.reduced else device.rotation.y+dt*(1.4 if open else .12)
+		weather.show_state(self,code,open,y.reduced,dt)
 	elif active==S.LIGHT:
 		coast_cues.show_stage(open)
 		var delta:Vector2=y.room_position-S.OPTICS_MARK
