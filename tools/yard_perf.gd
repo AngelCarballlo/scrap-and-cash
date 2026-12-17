@@ -82,7 +82,7 @@ func exercise() -> void:
 		if not args.has("live"):
 			game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 		game.state.fast_render = args.has("fast")
-		game.world.size = game.size
+		game.world.set_fluency(game.state.fast_render)
 		var ready_ms := (Time.get_ticks_usec()-t)/1000.0
 		if not configure(game,scenario):
 			printerr("Fixture setup failed: "+scenario)

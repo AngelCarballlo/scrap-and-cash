@@ -476,8 +476,7 @@ func _process(dt: float) -> void:
 	receipt_time = maxf(0,receipt_time-dt)
 	shift_notice_time = maxf(0,shift_notice_time-dt)
 	_hud()
-	if is_instance_valid(combat_canvas):
-		combat_canvas.queue_redraw()
+	_refresh_combat_canvas()
 	_fit_all_text()
 	_update_intro_target()
 	if sfx.enabled:
@@ -573,6 +572,17 @@ var energy_fill: ColorRect
 var energy_text: Label
 var heat_label: Label
 var combat_canvas: Control
+var combat_redraw_active := false
+
+# Draw animated effects while present and clear the final cached canvas once.
+# An empty daytime canvas no longer schedules a draw on every frame.
+func _refresh_combat_canvas() -> void:
+	if not is_instance_valid(combat_canvas):
+		return
+	var active := state.phase=="night" and not _story_open() and (state.watch.charging_firefly() or not state.watch.combat_fx.is_empty())
+	if active or combat_redraw_active:
+		combat_canvas.queue_redraw()
+	combat_redraw_active = active
 var night_top: Panel
 var night_bottom: Panel
 var night_title: Label
@@ -1138,15 +1148,7 @@ func _update_intro_target() -> void:
 	elif state.mass_pending==0 and state.kg()>0 and (state.intro_step == Yard.Intro.SELL or (state.intro_step==Yard.Intro.DONE and _port_objective() and state.kg()>=state.capacity()-1) or (state.intro_step == Yard.Intro.BOOTS and (state.kg()>=state.capacity()-1 or state.boots_funded_by_sale()))):
 		target = Yard.SCALE
 	else:
-		var site := -1
-		var distance := INF
-		for i in range(state.sites.size()):
-			if not state.can_work(i,false):
-				continue
-			var distance_: float = state.position.distance_squared_to(state.piece_at(i))
-			if distance_ < distance:
-				distance = distance_
-				site = i
+		var site := state.nearest_work_site()
 		if site<0 and (state.mass_pending>0 or state.kg()==0):
 			return # No useful collecting or unloading target this frame.
 		target = Yard.SCALE if site<0 else state.piece_at(site)
