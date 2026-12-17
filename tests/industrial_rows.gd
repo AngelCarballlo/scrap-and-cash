@@ -29,6 +29,63 @@ func exercise():
 	for slots in y.field.points:
 		for p in slots:
 			check(not Rows.on_apron(p),"Clear scrap spawn")
+	# The two towers are vertical-axis rigs with three tapered airfoils
+	# in a single baked surface per LOD. Existing footprints are retained.
+	var art = game.world.art
+	check(art.turbines.size()==2 and art.fans.size()==2,"Two wind turbines; two original axial coolers")
+	var previous_position := y.position
+	var previous_phase := y.phase
+	var previous_fast := y.fast_render
+	var previous_reduced := y.reduced
+	var previous_indoors := y.indoors
+	y.phase = "day"
+	y.fast_render = false
+	y.reduced = false
+	y.indoors = false
+	for turbine in art.turbines:
+		var p := Vector2(turbine.site.position.x,turbine.site.position.z)
+		var footprint := Rect2(p-Vector2(1.6,1.6),Vector2(3.2,3.2)).grow(.18)
+		check(y.solids.has(footprint),"Original tower collision")
+		check(turbine.site.mesh.get_surface_count()==1,"Baked tower")
+		check(turbine.rotor.get_parent()==turbine.yaw,"Separate yaw and rotor")
+		check(turbine.high.mesh.get_surface_count()==1 and turbine.low.mesh.get_surface_count()==1,"Single rotor surface per LOD")
+		check(turbine.high.mesh.surface_get_array_len(0)>turbine.low.mesh.surface_get_array_len(0),"Lower vertex count at distance")
+		check(turbine.high.mesh.get_aabb().size.z<1.0 and turbine.high.mesh.get_aabb().size.y>3.0,"Vertical rotor has physical depth")
+		y.position = p
+		turbine.tick(y,1.0)
+		var initial: float = turbine.rotor.rotation.z
+		for i in range(1,21):
+			turbine.tick(y,1.0+i*.1)
+		check(turbine.high.visible and not turbine.low.visible and turbine.detail.visible,"Near LOD")
+		check(not is_equal_approx(turbine.rotor.rotation.z,initial),"Rotor accelerates")
+		var frozen: float = turbine.rotor.rotation.z
+		y.reduced = true
+		turbine.tick(y,3.1)
+		check(is_equal_approx(turbine.rotor.rotation.z,frozen),"Reduced motion freezes rotor")
+		y.reduced = false
+		y.fast_render = true
+		turbine.tick(y,3.2)
+		check(turbine.low.visible and not turbine.high.visible and not turbine.detail.visible and is_equal_approx(turbine.rotor.rotation.z,frozen),"Fluency freezes and lowers LOD")
+		y.fast_render = false
+		y.position = p+Vector2(50,0)
+		turbine.tick(y,3.3)
+		check(turbine.low.visible and is_equal_approx(turbine.rotor.rotation.z,frozen),"Distant rotor sleeps")
+		print("Turbine mesh vertices near/far: ",turbine.high.mesh.surface_get_array_len(0),"/",turbine.low.mesh.surface_get_array_len(0))
+	var coastal := 0
+	for node in game.world.stage.get_children():
+		var hull := node.get_node_or_null("BakedWorkboat") as MeshInstance3D
+		if hull==null:
+			continue
+		coastal += 1
+		check(hull.mesh.get_surface_count()==1 and hull.get_aabb().size.z>7.5,"Baked shaped workboat")
+		var p := Vector2(node.position.x,node.position.z)
+		check(y.solids.has(Rect2(p-Vector2(3.75,1.625),Vector2(7.5,3.25)).grow(.18)),"Original wreck collision")
+	check(coastal==2,"Both historic coastal wrecks replaced")
+	y.position = previous_position
+	y.phase = previous_phase
+	y.fast_render = previous_fast
+	y.reduced = previous_reduced
+	y.indoors = previous_indoors
 	var fx = game.world.district_effects
 	var cam: Camera3D = game.world.cam
 	cam.global_position = fx.coil.global_position+Vector3.UP*8
