@@ -44,9 +44,9 @@ func configure(id:int) -> void:
 			_place(bounce,Vector3(-1.77,2.48,-3.05),"#a7d9ff",1.82,5.85)
 			_place(practical,Vector3(2.39,3.2,-1.21),"#d5e8e9",1.22,5.35)
 		S.SALT:
-			# The white mineral bed returns diffuse pale light to the hopper.
-			_place(bounce,Vector3(-2.25,1.28,-1.79),"#d9eef4",1.29,4.54)
-			_place(practical,Vector3(1.81,3.21,-2.18),"#f7dec0",1.53,5.62)
+			# Deep shutter light in the plaster mill, direct sun over the open drying deck.
+			_place(bounce,Vector3(-2.52,2.06,-2.28),"#d9eef4",1.26,5.28)
+			_place(practical,Vector3(4.55,3.01,1.43),"#f7dec0",1.63,5.16)
 		S.REED:
 			# Soft sky over the intake and teal spill from the wet stone channel.
 			_place(bounce,Vector3(.34,.32,-1.61),"#92cbbd",1.11,3.56)
