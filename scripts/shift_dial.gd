@@ -15,6 +15,7 @@ const MOONLIGHT := Color("#e5f1ff")
 
 var _tick := -1
 var _jolt_left := 0.
+var _warning := false
 var _day_half := PackedVector2Array()
 var _night_half := PackedVector2Array()
 
@@ -37,8 +38,10 @@ func set_cycle(is_night: bool, progress: float, reduced: bool, dt: float) -> voi
 		_jolt_left = JOLT_TIME
 	elif is_finite(dt) and dt>0.:
 		_jolt_left = maxf(0.,_jolt_left-dt)
-	if next_tick!=_tick or was_shaking or _jolt_left>0.:
+	var warning := not is_night and next_tick>TICKS-LAST_TICKS
+	if next_tick!=_tick or warning!=_warning or was_shaking or _jolt_left>0.:
 		_tick = next_tick
+		_warning = warning
 		queue_redraw()
 
 func _draw() -> void:
@@ -48,7 +51,7 @@ func _draw() -> void:
 	center += nudge
 	draw_circle(center+Vector2(0,1.3),21.25,SHADOW,true,-1.,true)
 	draw_circle(center,20.15,FRAME,true,-1.,true)
-	draw_circle(center,20.,FRAME_EDGE,false,1.,true)
+	draw_circle(center,20.,GOLD if _warning else FRAME_EDGE,false,2. if _warning else 1.,true)
 
 	# Everything inside the rim moves together; the pointer stays at twelve.
 	var angle := PI*maxi(0,_tick)/TICKS

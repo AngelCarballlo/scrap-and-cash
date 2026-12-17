@@ -149,6 +149,17 @@ func _step(i: int) -> void:
 		target.y += minf(gap,.18)*blend*(1.-blend)
 	_place(i,target,pitch)
 
+# Lose power on braced legs instead of pivoting the actor through the ground.
+func shutdown(progress: float) -> void:
+	var notice := smoothstep(.02,.17,progress)-smoothstep(.20,.36,progress)
+	var settle := smoothstep(.29,.83,progress)
+	hips.position = Vector3(0.,.68-.26*settle,-.058*settle)
+	chest.rotation = Vector3(-.045*notice+.49*settle,0.,.035*settle)
+	head.rotation = Vector3(-.105*notice+.25*settle,.22*notice,0.)
+	for i in 2:
+		shoulders[i].rotation = Vector3(-.10*notice+.37*settle,0.,(-1. if i==0 else 1.)*.12*settle)
+		_place(i,Vector3(thighs[i].position.x,TREAD,0.),0.)
+
 # Two rigid links: do not stretch the chassis or move the gameplay root.
 func _place(i: int, target: Vector3, pitch: float) -> void:
 	var leg := target-hips.position-thighs[i].position
