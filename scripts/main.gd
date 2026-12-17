@@ -1579,6 +1579,11 @@ func _walk_to(at: Vector2) -> void:
 		if floor_hit.is_finite():
 			route.plan(state,floor_hit)
 		return
+	if state.in_siding and state.station==Yard.Siding.WEATHER:
+		var floor_hit:=Yard.Siding.WeatherLayout.ray_floor(origin-state.room_origin(),direction)
+		if floor_hit.is_finite():
+			route.plan(state,floor_hit)
+		return
 	var hit: Variant = Plane(Vector3.UP,0).intersects_ray(origin,direction)
 	if hit is Vector3:
 		var point: Vector3 = hit

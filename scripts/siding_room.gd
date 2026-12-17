@@ -122,6 +122,7 @@ func _furnish(id:int):
 		elif id==S.REED:
 			Fittings.ReedArt.pedestal(self,n,point,i)
 		elif weather_art:
+			point.y+=S.WeatherLayout.height(at)
 			weather_art.pedestal(n,point,i)
 		else:
 			_box(n,point.x,.41,point.z,1.53,.81,1.15,paint)
@@ -261,6 +262,9 @@ func view(y,dt:float):
 	elif tide_cues!=null:
 		tide_cues.sync(self,active,code,open,y.reduced,dt)
 	elif active==S.WEATHER:
+		w.env.ambient_light_color=Color("#ccdce8")
+		w.worker.position.y=position.y+S.WeatherLayout.height(y.room_position)+.062
+		w.boot_shadow.position.y=position.y+S.WeatherLayout.contact_height(y.room_position)
 		weather.show_state(self,code,open,y.reduced,dt)
 		weather_art.sync(code,y.reduced,dt)
 	elif active==S.LIGHT:
