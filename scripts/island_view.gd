@@ -233,11 +233,12 @@ func works(w):
 			status_lights.append(lens)
 		w.register_interaction_mesh("gate_%d"%i,panel)
 		w._register_meshes("gate_%d"%i,barrier)
-		w._box(rig,Vector3.ZERO,Vector3(.78,.45,.63),GOLD)
-		w._box(rig,Vector3(0,.04,.32),Vector3(.56,.21,.08),DARK)
-		for s in [-1,1]:
-			w.art.light(w,rig,Vector3(s*.14,.06,.37),Vector3(.095,.12,.02))
-			w._box(rig,Vector3(s*.4,-.17,0),Vector3(.21,.24,.77),DARK)
+		if i==3:
+			w._box(rig,Vector3.ZERO,Vector3(.78,.45,.63),GOLD)
+			w._box(rig,Vector3(0,.04,.32),Vector3(.56,.21,.08),DARK)
+			for s in [-1,1]:
+				w.art.light(w,rig,Vector3(s*.14,.06,.37),Vector3(.095,.12,.02))
+				w._box(rig,Vector3(s*.4,-.17,0),Vector3(.21,.24,.77),DARK)
 		if i in [0,2]:
 			var deck : Node3D = w.art.pivot(site,"Deck",Vector3.ZERO)
 			decks[i]=deck
@@ -274,13 +275,28 @@ func works(w):
 		else:
 			w._box(site,Vector3(0,-.31,-span*.5),Vector3(5.3,.64,span),STONE[4 if i==3 else 2])
 			if i==1:
-				for s in [-1,1]:
-					w._box(site,Vector3(2.64*s,1.55,-.7),Vector3(.62,3.15,.88),STEEL)
-					for k in 4:
-						w._cyl(site,Vector3(2.64*s,3.25+k*.23,-.7),.30,.16,GOLD)
-				w._box(barrier,Vector3(0,1.1,-.7),Vector3(4.86,2.2,.35),STEEL)
-				for k in 5:
-					w._box(barrier,Vector3(0,.3+.37*k,-.47),Vector3(4.72,.092,.14),DARK)
+				for k in ceili(span/.55):
+					var depth := span/ceili(span/.55)
+					w._box(site,Vector3(0,.026,-depth*(k+.5)),Vector3(4.86,.043,depth-.03),"#475454" if k%2 else "#52605c")
+				for side in [-1,1]:
+					var x: float = 2.56*side
+					w._box(site,Vector3(x,.23,-span*.5),Vector3(.17,.3,span),DARK)
+					w._box(site,Vector3(x,.66,-span*.5),Vector3(.12,.12,span),GOLD)
+					for z in [-.25,-span*.5,-span+.25]:
+						w._box(site,Vector3(x,.39,z),Vector3(.16,.76,.18),STEEL)
+						w._cyl(site,Vector3(x,-.64,z),.25,1.30,"#675d51",8)
+					w._box(site,Vector3(x,2.38,-.72),Vector3(.55,4.76,.78),"#344b49")
+					w._box(site,Vector3(x,.49,-.29),Vector3(.31,.75,.22),"#826044")
+					for j in 4:
+						w._cyl(site,Vector3(x,4.65+j*.18,-.72),.27,.125,GOLD,8)
+				w._box(site,Vector3(0,4.69,-.72),Vector3(5.65,.35,.62),DARK)
+				w._box(site,Vector3(0,4.91,-.72),Vector3(1.13,.53,.80),"#344b49")
+				w._box(barrier,Vector3(0,1.1,-.72),Vector3(4.86,2.2,.35),"#576b63")
+				for j in 6:
+					w._box(barrier,Vector3(0,.23+.34*j,-.49),Vector3(4.72,.10,.14),DARK)
+				for x in [-2.18,-1.1,1.1,2.18]:
+					for h in [.35,1.12,1.93]:
+						w._cyl(barrier,Vector3(x,h,-.38),.051,.045,"#958170",6).rotation.x=PI*.5
 			else:
 				for k in 13:
 					var stone = w._cyl(barrier,Vector3(2.25*sin(k*2.7),.45+k*.055,-1.2-.89*cos(k)),.63+k*.039,1.35,STONE[4] if k%3 else TOP[4],6)
@@ -295,8 +311,8 @@ func construction(w,y,t):
 		var amount: float = 1. if finished else (1.-y.construction/y.BUILD_SECONDS if working else 0.)
 		if i>=2:
 			amount = minf(1.,amount/OUTER_START)
-		gate.visible = not finished and amount<1.
-		gate.position.y = -2.45*smoothstep(.22,.88,amount) if i==1 else -1.1*smoothstep(.65,1.,amount)
+		gate.visible = i==1 or (not finished and amount<1.)
+		gate.position.y = 2.35*smoothstep(.18,.93,amount) if i==1 else -1.1*smoothstep(.65,1.,amount)
 		if i==3:
 			for k in rocks.size():
 				var rock := rocks[k]
@@ -305,7 +321,7 @@ func construction(w,y,t):
 				rock.scale = Vector3.ONE*maxf(.01,1.-cleared)
 				rock.rotation.x = cleared*(1. if k%2 else -1.)
 		var rig := rigs[i]
-		rig.visible = working and amount<1. and i not in decks
+		rig.visible = working and amount<1. and i==3
 		if i in decks:
 			var crane: Node3D = cranes[i]
 			crane.visible=working and amount<1.

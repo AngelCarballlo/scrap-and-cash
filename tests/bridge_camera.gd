@@ -6,7 +6,7 @@ func check_shot(node: Node3D, at: Vector3, name_: String) -> void:
 	var w = game.world
 	var pixel: Vector2 = w.cam.unproject_position(at)
 	var screen := Rect2(Vector2.ZERO,Vector2(w.viewport.size))
-	check(node.is_visible_in_tree() and not w.cam.is_position_behind(at) and screen.grow(-10.).has_point(pixel),name_+": builder in portrait frame")
+	check(node.is_visible_in_tree() and not w.cam.is_position_behind(at) and screen.grow(-10.).has_point(pixel),name_+": active work in portrait frame")
 	check(not game.gate_card.visible and not game.top.visible and not game.cargo_button.is_visible_in_tree(),name_+": no price or progress over the work")
 
 func exercise() -> void:
@@ -38,11 +38,18 @@ func exercise() -> void:
 		await frames(52)
 		var site: Node3D = w.island.cranes.get(i,w.island.rigs[i])
 		var focus := Vector3.UP*1.15 if w.island.cranes.has(i) else Vector3.ZERO
+		if i==1:
+			site = w.gate_zones[i]
+			focus = Vector3(0,.68,0)
+			check(not w.island.rigs[i].visible,"Compuerta uses the mounted lift throughout the shot")
 		check_shot(site,site.global_position+focus,name_)
+		var start_lift := site.position.y
 		var early: Vector3 = w.cam.position
 		check(early.distance_to(ordinary)>1.5,name_+": camera moves to the works")
 		await frames(53 if i>=2 else 108)
 		check_shot(site,site.global_position+focus,name_)
+		if i==1:
+			check(site.position.y>start_lift,"Compuerta rises along its guides")
 		var travel := Vector2(w.cam.position.x-early.x,w.cam.position.z-early.z)
 		check(travel.dot(Yard.Road.OUT[i])>1.5,name_+": camera follows the build axis")
 		check(w.ground_direction(Vector2.RIGHT).dot(walking_yaw)>.999,name_+": stable steering")

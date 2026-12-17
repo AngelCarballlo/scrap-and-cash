@@ -78,17 +78,22 @@ func barge() -> void:
 			check(y.land(center),"The barge remains walkable")
 
 func gangway() -> void:
-	ship(Vector2(-41.,24.43),Vector2.LEFT)
-	for i in 36:
-		y.walk(Vector2.LEFT,1./60.)
-	reload_boat()
+	var land: Vector2 = Arch.PORTS[6][1]
+	var berth: Vector2 = Arch.PORTS[6][2]
+	ship(Vector2(-40.,24.43),Vector2.LEFT)
 	var plank: MeshInstance3D = game.world.interact_meshes.dock_6[0]
-	game.world._sync_recovery(y)
-	check(y.position.distance_to(Vector2(-43.10,24.43))<.05 and plank.to_global(Vector3(0,0,1.47)).y< -.6,"Gangway clears a loaded boat")
-	for i in 37:
+	var edge := Vector3(0,0,Arch.pier_length(6))
+	var height := plank.to_global(edge).y
+	for i in 72:
 		y.walk(Vector2.LEFT,1./60.)
-	game.world._sync_recovery(y)
-	check(y.position.x< -45.2 and absf(plank.rotation.x)<.12,"Sail out and restore gangway")
+		game.world._sync_recovery(y)
+	check(y.position.x>land.x and not Arch.pier_blocks(6,y.position),"Boat cannot cross the fixed dock")
+	check(height>0. and is_equal_approx(plank.to_global(edge).y,height),"Dock stays above the water during approach")
+	ship(Vector2(-43.10,24.43),Vector2.LEFT)
+	var old_save: Dictionary = JSON.parse_string(JSON.stringify(y.snapshot()))
+	check(y.restore(old_save) and y.position.distance_to(berth)<.05 and
+		y.boat.at==y.position and y.boat.occupied and y.boat.cargo==1,
+		"Move a legacy boat from the old hinged gangway to the berth")
 	ship(Arch.PORTS[6][2],Vector2.UP)
 	check(y.boat.use(y) and not y.driving and y.position==Arch.PORTS[6][1],"Land only via the berth")
 	check(y.boat.use(y) and y.boat.occupied,"Reboard with cargo")

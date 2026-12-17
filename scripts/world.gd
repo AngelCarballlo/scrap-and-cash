@@ -55,6 +55,7 @@ var service_jig: Node3D
 var gate_zones: Array[Node3D] = []
 var power_panel: MeshInstance3D
 var power_switch: MeshInstance3D
+var belt_markers: Array[MeshInstance3D] = []
 var belt_piece: MeshInstance3D
 var siding := Yard.Siding.new()
 const SidingRoom := preload("res://scripts/siding_room.gd")
@@ -742,9 +743,9 @@ func _build_recovery(yard: Yard) -> void:
 	_cyl(head,Vector3(0,.123,.04),.173,.048,"#95846e",12)
 	power_switch = _cyl(head,Vector3(0,.157,.04),.130,.058,"#d7904f",12)
 	var belt_plate := Label3D.new()
-	belt_plate.text = "CINTA"
+	belt_plate.text = "A LA PRENSA"
 	belt_plate.font_size = 24
-	belt_plate.pixel_size = .007
+	belt_plate.pixel_size = .005
 	belt_plate.outline_size = 0
 	belt_plate.modulate = Color("#fff0cf")
 	belt_plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -756,7 +757,11 @@ func _build_recovery(yard: Yard) -> void:
 		_box(stage,belt_at+Vector3(gap,.055,0),Vector3(.33,.10,.55),"#46555b")
 		_cyl(stage,belt_at+Vector3(gap,.19,0),.14,.62,"#778990",12).rotation.x = PI*.5
 	_box(stage,belt_at+Vector3(1.725,.30,0),Vector3(2.67,.04,.57),"#2a3840")
-	_box(stage,belt_at+Vector3(1.725,.324,0),Vector3(2.62,.008,.052),"#9b9d88")
+	for index in 5:
+		for side in [-1,1]:
+			var bar := _box(stage,belt_at+Vector3(.66+index*.47,.328,side*.091),Vector3(.055,.014,.235),"#ba9b57")
+			bar.rotation.y = -side*.74
+			belt_markers.append(bar)
 	for side: float in [-1,1]:
 		_box(stage,belt_at+Vector3(1.72,.24,side*.32),Vector3(2.91,.16,.062),"#425761")
 	siding.build(self,belt_at)
@@ -816,7 +821,13 @@ func _build_recovery(yard: Yard) -> void:
 func _sync_recovery(yard: Yard) -> void:
 	maritime.sync(0.0 if yard.reduced else ticker)
 	power_switch.material_override = _mat("#72eaba" if yard.conveyor.enabled else "#d7904f",yard.conveyor.enabled)
-	power_panel.set_meta("state",yard.conveyor.state())
+	var flow: String = yard.conveyor.state()
+	if power_panel.get_meta("state","")!=flow:
+		power_panel.set_meta("state",flow)
+		var lit := flow in ["transport","sorting"]
+		var marking := _mat("#f8ce78" if lit else "#ba9b57",lit)
+		for bar in belt_markers:
+			bar.material_override = marking
 	siding.sync(self,yard)
 	for machine in [yard.boat,yard.digger]:
 		var parts: Array = recovery_models[machine.id()]
@@ -2174,10 +2185,13 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		bridge_blend = move_toward(bridge_blend,1. if bridge_following else 0.,dt*(2.45 if bridge_following else 1.65))
 		var blend := smoothstep(0.,1.,bridge_blend)
 		var site: Node3D = island.cranes.get(bridge_camera,island.rigs[bridge_camera])
-		# Follow the local span, not the builder's lateral wobble. At the
-		# substation the span runs east, so locking world X loses the rig.
 		var target := site.get_parent_node_3d().to_global(Vector3(0,0,site.position.z))
-		focus = focus.lerp(target+Vector3.UP*1.02,blend)
+		var work_focus := target+Vector3.UP*1.02
+		if bridge_camera==1:
+			var gate := gate_zones[1] as Node3D
+			var gantry_frame := gate.get_parent_node_3d()
+			work_focus = gantry_frame.to_global(Vector3(0,1.32+gate.position.y*.66,site.position.z*.57))
+		focus = focus.lerp(work_focus,blend)
 		# Keep the normal walking yaw so the sticks never rotate under the player.
 		offset = offset.lerp(Vector3(1.71,7.0,9.65),blend)
 		fov = lerpf(fov,45. if wide else 64.,blend)
