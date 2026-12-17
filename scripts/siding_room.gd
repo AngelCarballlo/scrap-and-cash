@@ -119,6 +119,8 @@ func _furnish(id:int):
 		if id==S.STEAM:
 			point=boiler.mount_point(i)
 			boiler.mount(n,point,i)
+		elif id==S.REED:
+			Fittings.ReedArt.pedestal(self,n,point,i)
 		elif weather_art:
 			weather_art.pedestal(n,point,i)
 		else:
@@ -154,7 +156,7 @@ func _furnish(id:int):
 			action_labels.append(label)
 		if id==S.STEAM:
 			status.append(_box(assembly,point.x,point.y+.073,point.z+.29,.37,.056,.073,BLACK))
-		elif weather:
+		elif weather or id==S.REED:
 			status.append(_box(assembly,point.x,.96,point.z+.52,.35,.075,.09,BLACK))
 		else:
 			status.append(_box(assembly,point.x,.96,point.z+.52,1.23,.096,.112,BLACK))
@@ -215,13 +217,15 @@ func view(y,dt:float):
 	w.sun.hide()
 	w.env.background_color=Color(["#132338","#2d2726","#302c2a","#24373a","#263747","#27373c","#3a3028","#243b32"][active])
 	# Neutralize the Calderas fill without spending more ambient energy.
-	w.env.ambient_light_color=Color("#f4e7d6" if active==S.STEAM else "#adc7e6")
+	w.env.ambient_light_color=Color("#c1d5ce" if active==S.REED else ("#f4e7d6" if active==S.STEAM else "#adc7e6"))
 	w.env.ambient_light_energy=.54 if active==S.STEAM else .49
 	w.cam.projection=Camera3D.PROJECTION_ORTHOGONAL
 	var min_height:=S.GridLayout.CAMERA_MIN_HEIGHT if active==S.GRID else 8.76
 	w.cam.size=maxf(min_height,S.room_camera_width(active)*w.size.y/w.size.x)
 	var framing:=S.room_camera_focus(active)
 	var focus:=S.ORIGIN+Vector3(framing.x,.98,framing.y)
+	if active==S.ORE:
+		w.cam.size=maxf(w.cam.size,S.OreLayout.CAMERA_HEIGHT)
 	w.cam.position=focus+Vector3(0,13.4,10.8)
 	w.cam.look_at(focus,Vector3.UP)
 	w.snap_camera_next=true

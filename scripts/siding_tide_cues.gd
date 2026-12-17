@@ -55,8 +55,8 @@ static func control(r,p:Node3D,id:int,slot:int):
 
 func _gate(r,parent:Node3D,key:String,z:float,paint:String) -> Node3D:
 	for side in [-1,1]:
-		F.box(r,parent,Vector3(side*.925,.70,z),Vector3(.12,1.44,.19),F.IRON)
-	var gate:=pivot(parent,key,Vector3(0,.43,z))
+		F.box(r,parent,Vector3(S.ReedLayout.CHANNEL_X+side*.905,.53,z),Vector3(.12,1.44,.19),F.IRON)
+	var gate:=pivot(parent,key,Vector3(S.ReedLayout.CHANNEL_X,.09,z))
 	F.box(r,gate,Vector3.ZERO,Vector3(1.70,.73,.11),paint)
 	for x in [-.56,0.,.56]:
 		F.box(r,gate,Vector3(x,0.,.064),Vector3(.059,.63,.039),F.BRASS)
@@ -100,15 +100,15 @@ func build(r,id:int):
 	else:
 		reed=ReedArt.new()
 		reed.mount(r)
-		outlet=_gate(r,scene,"WaterOutlet",-.59,S.ENAMEL)
-		sluice=_gate(r,scene,"WaterSluice",-2.89,S.TINT[id])
-		wet_bay=F.box(r,scene,Vector3(0,.12,-.91),Vector3(1.67,.04,.57),"#629092")
-		debris=pivot(scene,"GrateDebris",Vector3(0,.34,-1.35))
+		outlet=_gate(r,scene,"WaterOutlet",1.56,S.ENAMEL)
+		sluice=_gate(r,scene,"WaterSluice",-2.65,S.TINT[id])
+		wet_bay=F.box(r,scene,Vector3(S.ReedLayout.CHANNEL_X,-.241,1.88),Vector3(1.67,.04,.57),"#629092")
+		debris=pivot(scene,"GrateDebris",Vector3(S.ReedLayout.CHANNEL_X,-.11,-.84))
 		for i in 5:
 			var bar:=F.box(r,debris,Vector3((i-2)*.31,0,0),Vector3(.27,.18,.52),F.OAK if i%2 else F.IRON)
 			bar.rotation.y=-.35+.43*(i%3)
 		F.box(r,debris,Vector3(-.30,.16,-.10),Vector3(.67,.12,.16),S.COPPER).rotation.y=.38
-		flow=pivot(scene,"CanalFlow",Vector3(0,.09,0))
+		flow=pivot(scene,"CanalFlow",Vector3(S.ReedLayout.CHANNEL_X,-.268,0))
 		for j in 9:
 			F.box(r,flow,Vector3((j%3-1)*.52,0.,-.9-j*.34),
 				Vector3(.076,.015,.19+(j%3)*.087),"#8fbec0" if j%2==0 else FLOW)
@@ -132,8 +132,8 @@ func sync(r,id:int,code:int,open:bool,reduced:bool,dt:float):
 			drum.rotation.z=fposmod(drum.rotation.z-dt*1.76,TAU)
 	else:
 		reed.advance(open,reduced,dt)
-		outlet.position.y=move_toward(outlet.position.y,1.27 if c>0 else .43,speed)
-		sluice.position.y=move_toward(sluice.position.y,1.27 if open else .43,speed)
+		outlet.position.y=move_toward(outlet.position.y,1.14 if c>0 else .09,speed)
+		sluice.position.y=move_toward(sluice.position.y,1.14 if open else .09,speed)
 		debris.visible=a==0
 		wet_bay.visible=c==0
 		flow.visible=open
@@ -143,4 +143,4 @@ func sync(r,id:int,code:int,open:bool,reduced:bool,dt:float):
 		if open:
 			for j in flow.get_child_count():
 				var stroke:=flow.get_child(j) as Node3D
-				stroke.position.z=-3.70+fposmod(j*.34+elapsed,3.04)
+				stroke.position.z=-2.69+fposmod(j*.65+elapsed*2.15,6.51)

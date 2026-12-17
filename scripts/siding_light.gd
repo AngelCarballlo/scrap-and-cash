@@ -16,6 +16,7 @@ func _init() -> void:
 	_place(fill,Vector3(0,3.6,2.4),"#ffe6be",1.66,6.4)
 
 func configure(id:int) -> void:
+	_place(fill,Vector3(0,3.6,2.4),"#ffe6be",1.66,6.4)
 	match id:
 		S.GRID:
 			# Cool service strips above the two banks, neutral across the aisle.
@@ -26,10 +27,10 @@ func configure(id:int) -> void:
 			_place(bounce,Vector3(-3.60,2.16,-.93),"#d8dcc7",1.53,5.52)
 			_place(practical,Vector3(3.34,2.14,-1.61),"#f6c68b",1.43,4.42)
 		S.ORE:
-			# The built-in amber caged lamp lights the ditch under the rollers;
-			# it is not the indication of success. Spare cold fill on the rock.
-			_place(practical,Vector3(0,1.72,-2.62),"#ffbc74",1.45,3.2)
-			_place(bounce,Vector3(-2.38,3.45,-1.62),"#a5cbef",1.40,6.15)
+			# Cool northlights separate the drive gallery from the
+			# amber chute. The cupola glow is built into its grate.
+			_place(practical,Vector3(0,1.71,-2.46),"#f9b37a",1.43,3.54)
+			_place(bounce,Vector3(-2.91,2.68,-2.18),"#a8d7e5",1.65,5.70)
 		S.STEAM:
 			# Warm firebox on the left, enamel task light above the return grate.
 			_place(practical,Vector3(-2.04,1.07,.26),"#ffc58d",1.36,3.55)
@@ -48,9 +49,11 @@ func configure(id:int) -> void:
 			_place(bounce,Vector3(-2.52,2.06,-2.28),"#d9eef4",1.26,5.28)
 			_place(practical,Vector3(4.55,3.01,1.43),"#f7dec0",1.63,5.16)
 		S.REED:
-			# Soft sky over the intake and teal spill from the wet stone channel.
-			_place(bounce,Vector3(.34,.32,-1.61),"#92cbbd",1.11,3.56)
-			_place(practical,Vector3(0,2.78,-3.08),"#d3e5d6",1.64,5.44)
+			# Daylight through the cutaway; the right hand deck lantern
+			# and the west shutters both have physical counterparts.
+			_place(fill,Vector3(.34,3.10,3.08),"#dcf2ea",1.58,6.1)
+			_place(bounce,Vector3(-3.05,1.96,-1.55),"#9ed0c3",1.40,5.25)
+			_place(practical,Vector3(2.76,1.98,1.48),"#ffd69b",1.39,4.35)
 		_:
 			_place(bounce,Vector3(-2.64,3.64,-2.07),"#79c8ff",1.78,6.86)
 			_place(practical,Vector3(2.72,3.4,-2.21),"#ffbb73",1.26,5.8)

@@ -17,6 +17,8 @@ const LOFT_STOP := 1.85
 const LOFT_LANE_Y := Vector2(1.78,3.15)
 const FAULT := Rect2(37.25,-10.65,3.4,1.3)
 const GridLayout := preload("res://scripts/siding_grid_layout.gd")
+const ReedLayout := preload("res://scripts/siding_reed_layout.gd")
+const OreLayout := preload("res://scripts/siding_ore_layout.gd")
 const Faro := preload("res://scripts/siding_faro_layout.gd")
 const LoftLayout := preload("res://scripts/siding_loft_layout.gd")
 const SaltLayout := preload("res://scripts/siding_salt_layout.gd")
@@ -126,6 +128,8 @@ static func room_floor(id:int) -> Rect2:
 		STEAM: return STEAM_FLOOR
 		LIGHT: return Faro.FLOOR
 		LOFT: return LoftLayout.FLOOR
+		ORE: return OreLayout.FLOOR
+		REED: return ReedLayout.FLOOR
 	return GridLayout.FLOOR if id==GRID else FLOOR
 
 static func room_obstacles(id:int) -> Array[Rect2]:
@@ -138,23 +142,33 @@ static func room_obstacles(id:int) -> Array[Rect2]:
 		obstacles.assign(Faro.OBSTACLES)
 	elif id==LOFT:
 		obstacles.assign(LoftLayout.OBSTACLES)
+	elif id==ORE:
+		obstacles.assign(OreLayout.DIVIDERS+OreLayout.STANDS)
+	elif id==REED:
+		obstacles.assign(ReedLayout.OBSTACLES)
 	else:
 		obstacles.append(obstacle(id))
 		if id==SALT: obstacles.append_array(SaltLayout.DECK_SOLIDS)
 	return obstacles
 
 static func room_entry(id:int) -> Vector2:
+	if id==REED: return ReedLayout.ENTRY
 	return GridLayout.ENTRY if id==GRID else ENTRY
 
 static func room_exit(id:int) -> Vector2:
+	if id==REED: return ReedLayout.EXIT
 	return GridLayout.EXIT if id==GRID else EXIT
 
 static func room_camera_width(id:int) -> float:
+	if id==REED: return ReedLayout.CAMERA_WIDTH
+	if id==ORE: return OreLayout.CAMERA_WIDTH
 	if id==LOFT: return LoftLayout.CAMERA_WIDTH
 	if id==SALT: return SaltLayout.CAMERA_WIDTH
 	return GridLayout.CAMERA_WIDTH if id==GRID else 7.12
 
 static func room_camera_focus(id:int) -> Vector2:
+	if id==REED: return ReedLayout.CAMERA_FOCUS
+	if id==ORE: return OreLayout.CAMERA_FOCUS
 	if id==LOFT: return LoftLayout.CAMERA_FOCUS
 	if id==SALT: return SaltLayout.CAMERA_FOCUS
 	return GridLayout.CAMERA_FOCUS if id==GRID else Vector2(0.,-.02)
@@ -187,14 +201,18 @@ static func controls(id:int) -> Array:
 		return GridLayout.CONTROLS
 	if id==STEAM:
 		return STEAM_CONTROLS
+	if id==ORE:
+		return OreLayout.CONTROLS
+	if id==REED:
+		return ReedLayout.CONTROLS
 	var coords := [Vector2(-2.,1.16),Vector2(0.,1.16),Vector2(2.,1.16)]
 	if id==LOFT:
 		coords[0] = LOFT_HOOK
 	elif id==SALT:
 		coords[2] = SaltLayout.CLUTCH
-	elif id in [WEATHER,REED]:
+	elif id==WEATHER:
 		coords[1].y = 1.92
-	elif id in [ORE,LIGHT]:
+	elif id==LIGHT:
 		coords[0].y = 1.85
 		coords[2].y = 1.85
 	return coords
