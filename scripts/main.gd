@@ -518,7 +518,7 @@ func _flush_event() -> void:
 const TALE := [
 	"Al cerrar el taller, el pequeño robot soñó que la lluvia golpeaba el tejado.",
 	"Pero no llovía. Los ladrones arrancaron la malla y abrieron un boquete.",
-	"«¡Van a por la caja! Cuando amplíe el patio, podré fabricar defensas en la Fundición», pensó el robot.",
+	"«¡Van a por la caja! Puedo reparar la Fundición y montar sus defensas en una valla ampliada», pensó el robot.",
 	"Esta noche te toca defenderla. Desliza el dedo sobre los ladrones para atacar con la cuchilla."
 ]
 var tale_time := 0.
@@ -1277,7 +1277,7 @@ func _available_objects() -> Array[String]:
 	if state.dynamo.at_counter(state):
 		result.append("dynamo")
 	if state.civic.enabled:
-		for id: String in ["expansion","foundry","robotics","ramp"]:
+		for id: String in ["foundry","robotics","ramp"]:
 			if _near_civic(id):
 				result.append("civic_"+id)
 	if state.energy<=0:
@@ -1983,18 +1983,16 @@ func _near_civic(id: String) -> bool:
 		return false
 	if id=="warehouse":
 		return state.near_stockroom()
-	if id=="ramp" and state.civic.has(id):
+	if id in ["ramp","expansion"] and state.civic.has(id):
 		return false
-	if id=="expansion":
-		return state.day>=2 and state.civic.has("warehouse") and not state.civic.has("expansion") and state.near(Yard.Civic.site(id))
-	return state.civic.has("expansion") and state.near(Yard.Civic.site(id))
+	return state.civic._unlocked(state,id) and state.near(Yard.Civic.site(id))
 
 func _civic_menu(id: String) -> void:
 	if not _near_civic(id):
 		return
 	var areas := {
 		"warehouse":"Reúne las piezas para reabrir el almacén.",
-		"expansion":"Ampliar abre los talleres y devuelve el coste de los puestos antiguos.",
+		"expansion":"Amplía la valla y recupera lo invertido en los puestos antiguos.",
 		"foundry":"Monta defensas para la guardia nocturna.",
 		"robotics":"Construye recolectores y asigna sus órdenes.",
 		"ramp":"Abre el varadero sur. De noche pueden entrar por el agua.",
@@ -2004,7 +2002,7 @@ func _civic_menu(id: String) -> void:
 	var sheet := _sheet("civic_"+id,Yard.Civic.title(id),"Perímetro del desguace")
 	_help_text(sheet,areas[id],Rect2(31,204,328,52),16)
 	if not state.civic.has(id):
-		_civic_recipe(sheet,id,270,"Reparar" if id=="warehouse" else ("Registrar" if id=="expansion" else "Construir"),id)
+		_civic_recipe(sheet,id,270,"Ampliar" if id=="expansion" else "Reparar",id)
 		return
 	if id=="foundry":
 		for i in 4:
@@ -2033,6 +2031,13 @@ func _civic_recipe(sheet: Control,id: String,y: float,action: String,station: St
 	var ready: bool = state.civic.can_build(state,id)
 	var done: bool = state.civic.has(id)
 	var locked := {"mortar":"Explora el Vertedero","coil":"Construye la rampa","flak":"Explora la Central eléctrica","collector_1":"Abre otra zona","collector_2":"Abre una tercera zona"}
+	if compact and not state.civic.has("expansion"):
+		locked[id] = "Amplía la valla en Guardia"
+	elif id in ["collector_1","collector_2"]:
+		if not state.civic.has("warehouse"):
+			locked[id] = "Repara el Almacén para que el robot pueda descargar"
+		elif not state.civic.has("expansion"):
+			locked[id] = "Amplía la valla en Guardia"
 	var copy: String = "Terminado" if done else (locked.get(id,action) if not state.civic._unlocked(state,id) else action)
 	var action_rect := Rect2(11,85,312,35) if compact else Rect2(11,168,312,47)
 	var button := _button(row,copy,action_rect,_build_civic.bind(id,station),ready,14)
@@ -2275,14 +2280,16 @@ func _watch_shop(sheet: Control) -> void:
 	_panel(sheet,Rect2(30,350,330,94),SHEET,LINE,9)
 	_icon(sheet,GLYPHS.shield,Rect2(41,362,22,22)).modulate = YELLOW
 	_label(sheet,"Defensas automáticas",Rect2(72,359,266,26),16)
-	var hint := "Fabrica defensas con chatarra en la Fundición."
-	if not state.civic.has("warehouse"):
-		hint = "Repara el Almacén y amplía el perímetro a partir del día 2 para abrir la Fundición."
-	elif not state.civic.has("expansion"):
-		hint = "Amplía el perímetro a partir del día 2 y construye la Fundición."
-	elif not state.civic.has("foundry"):
-		hint = "Construye la Fundición para fabricar defensas con chatarra."
-	_help_text(sheet,hint,Rect2(43,388,304,52),14,MUTED)
+	if _near_civic("expansion"):
+		var expand := _button(sheet,"Ampliar perímetro",Rect2(43,392,304,38),_civic_menu.bind("expansion"),true,14)
+		expand.name = "CivicExpandPerimeter"
+	else:
+		var hint := "Repara la Fundición para fabricar defensas con chatarra."
+		if state.civic.has("foundry"):
+			hint = "Fabrica defensas con chatarra en la Fundición."
+		if state.civic.enabled and not state.civic.has("expansion"):
+			hint = "Desde el día 2 puedes ampliar la valla para montar defensas."
+		_help_text(sheet,hint,Rect2(43,388,304,52),14,MUTED)
 	_panel(sheet,Rect2(30,455,330,81),SHEET,LINE,9)
 	_icon(sheet,GLYPHS.paw,Rect2(41,469,22,22)).modulate = Color("#74e2ce")
 	_label(sheet,"Tuerca",Rect2(72,467,160,26),16)
@@ -2904,7 +2911,7 @@ const HELP_SECTIONS := [
 		["hit","Ataca con el dedo","Desliza el dedo sobre los intrusos para cortar con la cuchilla. La batería nocturna se regenera. El puerto vende nuevas armas cada dos noches."],
 		["deter","Aurora de la Central","Desde el día 3, con la Central abierta, toca con la cuchilla para enlazar hasta tres. Toca la Luciérnaga al abrir las alas para frenarlos."],
 		["repair","Vallas","Repara pagando dinero en la tienda o tocando un tramo dañado. Mejora a acero y blindada: aguantan más, pero reparar cuesta más."],
-		["shield","Fundición","Repara el Almacén y amplía el perímetro desde el día 2. Construye la Fundición para fabricar defensas con chatarra."]]],
+		["shield","Fundición","Puedes reparar la Fundición por separado. Amplía la valla desde Guardia a partir del día 2 para montar sus defensas."]]],
 	["helmet","Expansión y ayudas","Haz crecer el desguace",[
 		["lock","Nuevas zonas","Toca la puerta iluminada. Necesitas dinero, palanca y chatarra procesada. La propia puerta muestra los requisitos."],
 		["helmet","Recolectores","Contrata robots en Patio cuando abras el Taller. Recogen y venden por su cuenta. El segundo ayuda al primero."],

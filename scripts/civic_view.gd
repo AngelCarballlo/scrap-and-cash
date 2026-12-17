@@ -7,7 +7,7 @@ const CIVIC_GROUND := preload("res://assets/perimeter/ground.gdshader")
 const GATES := [0,-3,4]
 const Ruin := preload("res://scripts/civic_ruin.gd")
 const Slip := preload("res://scripts/harbor_slip.gd")
-const ANCHORS := ["expansion","foundry","robotics","ramp"]
+const ANCHORS := ["foundry","robotics","ramp"]
 const GATE_PAINT := {0:"#f4af53",-3:"#888b79",4:"#62d2d6"}
 
 var w
@@ -210,13 +210,13 @@ func sync(y,dt: float) -> void:
 	var expanded: bool = enabled and y.civic.has("expansion")
 	visible = enabled
 	repairs.visible = not y.civic.has("warehouse")
-	sites.expansion.visible = y.civic.has("warehouse") and not expanded and y.day>=2
-	for id in ["foundry","robotics","ramp"]:
-		sites[id].visible = expanded and not y.civic.has(id)
+	for id in ANCHORS:
+		sites[id].visible = y.civic._unlocked(y,id) and not y.civic.has(id)
 	if enabled and district==null:
 		_create_district(y)
-	if expanded and perimeter==null:
+	if enabled and additions.is_empty() and (expanded or ANCHORS.any(func(id): return y.civic.has(id))):
 		_create_shops()
+	if expanded and perimeter==null:
 		_create_perimeter(y)
 	_roads(expanded)
 	if perimeter:
@@ -224,7 +224,7 @@ func sync(y,dt: float) -> void:
 	var animate: bool = displayed_civic==y.civic and y.phase=="day" and not y.reduced
 	for id in ruins:
 		# The expansion repairs the booth. Only an installed rotor powers it.
-		var built: bool = expanded and (id=="dynamo" or y.civic.has(id))
+		var built: bool = expanded if id=="dynamo" else enabled and y.civic.has(id)
 		ruins[id].show_state(additions.get(id),built,animate,dt)
 	displayed_civic = y.civic
 	if not expanded:
