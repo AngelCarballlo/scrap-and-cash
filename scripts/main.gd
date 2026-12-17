@@ -1591,7 +1591,7 @@ func _start_action(target := "") -> void:
 			route.plan(state,Yard.Siding.DOORS[id]+Vector2.DOWN*.48)
 		return
 	if target=="siding_exit" and state.in_siding:
-		route.plan(state,Yard.Siding.EXIT)
+		route.plan(state,Yard.Siding.room_exit(state.station))
 		return
 	if target.begins_with("pump_"):
 		_use_pump(target)

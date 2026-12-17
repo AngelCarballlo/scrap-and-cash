@@ -159,12 +159,15 @@ func _furnish(id:int):
 		else:
 			status.append(_box(assembly,point.x,.96,point.z+.52,1.23,.096,.112,BLACK))
 	if id==S.GRID:
-		# Three conduits join the breaker and cradles on the accessible apron.
-		for x in [-2.,0.,2.]:
-			_box(n,x,.055,1.10,.14,.062,.64,S.STEEL)
-			grid_wires.append(_box(assembly,x,.092,1.10,.064,.03,.64,BLACK))
-		_box(n,0,.055,1.41,4.14,.062,.15,S.STEEL)
-		grid_wires.append(_box(assembly,0,.092,1.41,4.07,.03,.062,BLACK))
+		# The energized path actually crosses both room thresholds.
+		for point:Vector2 in S.GridLayout.CONTROLS:
+			var start:float=point.y-.32
+			var length:float=2.17-start
+			var middle:float=start+length*.5
+			_box(n,point.x,.071,middle,.15,.059,length,S.STEEL)
+			grid_wires.append(_box(assembly,point.x,.115,middle,.057,.032,length,BLACK))
+		_box(n,0,.072,2.17,5.91,.068,.16,S.STEEL)
+		grid_wires.append(_box(assembly,0,.115,2.17,5.82,.031,.064,BLACK))
 		_box(n,0,1.32,-1.89,.81,.48,.16,S.DARK)
 		grid_bus=_box(assembly,0,1.33,-1.79,.56,.11,.08,BLACK)
 	Art.batch(w,assembly,n,"Machinery",Vector3.ZERO)
@@ -184,7 +187,7 @@ func _furnish(id:int):
 	notice.outline_size=9
 	notice.modulate=Color(S.PORCELAIN)
 
-func _view_distribution(code:int,open:bool,reduced:bool,dt:float):
+func _view_distribution(code:int,open:bool,reduced:bool,dt:float,worker_at:Vector2):
 	var isolated:=not open and S.digit(code,0)==1
 	var both:=S.digit(code,1)==1 and S.digit(code,2)==1
 	var blade:=knobs[0].get_node("GridBlade") as Node3D
@@ -202,7 +205,7 @@ func _view_distribution(code:int,open:bool,reduced:bool,dt:float):
 	for wire in grid_wires:
 		wire.material_override=w._mat(S.ICE if open else BLACK,open)
 	grid_bus.material_override=w._mat(S.ICE if open else ("#a64a35" if not isolated else BLACK),open)
-	grid_plant.update(open,reduced,dt)
+	grid_plant.update(open,reduced,dt,worker_at)
 
 
 func view(y,dt:float):
@@ -214,15 +217,17 @@ func view(y,dt:float):
 	w.env.ambient_light_color=Color("#efd6bc" if active==S.STEAM else "#adc7e6")
 	w.env.ambient_light_energy=.54 if active==S.STEAM else .49
 	w.cam.projection=Camera3D.PROJECTION_ORTHOGONAL
-	w.cam.size=maxf(8.76,7.12*w.size.y/w.size.x)
-	var focus:=S.ORIGIN+Vector3(0,.98,-.02)
+	var min_height:=S.GridLayout.CAMERA_MIN_HEIGHT if active==S.GRID else 8.76
+	w.cam.size=maxf(min_height,S.room_camera_width(active)*w.size.y/w.size.x)
+	var framing:=S.room_camera_focus(active)
+	var focus:=S.ORIGIN+Vector3(framing.x,.98,framing.y)
 	w.cam.position=focus+Vector3(0,13.4,10.8)
 	w.cam.look_at(focus,Vector3.UP)
 	w.snap_camera_next=true
 	var open:bool=y.station_open(active)
 	var code:int=S.GOALS[active] if open else y.circuits[active]
 	if active==S.GRID:
-		_view_distribution(code,open,y.reduced,dt)
+		_view_distribution(code,open,y.reduced,dt,y.room_position)
 	elif notice!=null:
 		notice.text=S.RESULTS[active] if open else S.instruction(active,code)
 	for i in (0 if active==S.GRID else knobs.size()):

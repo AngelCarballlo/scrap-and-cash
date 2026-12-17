@@ -19,8 +19,8 @@ func configure(id:int) -> void:
 	match id:
 		S.GRID:
 			# Cool service strips above the two banks, neutral across the aisle.
-			_place(bounce,Vector3(-2.75,2.77,-3.04),"#b9defa",1.58,5.25)
-			_place(practical,Vector3(2.62,2.65,-2.61),"#f3edce",1.19,4.85)
+			_place(bounce,Vector3(-3.31,2.35,-1.93),"#c9efda",1.58,5.25)
+			_place(practical,Vector3(3.21,2.39,-1.61),"#a7d8f0",1.33,4.85)
 		S.LOFT:
 			# Side opening onto the quay and task lamp fitted under the hoist.
 			_place(bounce,Vector3(-3.10,2.55,-.58),"#b8daef",1.52,5.52)

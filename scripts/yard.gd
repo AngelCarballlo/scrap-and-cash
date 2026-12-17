@@ -413,7 +413,7 @@ func enter_siding(id:int) -> bool:
 	in_siding = true
 	station = id
 	doorway_held = true
-	room_position = Siding.ENTRY
+	room_position = Siding.room_entry(id)
 	if id==Siding.LOFT:
 		# A legacy lift at its final notch still has a short pull to finish.
 		loft_pull = minf(.84,Siding.digit(circuits[id],1)/3.)
@@ -522,7 +522,8 @@ func walk_inside(direction: Vector2,dt: float) -> void:
 				else:
 					var held:=Siding.digit(circuits[station],1)
 					circuits[station]+=maxi(0,floori(loft_pull*3.)-held)*10
-		if room_position.y>=3.91 and absf(room_position.x)<.89 and direction.y>.1:
+		var threshold:=Siding.room_exit(station)
+		if room_position.y>=threshold.y-.09 and absf(room_position.x-threshold.x)<.89 and direction.y>.1:
 			leave_siding()
 		return
 	if in_pump:

@@ -1,10 +1,10 @@
 extends RefCounted
 
 # Distribution is a copper bus substation, not a row of auxiliary consoles.
-# All large surfaces are baked with the other fittings. Only the six small
-# circuit meshes move, and none of these decorative objects blocks a route.
+# Static steelwork is baked; only the small current, contacts and fan move.
 const S := preload("res://scripts/siding.gd")
 const Art := S.Art
+const Layout := S.GridLayout
 const INK := "#22303a"
 const STEEL := "#576a70"
 const PAVING := "#7b8380"
@@ -24,12 +24,16 @@ var current_time := 0.
 var contact_time := CONTACT_TIME
 var was_open := false
 var state_known := false
+var blower:MeshInstance3D
+var contact_shadow:MeshInstance3D
 
 func _init(room,static_parts:Node3D):
 	w=room.w
 	_structure(static_parts)
 	_plant(static_parts)
+	_cooler(room.assembly,static_parts)
 	_exit(room.assembly)
+	contact_shadow=w._contact(room.assembly,Vector3(0,.068,0),Vector2(.92,.67))
 	var circuit:=Node3D.new()
 	circuit.name="GridCircuit"
 	room.assembly.add_child(circuit)
@@ -53,80 +57,123 @@ func _roller(n:Node3D,at:Vector3,radius:float,height:float,tint:String):
 	w._cyl(n,at,radius,height,tint,10)
 
 func _structure(n:Node3D):
-	# A raised equipment bank behind a drained, tiled control aisle.
-	_box(n,Vector3(0,-.31,-.06),Vector3(8.7,.58,8.96),INK)
-	_box(n,Vector3(0,-.064,-2.36),Vector3(6.42,.20,3.98),STEEL)
-	_box(n,Vector3(0,.035,-2.27),Vector3(5.93,.11,3.73),DUCT)
-	_box(n,Vector3(0,.05,-.36),Vector3(6.22,.19,.18),INK)
-	for row in 5:
-		for col in 6:
-			var x:float=(col-2.5)*.906
-			var z:float=.15+row*.88
-			var tint:=PAVING if (col+row*2)%4!=0 else "#707a78"
-			_box(n,Vector3(x,-.018,z),Vector3(.878,.066,.852),tint)
-	_box(n,Vector3(0,-.15,4.24),Vector3(5.72,.35,.33),DUCT)
-	_box(n,Vector3(0,.12,-4.06),Vector3(8.12,.51,.36),INK)
-	for side in [-1,1]:
-		var x:float=side*3.
-		_box(n,Vector3(x,.12,.02),Vector3(.47,.26,8.18),DUCT)
-		_box(n,Vector3(x,.24,.14),Vector3(.33,.10,7.88),INK)
-		for i in 15:
-			_box(n,Vector3(x,.30,-3.39+i*.51),Vector3(.35,.063,.17),STEEL)
-		_box(n,Vector3(side*2.78,.075,2.1),Vector3(.045,.044,3.65),AMBER)
-		_box(n,Vector3(side*3.22,.17,4.14),Vector3(.34,.34,.18),AMBER)
-		# Side service walls: inset seams, raised ribs and diagonally braced guards.
-		_box(n,Vector3(side*3.76,1.08,-1.62),Vector3(.31,2.29,4.72),DUCT)
+	# A lower switch-house hall sits between shallower service wings.
+	# Each wing shares the exterior’s 2.9-unit column spacing.
+	for i in 3:
+		var x:float=(i-1)*2.9
+		var central:=i==1
+		var back:float=-3.51 if central else -2.96
+		var front:float=4.18 if i<2 else 3.78
+		var span:float=front-back
+		_box(n,Vector3(x,-.29,(front+back)*.5),Vector3(2.89,.51,span),INK)
+		_box(n,Vector3(x,-.05,-1.16),Vector3(2.83,.12,3.54),STEEL)
+		_box(n,Vector3(x,.022,2.13),Vector3(2.83,.055,4.14 if i<2 else 3.48),["#62796e","#7c817d","#626b71"][i])
+		_box(n,Vector3(x,.06,.19),Vector3(2.80,.091,.18),DUCT)
+		_box(n,Vector3(x,.92,back),Vector3(2.88,1.94,.20),DUCT)
+		_box(n,Vector3(x,1.92,back+.04),Vector3(2.87,.155,.29),STEEL)
+		for seam in [-1.12,-.55,0.,.55,1.12]:
+			_box(n,Vector3(x+seam,1.07,back+.126),Vector3(.022,1.73,.053),INK)
+		for edge in [-1,1]:
+			var end:float=x+edge*1.34
+			_box(n,Vector3(end,1.125,back+.05),Vector3(.13,2.31,.27),STEEL)
+			_box(n,Vector3(end,2.25,back+.07),Vector3(.29,.12,.43),INK)
+		for k in 4:
+			_box(n,Vector3(x+(k-1.5)*.57,1.91,back+.208),Vector3(.49,.081,.099),"#b9d1c6" if i==0 else PORCELAIN)
+	# West: insulated tiles with alternating panel seams. Center: straight
+	# grating crossing the door mouths. East: a riveted checkerplate loop.
+	for z in [.63,1.02,1.41,1.80,2.19,2.58,2.97,3.36,3.75]:
 		for i in 3:
-			var z:float=-3.48+i*1.74
-			_box(n,Vector3(side*3.53,1.14,z),Vector3(.19,2.48,.19),STEEL)
-			_box(n,Vector3(side*3.56,1.78,z+.35),Vector3(.17,.24,.48),TEAL)
-			Art._beam(w,n,Vector3(side*3.59,.48,z+.73),Vector3(side*3.59,1.95,z+.14),.12,.115,INK)
-		# Raised rear sockets are visibly supported instead of floating above the floor.
-		_box(n,Vector3(side*2.73,1.27,-3.98),Vector3(1.70,2.29,.29),INK)
-		_box(n,Vector3(side*2.73,1.63,-3.77),Vector3(1.45,.91,.16),TEAL)
-		for i in 4:
-			_box(n,Vector3(side*2.73,1.35+i*.171,-3.66),Vector3(1.36,.047,.09),STEEL)
-		for h in [.84,2.37]:
-			_box(n,Vector3(side*2.73,h,-3.74),Vector3(1.69,.13,.35),STEEL)
-	_box(n,Vector3(0,1.32,-4.19),Vector3(3.83,2.78,.23),STEEL)
-	_box(n,Vector3(0,2.18,-4.03),Vector3(2.84,.49,.21),INK)
-	for i in 6:
-		_box(n,Vector3((i-2.5)*.44,2.19,-3.88),Vector3(.31,.28,.10),TEAL)
-	# Corresponds to S.obstacle(GRID); not a new block.
-	var p:=S.obstacle(S.GRID).get_center()
-	_box(n,Vector3(p.x,.25,p.y),Vector3(.63,.53,.58),INK)
-	_box(n,Vector3(p.x,.51,p.y),Vector3(.66,.09,.63),AMBER)
+			var x:float=Layout.WEST+(i-1)*.84
+			_box(n,Vector3(x,.052,z),Vector3(.825,.024,.372),"#71877c" if (i+int(z*4.))%3 else "#799186")
+	for z in [.77,1.25,1.73,2.69,3.17,3.65]:
+		_box(n,Vector3(0,.054,z),Vector3(2.40,.027,.039),"#595f60")
+	for ix in 9:
+		for iz in 7:
+			var x:float=1.77+ix*.255
+			var z:float=.77+iz*.431
+			_box(n,Vector3(x,.059,z),Vector3(.13,.027,.044),"#879295").rotation.y=.62 if (ix+iz)%2==0 else -.62
+	for wall:Rect2 in Layout.DIVIDERS:
+		var x:=wall.get_center().x
+		var z:=wall.get_center().y
+		var rear:=z<2.
+		var h:=1.52 if rear else .53
+		_box(n,Vector3(x,h*.5,z),Vector3(.31,h,wall.size.y),DUCT)
+		_box(n,Vector3(x,h+.033,z),Vector3(.37,.072,wall.size.y+.05),STEEL)
+		_box(n,Vector3(x,h+.083,wall.end.y-.063 if rear else wall.position.y+.063),Vector3(.39,.052,.11),AMBER)
+		for side in [-1,1]:
+			_box(n,Vector3(x+.164*side,h*.56,z),Vector3(.037,.12,wall.size.y*.61),INK)
+	# Solid, steel-lined bulkheads run from each tall back edge to the
+	# doorway jamb. No invisible obstruction is added in the main aisle.
 	for side in [-1,1]:
-		_box(n,Vector3(p.x+.21*side,.56,p.y),Vector3(.09,.072,.46),INK).rotation.y=-.42
+		var x:float=side*1.42
+		_box(n,Vector3(x,.91,-1.15),Vector3(.34,1.81,3.94),INK)
+		_box(n,Vector3(x,1.84,-1.15),Vector3(.41,.14,3.99),STEEL)
+		_box(n,Vector3(x,1.11,.60),Vector3(.47,2.25,.25),DUCT)
+		_box(n,Vector3(x,2.24,.60),Vector3(.54,.116,.34),AMBER)
+		for z in [-2.64,-1.55,-.43]:
+			_box(n,Vector3(x,1.01,z),Vector3(.44,1.93,.155),STEEL)
+			for face in [-1.,1.]:
+				var dx:float=x+face*.216
+				_box(n,Vector3(dx,.29,z+.39),Vector3(.033,.32,.71),TEAL)
+				_box(n,Vector3(dx,1.36,z+.38),Vector3(.047,.065,.75),AMBER if side==1 else PORCELAIN)
+		_box(n,Vector3(x,.236,3.02),Vector3(.43,.50,.23),DUCT)
+		_box(n,Vector3(x,.496,3.02),Vector3(.51,.083,.30),AMBER)
+	# Honest cutaway: no opaque ceiling or tall fourth wall covering the
+	# robot. Low edge rails still make the room/atrium boundaries obvious.
+	for side in [-1,1]:
+		var x:float=side*4.29
+		_box(n,Vector3(x,.27,.39),Vector3(.17,.57,6.54),DUCT)
+		_box(n,Vector3(x,.57,.39),Vector3(.20,.09,6.57),STEEL)
+		for z in [-2.64,-1.54,-.54,.56,1.66,2.76,3.6]:
+			_box(n,Vector3(x,.44,z),Vector3(.24,.85,.16),STEEL)
+	_box(n,Vector3(0,.255,4.08),Vector3(2.82,.52,.18),DUCT)
+	_box(n,Vector3(0,.534,4.08),Vector3(2.88,.074,.21),STEEL)
+	_box(n,Vector3(Layout.EAST,.214,3.61),Vector3(2.79,.44,.17),DUCT)
+	_box(n,Vector3(Layout.EAST,.46,3.61),Vector3(2.81,.071,.21),STEEL)
+	# Distinct threshold materials echo the factory’s steel and copper.
+	for x in [-1.42,1.42]:
+		_box(n,Vector3(x,.067,2.16),Vector3(.76,.044,1.39),INK)
+		for k in 11:
+			_box(n,Vector3(x,.099,1.57+k*.118),Vector3(.685,.039,.043),STEEL)
+		for z in [1.50,2.86]:
+			_box(n,Vector3(x,.112,z),Vector3(.78,.038,.058),AMBER)
+	for side in [-1,1]:
+		var x:float=Layout.WEST+side*.95
+		_box(n,Vector3(x,.035,3.51),Vector3(.06,.046,.83),AMBER)
 
 func _plant(n:Node3D):
-	# Cooling banks, oil-filled housings and pale ceramic bushings make the
-	# two big forms readable without decoration on the walking strip.
+	# Incoming transformer on an oil catch pan; immediately distinguishable
+	# from the horizontally louvered cooler in the opposite wing.
+	var x:=Layout.WEST
+	_box(n,Vector3(x,.135,-1.56),Vector3(2.32,.25,2.15),INK)
+	_box(n,Vector3(x,.64,-1.66),Vector3(1.95,.94,1.38),TEAL)
+	_box(n,Vector3(x,1.15,-1.66),Vector3(2.05,.17,1.48),STEEL)
+	_box(n,Vector3(x,.64,-.90),Vector3(1.97,.81,.17),DUCT)
+	for i in 8:
+		_box(n,Vector3(x+(i-3.5)*.21,.65,-.79),Vector3(.092,.73,.19),STEEL)
+	for j in 3:
+		var at:=Vector3(x+(j-1)*.54,1.26,-1.68)
+		_roller(n,at+Vector3.UP*.43,.10,.86,COPPER)
+		_roller(n,at,.21,.115,INK)
+		for k in 5:
+			_roller(n,at+Vector3.UP*(.16+k*.125),.225-k*.015,.088,PORCELAIN)
+		_roller(n,at+Vector3.UP*.88,.12,.11,AMBER)
+		_cable(n,at+Vector3.UP*.91,Vector3(x+(j-1)*.48,2.14,-2.62),.13+j*.043)
+	for i in [-1,1]:
+		Art._pipe(w,n,Vector3(x+i*.82,.23,-.59),Vector3(x+i*.82,.28,-1.20),.089,COPPER)
+	# Spill pan braces stop the big transformer reading as a painted box.
+	for foot in [-1.,1.]:
+		var dx:float=x+foot*.86
+		_box(n,Vector3(dx,.111,-.48),Vector3(.31,.201,.48),INK)
+		_box(n,Vector3(dx,.214,-.45),Vector3(.40,.092,.43),STEEL)
+		for z in [-.60,-.33]:
+			_roller(n,Vector3(dx,.278,z),.055,.052,PORCELAIN)
+	# Facility cable risers sit in the rear elevation rather than in the aisle.
 	for side in [-1,1]:
-		var x:float=side*1.79
-		_box(n,Vector3(x,.16,-2.24),Vector3(1.91,.26,2.42),INK)
-		_box(n,Vector3(x,.66,-2.64),Vector3(1.60,.95,1.60),TEAL)
-		_box(n,Vector3(x,1.16,-2.64),Vector3(1.76,.18,1.76),STEEL)
-		_box(n,Vector3(x,.26,-1.80),Vector3(1.71,.14,.46),DUCT)
-		_box(n,Vector3(x,.83,-1.66),Vector3(1.41,.84,.30),INK)
-		for j in 7:
-			_box(n,Vector3(x+(j-3)*.174,.79,-1.45),Vector3(.082,.74,.34),STEEL)
-		for h in [.46,1.13]:
-			Art._pipe(w,n,Vector3(x-.70,h,-1.23),Vector3(x+.70,h,-1.23),.065,COPPER)
-		_box(n,Vector3(x,.70,-1.14),Vector3(.34,.23,.085),INK)
-		_box(n,Vector3(x,.70,-1.08),Vector3(.22,.067,.045),AMBER)
-		for i in 2:
-			var at:=Vector3(x+(i-.5)*.61,1.30,-2.62+i*.41)
-			var height:float=.78+i*.23
-			_roller(n,at+Vector3.UP*(height*.5),.14,height,COPPER)
-			_roller(n,at,.28,.12,INK)
-			for k in 5:
-				_roller(n,at+Vector3.UP*(.16+k*(height-.15)/5.),.27-k*.018,.094,PORCELAIN)
-			var cap:=at+Vector3.UP*height
-			_roller(n,cap,.119,.135,AMBER)
-			_cable(n,cap,Vector3(side*(1.46+i*.24),2.59,-3.33),.13+i*.11)
-		var front:=Vector3(side*2.,.20,.12)
-		Art._pipe(w,n,Vector3(x,.26,-1.06),front,.062,COPPER)
+		var lead:float=side*1.41
+		Art._pipe(w,n,Vector3(lead,.15,-2.55),Vector3(lead,2.36,-2.55),.09,COPPER)
+		for h in [.53,1.68]:
+			_roller(n,Vector3(lead,h,-2.55),.16,.13,INK)
 	# Segmented busbar cage and main breaker, centered between the units.
 	_box(n,Vector3(0,.18,-2.63),Vector3(1.39,.31,1.92),INK)
 	_box(n,Vector3(0,1.02,-2.63),Vector3(1.16,1.66,.97),DUCT)
@@ -137,15 +184,67 @@ func _plant(n:Node3D):
 		_box(n,Vector3((i-1)*.29,1.66,-1.88),Vector3(.108,.11,.053),STEEL)
 	for j in 4:
 		_box(n,Vector3(0,.62+j*.113,-1.98),Vector3(.73,.042,.08),INK)
-	_box(n,Vector3(0,2.15,-3.28),Vector3(4.87,.17,.28),INK)
+	# Rear terminal diagram is connected, physical brass over black
+	# enamel. It supports the breaker silhouette without textual prompts.
+	for terminal in [-1.,1.]:
+		var x_pin:float=terminal*.38
+		_box(n,Vector3(x_pin,1.36,-1.945),Vector3(.18,.22,.076),INK)
+		_roller(n,Vector3(x_pin,1.39,-1.854),.056,.089,AMBER)
+		Art._pipe(w,n,Vector3(x_pin,1.27,-1.857),Vector3(x_pin*.58,1.08,-1.857),.031,COPPER)
+	_box(n,Vector3(0,2.15,-3.28),Vector3(2.62,.17,.28),INK)
 	for j in 3:
 		var h:float=2.41+j*.21
-		Art._pipe(w,n,Vector3(-2.39,h,-3.31),Vector3(2.39,h,-3.31),.067,COPPER)
-		for x in [-2.32,0.,2.32]:
-			_roller(n,Vector3(x,h,-3.31),.108,.136,PORCELAIN)
+		Art._pipe(w,n,Vector3(-1.22,h,-3.31),Vector3(1.22,h,-3.31),.067,COPPER)
+		for bracket in [-1.15,0.,1.15]:
+			_roller(n,Vector3(bracket,h,-3.31),.108,.136,PORCELAIN)
 	for side in [-1,1]:
-		Art._beam(w,n,Vector3(side*2.49,.22,-3.63),Vector3(side*2.49,2.92,-3.63),.19,.25,INK)
-		Art._beam(w,n,Vector3(side*.35,2.14,-3.35),Vector3(side*2.24,2.95,-3.67),.097,.125,STEEL)
+		Art._beam(w,n,Vector3(side*1.23,.22,-3.63),Vector3(side*1.23,2.92,-3.63),.19,.25,INK)
+		Art._beam(w,n,Vector3(side*.35,2.14,-3.35),Vector3(side*1.12,2.95,-3.35),.097,.125,STEEL)
+
+func _cooler(root:Node3D,n:Node3D):
+	var x:=Layout.EAST
+	_box(n,Vector3(x,.16,-1.14),Vector3(2.39,.30,2.33),INK)
+	_box(n,Vector3(x,.88,-1.76),Vector3(2.05,1.32,.84),STEEL)
+	_box(n,Vector3(x,1.46,-1.74),Vector3(2.18,.16,.89),TEAL)
+	_box(n,Vector3(x,.74,-1.28),Vector3(1.87,.99,.14),DUCT)
+	for i in 8:
+		_box(n,Vector3(x+(i-3.5)*.211,.78,-1.19),Vector3(.091,.83,.16),STEEL)
+	for side in [-1,1]:
+		var at:=Vector3(x+side*.90,.44,-.90)
+		Art._pipe(w,n,at,at+Vector3(0,0,-1.61),.129,COPPER)
+		Art._pipe(w,n,at+Vector3(0,0,-1.59),at+Vector3(0,.62,-1.59),.129,COPPER)
+		_box(n,at+Vector3(0,-.116,-.42),Vector3(.32,.23,.27),STEEL)
+	# Recessed floor cut/tread grounds the cooler and carries its oil line.
+	_box(n,Vector3(x,.042,-.13),Vector3(2.31,.10,.46),INK)
+	for i in 10:
+		_box(n,Vector3(x+(i-4.5)*.216,.099,-.13),Vector3(.113,.041,.39),STEEL)
+	for side in [-1.,1.]:
+		var feet:float=x+.87*side
+		_box(n,Vector3(feet,.14,-.38),Vector3(.30,.27,.39),DUCT)
+		for z in [-.49,-.28]:
+			_roller(n,Vector3(feet,.292,z),.047,.048,PORCELAIN)
+	var hub:=Vector3(x,.98,-.84)
+	var shell:MeshInstance3D=w._cyl(n,hub,.65,.29,INK,18)
+	shell.rotation.x=PI*.5
+	var ring:MeshInstance3D=w._cyl(n,hub+Vector3(0,0,.17),.585,.075,TEAL,18)
+	ring.rotation.x=PI*.5
+	var assembly:=Node3D.new()
+	for i in 5:
+		var angle:=TAU*i/5.+.18
+		var blade:=_box(assembly,Vector3(.27*cos(angle),.27*sin(angle),0),Vector3(.45,.17,.062),STEEL)
+		blade.rotation.z=angle+.35
+	var rotor:MeshInstance3D=w._cyl(assembly,Vector3.ZERO,.15,.11,AMBER,12)
+	rotor.rotation.x=PI*.5
+	blower=Art.batch(w,root,assembly,"CoolingFan",hub+Vector3(0,0,.23))
+	for side in [-1,1]:
+		var bracket:float=x+side*.73
+		_box(n,Vector3(bracket,.80,-.71),Vector3(.075,1.18,.15),INK)
+		_box(n,Vector3(bracket,.39,-.64),Vector3(.17,.12,.095),AMBER)
+	_box(n,Vector3(x,1.62,-2.24),Vector3(1.62,.26,.25),DUCT)
+	for i in 2:
+		var socket:=Vector3(x+(i-.5)*.99,1.69,-2.22)
+		Art._pipe(w,n,socket,socket+Vector3(.21,.39,-.40),.09,COPPER)
+		_roller(n,socket,.20,.14,PORCELAIN)
 
 func _cable(n:Node3D,a:Vector3,b:Vector3,drop:float):
 	var old:=a
@@ -156,35 +255,38 @@ func _cable(n:Node3D,a:Vector3,b:Vector3,drop:float):
 		old=at
 
 func _exit(room_root:Node3D):
-	# Same interaction mesh origin, geometry and pick point as before.
+	# The warm west threshold aligns with the outside service hatch.
 	var apron:=Node3D.new()
 	_box(apron,Vector3.ZERO,Vector3(1.96,.11,.88),S.DARK)
 	for i in 6:
 		_box(apron,Vector3((i-2.5)*.33,.062,0),Vector3(.285,.034,.75),S.STEEL)
 	for side in [-1,1]:
 		_box(apron,Vector3(side*.19,.097,0),Vector3(.48,.037,.104),S.PORCELAIN).rotation.y=side*.57
-	var exit:=Art.batch(w,room_root,apron,"Exit",Vector3(0,.021,4.05))
+	var exit:=Art.batch(w,room_root,apron,"Exit",Vector3(Layout.EXIT.x,.021,Layout.EXIT.y+.05))
 	w.register_interaction_mesh("siding_exit",exit)
 
-func update(open:bool,reduced:bool,dt:float):
+func update(open:bool,reduced:bool,dt:float,worker_at:Vector2):
+	contact_shadow.position.x=worker_at.x
+	contact_shadow.position.z=worker_at.y
 	if state_known and open and not was_open and not reduced:
 		contact_time=0.
 	state_known=true
 	was_open=open
 	if open and not reduced:
 		current_time=fposmod(current_time+dt*.88,1.)
+		blower.rotation.z=fposmod(blower.rotation.z-dt*3.2,TAU)
 	contact_time=CONTACT_TIME if reduced else minf(CONTACT_TIME,contact_time+dt)
 	for i in current.size():
 		var trace:=current[i]
 		var side:float=-1. if i==0 else 1.
 		trace.visible=open and not reduced
 		# Luminous markers travel above the permanent floor conduit.
-		trace.position=Vector3(side*(.15+current_time*1.70),.111,1.41)
+		trace.position=Vector3(side*(.17+current_time*2.52),.128,2.17)
 	for i in contacts.size():
 		var mote:=contacts[i]
 		mote.visible=open and not reduced and contact_time<CONTACT_TIME
 		if mote.visible:
 			var t:=contact_time/CONTACT_TIME
 			var spread:=Vector2.RIGHT.rotated(.57+TAU*i/4.)
-			mote.position=Vector3(-2.+spread.x*.32*t,1.16+.42*t-.24*t*t,.31+spread.y*.30*t)
+			mote.position=Vector3(spread.x*.32*t,1.16+.42*t-.24*t*t,.31+spread.y*.30*t)
 			mote.scale=Vector3.ONE*(1.-t*.72)
