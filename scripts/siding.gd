@@ -17,6 +17,7 @@ const LOFT_STOP := 1.85
 const LOFT_LANE_Y := Vector2(1.78,3.15)
 const FAULT := Rect2(37.25,-10.65,3.4,1.3)
 const GridLayout := preload("res://scripts/siding_grid_layout.gd")
+const OreLayout := preload("res://scripts/siding_ore_layout.gd")
 const Art := preload("res://scripts/workyard_art.gd")
 const DARK := "#223142"
 const PORCELAIN := "#f4edc8"
@@ -118,12 +119,16 @@ static func obstacle(id:int) -> Rect2:
 	return Rect2(-2.84,2.17,.71,.64)
 
 static func room_floor(id:int) -> Rect2:
+	if id==ORE:
+		return OreLayout.FLOOR
 	return GridLayout.FLOOR if id==GRID else FLOOR
 
 static func room_obstacles(id:int) -> Array[Rect2]:
 	var obstacles:Array[Rect2] = []
 	if id==GRID:
 		obstacles.assign(GridLayout.OBSTACLES)
+	elif id==ORE:
+		obstacles.assign(OreLayout.DIVIDERS+OreLayout.STANDS)
 	else:
 		obstacles.append(obstacle(id))
 	return obstacles
@@ -135,9 +140,13 @@ static func room_exit(id:int) -> Vector2:
 	return GridLayout.EXIT if id==GRID else EXIT
 
 static func room_camera_width(id:int) -> float:
+	if id==ORE:
+		return OreLayout.CAMERA_WIDTH
 	return GridLayout.CAMERA_WIDTH if id==GRID else 7.12
 
 static func room_camera_focus(id:int) -> Vector2:
+	if id==ORE:
+		return OreLayout.CAMERA_FOCUS
 	return GridLayout.CAMERA_FOCUS if id==GRID else Vector2(0.,-.02)
 
 static func walk(id:int,at:Vector2,step:Vector2) -> Vector2:
@@ -166,12 +175,14 @@ static func in_loft_lane(at:Vector2) -> bool:
 static func controls(id:int) -> Array:
 	if id==GRID:
 		return GridLayout.CONTROLS
+	if id==ORE:
+		return OreLayout.CONTROLS
 	var coords := [Vector2(-2.,1.16),Vector2(0.,1.16),Vector2(2.,1.16)]
 	if id==LOFT:
 		coords[0] = LOFT_HOOK
 	elif id in [WEATHER,REED]:
 		coords[1].y = 1.92
-	elif id in [ORE,LIGHT]:
+	elif id==LIGHT:
 		coords[0].y = 1.85
 		coords[2].y = 1.85
 	return coords

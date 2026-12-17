@@ -48,6 +48,8 @@ static func deck(r,n:Node3D,id:int) -> void:
 		SaltArt.deck(r,n)
 	elif id==S.REED:
 		ReedArt.deck(r,n)
+	elif id==S.ORE:
+		OreWorks.deck(r,n)
 	else:
 		var wood:bool=id==S.LOFT
 		var floor_color:String=ThermalPlant.FLOOR if id==S.STEAM else (OAK if wood else "#596674")
@@ -73,13 +75,6 @@ static func deck(r,n:Node3D,id:int) -> void:
 					box(r,n,Vector3(side*4.3,1.5,z),Vector3(.28,3.2,.3),OAK)
 				beam(r,n,Vector3(side*4.3,3.12,-3.6),Vector3(0,4.05,-3.6),.24,.24,paint)
 			box(r,n,Vector3(0,3.48,-3.68),Vector3(8.7,.26,.28),IRON)
-		S.ORE:
-			box(r,n,Vector3(0,-.19,-1.55),Vector3(7.7,.36,4.2),STONE)
-			for i in 9:
-				var x:float=(i-4)*.83
-				box(r,n,Vector3(x,.9,-3.4),Vector3(.8,1.8+(i%3)*.35,.67),STONE)
-			for side in [-1,1]:
-				beam(r,n,Vector3(side*3.1,.05,-2.8),Vector3(side*3.1,2.95,-2.8),.24,.28,IRON)
 		S.STEAM:
 			ThermalPlant.deck(r.w,n)
 		S.LIGHT:

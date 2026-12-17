@@ -26,10 +26,10 @@ func configure(id:int) -> void:
 			_place(bounce,Vector3(-3.10,2.55,-.58),"#b8daef",1.52,5.52)
 			_place(practical,Vector3(2.35,2.66,-1.62),"#ffcc91",1.39,4.24)
 		S.ORE:
-			# The built-in amber caged lamp lights the ditch under the rollers;
-			# it is not the indication of success. Spare cold fill on the rock.
-			_place(practical,Vector3(0,1.72,-2.62),"#ffbc74",1.45,3.2)
-			_place(bounce,Vector3(-2.38,3.45,-1.62),"#a5cbef",1.40,6.15)
+			# Cool northlights separate the drive gallery from the
+			# amber chute. The cupola glow is built into its grate.
+			_place(practical,Vector3(0,1.71,-2.46),"#f9b37a",1.43,3.54)
+			_place(bounce,Vector3(-2.91,2.68,-2.18),"#a8d7e5",1.65,5.70)
 		S.STEAM:
 			# Local glow on furnace metal and cool edge at the delivery pipe.
 			_place(practical,Vector3(-1.27,1.52,-.72),"#ffc58d",1.13,3.55)

@@ -2,6 +2,7 @@ extends RefCounted
 ## Quarry-mill structure and bounded visual effects. The siding model owns the puzzle.
 const S := preload("res://scripts/siding.gd")
 const Art := S.Art
+const Layout := preload("res://scripts/siding_ore_layout.gd")
 const CAST := "#363d45"
 const SLATE := "#53606a"
 const DUST := "#ab967c"
@@ -16,6 +17,128 @@ static func _axle(w,n:Node3D,p:Vector3,r:float,h:float,paint:String,segments:int
 	var mesh:MeshInstance3D=w._cyl(n,p,r,h,paint,segments)
 	mesh.rotation.x=PI*.5
 	return mesh
+
+## A cutaway of the exterior mill. Different rooflines, floor finishes and
+## power trains describe each bay without adding an instructional overlay.
+static func deck(r,n:Node3D) -> void:
+	var w=r.w
+	_box(w,n,Vector3(0,-.17,.23),Vector3(8.76,.31,8.37),CAST)
+	var floor_start:=Layout.FLOOR.position.y
+	var floor_end:=Layout.FLOOR.end.y
+	var slab_center:float=(floor_start+floor_end)*.5
+	for i in 3:
+		var x:float=[-2.98,0.,2.98][i]
+		var width:float=[2.80,3.12,2.80][i]
+		_box(w,n,Vector3(x,.006,slab_center),Vector3(width,.037,floor_end-floor_start),["#526966","#697078","#805f52"][i])
+		_box(w,n,Vector3(x,.006,(floor_start-3.95)*.5),Vector3(width,.037,floor_start+3.95),["#404e4c","#4c4b4a","#5b443b"][i])
+	for i in Layout.REAR_GUARDS.size():
+		_guard(w,r.assembly,Layout.REAR_GUARDS[i],"OreRearGuard%d"%i,.72)
+	for i in Layout.FRONT_GUARDS.size():
+		_guard(w,r.assembly,Layout.FRONT_GUARDS[i],"OreFrontGuard%d"%i,.53)
+	for side in [-1,1]:
+		var edge:float=side*4.29
+		_box(w,n,Vector3(edge,.25,.35),Vector3(.17,.48,7.99),CAST)
+		for z in [-3.23,1.50,3.78]:
+			_box(w,n,Vector3(edge,.47,z),Vector3(.27,.93,.25),SLATE)
+			_box(w,n,Vector3(edge,.95,z),Vector3(.20,.05,.22),BRASS)
+		for i in 6:
+			var z:float=.93+i*.55
+			_box(w,n,Vector3(side*2.99,.031,z),Vector3(2.74,.013,.028),CAST)
+		for x in [.68,1.04]:
+			_box(w,n,Vector3(side*x,.034,2.43),Vector3(.055,.014,2.60),CAST)
+		for x in [1.50,1.60]:
+			_box(w,n,Vector3(side*x,.034,2.10),Vector3(.033,.016,1.30),BRASS)
+	for i in 9:
+		_box(w,n,Vector3(0,.036,1.36+i*.29),Vector3(1.41,.016,.063),DUST)
+	for wall in Layout.DIVIDERS:
+		var mid:Vector2=wall.get_center()
+		_box(w,n,Vector3(mid.x,.125,mid.y),Vector3(wall.size.x,.24,wall.size.y),CAST)
+		_box(w,n,Vector3(mid.x,.78,mid.y),Vector3(.103,.087,wall.size.y),BRASS)
+		for end in [wall.position.y+.09,wall.end.y-.09]:
+			_box(w,n,Vector3(mid.x,.43,end),Vector3(.13,.74,.15),CAST)
+	_drive_house(w,n)
+	_hot_bay(w,n)
+	_cupola(w,n)
+	# Reuse the game's soft contact shader on the fixed slab. These are local,
+	# stationary contact patches, not added shadow maps or lights.
+	for p in [Vector3(-2.94,.008,-1.56),Vector3(0,.008,-2.14),Vector3(3.12,.008,-1.98)]:
+		w._contact(r.assembly,p,Vector2(2.72,3.12)).name="OreContact"
+
+static func _guard(w,assembly:Node3D,foot:Rect2,node_name:String,height:float) -> void:
+	var n:=Node3D.new()
+	var midpoint:=foot.get_center()
+	_box(w,n,Vector3(0,.083,0),Vector3(foot.size.x,.16,foot.size.y),CAST)
+	_box(w,n,Vector3(0,height-.03,0),Vector3(foot.size.x,.08,.105),BRASS)
+	_box(w,n,Vector3(0,height*.54,0),Vector3(foot.size.x,.051,.056),SLATE)
+	var stations:=maxi(2,ceili(foot.size.x/.77)+1)
+	for index in stations:
+		var x:=lerpf(-foot.size.x*.5+.075,foot.size.x*.5-.075,float(index)/(stations-1))
+		_box(w,n,Vector3(x,height*.49,0),Vector3(.10,height,.118),CAST)
+		_box(w,n,Vector3(x,.164,0),Vector3(.144,.047,.154),SLATE)
+	var bands:=maxi(1,floori(foot.size.x/.35))
+	for index in bands:
+		var x:float=(index+.5)*foot.size.x/bands-foot.size.x*.5
+		_box(w,n,Vector3(x,height-.03,.055),Vector3(.10,.073,.018),CAST).rotation.z=.34
+	Art.batch(w,assembly,n,node_name,Vector3(midpoint.x,0.,midpoint.y))
+
+static func _drive_house(w,n:Node3D) -> void:
+	_box(w,n,Vector3(-2.96,1.14,-3.69),Vector3(2.73,2.23,.20),"#345a58")
+	_box(w,n,Vector3(-2.96,2.43,-3.58),Vector3(2.80,.16,.45),SLATE).rotation.x=.20
+	_box(w,n,Vector3(-2.96,2.28,-3.60),Vector3(2.58,.22,.21),CAST)
+	for i in 4:
+		var x:float=-3.88+i*.61
+		_box(w,n,Vector3(x,1.79,-3.54),Vector3(.53,.73,.11),CAST)
+		var pane:=_box(w,n,Vector3(x,1.79,-3.47),Vector3(.42,.60,.056),"#a7c7cb")
+		pane.material_override=w._mat("#8baeba",true)
+		_box(w,n,Vector3(x,1.81,-3.43),Vector3(.44,.042,.044),SLATE)
+		_box(w,n,Vector3(x,.41,-3.51),Vector3(.48,.23,.09),CAST)
+	for x in [-3.72,-2.24]:
+		_box(w,n,Vector3(x,.35,-1.62),Vector3(.36,.67,1.18),SLATE)
+		_box(w,n,Vector3(x,.71,-1.62),Vector3(.45,.13,.86),CAST)
+	Art._pipe(w,n,Vector3(-3.36,1.33,-1.62),Vector3(-1.23,1.33,-1.62),.101,CAST)
+	Art._pipe(w,n,Vector3(-2.82,.55,-1.22),Vector3(-2.82,.33,.32),.072,BRASS)
+	_box(w,n,Vector3(-3.65,.30,-.60),Vector3(.73,.59,.56),CAST)
+	for i in 4:
+		_box(w,n,Vector3(-3.88+i*.15,.62,-.62),Vector3(.067,.041,.53),BRASS)
+
+static func _hot_bay(w,n:Node3D) -> void:
+	_box(w,n,Vector3(0,1.45,-3.69),Vector3(3.14,2.86,.24),"#62463e")
+	for x in [-1.34,1.34]:
+		_box(w,n,Vector3(x,1.53,-3.50),Vector3(.15,3.06,.39),CAST)
+		_box(w,n,Vector3(x,.18,-3.40),Vector3(.34,.32,.55),SLATE)
+	_box(w,n,Vector3(0,2.91,-3.50),Vector3(2.89,.20,.43),SLATE)
+	for i in 8:
+		_box(w,n,Vector3(0,.35+i*.253,-3.49),Vector3(2.36,.18,.06),CAST if i%2 else SLATE)
+	for x in [-1.13,1.13]:
+		Art._beam(w,n,Vector3(x,.37,-3.40),Vector3(x,2.55,-2.91),.104,.13,CAST)
+	for i in 5:
+		var x:float=.36*(i-2)
+		_box(w,n,Vector3(x,2.60,-3.29),Vector3(.23,.14,.12),BRASS)
+
+static func _cupola(w,n:Node3D) -> void:
+	_box(w,n,Vector3(2.99,1.03,-3.69),Vector3(2.74,2.03,.22),"#835446")
+	for i in 5:
+		_box(w,n,Vector3(2.99,.31+i*.36,-3.56),Vector3(2.72,.035,.038),"#bc7859")
+	_box(w,n,Vector3(3.06,.20,-1.88),Vector3(1.84,.39,1.64),CAST)
+	w._cyl(n,Vector3(3.07,1.10,-1.96),.79,1.42,"#a45239",20)
+	w._cyl(n,Vector3(3.07,2.16,-1.96),.58,.76,"#8d4936",16)
+	w._cyl(n,Vector3(3.07,2.75,-1.96),.36,.70,CAST,16)
+	for y in [.49,1.52,1.86]:
+		w._cyl(n,Vector3(3.07,y,-1.96),.83,.12,CAST,20)
+	for i in 7:
+		var a:float=TAU*float(i)/7.
+		var v:=Vector2.from_angle(a)
+		Art._beam(w,n,Vector3(3.07+v.x*.81,1.56,-1.96+v.y*.81),Vector3(3.07+v.x*.59,2.53,-1.96+v.y*.59),.075,.09,BRASS)
+	_box(w,n,Vector3(3.07,1.02,-1.21),Vector3(.82,.89,.16),CAST)
+	_box(w,n,Vector3(3.07,1.02,-1.10),Vector3(.66,.65,.10),"#784334")
+	for i in 4:
+		var ember:=_box(w,n,Vector3(3.07,.80+i*.128,-1.04),Vector3(.44,.07,.040),RUST)
+		ember.material_override=w._mat("#ed925b" if i%2 else "#b45d3f",true)
+	Art._pipe(w,n,Vector3(2.55,2.53,-2.54),Vector3(1.24,2.44,-2.54),.174,CAST)
+	Art._pipe(w,n,Vector3(1.24,2.44,-2.54),Vector3(1.24,2.28,-3.24),.174,CAST)
+	_box(w,n,Vector3(3.67,.43,-.41),Vector3(.47,.52,.52),SLATE)
+	for i in 4:
+		_box(w,n,Vector3(3.67,.26+i*.10,-.135),Vector3(.33,.041,.041),BRASS)
 
 static func dress(w,parts:Node3D,device:Node3D) -> void:
 	# Two ribbed casting feet cradle the existing rollers. The far brace
@@ -57,6 +180,7 @@ static func dress(w,parts:Node3D,device:Node3D) -> void:
 	_axle(w,parts,Vector3(2.12,.98,-1.50),.235,.19,BRASS)
 	_axle(w,parts,Vector3(1.50,.98,-1.57),.22,.31,CAST)
 	Art._pipe(w,parts,Vector3(2.22,1.2,-2.06),Vector3(2.63,1.20,-2.49),.062,RUST)
+	_gear(w,device,"OreHouseFlywheel",Vector3(-2.96,-.24,.79),.67,16)
 	_gear(w,device,"OreDriveGear",Vector3(2.12,-.58,.91),.22,10)
 	_gear(w,device,"OreIdlerGear",Vector3(1.50,-.58,.92),.315,14)
 
@@ -93,6 +217,8 @@ static func _gear(w,device:Node3D,node_name:String,at:Vector3,r:float,teeth:int)
 	Art.batch(w,device,parts,node_name,at)
 
 static func sync(device:Node3D,roll_angle:float,working:bool,reduced:bool,dt:float) -> void:
+	var flywheel:=device.get_node("OreHouseFlywheel") as Node3D
+	flywheel.rotation.z=fposmod(roll_angle*.48,TAU) if working and not reduced else 0.
 	var drive:=device.get_node("OreDriveGear") as Node3D
 	var idler:=device.get_node("OreIdlerGear") as Node3D
 	drive.rotation.z=fposmod(roll_angle*1.11,TAU) if working and not reduced else 0.

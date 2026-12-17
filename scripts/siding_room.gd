@@ -221,6 +221,8 @@ func view(y,dt:float):
 	w.cam.size=maxf(min_height,S.room_camera_width(active)*w.size.y/w.size.x)
 	var framing:=S.room_camera_focus(active)
 	var focus:=S.ORIGIN+Vector3(framing.x,.98,framing.y)
+	if active==S.ORE:
+		w.cam.size=maxf(w.cam.size,S.OreLayout.CAMERA_HEIGHT)
 	w.cam.position=focus+Vector3(0,13.4,10.8)
 	w.cam.look_at(focus,Vector3.UP)
 	w.snap_camera_next=true
