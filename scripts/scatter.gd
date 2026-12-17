@@ -59,6 +59,9 @@ func _seed(yard) -> void:
 		masks.append(int(saved_masks[i]) if i<saved_masks.size() and yard._int(saved_masks[i],0,all) else all)
 		sync(i,yard.stock[i])
 	_clear_paths(yard,Wrecks.reserved)
+	if yard.civic.enabled:
+		# Replay the same post-pass on load, including after an expansion.
+		_clear_paths(yard,CivicRoads.worksite)
 	if yard.civic.has("expansion"):
 		clear_civic_paths(yard)
 
@@ -96,7 +99,7 @@ func clear_of_props(p: Vector2,yard,original := false) -> bool:
 		return false
 	if yard.Road.reserved(p) or yard.starter_paving_contains(p) or not Geometry2D.is_point_in_polygon(p,yard.Road.contour(yard.area_at(p))):
 		return false
-	if not original and Wrecks.reserved(p):
+	if not original and (Wrecks.reserved(p) or (yard.civic.enabled and CivicRoads.worksite(p))):
 		return false
 	for i in Wrecks.CENTERS.size():
 		if i==0 and not original:

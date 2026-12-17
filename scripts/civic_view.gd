@@ -5,14 +5,16 @@ const Workshops := preload("res://scripts/civic_workshops.gd")
 const Roads := preload("res://scripts/civic_roads.gd")
 const CIVIC_GROUND := preload("res://assets/perimeter/ground.gdshader")
 const GATES := [0,-3,4]
-const FOUNDRY := Vector2(5.35,1.35)
-const ROBOTICS := Vector2(11.25,1.35)
-const RAMP_X := 9.2
+const Ruin := preload("res://scripts/civic_ruin.gd")
+const Slip := preload("res://scripts/harbor_slip.gd")
 const ANCHORS := ["expansion","foundry","robotics","ramp"]
 const GATE_PAINT := {0:"#f4af53",-3:"#888b79",4:"#62d2d6"}
 
 var w
 var district: Node3D
+var perimeter: Node3D
+var ruins := {}
+var displayed_civic
 var repairs: Node3D
 var sites := {}
 var gates := {}
@@ -54,9 +56,34 @@ func _at(p: Vector2,y := 0.) -> Vector3:
 	return Vector3(p.x,y,p.y)
 
 func _create_district(y) -> void:
+	y._register_civic_solids()
 	district = Node3D.new()
-	district.name = "ExpandedPerimeter"
+	district.name = "WorkshopRow"
 	add_child(district)
+	for id in ["foundry","robotics","dynamo","ramp"]:
+		var door: Vector2 = y.Dynamo.FRONT if id=="dynamo" else y.Civic.site(id)
+		var at := Vector3(door.x,0,Slip.BANK_Z) if id=="ramp" else _at(door-y.Civic.DOOR_OFFSET)
+		ruins[id] = Ruin.new()
+		ruins[id].mount(w,district,id,at)
+
+func _create_shops() -> void:
+	additions.foundry = Workshops.mount(w,"foundry",ruins.foundry.site.position)
+	additions.robotics = Workshops.mount(w,"robot_garage",ruins.robotics.site.position)
+	additions.dynamo = preload("res://scripts/dynamo_shop.gd").mount(w,ruins.dynamo.site.position)
+	for id in additions:
+		additions[id].reparent(district,true)
+		additions[id].scale = ruins[id].site.scale
+		if id=="dynamo":
+			w._register_meshes("dynamo",additions[id])
+		else:
+			w._register_meshes("civic_"+id,additions[id])
+			w._register_meshes("civic_"+id,ruins[id].site)
+	additions.ramp = Slip.new().build(w,district,ruins.ramp.site.position.x)
+
+func _create_perimeter(y) -> void:
+	perimeter = Node3D.new()
+	perimeter.name = "ExpandedPerimeter"
+	add_child(perimeter)
 	for span in y.civic_fence_spans():
 		var a: Vector2 = span[0]
 		var b: Vector2 = span[1]
@@ -64,29 +91,16 @@ func _create_district(y) -> void:
 		var pivot := Node3D.new()
 		pivot.position = _at((a+b)*.5)
 		pivot.rotation.y = -(b-a).angle()
-		district.add_child(pivot)
+		perimeter.add_child(pivot)
 		if id in GATES:
 			_gate(pivot,id,a.distance_to(b))
 		else:
 			_wall(pivot,id,a.distance_to(b))
-	additions.foundry = Workshops.mount(w,"foundry",_at(FOUNDRY))
-	additions.robotics = Workshops.mount(w,"robot_garage",_at(ROBOTICS))
-	# Keep both original doors and the eastern port road in place. The
-	# dynamo occupies the infill between the two workshops.
-	var booth := preload("res://scripts/dynamo_shop.gd").mount(w,_at(y.Dynamo.FRONT-Vector2(0,2)))
-	booth.reparent(district,true)
-	booth.scale.x=.64
-	w._register_meshes("dynamo",booth)
-	for id in ["foundry","robotics"]:
-		additions[id].reparent(district,true)
-		additions[id].scale.x=.84
-		w._register_meshes("civic_"+id,additions[id])
-	additions.ramp = preload("res://scripts/harbor_slip.gd").new().build(w,district,RAMP_X)
 	var models := Models.new()
 	for id: String in y.Raids.CIVIC_MOUNTS:
 		var yaw := 0. if id=="coil" else (PI*.5 if id=="flak" else -PI*.5)
 		arms[id] = models.mount(w,id,_at(y.Raids.CIVIC_MOUNTS[id],-.05 if id=="coil" else 0.),yaw)
-		arms[id].reparent(district,true)
+		arms[id].reparent(perimeter,true)
 
 func _wall(p: Node3D,id: int,length: float) -> void:
 	w._box(p,Vector3(0,.27,0),Vector3(length,.54,.39),"#465754")
@@ -199,16 +213,22 @@ func sync(y,dt: float) -> void:
 	sites.expansion.visible = y.civic.has("warehouse") and not expanded and y.day>=2
 	for id in ["foundry","robotics","ramp"]:
 		sites[id].visible = expanded and not y.civic.has(id)
-	if expanded and district==null:
+	if enabled and district==null:
 		_create_district(y)
+	if expanded and perimeter==null:
+		_create_shops()
+		_create_perimeter(y)
 	_roads(expanded)
-	if district==null:
-		return
-	district.visible = expanded
+	if perimeter:
+		perimeter.visible = expanded
+	var animate: bool = displayed_civic==y.civic and y.phase=="day" and not y.reduced
+	for id in ruins:
+		# The expansion repairs the booth. Only an installed rotor powers it.
+		var built: bool = expanded and (id=="dynamo" or y.civic.has(id))
+		ruins[id].show_state(additions.get(id),built,animate,dt)
+	displayed_civic = y.civic
 	if not expanded:
 		return
-	for id in additions:
-		additions[id].visible = y.civic.has(id)
 	for id in arms:
 		var model: Node3D = arms[id]
 		model.visible = y.civic.has(id)

@@ -1,5 +1,6 @@
 extends Node3D
 const Raid = preload("res://scripts/yard_raids.gd")
+const Civic := preload("res://scripts/civic_progress.gd")
 const Firefly = preload("res://scripts/firefly.gd")
 const BossRig = preload("res://scripts/boss_rig.gd")
 const WIRE = preload("res://assets/parts/wire.gdshader")
@@ -16,6 +17,7 @@ var civic_effects := {}
 var automatic_gates := {}
 var night_only := Node3D.new()
 var legacy_fence := Node3D.new()
+var workshop_span: Node3D
 var legacy_posts := Node3D.new()
 var legacy_night := Node3D.new()
 var clock := 0.
@@ -84,6 +86,16 @@ func _fence(parent: Node3D,length: float):
 
 func _span(a: Vector2,b: Vector2,index := -1) -> void:
 	var root := Node3D.new()
+	# The original north rail runs through the new foundations. Keep the two
+	# ends up to the shop walls and retain the centre for non-civic games.
+	if a==Raid.HOUSE_GATE_CENTER+Vector2.RIGHT*Raid.HOUSE_GATE_HALF and b.x>Civic.ROBOTICS.x:
+		var left := Vector2(Civic.FOUNDRY.x-Civic.WORKSHOP_HALF.x,a.y)
+		var right := Vector2(Civic.ROBOTICS.x+Civic.WORKSHOP_HALF.x,a.y)
+		_span(a,left)
+		_span(right,b)
+		a=left
+		b=right
+		workshop_span=root
 	legacy_fence.add_child(root)
 	root.position = _at((a+b)*.5)
 	root.rotation.y = -(b-a).angle()
@@ -479,6 +491,7 @@ func _civic_cast(shot: Dictionary) -> Node3D:
 
 func update(y,dt: float) -> void:
 	var active: bool = y.phase=="night"
+	workshop_span.visible = not y.civic.enabled
 	var watch = y.watch
 	if displayed_fence_tier!=watch.fence_tier:
 		displayed_fence_tier = watch.fence_tier

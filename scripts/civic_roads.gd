@@ -41,9 +41,12 @@ const ROUTES := [
 	[1.,[Vector2(.6,-5.),Vector2(6.,-6.),Vector2(13.,-4.),Vector2(18.,-5.),Vector2(24.,-5.)]],
 ]
 
-# Workshop aprons stay open, as do the extended roads and the outside ramp queue.
+# Foundations, workshop doors and the slip are present before the new roads.
+static func worksite(p: Vector2) -> bool:
+	return Rect2(2.9,-.08,11.0,5.94).has_point(p) or Rect2(7.6,18.3,3.2,2.7).has_point(p)
+
 static func reserved(p: Vector2) -> bool:
-	if Rect2(2.9,-.08,11.0,5.94).has_point(p):
+	if worksite(p):
 		return true
 	for entry: Array in RESERVES:
 		var route: Array = entry[1]
