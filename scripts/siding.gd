@@ -30,6 +30,45 @@ const ORDERS := [[0,2,1],[0,2,1],[],[],[],[0,1,2],[2,1,0],[2,1,0]]
 var gates: Array[MeshInstance3D] = []
 var lamps: Array[MeshInstance3D] = []
 var fault: MeshInstance3D
+var reveal := -1
+var remaining := 0.
+var previous := -1
+
+func show_result(w,y,dt:float,movement:Vector2):
+	if y.in_siding:
+		if previous==y.station and not y.reduced and y.station_open(y.station) and gates[y.station].visible:
+			reveal=y.station
+			remaining=1.85
+		previous=y.station
+		return
+	previous=-1
+	if reveal<0:
+		return
+	if y.phase!="day" or y.reduced or not movement.is_zero_approx() or y.indoors or y.driving:
+		remaining=0.
+	if remaining==1.85:
+		w.snap_camera_next=true
+	remaining=maxf(0.,remaining-dt)
+	if remaining<=0.:
+		reveal=-1
+		w.snap_camera_next=true
+
+static func obstacle(id:int) -> Rect2:
+	if id in [LOFT,WEATHER,REED]:
+		return Rect2(-.87,.76,1.74,.94)
+	if id in [ORE,LIGHT]:
+		return Rect2(-2.87,.76,1.74,.88)
+	return Rect2(-2.84,2.17,.71,.64)
+
+static func walk(id:int,at:Vector2,step:Vector2) -> Vector2:
+	var block:=obstacle(id)
+	for axis in 2:
+		var candidate:=at
+		candidate[axis]+=step[axis]
+		candidate=candidate.clamp(FLOOR.position,FLOOR.end)
+		if not block.has_point(candidate):
+			at=candidate
+	return at
 
 static func controls(id:int) -> Array:
 	var coords := [Vector2(-2.,1.16),Vector2(0.,1.16),Vector2(2.,1.16)]
@@ -138,7 +177,9 @@ func build(w,y):
 func sync(w,y):
 	for id in gates.size():
 		var open:bool = y.station_open(id)
-		gates[id].visible = not open
+		var lifting:=id==reveal and not y.in_siding
+		gates[id].visible = not open or lifting
+		gates[id].position.y = -1.32*smoothstep(.15,1.23,1.85-remaining) if lifting else 0.
 		lamps[id].material_override = w._mat(ICE if open else GOLD,true)
 	fault.visible = not y.station_open(GRID)
 	fault.position.y = .0 if y.reduced else .04*sin(w.ticker*18.)

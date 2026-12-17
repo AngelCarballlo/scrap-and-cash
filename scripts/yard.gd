@@ -499,7 +499,7 @@ func walk_inside(direction: Vector2,dt: float) -> void:
 		return
 	doorway_held = false
 	if in_siding:
-		room_position = (room_position+direction.limit_length()*dt*3.15).clamp(Siding.FLOOR.position,Siding.FLOOR.end)
+		room_position = Siding.walk(station,room_position,direction.limit_length()*dt*3.15)
 		if room_position.y>=3.91 and absf(room_position.x)<.89 and direction.y>.1:
 			leave_siding()
 		return

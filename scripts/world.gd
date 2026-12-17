@@ -1970,6 +1970,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	boot_shadow.visible = not sleeping and not yard.driving
 	_update_van(yard,dt)
 	_sync_loader(yard)
+	siding.show_result(self,yard,dt,movement)
 	_sync_recovery(yard)
 	_update_arms_port(yard)
 	rows.sync(cam,ticker,yard)
@@ -2164,6 +2165,11 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		focus = focus.lerp(stage_focus,blend)
 		offset = offset.lerp(behind-stage_focus,blend)
 		fov = lerpf(fov,54. if portrait else 44.,blend)
+	if siding.reveal>=0:
+		var target:Vector2 = Shore.CACHES[Yard.Siding.CACHES[siding.reveal]][0]
+		focus = Vector3(target.x,.35,target.y)
+		offset = Vector3(1.38,6.1,5.47)
+		fov = 39. if wide else 52.
 	if pump_apron.cutaway():
 		focus = Vector3(-44.33,.24,-6.84)
 		offset = Vector3(1.7,9.25,8.05)

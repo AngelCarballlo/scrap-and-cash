@@ -82,7 +82,9 @@ func plan(y: Yard, destination: Vector2,from := Vector2.INF) -> void:
 		for rect:Rect2 in Yard.Pump.OBSTACLES:
 			_wall(grid,rect)
 	elif inside:
-		if not y.in_siding:
+		if y.in_siding:
+			_wall(grid,Yard.Siding.obstacle(y.station))
+		else:
 			for rect: Rect2 in [Yard.Cabin.BED,Yard.Cabin.DESK,Yard.Cabin.STOVE]:
 				_wall(grid,rect)
 			if destination.y>2.65 and absf(destination.x)<.85:

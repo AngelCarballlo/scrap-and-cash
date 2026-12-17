@@ -2,8 +2,6 @@ extends Node3D
 
 const S := preload("res://scripts/siding.gd")
 const Art := S.Art
-const BASE := Vector3(-2.10,.95,-.26)
-const PITCH := 1.40
 const ZINC := "#94acb3"
 const DECK := "#435462"
 const BLACK := "#152437"
@@ -183,6 +181,10 @@ func _furnish(id:int):
 				w._cyl(n,pos+Vector3.UP*1.23,.66,.17,paint,12)
 				if id==S.WEATHER:
 					_box(n,pos.x,2.54,-2.34,1.64,.065,.11,S.GOLD).rotation.y=.63*i
+	if id in [S.GRID,S.STEAM,S.SALT]:
+		var anchor:=S.obstacle(id).get_center()
+		w._cyl(n,Vector3(anchor.x,.33,anchor.y),.29,.69,S.STEEL,10)
+		w._cyl(n,Vector3(anchor.x,.71,anchor.y),.31,.1,S.GOLD,10)
 	for i in 3:
 		var target:int = S.digit(S.GOALS[id],i)
 		var at:Vector2=S.controls(id)[i]
