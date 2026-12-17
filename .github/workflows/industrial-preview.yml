@@ -1,0 +1,50 @@
+name: Industrial workshop visual review
+on:
+  push:
+    branches: [codex/issue-52-buildings-interiors]
+    paths: ['tools/industrial_preview.gd', '.github/workflows/industrial-preview.yml']
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        orientation: [portrait, landscape]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b3320fa7bdef36935c13bf39cb9f79acd9d638b4
+          path: base-game
+          persist-credentials: false
+      - name: Record Godot scenes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mv base-game "$RUNNER_TEMP/base-game"
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          mv /tmp/Godot_v4.8-stable_linux.x86_64 /tmp/godot
+          cp tools/industrial_preview.gd "$RUNNER_TEMP/base-game/tools/"
+          for version in before after; do
+            project="$GITHUB_WORKSPACE"
+            if [[ "$version" = before ]]; then project="$RUNNER_TEMP/base-game"; fi
+            /tmp/godot --headless --path "$project" --editor --import >/tmp/import.log 2>&1
+            if grep -q "SCRIPT ERROR:" /tmp/import.log; then cat /tmp/import.log; exit 1; fi
+            timeout 480 xvfb-run -a /tmp/godot --path "$project" --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 60 --script res://tools/industrial_preview.gd -- "$RUNNER_TEMP/frames/$version" ${{ matrix.orientation }} "$version" 2>&1 | tee /tmp/reel.log
+            if grep -q 'SCRIPT ERROR:' /tmp/reel.log; then exit 1; fi
+          done
+          test -s "$RUNNER_TEMP/frames/before/central-patio.jpg"
+          test -s "$RUNNER_TEMP/frames/after/07-recompensa.jpg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: industrial-${{ matrix.orientation }}
+          path: ${{ runner.temp }}/frames
+          retention-days: 7
+          if-no-files-found: error
