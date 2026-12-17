@@ -3,6 +3,7 @@ extends Node3D
 const S := preload("res://scripts/siding.gd")
 const Art := S.Art
 const Fittings := preload("res://scripts/siding_fittings.gd")
+const Boiler := preload("res://scripts/siding_boiler.gd")
 const ZINC := "#94acb3"
 const DECK := "#435462"
 const BLACK := "#152437"
@@ -16,6 +17,7 @@ var action_labels:Array[Label3D] = []
 var sight_pin:MeshInstance3D
 var haul_rope:MeshInstance3D
 var device:Node3D
+var boiler:Boiler
 var grid_wires:Array[MeshInstance3D] = []
 var grid_bus:MeshInstance3D
 
@@ -126,6 +128,7 @@ func _furnish(id:int):
 	action_labels.clear()
 	sight_pin=null
 	haul_rope=null
+	boiler=null
 	active = id
 	assembly = Node3D.new()
 	add_child(assembly)
@@ -139,6 +142,10 @@ func _furnish(id:int):
 	assembly.add_child(device)
 	device.position=Vector3(0,1.56,-2.2)
 	Fittings.machinery(self,n,id)
+	if id==S.STEAM:
+		boiler=Boiler.new()
+		assembly.add_child(boiler)
+		boiler.build(self,n)
 	if id in [S.GRID,S.STEAM,S.SALT]:
 		var anchor:=S.obstacle(id).get_center()
 		w._cyl(n,Vector3(anchor.x,.33,anchor.y),.29,.69,S.STEEL,10)
@@ -170,14 +177,15 @@ func _furnish(id:int):
 			var angle:float=-PI*.5*target
 			var marker:=Vector2(0,-.52).rotated(-angle)
 			_box(n,point.x+marker.x,.97,point.z+marker.y,.14,.12,.14,S.PORCELAIN)
-		elif id==S.STEAM and i==0:
-			_box(n,point.x,.98,point.z-.47,.38,.13,.13,"#69efb5")
 		var knob := Node3D.new()
 		assembly.add_child(knob)
 		knob.position=point+Vector3.UP*.11
 		knobs.append(knob)
-		Fittings.control(self,knob,id,i)
-		if id!=S.GRID:
+		if id==S.STEAM:
+			boiler.control(knob,i)
+		else:
+			Fittings.control(self,knob,id,i)
+		if id not in [S.GRID,S.STEAM]:
 			var label:=Label3D.new()
 			assembly.add_child(label)
 			label.position=point+Vector3(0,.91,.40) if id==S.LOFT else point+Vector3(0,.66,.40)
@@ -201,7 +209,7 @@ func _furnish(id:int):
 	Art.batch(w,assembly,n,"Machinery",Vector3.ZERO)
 	notice=Label3D.new()
 	assembly.add_child(notice)
-	notice.visible=id!=S.GRID
+	notice.visible=id not in [S.GRID,S.STEAM]
 	notice.position=Vector3(0,3.55,-2.20) if id in [S.LIGHT,S.LOFT] else Vector3(0,3.72,-2.85)
 	notice.billboard=BaseMaterial3D.BILLBOARD_ENABLED
 	notice.font_size=42
@@ -281,4 +289,11 @@ func view(y,dt:float):
 		sight_pin.position=Vector3(0.,.94,-.53) if open else Vector3(offset_x,.94+offset_y,-.53)
 		sight_pin.material_override=w._mat(S.ICE if open else S.GOLD,open)
 	elif active==S.STEAM:
-		device.rotation.z=-.25*S.digit(code,0)
+		var pressure:=S.digit(code,0)
+		boiler.reading(pressure,open,y.reduced,dt)
+		knobs[1].rotation.z=-.50 if boiler.relief.visible else 0.
+		knobs[2].rotation.y=-PI*.5 if open else 0.
+		var ready:=pressure==2
+		status[0].material_override=w._mat(Boiler.HOT if pressure==3 else S.COPPER)
+		status[1].material_override=w._mat(Boiler.HOT if pressure==3 or boiler.relief.visible else S.DARK,pressure==3)
+		status[2].material_override=w._mat(Boiler.SAFE if ready else S.DARK,ready)

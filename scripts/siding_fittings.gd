@@ -164,8 +164,6 @@ static func machinery(r,n:Node3D,id:int) -> void:
 				pipe(r,n,Vector3(0,2.85,-2.56),Vector3(x,2.85,-2.56),.13,S.COPPER)
 				pipe(r,n,Vector3(x,2.85,-2.56),Vector3(x,1.90,-2.56),.13,S.COPPER)
 				wheel(r,n,Vector3(x,1.11,-1.68),.35,S.COPPER,5)
-			cyl(r,device,Vector3(0,.32,1.0),.47,.15,S.PORCELAIN,24).rotation.x=PI*.5
-			box(r,device,Vector3(0,.53,1.10),Vector3(.045,.39,.04),IRON)
 		S.LIGHT:
 			cyl(r,n,Vector3(0,.47,-2.24),1.25,.92,IRON,24)
 			cyl(r,n,Vector3(0,1.05,-2.24),.83,.24,BRASS,24)
