@@ -12,6 +12,7 @@ var assembly:Node3D
 var knobs:Array[Node3D] = []
 var status:Array[MeshInstance3D] = []
 var notice:Label3D
+var action_labels:Array[Label3D] = []
 var device:Node3D
 
 func socket(pixel:Vector2) -> int:
@@ -114,6 +115,7 @@ func _furnish(id:int):
 		w.interact_meshes.erase("siding_exit")
 	knobs.clear()
 	status.clear()
+	action_labels.clear()
 	active = id
 	assembly = Node3D.new()
 	add_child(assembly)
@@ -144,6 +146,16 @@ func _furnish(id:int):
 		knob.position=point+Vector3.UP*.11
 		knobs.append(knob)
 		Fittings.control(self,knob,id,i)
+		var label:=Label3D.new()
+		assembly.add_child(label)
+		label.position=point+Vector3(0,.66,.40)
+		label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size=42
+		label.pixel_size=.0058
+		label.outline_size=9
+		label.modulate=Color(S.PORCELAIN)
+		label.text=S.ACTIONS[id][i]
+		action_labels.append(label)
 		status.append(_box(assembly,point.x,.96,point.z+.52,1.23,.096,.112,BLACK))
 	Art.batch(w,assembly,n,"Machinery",Vector3.ZERO)
 	notice=Label3D.new()
@@ -171,22 +183,18 @@ func view(y,dt:float):
 	w.snap_camera_next=true
 	var open:bool=y.station_open(active)
 	var code:int=S.GOALS[active] if open else y.circuits[active]
-	notice.text="Paso abierto · "+y.COAST.CACHE_NAMES[S.CACHES[active]] if open else S.HINT[active]
-	var first := -1
-	for slot:int in S.ORDERS[active]:
-		if S.digit(code,slot)!=S.digit(S.GOALS[active],slot):
-			first=slot
-			break
+	notice.text=S.RESULTS[active] if open else S.instruction(active,code)
 	for i in 3:
 		var value := S.digit(code,i)
-		var correct := value==S.digit(S.GOALS[active],i)
+		var correct := open or (value>0 and value==S.digit(S.GOALS[active],i))
 		var goal := -PI*.5*value
 		knobs[i].rotation.y=goal if y.reduced else rotate_toward(knobs[i].rotation.y,goal,dt*9.)
-		status[i].material_override=w._mat("#69efb5" if correct else (S.GOLD if first<0 or first==i else "#71392e"),correct or first==i)
+		var paint:String="#69efb5" if correct else (S.GOLD if S.adjust(active,code,i)!=code else "#71392e")
+		status[i].material_override=w._mat(paint,correct)
 	if active==S.ORE:
 		device.rotation.z=.13*(S.digit(code,0)-S.digit(code,2))
 	elif active==S.LOFT:
-		device.position.y=1.56+.12*(S.digit(code,0)+S.digit(code,2))
+		device.position.y=1.56+.30*S.digit(code,1)
 	elif active in [S.SALT,S.REED] and open and not y.reduced:
 		device.rotation.z+=dt*.88
 	elif active==S.WEATHER:
@@ -194,4 +202,4 @@ func view(y,dt:float):
 	elif active==S.LIGHT:
 		device.rotation.y=-PI*.5*S.digit(code,1)
 	elif active==S.STEAM:
-		device.rotation.z=-.12*(S.digit(code,0)+S.digit(code,1)+S.digit(code,2))
+		device.rotation.z=-.25*S.digit(code,0)
