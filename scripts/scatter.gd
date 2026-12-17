@@ -17,6 +17,11 @@ var layout_revision := 0
 func build(yard) -> void:
 	_seed(yard)
 	_clear_pump(yard)
+	_clear_paths(yard,func(at:Vector2):
+		for id in 3:
+			if yard.Siding.sealed_area(yard,id).grow(.16).has_point(at):
+				return true
+		return false)
 
 func _seed(yard) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -99,6 +104,10 @@ func clear_of_props(p: Vector2,yard,original := false) -> bool:
 		return false
 	if yard.Road.reserved(p) or yard.starter_paving_contains(p) or not Geometry2D.is_point_in_polygon(p,yard.Road.contour(yard.area_at(p))):
 		return false
+	if not original:
+		for id in 3:
+			if yard.Siding.sealed_area(yard,id).grow(.16).has_point(p):
+				return false
 	if not original and (Wrecks.reserved(p) or (yard.civic.enabled and CivicRoads.worksite(p))):
 		return false
 	for i in Wrecks.CENTERS.size():

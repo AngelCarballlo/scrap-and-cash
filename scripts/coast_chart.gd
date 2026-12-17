@@ -143,6 +143,20 @@ func _draw() -> void:
 		draw_texture_rect(Crane,Rect2(xy(Shore.CRANE)-Vector2(7,7),Vector2(14,14)),false)
 		if shows_dispatch():
 			draw_texture_rect(Crate,Rect2(xy(Shore.DISPATCH)-Vector2(7,7),Vector2(14,14)),false)
+	if focus_part<0:
+		for id in yard.Siding.DOORS.size():
+			var door:Vector2 = yard.Siding.DOORS[id]
+			if id>=3 and not yard.boat.repaired:
+				continue
+			if id<3 and (yard.zone<mini(id+2,3) or (id==2 and not yard.ridge_open)):
+				continue
+			var pin := xy(door)
+			var color := Color("#6feab3") if yard.station_open(id) else Color("#ffb44c")
+			draw_rect(Rect2(pin-Vector2(4,4),Vector2(8,8)),Dark)
+			draw_rect(Rect2(pin-Vector2(2,2),Vector2(4,4)),color)
+			if not yard.station_open(id):
+				var cache := xy(Shore.CACHES[yard.Siding.CACHES[id]][0])
+				draw_dashed_line(pin,cache,color,1.,3.)
 	var you := xy(yard.position)
 	draw_circle(you,6,Color("#fcf4d7"))
 	draw_circle(you,4,Color("#f04d28"))

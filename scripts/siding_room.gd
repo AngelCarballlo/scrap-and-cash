@@ -96,7 +96,7 @@ func _hall(n:Node3D):
 		_box(apron,(i-2.5)*.33,.062,0,.285,.034,.75,S.STEEL)
 	for side in [-1,1]:
 		_box(apron,side*.19,.097,0,.48,.037,.104,S.PORCELAIN).rotation.y=side*.57
-	var exit:=Art.batch(w,self,apron,"Exit",Vector3(0,.021,4.05))
+	var exit:=Art.batch(w,assembly,apron,"Exit",Vector3(0,.021,4.05))
 	w.register_interaction_mesh("siding_exit",exit)
 	for i in 3:
 		_box(n,0,-.1-i*.18,4.67+i*.38,2.14,.20,.39,S.STEEL)
@@ -179,7 +179,7 @@ func _furnish(id:int):
 			for i in 3:
 				var pos := Vector3((i-1)*1.87,1.03,-2.34)
 				w._cyl(n,pos,.16,2.,S.STEEL,10)
-				w._cyl(n,pos+Vector3.UP*.8,.58,.73,ICE_COLOR(id),12)
+				w._cyl(n,pos+Vector3.UP*.8,.58,.73,S.ICE if id==S.LIGHT else S.PORCELAIN,12)
 				w._cyl(n,pos+Vector3.UP*1.23,.66,.17,paint,12)
 				if id==S.WEATHER:
 					_box(n,pos.x,2.54,-2.34,1.64,.065,.11,S.GOLD).rotation.y=.63*i
@@ -208,9 +208,6 @@ func _furnish(id:int):
 	notice.pixel_size=.0057
 	notice.outline_size=9
 	notice.modulate=Color(S.PORCELAIN)
-
-func ICE_COLOR(id:int) -> String:
-	return S.ICE if id==S.LIGHT else S.PORCELAIN
 
 func view(y,dt:float):
 	if y.station!=active:

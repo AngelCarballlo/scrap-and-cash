@@ -141,6 +141,7 @@ func event(key: String) -> void:
 	if key in ["fed","freight_waiting"] and "dynamo" in y and y.get("dynamo").gain>0:
 		cue("charge",-3.)
 	match key:
+		"arc_fault": cue("switch",0.,.66)
 		"pump_lift":
 			cue("ram",-1.,.82)
 			cue("splash",-3.,.78)
