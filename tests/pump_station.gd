@@ -44,34 +44,37 @@ func lane(y:Yard,mode:int,a:Vector2,b:Vector2) -> int:
 func traction(y:Yard):
 	for mode in 3:
 		y.cleared = 0
-		for direction in [1,-1]:
-			var a := Vector2(-48.633333,-8.1)
-			var b := Vector2(-42.5,-8.1)
-			if direction<0:
-				var c := a
-				a = b
-				b = c
-			var times := []
-			for stage in [0,1,2]:
-				y.pump_stage = stage
-				times.append(lane(y,mode,a,b))
-				if direction==1:
-					check(y.near_freight()==(-1 if mode==1 else 0),"T-01 reach")
-			var dry := lane(y,mode,a+Vector2.UP*3,b+Vector2.UP*3)
-			print("Lane ",mode," direction ",direction," blocked/clear/steady: ",times," dry ",dry)
-			check(dry>0 and times[0]==times[1] and times[2]<times[0] and abs(times[2]-dry)<=3,"Dry L only once balanced")
-		var direct := []
-		var wall := Yard.Wrecks.bounds(0).grow(.18 if mode==0 else .58)
-		var crosses := wall.intersects(Rect2(-42.61,-8.1,.02,5.3))
-		for stage in [0,2]:
+		for stage in [0,1,2]:
 			y.pump_stage = stage
-			for cleared in [0,1]:
-				y.cleared = cleared
-				var ticks := lane(y,mode,Vector2(-42.6,-2.8),Vector2(-42.6,-8.1))
-				direct.append(ticks)
-				check((ticks<0)==(crosses and cleared==0) and cleared==y.cleared,"Pallet independent of pumping")
-		print("Spur ",mode," wet pallet/clear, dry pallet/clear ",direct)
-		check(direct[1]>direct[3] and direct[3]>0,"Clear spur is faster when drained")
+			for pair in [[Vector2(-48.63,-8.1),Vector2(-42.5,-8.1)],[Vector2(-42.6,-2.8),Vector2(-42.6,-8.1)]]:
+				y.cleared = 1
+				var ticks := lane(y,mode,pair[0],pair[1])
+				check((ticks>0)==(stage==2),"Flood gate %d, stage %d"%[mode,stage])
+				check(Pump.lane(y.position)==(stage==2),"No steps into floodwater")
+			if stage==2:
+				check(y.near_freight()==(-1 if mode==1 else 0),"T-01 reach")
+	y.driving = false
+	y.shovel.occupied = false
+	y.car_position = y.CAR_HOME
+	y.shovel.at = y.Loader.HOME
+	y.energy = 50
+	y.jump_boots = 1
+	y.pump_stage = 0
+	y.position = Vector2(-46,-9.3)
+	check(y.start_jump(Vector2.DOWN,1.),"Jump towards flooded lane")
+	y._advance_jump(1.)
+	check(y.position.y < -9.,"No jumping through the flood")
+	var route := Route.new()
+	route.plan(y,Pump.RETURN)
+	check(not route.path.is_empty() and route.path[-1].distance_to(Pump.RETURN)<.3,"Dry route to pump")
+	for point in route.path:
+		check(not Pump.lane(point),"No route through the water")
+	y.position = Vector2(-46,-8.1)
+	var old := y.snapshot()
+	var copy := Yard.new()
+	check(copy.restore(old) and not Pump.lane(copy.position) and copy.position.distance_to(y.position)<3. and copy.bag==y.bag,"Dry legacy landing")
+	y.pump_stage = 2
+	check(copy.restore(y.snapshot()) and copy.position.is_equal_approx(y.position),"Drained saves stay in place")
 	check(y.in_mud(Vector2(-40,-7)) and y.in_mud(Vector2(-46,-4)) and not y.in_mud(Vector2(-42.6,-4)),"Mud remains outside both arms")
 
 func safe_exit(y:Yard):

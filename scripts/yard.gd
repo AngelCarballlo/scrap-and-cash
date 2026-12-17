@@ -656,6 +656,8 @@ func area_at(at: Vector2) -> int:
 	return clampi(Road.region(at),0,3)
 
 func land(at: Vector2, deck_allowed := true) -> bool:
+	if pump_stage<2 and Pump.lane(at):
+		return false
 	if deck_allowed and barge_state>0 and COAST.barge_lane(at.x) and at.y>=COAST.BARGE_END and at.y<=-41.:
 		return true
 	return Road.open(at,4 if ridge_open else zone) or (not driving and boat.repaired and Arch.island_at(at)>=0)
@@ -2840,8 +2842,32 @@ func restore(data: Dictionary) -> bool:
 		if data.get("field_masks") is Array and data.field_masks.size()==sites.size():
 			field.saved_masks = data.field_masks.duplicate()
 	_repark_before_closed_bay()
+	if pump_stage<2:
+		car_position = _dry_position(car_position)
+		shovel.at = _dry_position(shovel.at)
+		if Pump.lane(position):
+			position = (shovel.at if shovel.occupied else car_position) if driving else _dry_position(position)
 	reset_work()
 	return true
+
+# Only legacy poses in the two drained arms need moving. Search from
+# the saved point outwards, including the footprints of parked machines.
+func _dry_position(at: Vector2) -> Vector2:
+	if not Pump.lane(at):
+		return at
+	var walls := parked_bounds()
+	for i in solids.size():
+		if solid_active(i):
+			walls.append(solids[i].grow(.43))
+	for i in Wrecks.CENTERS.size():
+		if blocked(i):
+			walls.append(Wrecks.bounds(i).grow(.59))
+	for ring in range(1,33):
+		for step in 24:
+			var point := at + Vector2.UP.rotated(step*TAU/24.)*ring*.25
+			if land(point,false) and not walls.any(func(r:Rect2): return r.has_point(point)):
+				return point
+	return Pump.RETURN
 
 # Old saves may be sitting where the protected charger bay was built. As
 # with the breakable bits, unopened stays unopened; only trapped poses move.
