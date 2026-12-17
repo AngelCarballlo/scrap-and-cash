@@ -35,27 +35,30 @@ func exercise() -> void:
 	var solids := yard.solids.duplicate()
 	check_access(yard)
 	check_save(yard,civic)
+	for id in REPAIRS:
+		check(not civic.sites[id].visible,"No early repair at "+id+" during the introduction")
 	yard.intro_step = Yard.Intro.DONE
+	view.update_yard(yard,.05,-1,Vector2.ZERO)
 	for id in REPAIRS:
 		yard.position = Yard.Civic.site(id)
 		for part in yard.civic.recipe(id):
 			yard.bag[part] = yard.civic.recipe(id)[part]
-		check(not yard.civic.can_build(yard,id) and not civic.sites[id].visible,"No early repair at "+id)
+		check(yard.civic.can_build(yard,id) and civic.sites[id].visible,"Repair available at "+id+" without expanding")
 		yard.bag.fill(0)
 	yard.position = Yard.Dynamo.FRONT
 	check(not yard.dynamo.at_counter(yard) and not view.interact_meshes.has("dynamo"),"No early dynamo counter")
-	check(civic.repairs.visible and not civic.sites.expansion.visible,"Warehouse initially boarded; expansion not tappable early")
+	check(civic.repairs.visible and not civic.sites.has("expansion"),"Warehouse initially boarded; no expansion sign")
 	var native := hash(view.island.road_mask.get_image().get_data())
 	yard.day=2
 	build(yard,"warehouse")
 	view.update_yard(yard,.05,-1,Vector2.ZERO)
-	check(not civic.repairs.visible and civic.sites.expansion.visible,"Warehouse boards removed; expansion post ready")
+	check(not civic.repairs.visible and not civic.sites.has("expansion"),"Warehouse boards removed without placing an expansion sign")
 	build(yard,"expansion")
 	view.update_yard(yard,.05,-1,Vector2.ZERO)
 	check(not view.old_quay.visible and not view.night_view.legacy_fence.visible and civic.perimeter.visible,"Expanded district replaces legacy walls without removing raid view")
 	check(not civic.ruins.dynamo.site.visible and civic.additions.dynamo.visible and yard.dynamo.level==0,"Expansion fixes the booth without granting a rotor")
 	for id in REPAIRS:
-		check(civic.ruins[id].site.is_visible_in_tree() and civic.sites[id].visible and not civic.additions[id].visible,"Repair becomes available at the same ruin for "+id)
+		check(civic.ruins[id].site.is_visible_in_tree() and civic.sites[id].visible and not civic.additions[id].visible,"Repair remains available at the same ruin for "+id)
 		check(civic.ruins[id].site.global_transform==anchors[id],"Expansion keeps the anchor for "+id)
 	check(yard.field.masks==masks and yard.solids==solids,"Expansion preserves inventory and foundation collisions")
 	check_save(yard,civic)
