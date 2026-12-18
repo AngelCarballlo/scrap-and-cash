@@ -1,6 +1,6 @@
 extends RefCounted
 
-# Stable save indices. Only the first protects a charging bay; the other five keep their original placement.
+# Stable save indices. The first protects a charging bay; the second closes a maintenance store.
 const CENTERS := [Vector2(-38.27,-5.66),Vector2(-53,-12),Vector2(46,2),Vector2(56,-10),Vector2(-20,-40),Vector2(-34,-41)]
 const LEVEL := [1,2,2,3,1,3]
 const NAMES := ["","Palé roto","Reja oxidada","Bloque de motor"]
@@ -10,6 +10,20 @@ const HALF := Vector2(1.69,.55)
 const T01_LANE := Rect2(-44.6,-9.6,4,10.6)
 # The settling channel already supplies the eastern side.
 const BAY_RAILS := [Rect2(-40.57,-10.65,.60,5.63),Rect2(-40.57,-10.65,4.0,.72)]
+# The natural outcrop fills the middle of the west flank.
+const STORE := 1
+const STORE_PLOT := Rect2(-54.98,-17.00,3.98,5.63)
+const STORE_CACHE := 5
+const LOCKER := Vector2(-53.,-15.06)
+const OLD_LOCKER := Vector2(-45.,7.)
+const STORE_WALLS := [
+	Rect2(-54.95,-12.68,.34,.85),
+	Rect2(-54.95,-17.15,.34,1.82),
+	Rect2(-51.39,-17.15,.34,5.32),
+	Rect2(-54.95,-17.15,3.90,.34),
+]
+const STORE_EXIT := Vector2(-53.,-9.78)
+
 const CHARGING_BAY := Rect2(-40.57,-10.65,4.0,5.63)
 const CHARGER := Vector2(-38.27,-8.88)
 const CHARGER_EXIT := Vector2(-38.27,-3.)
@@ -22,6 +36,8 @@ static func bounds(i: int) -> Rect2:
 static func build(world,i: int) -> Node3D:
 	if i==0:
 		return _build_bay_gate(world)
+	if i==STORE:
+		_build_store_walls(world)
 	var root := Node3D.new()
 	world.stage.add_child(root)
 	var p: Vector2 = CENTERS[i]
@@ -63,6 +79,8 @@ static func build(world,i: int) -> Node3D:
 	return root
 
 static func reserved(at: Vector2) -> bool:
+	if STORE_PLOT.grow(.29).has_point(at):
+		return true
 	if CHARGING_BAY.grow(.40).has_point(at) or bounds(0).grow(.62).has_point(at) or T01_LANE.has_point(at):
 		return true
 	for rail: Rect2 in BAY_RAILS:
@@ -107,10 +125,57 @@ static func crosses_bay(from: Vector2,to: Vector2,closed: bool) -> bool:
 			return true
 	return false
 
+# Vehicle boarding and dismounting are discrete hops, not walking sweeps.
+static func crosses_store(from: Vector2,to: Vector2,closed: bool) -> bool:
+	if not STORE_PLOT.grow(.5).intersects(Rect2(from,to-from).abs().grow(.01)):
+		return false
+	if closed and (STORE_PLOT.has_point(to) and not STORE_PLOT.has_point(from) or _cuts_wall(from,to,bounds(STORE))):
+		return true
+	for wall: Rect2 in STORE_WALLS:
+		if _cuts_wall(from,to,wall):
+			return true
+	return false
+
+static func needs_store_repark(at: Vector2,mounted: bool) -> bool:
+	if STORE_PLOT.has_point(at) or _inside_edge(at,bounds(STORE).grow(.58 if mounted else .18)):
+		return true
+	for wall: Rect2 in STORE_WALLS:
+		if _inside_edge(at,wall.grow(.60 if mounted else .18)):
+			return true
+	return false
+
 const IRON := "#394951"
 const BLACK := "#223231"
 const WOOD := "#7c5636"
 const OCHRE := "#b99764"
+
+# Angle-iron and louvred sheet reuse the service plant's paint palette.
+# The rock stays clear except for the two low tie-ins at its ends.
+static func _build_store_walls(w) -> void:
+	var walls := Node3D.new()
+	for i in STORE_WALLS.size():
+		var wall: Rect2 = STORE_WALLS[i]
+		var at := wall.get_center()
+		var base := Node3D.new()
+		walls.add_child(base)
+		base.position = Vector3(at.x,0,at.y)
+		var rear := i==STORE_WALLS.size()-1
+		base.rotation.y = PI*.5 if rear else 0.
+		var span := wall.size.x if rear else wall.size.y
+		var panels := ceili(span/1.26)
+		var panel := span/panels
+		w._box(base,Vector3(0,.15,0),Vector3(.34,.32,span),"#61716a")
+		w._box(base,Vector3(0,.91,0),Vector3(.21,.10,span),"#5d7d76")
+		for n in panels:
+			var z := -span*.5+panel*(n+.5)
+			w._box(base,Vector3(0,.585,z),Vector3(.13,.59,panel-.045),"#3b5555" if n%2==0 else "#425c54")
+			for rib in range(1,5):
+				w._box(base,Vector3(.007,.38+.104*rib,z),Vector3(.173,.025,panel-.062),"#5b756b")
+		for n in panels+1:
+			var z := -span*.5+panel*n
+			w._box(base,Vector3(0,.50,z),Vector3(.29,1.0,.085),"#334c4a")
+			w._box(base,Vector3(0,1.015,z),Vector3(.25,.06,.12),"#88856b")
+	Art.batch(w,w.stage,walls,"MagnetStoreWalls",Vector3.ZERO)
 
 static func _bay_half(w,root: Node3D,side: int) -> void:
 	var h := Node3D.new()

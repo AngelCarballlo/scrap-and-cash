@@ -122,20 +122,25 @@ func clear_of_props(p: Vector2,yard,original := false) -> bool:
 			continue
 		if i<yard.solid_unlocks.size() and String(yard.solid_unlocks[i]).begins_with("civic_"):
 			continue
-		if original and _service_rail(yard.solids[i]):
+		if original and (_service_rail(yard.solids[i]) or yard.solid_unlocks[i]==&"cache_closed_5"):
 			continue
 		return false
 	# Keep the former loading apron reserved for deterministic v6 seeds.
 	for station: Vector2 in [yard.HOME,yard.REST,yard.SCALE,yard.SERVICE,yard.STASH,yard.SHOP,yard.COAST.CRANE,Vector2(39.,-10.),yard.COAST.DISPATCH]:
 		if station.distance_squared_to(p)<1.55:
 			return false
-	for entry: Array in yard.COAST.CACHES:
-		if p.distance_squared_to(entry[0])<1.0:
+	# Keep the old v6 random pass; the new enclosure is handled by the
+	# stable relocation pass, not by drawing a different pile layout.
+	if original and Rect2(Wrecks.OLD_LOCKER-Vector2(.54,.385),Vector2(1.08,.77)).grow(.18).grow(.16).has_point(p):
+		return false
+	for i in yard.COAST.CACHES.size():
+		var at: Vector2 = Wrecks.OLD_LOCKER if original and i==Wrecks.STORE_CACHE else yard.COAST.CACHES[i][0]
+		if p.distance_squared_to(at)<1.0:
 			return false
 	return true
 
 func _service_rail(solid: Rect2) -> bool:
-	for rail: Rect2 in Wrecks.BAY_RAILS:
+	for rail: Rect2 in Wrecks.BAY_RAILS+Wrecks.STORE_WALLS:
 		if rail.grow(.18)==solid:
 			return true
 	return false
