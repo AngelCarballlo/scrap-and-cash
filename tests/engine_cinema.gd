@@ -19,6 +19,11 @@ func run() -> void:
 	y.shovel.repaired = true
 	for id in game.Cinema.LENGTH:
 		for portrait in [true,false]:
+			y.phase = "day"
+			if id=="first_watch":
+				y.day = 1
+				y.central_awake = true
+				y._open_night(false)
 			game.size = Vector2(390,844) if portrait else Vector2(844,390)
 			y.driving = false
 			y.position = y.car_position

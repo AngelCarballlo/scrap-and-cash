@@ -577,6 +577,9 @@ func _end_story() -> void:
 	_save()
 
 func _story_frame(dt: float) -> void:
+	if play_cutscenes and not state.reduced:
+		_screen("first_watch")
+		return
 	tale_time += dt
 	if tale_time>=16.:
 		_end_story()

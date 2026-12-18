@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -35,6 +35,9 @@ func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 	advance(0.)
 
 func finish() -> void:
+	if key=="first_watch":
+		w.night_view.story = -1.
+		y.watch.told = true
 	if key=="intro":
 		w.sun.light_energy = sunlight
 		w.env.background_color = sky
@@ -92,6 +95,7 @@ func advance(dt: float) -> bool:
 		"voyage": voyage()
 		"coin": coin()
 		"intro": intro()
+		"first_watch": first_watch()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -454,3 +458,30 @@ func intro() -> void:
 		eye.visible = t>=85.
 		eye.scale.y = .06+.94*smoothstep(85.,86.,t)*(1.-.96*exp(-pow((t-88.)/.12,2.)))
 	w.district_effects.sync(lens,t,y.reduced,y)
+
+func first_watch() -> void:
+	var clock := minf(15.99,t*4./3.)
+	w.night_view.story = clock
+	w.update_yard(y,maxf(0.,t-maxf(0.,previous)),-1,Vector2.ZERO)
+	sound(.1,"rain.ogg",-13.)
+	sound(3.35,"foot_plate.wav")
+	sound(4.65,"break.wav")
+	sound(6.7,"alarm.wav",-9.)
+	sound(9.2,"swipe.wav")
+	var gate := Vector3(-14.45,.88,9.)
+	if t<3.:
+		caption.text = "Creí que era lluvia sobre el tejado."
+		shot(w.worker.position,Vector3(2.6-.42*t,2.4,2.6))
+	elif t<6.:
+		caption.text = "¡Están rompiendo la valla!"
+		shot(gate+Vector3.LEFT*(1.-smoothstep(3.,5.,t)),Vector3(-2.8,1.3,4.-.42*(t-3.)))
+	elif t<9.:
+		caption.text = "Van a por la caja. La Fundición permitirá reforzar la defensa."
+		var safe := w.vault_body.position+Vector3.UP*.65
+		light.position = safe+Vector3(0,1.4,1.2)
+		light.light_color = Color("#ffc36a")
+		light.light_energy = 1.4
+		shot(safe,Vector3(2.2,1.95,4.-.54*(t-6.)))
+	else:
+		caption.text = "Desliza sobre los ladrones para usar la cuchilla."
+		shot(gate+Vector3.RIGHT*(.6+(t-9.)*1.25),Vector3(3.,2.+(t-9.)*1.6,4.))
