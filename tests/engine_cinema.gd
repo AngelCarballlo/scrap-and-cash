@@ -74,6 +74,9 @@ func run() -> void:
 				if film.advance(.2):
 					break
 				assert(film.lens.transform.is_finite())
+				if id=="intro" and film.t>=45. and film.t<54.:
+					assert(film.lens.position.y>=4.)
+					assert(film.lens.is_position_in_frustum(film.ship.global_position))
 				if render and (i in [int(steps*.17),int(steps*.33),int(steps*.46),int(steps*.72),int(steps*.81)] or (id=="intro" and i%20==0)):
 					await process_frame
 					await RenderingServer.frame_post_draw

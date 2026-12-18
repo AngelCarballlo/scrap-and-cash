@@ -474,6 +474,10 @@ func intro() -> void:
 		else:
 			var eye := Vector3(0,3.,-4.)
 			shot(ship.position,(eye-ship.position).normalized()*lerpf(18.,38.,smoothstep(45.,54.,t)))
+			# Portrait framing increases the distance. Keep the tracking camera above the sea.
+			if lens.position.y<4.:
+				lens.position.y = 4.
+				lens.look_at(ship.position,Vector3.UP)
 	elif t<65.:
 		caption.text = "Sin luz, los robots solares se apagaron uno a uno."
 		for i in solar.size():
