@@ -53,6 +53,42 @@ func walk_deck() -> void:
 	y.bag[9] = 0
 	y.boots = 0
 
+func blocked_deck_entry() -> void:
+	y.position = Vector2(-9.028277,-41.03028)
+	y.boots = 3
+	y.bag[8] = 1
+	y.bag[9] = 1
+	var route := Route.new()
+	route.plan(y,Yard.COAST.BARGE_LOCKER)
+	var parked := false
+	var returned_to_edge := false
+	var first_edge := Vector2.INF
+	var nudges := 0
+	for i in 210:
+		if not parked and y.position.x> -4.78 and y.position.x< -4.73:
+			y.car_position = Vector2(y.position.x+1.12001,-42.)
+			parked = true
+		var before := y.position
+		var step := route.steer(y,1./120.)
+		y.walk(step,1./120.)
+		if parked and step==Vector2.DOWN:
+			nudges += 1
+			if nudges==1:
+				first_edge = before
+		elif first_edge.is_finite() and not returned_to_edge:
+			# Adversarial return to the same legal shoreline point after
+			# the first real inset, while the bike still blocks the route.
+			y.position = first_edge
+			returned_to_edge = true
+		if route.path.is_empty():
+			break
+	check(returned_to_edge and nudges==1 and route.path.is_empty() and y.position.x< -4.7,
+		"A blocked barge entry retries once, then cancels on the same shoreline point")
+	y.car_position = Yard.CAR_HOME
+	y.bag[8] = 0
+	y.bag[9] = 0
+	y.boots = 0
+
 func barge() -> void:
 	y.boat.cargo = 1
 	y.boat.extracted = 1
@@ -150,6 +186,7 @@ func exercise() -> void:
 	y.intro_step = Yard.Intro.DONE
 	y.boat.repaired = true
 	walk_deck()
+	blocked_deck_entry()
 	barge()
 	gangway()
 	for size_ in [Vector2i(1056,594),Vector2i(390,844)]:

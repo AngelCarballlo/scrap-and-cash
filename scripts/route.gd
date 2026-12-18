@@ -6,11 +6,13 @@ var path := PackedVector2Array()
 var cursor := 0
 var last := Vector2.INF
 var stalled := 0.0
+var barge_edge_retry_used := false
 
 func cancel() -> void:
 	path.clear()
 	cursor = 0
 	stalled = 0.
+	barge_edge_retry_used = false
 	last = Vector2.INF
 
 func _cell(at: Vector2) -> Vector2i:
@@ -204,7 +206,17 @@ func steer(y: Yard, dt: float) -> Vector2:
 		var look := cursor
 		return ((path[look]-here)/.68).limit_length()
 	var step := (3.15 if y.indoors else y.speed())*dt
-	return ((path[cursor]-here)/maxf(step,.001)).limit_length()
+	var move := ((path[cursor]-here)/maxf(step,.001)).limit_length()
+	# A lateral tap route onto the barge can stall on a shared shoreline
+	# edge: both axis sweeps reject a near-boundary step. Step inland
+	# once, then keep the original waypoints and ordinary solid checks.
+	if not barge_edge_retry_used and stalled>.05 and not y.indoors and y.barge_state>0 \
+			and absf(path[cursor].y-here.y)<.064 and move.y<=0. and not is_zero_approx(move.x) \
+			and y.land(path[-1]) and not y.land(path[-1],false) and y.land(here,false) \
+			and not y.land(here+Vector2(move.x*step,0.)) and y.land(here+Vector2.DOWN*step,false):
+		barge_edge_retry_used = true
+		return Vector2.DOWN
+	return move
 
 func _open_rect(grid: AStarGrid2D,rect: Rect2):
 	var start := Vector2i((rect.position/STEP).ceil())
