@@ -516,10 +516,8 @@ func walk_inside(direction: Vector2,dt: float) -> void:
 			if closest.distance_to(Siding.OPTICS_MARK)<=Siding.OPTICS_RADIUS:
 				circuits[station]=Siding.COMPLETE
 		if station==Siding.LOFT and phase=="day" and not station_open(station) and Siding.digit(circuits[station],0)==1:
-			var step_right:=room_position.x-before.x
-			# Only add distance walked while the sling is taut in the marked aisle.
-			# Crossing outside the aisle never jumps the cargo to the player's X.
-			if step_right>0. and Siding.in_loft_lane(before) and Siding.in_loft_lane(room_position):
+			var step_right:=Siding.loft_pull_distance(before,room_position)
+			if step_right>0.:
 				var track:=Siding.LOFT_STOP-Siding.LOFT_HOOK.x
 				loft_pull=minf(1.,loft_pull+step_right/track)
 				if is_equal_approx(loft_pull,1.):

@@ -71,6 +71,20 @@ func exercise():
 			tap(hook)
 			await settle()
 			check(w.siding_room.haul_rope.visible,"Rope visibly attached")
+			# The winding wing shares the haul aisle's depth, not its track.
+			for at:Vector2 in [Vector2(S.LOFT_HOOK.x,3.34),Vector2(3.43,3.34),Vector2(3.43,2.54)]:
+				tap(screen(S.ORIGIN+Vector3(at.x,0.,at.y)))
+				await settle()
+			var side_pull:=y.loft_pull
+			tap(screen(S.ORIGIN+Vector3(4.05,0.,2.54)))
+			await settle()
+			check(y.room_position.distance_to(Vector2(4.05,2.54))<.20,"Touch can walk inside the winding wing")
+			check(is_equal_approx(y.loft_pull,side_pull) and not w.siding_room.haul_rope.visible,
+				"Winding wing does not pull the load or draw the rope through its partition")
+			for at:Vector2 in [Vector2(4.05,3.34),Vector2(S.LOFT_HOOK.x,3.34),S.LOFT_HOOK]:
+				tap(screen(S.ORIGIN+Vector3(at.x,0.,at.y)))
+				await settle()
+			check(w.siding_room.haul_rope.visible,"Returning to the main aisle keeps the hook attached")
 			tap(screen(S.ORIGIN+Vector3(.25,0.,S.LOFT_HOOK.y)))
 			await settle()
 			check(w.siding_room.device.position.x>start_x+.50 and not y.station_open(id),"Load slides on the rail")
