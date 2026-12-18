@@ -1,0 +1,65 @@
+--- a/scripts/island_view.gd
++++ b/scripts/island_view.gd
+@@ -14,6 +14,8 @@
+ const STEEL := "#567589"
+ const STONE := ["#87553b","#556347","#486070","#97624a","#8e4432"]
+ const TOP := ["#daa269","#91a04f","#849ba8","#cda274","#c27547"]
++const OUTER_TREAD_Y := .026
++const OUTER_TREAD_SIZE := Vector3(4.6,.035,.94)
+ var links: Array[Node3D] = []
+ var road_mask: ImageTexture
+ var shallows: ImageTexture
+@@ -147,7 +149,7 @@
+ 			var z := rect.size.y*.5-k-.5
+ 			var slab: Node3D = w.art.pivot(root,"Section",Vector3(0,0,z))
+ 			w._box(slab,Vector3(0,-.29,0),Vector3(rect.size.x,.62,1.),STONE[Road.TIERS[i]])
+-			w._box(slab,Vector3(0,.026,0),Vector3(4.6,.035,.94),STEEL if i==4 else "#b68055")
++			w._box(slab,Vector3(0,OUTER_TREAD_Y,0),OUTER_TREAD_SIZE,STEEL if i==4 else "#b68055")
+ 			for side in [-1,1]:
+ 				w._box(slab,Vector3(2.42*side,.45,0),Vector3(.14,.15,1.),TOP[Road.TIERS[i]])
+ 				w._box(slab,Vector3(2.42*side,-.22,0),Vector3(.23,.36,1.),DARK)
+@@ -179,6 +181,18 @@
+ 			slab.position.y = -1.6*(1.-raised)
+ 			slab.rotation.x = .34*(1.-raised)
+ 
++# The remote shot starts as soon as the first tread can be read, not
++# while its leading or trailing edge is still under the opaque sea.
++func outer_tread_emerged(index: int, waterline: float) -> bool:
++	var slab := links[index].get_child(0) as Node3D
++	if not slab.is_visible_in_tree():
++		return false
++	var tread_top := OUTER_TREAD_Y+OUTER_TREAD_SIZE.y*.5
++	var edge := OUTER_TREAD_SIZE.z*.5
++	var near_y := slab.to_global(Vector3(0,tread_top,edge)).y
++	var far_y := slab.to_global(Vector3(0,tread_top,-edge)).y
++	return minf(near_y,far_y)>waterline+.035
++
+ # One visual mask on the crest above the quarry lane. Its vertices and
+ # the collision keep their original position, even when a face is hidden.
+ func _reveal_summit(y) -> void:
+--- a/scripts/world.gd
++++ b/scripts/world.gd
+@@ -502,8 +502,10 @@
+ 	shadows.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ 	return holder
+ 
++const SEA_WATERLINE := -.58
++
+ func _terrain() -> void:
+-	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(250,.14,212),IRON)
++	var sea := _box(stage,Vector3(0,SEA_WATERLINE-.07,-14),Vector3(250,.14,212),IRON)
+ 	water.shader = TIDE
+ 	water.set_shader_parameter("surf_field",preload("res://assets/parts/surf.res"))
+ 	water.set_shader_parameter("wreck_center",Yard.Arch.WRECK.get_center())
+@@ -2261,8 +2263,9 @@
+ 		fov = lerpf(fov,45. if wide else 64.,blend)
+ 		if not bridge_following and bridge_blend==0.:
+ 			_clear_bridge_camera()
+-	# Cut to the remote crossing instead of sweeping sideways across the island.
+-	var outer: bool = bridge_following and bridge_camera>=2 and yard.construction<=Yard.BUILD_SECONDS*(1.-island.OUTER_START)
++	# Cut to the remote crossing as the first tread emerges. Until then
++	# stay with the finished near span; its construction timing is unchanged.
++	var outer: bool = bridge_following and bridge_camera>=2 and island.outer_tread_emerged(bridge_camera-2,SEA_WATERLINE)
+ 	if outer!=showing_outer:
+ 		jump = true
+ 		showing_outer = outer
