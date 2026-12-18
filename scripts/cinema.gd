@@ -393,8 +393,8 @@ func reset_port() -> void:
 func merchant() -> void:
 	var dock := w.arms_dock
 	var vessel := w.arms_merchant
-	var run := 1.-smoothstep(0.,8.5,t)
-	vessel.position.z = 9.*run
+	var run := pow(1.-clampf(t/8.5,0.,1.),1.6)
+	w.berth_merchant(9.*run)
 	vessel.position.y = .054*sin(t*2.7)
 	vessel.rotation.z = .034*sin(t*1.91)
 	var bow := vessel.to_global(Vector3(0,.35,2.1))
@@ -409,7 +409,7 @@ func merchant() -> void:
 	for i in sparks.size():
 		var drop := sparks[i]
 		var u := fposmod(t*1.3+i*.618,1.)
-		drop.visible = run>.012
+		drop.visible = run>.012 and not y.reduced
 		drop.material_override = w._mat("#ace7ed",true)
 		drop.position = vessel.to_global(Vector3((-1. if i%2 else 1.)*(1.3+.74*u),-.49+.22*sin(u*PI),1.87+u*3.1))
 		drop.rotation.y = dock.rotation.y

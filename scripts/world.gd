@@ -668,7 +668,7 @@ func _build_arms_port() -> void:
 	arms_dock = Node3D.new()
 	stage.add_child(arms_dock)
 	arms_dock.position = Vector3(Yard.ARMS_PORT.x,0,Yard.ARMS_PORT.y)
-	arms_dock.rotation.y = .22
+	arms_dock.rotation.y = -.08 # Approach west of the adjacent salvage berth.
 	for i in 7:
 		_box(arms_dock,Vector3(0,.01,1.0+i*.25),Vector3(2.2,.18,.23),"#77604b" if i%2==0 else "#a17f57")
 	for side in [-1,1]:
@@ -698,6 +698,13 @@ func _build_arms_port() -> void:
 		_box(merchant_spanner,Vector3(.092*side,.226,0),Vector3(.07,.105,.085),"#b9c9c7").rotation.z = -.26*side
 	merchant_spanner.hide()
 
+# Dock-local Z. Furthest joist ends at 2.85, bow strip starts at 1.835.
+# Keep 20 cm clear even while rolling, including on skips and reduced motion.
+const MOORING_Z := 2.85 + .20 - 1.835
+
+func berth_merchant(distance: float) -> void:
+	arms_merchant.position.z = MOORING_Z + maxf(0.,distance)
+
 func _update_arms_port(yard: Yard) -> void:
 	arms_broken.visible = yard.arms_port_day==0
 	arms_merchant.visible = yard.merchant_state()!="absent"
@@ -707,7 +714,7 @@ func _update_arms_port(yard: Yard) -> void:
 		art.react(yard,ticker)
 	arms_merchant.set_meta("visor",yard.visor)
 	var distance := yard.night_clock if yard.phase=="night" else maxf(0.,2.-yard.visit_time)
-	arms_merchant.position.z = 0. if yard.reduced else distance*2.5
+	berth_merchant(0. if yard.reduced else distance*2.5)
 	while loot_nodes.size()>yard.night_loot.size():
 		var old: Node3D = loot_nodes.pop_back()
 		old.queue_free()
@@ -2336,7 +2343,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2,charge :=
 		# Compose the face in the open part of the frame: left of the
 		# panel on wide screens, above the subtitle strip on portrait.
 		var anchor := Vector2(.53,.37) if portrait else Vector2(.37,.43)
-		var merchant_fov := 48. if portrait else 43.
+		var merchant_fov := 42. if portrait else 36.
 		var gaze := (head_at-behind).normalized()
 		var lateral := gaze.cross(Vector3.UP).normalized()
 		var up := lateral.cross(gaze)
