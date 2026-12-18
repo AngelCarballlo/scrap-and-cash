@@ -5,8 +5,8 @@ var out:String
 var y
 const DOORS := [Vector2(60.6,-1.29),Vector2(-31,-45.14),Vector2(30,-48.24),
 	Vector2(-45,30.77),Vector2(62.3,32.07),Vector2(-12.3,-71.88),Vector2(-39.4,-75.73),Vector2(-19.62,31.12)]
-const SOLVE := [[0,1,2,0],[0,1,1,1,2],[0,2,0,2,1],
-	[0,0,0,1,2],[0,0,1,1,1,2],[0,0,1,2,2],[0,1,2],[2,0,1]]
+const SOLVE := [[0,1,2,0],[],[0,2,0,2,1],
+	[0,0,0,1,2],[],[0,0,1,2,2],[0,1,2],[2,0,1]]
 
 func _initialize():
 	run.call_deferred()
@@ -80,15 +80,38 @@ func run():
 			quit(1)
 			return
 		await frame("%02d-interior"%id)
-		var solution:Array=SOLVE[id] if args[2]!="before" else [[0,2,1,1],[0,0,2,2,1],[1,1,1,0,0,2,2],[0,0,1,1,2,2],[1,1,2],[0,0,1,2,2,2],[2,2,1,0,0,0],[2,2,2,1,1,0]][id]
+		var modern:=args[2]!="before"
+		if modern and id==y.Siding.LOFT:
+			# Attach the actual hook and walk the marked central haul aisle.
+			y.room_position=y.Siding.LOFT_HOOK
+			if not y.operate_station(0):
+				push_error("Cannot attach the Aparejos hook")
+				quit(1)
+				return
+			for step in 80:
+				y.walk_inside(Vector2.RIGHT,1./60.)
+				if y.station_open(id):
+					break
+		elif modern and id==y.Siding.LIGHT:
+			# From the entry at the centre, walk across the optical floor mark.
+			for step in 30:
+				y.walk_inside(Vector2.UP,1./60.)
+				if y.station_open(id):
+					break
+		var solution:Array=SOLVE[id] if modern else [[0,2,1,1],[0,0,2,2,1],[1,1,1,0,0,2,2],[0,0,1,1,2,2],[1,1,2],[0,0,1,2,2,2],[2,2,1,0,0,0],[2,2,2,1,1,0]][id]
 		for i in solution.size():
 			var slot:int=solution[i]
 			y.room_position=y.Siding.controls(id)[slot]
 			if not y.operate_station(slot):
+				push_error("Station %d rejected control %d on step %d"%[id,slot,i])
 				quit(1)
 				return
 			if id==0:
 				await frame("00-conexion-%d"%i)
+		if not y.station_open(id):
+			push_error("Station %d still has a closed reward (circuit %d)"%[id,y.circuits[id]])
+			quit(1)
+			return
 		await frame("%02d-resuelto"%id)
 		y.leave_siding()
 		for i in 2:
