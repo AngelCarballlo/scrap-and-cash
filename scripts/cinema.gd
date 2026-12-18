@@ -86,6 +86,7 @@ func finish() -> void:
 		w.night_view.story = -1.
 		y.watch.told = true
 	if key=="intro":
+		w.gait.head.transform = head_rest
 		w.sun.light_energy = sunlight
 		w.env.background_color = sky
 	if key=="merchant":
@@ -107,6 +108,9 @@ func finish() -> void:
 	w.update_yard(y,0.,-1,Vector2.ZERO)
 	hide()
 	queue_free()
+
+func travel(start_time: float, end_time: float) -> float:
+	return smoothstep(start_time,end_time,t)
 
 func shot(at: Vector3, offset: Vector3, fov := 43.) -> void:
 	var aspect := w.size.x/maxf(1.,w.size.y)
@@ -444,9 +448,10 @@ func coin() -> void:
 	var press := Vector3(Yard.SCALE.x+.54,1.52,Yard.SCALE.y-.16)
 	token.visible = t<4.7
 	token.position = press+Vector3(0,.66*sin(PI*clampf((t-1.3)/2.,0.,1.)),.41*smoothstep(1.3,3.,t))
-	token.rotation.x = PI*.5+TAU*2.*smoothstep(1.3,3.8,t)
+	token.rotation.x = PI*.5+TAU*2.*travel(1.3,3.28)
+	token.rotation.z = .24*sin((t-3.28)*17.)*travel(3.28,3.38)*(1.-travel(3.38,4.45))
 	if t<1.3:
-		shot(press,Vector3(1.5,1.5,3.-t))
+		shot(press,Vector3(1.5,1.5,3.-1.1*travel(0.,1.3)))
 	elif t<4.7:
 		shot(token.position,Vector3(.27,.29,1.55-.15*(t-1.3)))
 		light.position = token.position+Vector3(.5,.4,.6)
@@ -455,9 +460,14 @@ func coin() -> void:
 	else:
 		awaken(smoothstep(7.5,11.,t))
 		if t<10.5:
-			shot(iris.global_position,Vector3(.4,.1,7.8-.96*(t-4.7)))
+			var lock := travel(4.7,9.7)
+			shot(iris.global_position,Vector3(-1.+lock,.8-.7*lock,7.8-5.5*lock),45.-6.*lock)
 		else:
-			shot(core.position+Vector3(0,1.48,2.),Vector3(1.2,.46,7.1-.44*(t-10.5)))
+			for i in drones.size():
+				var step := travel(10.47+i*.33,11.35+i*.33)
+				drones[i][0].position.z += step*.74
+				drones[i][1].body.rotation.x = -.14*sin(PI*step)
+			shot(core.position+Vector3(0,1.48,2.),Vector3(1.2,.46,6.+2.*travel(10.5,14.)))
 			caption.text = "La Central ha detectado la primera moneda."
 
 const Art = preload("res://scripts/cinema_art.gd")
@@ -467,10 +477,12 @@ var solar_heads: Array[Node3D] = []
 var ship: Node3D
 var jets: Array[Node3D] = []
 var solar: Array[Node3D] = []
+var head_rest: Transform3D
 var sunlight := 1.
 var sky := Color.WHITE
 
 func build_launch() -> void:
+	head_rest = w.gait.head.transform
 	sunlight = w.sun.light_energy
 	skyline = w.art.pivot(self,"Before",w.district_effects.coil.position-Vector3.UP*6.14)
 	Art.city(w,skyline)
@@ -547,28 +559,39 @@ func intro() -> void:
 	if t<10.:
 		caption.text = "Antes del silencio, la isla fabricaba de todo." if t>2. else ""
 		if t<6.4:
-			shot(plant-Vector3.UP*.38,Vector3(-9.+1.72*t,4.6-.42*t,17.-.76*t))
+			var track := travel(-1.,6.4)
+			var train := rail.global_position-Vector3.RIGHT*3.
+			shot(plant.lerp(train,.45*sin(PI*track)),Vector3(-10.+13.*track,5.-3.*track,18.-6.*track),47.)
 		else:
 			shot(plant,Vector3(5.-.8*(t-6.4),.6,8.2-.84*(t-6.4)))
 	elif t<20.:
 		caption.text = "Hasta que la Central tomó el control de las fábricas."
 		awaken(smoothstep(12.,17.,t))
-		shot(iris.global_position,Vector3(1.-t*.07,.3,9.-.69*(t-10.)))
+		if t<16.:
+			var push := travel(10.,16.)
+			shot(iris.global_position,Vector3(1.7-1.6*push,1.1-.9*push,9.-5.*push))
+		else:
+			shot(iris.global_position,Vector3(-.34+.44*travel(16.,19.5),.03,2.88),39.)
 	elif t<29.:
 		caption.text = "Solo quedó una orden. Construir más máquinas."
 		awaken(1.)
 		for i in drones.size():
 			var bot: Array = drones[i]
-			bot[0].position.z = 1.+fposmod((t-20.)*1.2+floor(i/3.)*3.,6.)
+			bot[0].position.z = 1.4+floor(i/3.)*2.15+.94*(t-20.)
 			w.night_view._pose_agent(bot,t+i,"walk",false)
-		shot(core.position+Vector3(0,1.1,3.8),Vector3(2.8-.45*(t-20.),-.44,4.7))
+		var lead: Vector3 = drones[4][0].global_position
+		if t<25.:
+			shot(lead+Vector3.UP*.95,Vector3(2.65-1.7*travel(20.,25.),-.42,4.6))
+		else:
+			shot(lead+Vector3(0,.66,-1.),Vector3(-3.,4.+3.*travel(25.,29.),4.2),51.)
 	elif t<38.:
 		caption.text = "El humo tapó el sol. Los vertidos llegaron al mar."
 		var spill := w.district_effects.outlet.global_position
 		light.position = spill+Vector3.UP*1.8
 		light.light_color = Color("#ff7741")
 		light.light_energy = 4.*exp(-absf(t-30.)*3.)
-		shot(spill,Vector3(2.6+.58*(t-29.),1.3+.66*(t-29.),5.+.57*(t-29.)))
+		var spread := travel(30.,38.)
+		shot(spill,Vector3(2.6+5.*spread,1.3+6.*spread,5.+5.*spread),41.+7.*spread)
 	elif t<54.:
 		caption.text = "La última nave se llevó a los humanos."
 		var u := clampf((t-38.)/16.,0.,1.)
@@ -579,8 +602,14 @@ func intro() -> void:
 		for jet in jets:
 			jet.scale.y = .8+u*2.35+.16*sin(t*33.)
 			jet.position.z = -1.97-.55*jet.scale.y
-		if t<45.:
+		light.position = ship.to_global(Vector3(0,-1.,-5.))
+		light.light_color = Color("#84ecff")
+		light.light_energy = 3.*travel(38.,39.2)*(1.-travel(43.,48.))
+		if t<41.8:
 			shot(ship.position,Vector3(13.-12.*u,3.-16.*u,14.))
+		elif t<45.:
+			var liftoff := travel(41.8,45.)
+			shot(jets[0].global_position.lerp(ship.position,liftoff),Vector3(6.,-1.,8.+8.*liftoff),48.)
 		else:
 			var eye := Vector3(-10.,5.,-4.)
 			shot(ship.position,(eye-ship.position).normalized()*lerpf(18.,38.,smoothstep(45.,54.,t)))
@@ -600,7 +629,12 @@ func intro() -> void:
 				led.visible = off<.91
 				led.scale.y = maxf(.03,1.-off)
 				led.material_override = w._mat("#ffc174" if off>.16 else "#82ffef",true)
-		shot(solar[1].position+Vector3.UP,Vector3(3.8-.64*(t-54.),.5,4.))
+		if t<60.6:
+			var scan := travel(54.,60.6)
+			shot(solar_heads[0].global_position.lerp(solar_heads[2].global_position,scan),Vector3(-.65,.18,2.9))
+		else:
+			var still := travel(60.6,64.5)
+			shot(solar[1].position+Vector3.UP,Vector3(-1.,1.+2.*still,6.+4.*still),48.)
 	elif t<78.:
 		caption.text = "Pasaron los años." if t<73. else "Hasta que una mañana…"
 		if t<71.:
@@ -613,13 +647,16 @@ func intro() -> void:
 			shot(w.worker.position+Vector3.UP*.94,Vector3(-3.+wake*2.,4.7-wake*2.,5.))
 	else:
 		caption.text = ""
+		var stir := travel(85.,87.)-travel(89.5,92.)
+		w.gait.head.rotation = head_rest.basis.get_euler()+Vector3(-.15*stir,.32*stir*sin((t-85.)*1.25),.09*stir)
 		var face := (w.eyes[0].global_position+w.eyes[1].global_position)*.5
 		var front := w.worker.basis.z.normalized()
 		light.position = face+Vector3.UP*1.6+front*.85
 		light.light_color = Color("#ffde94")
 		light.light_energy = 2.4*smoothstep(78.,85.,t)*(1.-smoothstep(89.,94.,t))
 		if t<85.:
-			shot(face,front*(5.1-.52*(t-78.))+Vector3.UP*(2.7-.35*(t-78.)))
+			var approach := travel(77.,85.)
+			shot(face,front*(5.1-3.64*approach)+Vector3.UP*(2.7-2.45*approach))
 		elif t<91.:
 			shot(face,front*(.98-.041*(t-85.))+Vector3.UP*.04)
 		else:
