@@ -1,0 +1,415 @@
+diff --git a/scripts/main.gd b/scripts/main.gd
+--- a/scripts/main.gd
++++ b/scripts/main.gd
+@@ -821,33 +821,9 @@
+ 	boss_rail.add_child(boss_meter)
+ 	boss_panel.hide()
+ 	night_bottom = _panel(self,Rect2(0,0,358,110),Color("#263c49"),Color("#182a35"),12)
+-	night_icon = _icon(night_bottom,GLYPHS.energy,Rect2(12,9,24,24))
+-	night_icon.modulate = Color("#98e2a1")
+-	var rail := _panel(night_bottom,Rect2(40,12,235,14),Color("#13232d"),Color("#14232d"),5)
+-	energy_fill = ColorRect.new()
+-	energy_fill.color = Color("#8bd58b")
+-	energy_fill.size = Vector2(235,14)
+-	energy_fill.mouse_filter = MOUSE_FILTER_IGNORE
+-	rail.add_child(energy_fill)
+-	energy_text = _label(night_bottom,"",Rect2(40,9,235,20),10,INK,true,HORIZONTAL_ALIGNMENT_CENTER)
+-	aurora_gauge = Control.new()
+-	aurora_gauge.name = "Aurora"
+-	aurora_gauge.position = Vector2(168,4)
+-	aurora_gauge.size = Vector2(111,32)
+-	aurora_gauge.mouse_filter = MOUSE_FILTER_IGNORE
+-	night_bottom.add_child(aurora_gauge)
+-	_icon(aurora_gauge,preload("res://assets/ui/aurora.svg"),Rect2(0,0,31,31))
+-	_label(aurora_gauge,"Aurora",Rect2(36,0,74,16),12,Color("#8affdf"))
+-	aurora_status = _label(aurora_gauge,"",Rect2(36,15,74,16),10)
+-	speed_button = _pause_button(night_bottom,"1×",Rect2(284,7,62,30),_night_speed)
+-	for i in 3:
+-		var b := _pause_button(night_bottom,"",Rect2(13+111*i,42,103,54),_pick_arm.bind(i))
+-		arm_buttons.append(b)
+-		_icon(b,arm_icons[i],Rect2(4,8,31,31))
+-		_label(b,["Cuchilla","Metralleta","Misil"][i],Rect2(34,7,65,21),12)
+-		_label(b,"",Rect2(34,27,65,17),10,MUTED).name = "ArmStatus"
++	preload("res://scripts/night_armory.gd").build(self)
+ 	night_dog = _label(night_top,"",Rect2(47,58,264,16),10,MUTED,true,HORIZONTAL_ALIGNMENT_CENTER)
+-	night_stats = _label(night_bottom,"",Rect2(13,96,330,12),9,MUTED,true,HORIZONTAL_ALIGNMENT_CENTER)
++
+ 
+ func _night_speed() -> void:
+ 	fast_night = not fast_night
+@@ -857,28 +833,10 @@
+ 	var w := state.watch
+ 	var hud_scale := minf(1.,(size.x-20.)/358.)
+ 	night_top.scale = Vector2.ONE*hud_scale
+-	night_bottom.scale = Vector2.ONE*hud_scale
+ 	boss_panel.scale = Vector2.ONE*hud_scale
+ 	night_top.position = Vector2((size.x-358.*hud_scale)*.5,maxf(14,top.position.y+52*top.scale.y))
+-	night_bottom.position = Vector2(night_top.position.x,bottom.position.y+844.-110.*hud_scale-16.)
+ 	night_title.text = "NOCHE %d" % state.day
+-	aurora_gauge.visible = w.aurora_online
+-	var span := 118. if w.aurora_online else 235.
+-	energy_fill.get_parent().size.x = span
+-	if energy_text.size.x!=span:
+-		energy_text.size.x = span
+-		energy_text.set_meta("fit_box",energy_text.size)
+-	energy_fill.size.x = span*clampf(w.combat_energy/maxf(1.,w.energy_max),0.,1.)
+-	energy_fill.color = Color("#8bd58b") if w.combat_energy>w.energy_max*.3 else Color("#ed9b52")
+-	energy_text.text = "%d / %d" % [int(w.combat_energy),int(w.energy_max)]
+-	for i in 3:
+-		var button := arm_buttons[i]
+-		button.disabled = w.arsenal[i]==0
+-		button.modulate = Color("#ffffff") if i==selected_arm else Color("#a5bac4")
+-		var style := button.get_theme_stylebox("normal") as StyleBoxFlat
+-		style.border_color = YELLOW if i==selected_arm else Color("#162735")
+-		style.bg_color = Color("#765231") if i==selected_arm else Color("#38566b")
+-		button.get_node("ArmStatus").text = "Bloqueada" if button.disabled else ("Calor %d%%" % int(w.heat) if i==1 else ("%.1f s" % w.arm_wait[i] if w.arm_wait[i]>.1 else "Lista"))
++	preload("res://scripts/night_armory.gd").refresh(self)
+ 	for i in 3:
+ 		var total := 0
+ 		var resolved := 0
+@@ -928,11 +886,11 @@
+ 		if selected_arm!=0:
+ 			aurora_status.text = "Con cuchilla"
+ 		elif surge:
+-			aurora_status.text = "¡Invierte!"
++			aurora_status.text = "Toca el núcleo"
+ 		elif w.aurora_wait>.0001:
+ 			aurora_status.text = "%.1f s"%w.aurora_wait
+ 		else:
+-			aurora_status.text = "Toque · %d"%Raids.AURORA_COST if ready else "Sin carga"
++			aurora_status.text = "Toca al rival · %d"%Raids.AURORA_COST if ready else "Sin energía"
+ 		if surge:
+ 			night_dog.text = "Luciérnaga · toca el núcleo para invertir" if selected_arm==0 else "Luciérnaga · elige Cuchilla y toca el núcleo"
+ 		elif selected_arm==0 and (state.day%5!=0 or w.wave==1):
+diff --git a/scripts/yard_raids.gd b/scripts/yard_raids.gd
+--- a/scripts/yard_raids.gd
++++ b/scripts/yard_raids.gd
+@@ -204,13 +204,21 @@
+ func _active(e: Dictionary) -> bool:
+ 	return e.state not in ["waiting","done"]
+ 
++func arm_energy_cost(kind: int) -> float:
++	var scale_ := 1.-.08*reactor
++	match kind:
++		0: return (6.-arsenal[0])*scale_
++		1: return scale_
++		2: return 30.*scale_
++	return INF
++
+ func _fire(kind: int,a: Vector2,b: Vector2) -> bool:
+ 	if kind<0 or kind>2 or arsenal[kind]==0 or arm_wait[kind]>.0001:
+ 		return false
+ 	var tier := arsenal[kind]
+ 	match kind:
+ 		0:
+-			var cost := (5.0-(tier-1))*(1.-.08*reactor)
++			var cost := arm_energy_cost(0)
+ 			if a.distance_to(b)<.35 or combat_energy<cost:
+ 				return false
+ 			combat_energy -= cost
+@@ -221,9 +229,9 @@
+ 					_hurt(e,1+tier,"blade")
+ 			combat_fx.append({"kind":"blade","a":a,"b":b,"end":time+.18})
+ 		1:
+-			if overheated or combat_energy<1.*(1.-.08*reactor):
++			if overheated or combat_energy<arm_energy_cost(1):
+ 				return false
+-			combat_energy -= 1.*(1.-.08*reactor)
++			combat_energy -= arm_energy_cost(1)
+ 			heat = minf(100.,heat+9.-tier)
+ 			overheated = heat>=100.
+ 			arm_wait[1] = .16-.018*tier
+@@ -237,9 +245,9 @@
+ 				_hurt(target,tier,"gun")
+ 			combat_fx.append({"kind":"gun","b":b,"end":time+.10})
+ 		2:
+-			if combat_energy<30.*(1.-.08*reactor):
++			if combat_energy<arm_energy_cost(2):
+ 				return false
+-			combat_energy -= 30.*(1.-.08*reactor)
++			combat_energy -= arm_energy_cost(2)
+ 			arm_wait[2] = 3.8-.4*tier
+ 			missiles.append({"at":b,"impact":time+.55,"tier":tier})
+ 			combat_fx.append({"kind":"warning","a":b,"b":b,"end":time+.55})
+diff --git a/scripts/night_armory.gd b/scripts/night_armory.gd
+new file mode 100644
+--- /dev/null
++++ b/scripts/night_armory.gd
+@@ -0,0 +1,154 @@
++extends RefCounted
++
++# Lay out this instrument in physical pixels: a landscape canvas can be
++# almost three Godot units per screen pixel. The battlefield stays live above it.
++const TITLES := ["Cuchilla","Metralleta","Misil"]
++const GESTURES := ["Desliza","Mantén","Toca suelo"]
++const MINT := Color("#a1eed6")
++const PAPER := Color("#f5eace")
++const MUTED := Color("#b0c1c6")
++const AMBER := Color("#ffcd84")
++const INK := Color("#192b34")
++
++static func build(g) -> void:
++	var dock: Panel = g.night_bottom
++	var surface := dock.get_theme_stylebox("panel") as StyleBoxFlat
++	surface.bg_color = Color("#192c36")
++	surface.border_color = Color("#607778")
++	surface.border_width_top = 2
++	g.night_icon = g._icon(dock,g.GLYPHS.energy,Rect2(0,0,20,20))
++	g.night_icon.modulate = MINT
++	var rail: Panel = g._panel(dock,Rect2(0,0,80,5),Color("#0c1a21"),Color("#42555c"),3)
++	g.energy_fill = ColorRect.new()
++	g.energy_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	rail.add_child(g.energy_fill)
++	g.energy_text = g._label(dock,"",Rect2(0,0,88,22),13,PAPER)
++	g.aurora_gauge = Control.new()
++	g.aurora_gauge.name = "Aurora"
++	g.aurora_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	dock.add_child(g.aurora_gauge)
++	g._icon(g.aurora_gauge,preload("res://assets/ui/aurora.svg"),Rect2(0,2,23,23))
++	g._label(g.aurora_gauge,"Arco Aurora",Rect2(28,0,92,18),13,MINT)
++	g.aurora_gauge.accessibility_name = "Arco Aurora. Con la cuchilla, toca un enemigo para encadenar la descarga."
++	g.aurora_status = g._label(g.aurora_gauge,"",Rect2(28,17,115,20),12,PAPER)
++	g.speed_button = g._pause_button(dock,"1×",Rect2(0,0,44,44),g._night_speed)
++	g.speed_button.accessibility_name = "Velocidad de la guardia"
++	for i in 3:
++		var b: Button = g._button(dock,"",Rect2(0,0,94,47),g._pick_arm.bind(i))
++		b.toggle_mode = true
++		# Re-selecting the equipped tool must not toggle it off.
++		for mode in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
++			var equipped: bool = mode in ["pressed","hover_pressed"]
++			var bg := Color("#455349") if equipped else Color("#273e48")
++			var edge := AMBER if equipped or mode=="focus" else Color("#4c636b")
++			if mode=="disabled":
++				bg = INK
++				edge = Color("#344952")
++			elif mode=="hover":
++				bg = Color("#354c56")
++			var style: StyleBoxFlat = g._look(bg,edge,7)
++			style.shadow_size = 0
++			style.set_border_width_all(2 if equipped or mode=="focus" else 1)
++			b.add_theme_stylebox_override(mode,style)
++		var bar: ColorRect = ColorRect.new()
++		bar.name = "EquippedNotch"
++		bar.color = AMBER
++		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
++		b.add_child(bar)
++		g._icon(b,g.arm_icons[i],Rect2(7,4,20,20)).name = "ArmIcon"
++		g._label(b,TITLES[i],Rect2(30,4,67,19),13,PAPER).name = "ArmName"
++		g._label(b,"",Rect2(7,23,86,20),12,Color.WHITE).name = "ArmStatus"
++		g.arm_buttons.append(b)
++	g.night_stats = g._label(dock,"",Rect2(0,0,300,15),11,MUTED,true,HORIZONTAL_ALIGNMENT_CENTER)
++
++static func place(c: Control, rect: Rect2) -> void:
++	c.position = rect.position
++	if c is Button:
++		c.custom_minimum_size = rect.size
++	c.size = rect.size
++	if c is Label or c is Button:
++		c.set_meta("fit_box",rect.size)
++
++static func fit(g) -> void:
++	var px: float = g.notice_pixels
++	var safe: Rect2 = g.notice_safe
++	var flat: bool = roundi(safe.size.x*px)>=480 and safe.size.x>safe.size.y
++	var width := floorf(minf(660. if flat else 418.,safe.size.x*px-12.))
++	var online: bool = g.state.watch.aurora_online
++	var tag := Vector4(width,px,float(flat),float(online))
++	var dock: Panel = g.night_bottom
++	var height := 72. if flat else 117.
++	dock.scale = Vector2.ONE/px
++	dock.position = Vector2(safe.get_center().x-width*.5/px,safe.end.y-(height+5.)/px)
++	if dock.get_meta("arm_layout",Vector4.ZERO)==tag:
++		return
++	dock.set_meta("arm_layout",tag)
++	dock.size = Vector2(width,height)
++	var slots_x := 7.
++	var slots_w := width-14.
++	var slot_y := 50.
++	var energy_w := minf(112.,width-214.) if online else width-79.
++	var energy_y := 8.
++	var tight := flat and online and width<560.
++	if flat:
++		var instrument := 108. if tight else (193. if online else 95.)
++		slots_x = instrument+7.
++		slots_w = width-slots_x-58.
++		slot_y = 5.
++		energy_w = 69.
++		energy_y = 2. if tight else 7.
++	place(g.night_icon,Rect2(10,energy_y,17,19))
++	place(g.energy_text,Rect2(29,energy_y-1,energy_w-17.,19. if tight else 23.))
++	place(g.energy_fill.get_parent(),Rect2(11,22. if tight else energy_y+24,energy_w,5))
++	g.energy_fill.size.y = 5.
++	g.aurora_gauge.visible = online
++	place(g.aurora_gauge,Rect2(8. if tight else energy_w+19.,29. if tight else floorf(energy_y-2.),109. if flat else 143.,37.))
++	if flat and online:
++		place(g.aurora_status,Rect2(5.,21.,104.,20.))
++	else:
++		place(g.aurora_status,Rect2(28.,17.,115.,20.))
++	place(g.speed_button,Rect2(width-51.,4.,44.,44.))
++	var step := (slots_w+4.)/3.
++	for i in 3:
++		var b: Button = g.arm_buttons[i]
++		var bw := floorf(step-4.)
++		place(b,Rect2(slots_x+floorf(i*step),slot_y,bw,48.))
++		place(b.get_node("EquippedNotch"),Rect2(7.,0.,21.,3.))
++		place(b.get_node("ArmIcon"),Rect2(6.,5.,20.,20.))
++		place(b.get_node("ArmName"),Rect2(28.,4.,bw-30.,20.))
++		place(b.get_node("ArmStatus"),Rect2(8.,25.,bw-14.,19.))
++	place(g.night_stats,Rect2(slots_x if tight else 7.,height-18.,slots_w if tight else width-14.,16.))
++
++
++static func refresh(g) -> void:
++	var w = g.state.watch
++	fit(g)
++	var energy_span: float = g.energy_fill.get_parent().size.x
++	g.energy_fill.size.x = energy_span*clampf(w.combat_energy/maxf(1.,w.energy_max),0.,1.)
++	g.energy_fill.color = MINT if w.combat_energy>w.energy_max*.3 else AMBER
++	g.energy_text.text = "%d/%d" % [int(w.combat_energy),int(w.energy_max)]
++	for i in 3:
++		var b: Button = g.arm_buttons[i]
++		var locked: bool = w.arsenal[i]==0
++		var active: bool = g.selected_arm==i and not locked
++		b.disabled = locked
++		b.set_pressed_no_signal(active)
++		b.get_node("EquippedNotch").visible = active
++		var status: String = GESTURES[i]
++		if locked:
++			status = "Bloqueada"
++		elif i==1 and w.overheated:
++			status = "Enfriando"
++		elif w.combat_energy<w.arm_energy_cost(i):
++			status = "Sin energía"
++		elif i==2 and w.arm_wait[i]>.0001:
++			status = "Recarga %.1f s"%(ceilf(w.arm_wait[i]*10.)*.1)
++		elif i==1 and w.heat>=1.:
++			status = "Mantén · %d%%"%int(w.heat)
++		var copy: Label = b.get_node("ArmStatus")
++		copy.text = status
++		var colour: Color = MUTED if locked else AMBER if status not in GESTURES else MINT if active else PAPER
++		if copy.modulate!=colour:
++			copy.modulate = colour
++		b.accessibility_name = "%s%s: %s"%[TITLES[i],", equipada" if active else "",status]
++
+diff --git a/tests/armory_readability.gd b/tests/armory_readability.gd
+new file mode 100644
+--- /dev/null
++++ b/tests/armory_readability.gd
+@@ -0,0 +1,118 @@
++extends "res://tools/test_input.gd"
++
++func exercise():
++	var flags := OS.get_cmdline_user_args()
++	root.size = Vector2i(1056,594) if "wide" in flags else Vector2i(568,320) if "short" in flags else Vector2i(320,568)
++	game = load("res://main.tscn").instantiate()
++	game.play_cutscenes = false
++	game.save_path = "user://armory-read-%d.json"%Time.get_ticks_usec()
++	root.add_child(game)
++	await frames(4)
++	game.world.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
++	var y = game.state
++	y.central_awake = true
++	y.zone = 2
++	y.day = 9
++	y.position = y.REST
++	y.energy = 0
++	y.reduced = "reduced" in flags
++	check(y.close_shift(), "Inicia una guardia")
++	var w = y.watch
++	await frames(4)
++	var px: float = minf(root.size.x/game.size.x,root.size.y/game.size.y)
++	if "inset" in flags:
++		var s: Rect2 = game.notice_safe
++		var usable := 480. if "minimum" in flags else 505.
++		var dx := (s.size.x-usable/px)*.5
++		game.notice_safe = Rect2(s.position+Vector2(dx,0),s.size-Vector2(2.*dx,0))
++		game._show_watch()
++	game._fit_all_text()
++	var hud: Rect2 = game.night_bottom.get_global_rect()
++	if "inset" in flags:
++		check(hud.size.y*px<80.,"El ancho útil mínimo conserva la barra horizontal corta")
++	check(game.get_global_rect().encloses(hud),"HUD dentro de pantalla")
++	check(not game.night_icon.get_global_rect().intersects(game.energy_fill.get_parent().get_global_rect()),"El raíl de carga no corta el icono")
++	var labels := ["Cuchilla","Metralleta","Misil"]
++	for i in 3:
++		var b: Button = game.arm_buttons[i]
++		var r := b.get_global_rect()
++		check(hud.encloses(r) and minf(r.size.x,r.size.y)*px>=43.9,"Objetivo táctil de 44 px: "+labels[i])
++		check(b.accessibility_name.contains(labels[i]),"Control identificado para lector: "+labels[i])
++		check(not r.intersects(game.speed_button.get_global_rect()),"Velocidad no invade "+labels[i])
++		var title_node: Label = b.get_node_or_null("ArmName")
++		if title_node:
++			var visual := absf(title_node.get_global_transform().get_scale().y)*px
++			var point := title_node.get_theme_font_size("font_size")
++			print("Arm title ",labels[i]," width ",title_node.size.x," font_px ",point*visual," dock ",hud," safe ",game.notice_safe)
++			check(point*visual>=11.9 and title_node.get_theme_font("font").get_string_size(title_node.text,HORIZONTAL_ALIGNMENT_LEFT,-1,point).x<=title_node.size.x-3.,"Texto completo a 12 px: "+labels[i])
++		if i>0:
++			check(not r.intersects(game.arm_buttons[i-1].get_global_rect()),"Botones no solapados")
++		if i==1:
++			check(b.disabled and b.get_node("ArmStatus").text.contains("Bloque"),"Estado de arma no disponible")
++	check(not game.aurora_gauge.get_global_rect().intersects(game.energy_text.get_global_rect()),"Pila y Aurora separadas")
++	check(game.speed_button.get_global_rect().size.y*px>=43.9,"Velocidad también es táctil")
++	w.arsenal.fill(1)
++	w.combat_energy=0.
++	game._show_watch()
++	for b in game.arm_buttons:
++		check(b.get_node("ArmStatus").text=="Sin energía","Energía real en cada tarjeta")
++	var active: Button = game.arm_buttons[2]
++	w.combat_energy=w.energy_max
++	await _touch_button(active)
++	check(game.selected_arm==2 and active.button_pressed and not game.arm_buttons[0].button_pressed,"Un toque equipa; hay marca activa sin depender del color")
++	check(w.actions.is_empty(),"El toque del arsenal no se convierte en disparo")
++	var speed: Rect2 = game.speed_button.get_global_rect()
++	var move := Vector2(3.,1.)/px
++	var at := speed.end-move
++	var fast: bool = game.fast_night
++	touch(at,6,true)
++	emulated_mouse(at,true)
++	await frames(1)
++	touch(at,6,false)
++	emulated_mouse(at,false)
++	await frames(1)
++	check(game.fast_night!=fast and game.selected_arm==2 and w.actions.is_empty(),"El borde inferior cambia solo la velocidad")
++	game._pick_arm(0)
++	var missile_top := Vector2(active.get_global_rect().get_center().x,active.get_global_rect().position.y+1./px)
++	var fast_after: bool = game.fast_night
++	touch(missile_top,6,true)
++	emulated_mouse(missile_top,true)
++	await frames(1)
++	touch(missile_top,6,false)
++	emulated_mouse(missile_top,false)
++	await frames(1)
++	check(game.fast_night==fast_after and game.selected_arm==2 and w.actions.is_empty(),"El borde superior equipa solo el misil")
++	w.arm_wait[2]=2.15
++	w.overheated=true
++	game._show_watch()
++	check(active.get_node("ArmStatus").text.contains("2.2") or active.get_node("ArmStatus").text.contains("2.1"),"Cuenta atrás de misil legible")
++	game._fit_all_text()
++	for b in game.arm_buttons:
++		var label: Label = b.get_node("ArmStatus")
++		var font := label.get_theme_font("font")
++		var n := label.get_theme_font_size("font_size")
++		check(n*label.get_global_transform().get_scale().y*px>=10.9 and font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,n).x<=label.size.x-3.,"Texto de estado legible: "+label.text)
++	check(game.arm_buttons[1].get_node("ArmStatus").text.contains("Enfr"),"Un arma caliente no parece lista")
++	var status: String = game.aurora_status.text
++	check(status.contains("uchilla"),"Con misil, Aurora dirige a la cuchilla")
++	game._pick_arm(0)
++	check(game.aurora_status.text.contains("16") and game.aurora_status.text.contains("Toca"),"Aurora explica el gesto y coste")
++	var title: Label = game.arm_buttons[0].get_node_or_null("ArmName")
++	if title:
++		check(title.get_theme_font_size("font_size")*title.get_global_transform().get_scale().y*px>=11.9,"Nombre legible a resolución física")
++	w.arm_wait[2]=.02
++	game._show_watch()
++	check(not "0.0" in str(active.get_node("ArmStatus").text),"Recarga no indica cero mientras bloquea")
++	w.overheated=false
++	w.heat=69.
++	game._pick_arm(1)
++	check("Mantén" in str(game.arm_buttons[1].get_node("ArmStatus").text),"El calor no borra el gesto del arma")
++	game._pick_arm(0)
++	w.aurora_wait=1.5
++	game._show_watch()
++	check(game.aurora_status.text.contains("1.5"),"Aurora distingue recarga de energía")
++	print("Arsenal ",root.size," ", "FAIL" if failed else "PASS")
++	game.queue_free()
++	await frames(2)
++	quit(int(failed))
++

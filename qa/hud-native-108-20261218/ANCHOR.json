@@ -1,0 +1,17 @@
+{
+  "test_sha": "4e50ff1d20296b95ce6ff569f8c834dc882c0b1b",
+  "test_tree": "7cf6e562fcb86060e6924749c3dc8717e4f4fea5",
+  "candidate_tree": "78b45e5b83f4e8b5b38f341e9b65c39f2a648b07",
+  "anchor_delta": {
+    "scripts/island_view.gd": "ea4259b78df7baee162c9a8891bbf179e3c99346",
+    "tests/cemetery_road_corner.gd": "816849cbfdc501a50536834ae80bdee4f7daa4c8"
+  },
+  "product_blobs": {
+    "scripts/main.gd": "246054d957c441ac93acb33fbd5457efde0d414f",
+    "scripts/yard_raids.gd": "8e11ded2ab63c0f08e66b2daccfbb96a77e3172a",
+    "scripts/night_armory.gd": "d33018dca860a107003658b32e8dd3cf370aca6d",
+    "tests/armory_readability.gd": "86de8a2db9dcd82e6f2c668d2a1462169ca5f592"
+  },
+  "renderer_run": false,
+  "previous_test_sha": "54ad1a72c18d08035503b83a520311cbbc8084ad"
+}
