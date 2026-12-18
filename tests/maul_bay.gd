@@ -6,12 +6,33 @@ const STARTS := [
 	Vector2(-38.27,-2.55),Vector2(-42.45,-3.18),Vector2(-43.1,-7.42),Vector2(-42.08,-11.25),
 	Vector2(-38.27,-12.52),Vector2(-33.85,-10.65),Vector2(-33.86,-7.73),Vector2(-34.1,-3.30)]
 const DT := 1./60.
+var service_pump_stage := 0
 
-func yard(at: Vector2,mode: int,mask: int) -> Yard:
+func drained_pump_fixture() -> int:
+	var pump := Yard.new()
+	pump.zone = 1
+	pump.day = 6
+	pump.arms_port_day = 2
+	pump.position = Yard.Pump.DOOR
+	if not pump.enter_pump():
+		check(false, "The real pumping-station entrance opens before the bay tests")
+		return 0
+	# Standing at each control is fixture setup; the game owns each transition.
+	pump.room_position = Yard.Pump.EAST
+	check(pump.operate_pump("pump_rake") and pump.pump_stage == 1, "The first pump control alone does not drain the lane")
+	pump.room_position = Yard.Pump.WEST
+	for _notch in 3:
+		check(pump.operate_pump("pump_wheel"), "Turn the real pump wheel one notch")
+	pump.room_position = Yard.Pump.EXIT
+	check(pump.operate_pump("pump_exit") and not pump.indoors and not pump.in_pump and pump.pump_stage == 2, "Pump the service road dry before testing maul access")
+	return pump.pump_stage
+
+func yard(at: Vector2,mode: int,mask: int,pump_stage_override := -1) -> Yard:
 	var y := Yard.new()
 	y.solids.assign(game.state.solids)
 	y.solid_unlocks.assign(game.state.solid_unlocks)
 	y.zone=2
+	y.pump_stage = service_pump_stage if pump_stage_override < 0 else pump_stage_override
 	y.day=6
 	y.arms_port_day=2
 	y.tool=2
@@ -98,6 +119,12 @@ func exercise():
 	root.add_child(game)
 	await frames(2)
 	game.set_process(false)
+	service_pump_stage = drained_pump_fixture()
+	if failed:
+		game.queue_free()
+		await frames(2)
+		quit(1)
+		return
 	check(Yard.Loader.CELLS[1].distance_to(CELL)<.06,"Reuse real Vertedero battery in the enclosed bay")
 	for mode in 3:
 		for i in STARTS.size():
@@ -124,16 +151,26 @@ func exercise():
 				check(y.shovel.used_cells==2 and y.shovel.charge>50.,"Exactly the one existing +40 battery")
 			print("Bay mode ",mode," from ",i," stopped ",snappedf(blocked_direct,.01)," m away; partial ",snappedf(closed_distance,.01)," m, open ",snappedf(opened,.01)," m.")
 	for mode in 3:
-		var y := yard(Vector2(-42.6,.02),mode,0)
-		y.zone=2 if mode==2 else 1
+		var start := Vector2(-42.6,.02)
 		var at := Vector2(-42.5,-8.1)
+		var zone := 2 if mode==2 else 1
+		check(Yard.Pump.lane(at) and Yard.Road.open(at,zone),"T-01 test target is an ordinary road point within the floodable lane")
+		for stage in [0,1]:
+			for gate in [0,1]:
+				var wet := yard(start,mode,gate,stage)
+				wet.zone=zone
+				check(wet.land(start,false) and not wet.land(at,false),"Until the pump completes, flooded T-01 blocks this target independently of the bay gate")
+				drive_direct(wet,at,240)
+				check(wet.position.distance_to(at)>.50 and wet.land(wet.position,false),"Foot or vehicle stops on dry terrain before the flooded service road")
+		var y := yard(start,mode,0)
+		y.zone=zone
 		drive_direct(y,at,240)
-		check(y.position.distance_to(at)<.16 and y.near_freight()==(-1 if mode==1 else 0),"Ordinary service approach open without maul from day one")
-		var wet_pass := y.position
-		y=yard(Vector2(-42.6,.02),mode,1)
-		y.zone=2 if mode==2 else 1
+		check(y.position.distance_to(at)<.16 and y.near_freight()==(-1 if mode==1 else 0),"After pumping, the ordinary service approach is open without a maul")
+		var dry_pass := y.position
+		y=yard(start,mode,1)
+		y.zone=zone
 		drive_direct(y,at,240)
-		check(y.position.is_equal_approx(wet_pass),"Breaking the gate does not move or replace ordinary T-01 access")
+		check(y.position.is_equal_approx(dry_pass),"Breaking the gate does not move or replace ordinary T-01 access")
 	# A mobile loader or an old save already inside may never deadlock or
 	# silently get a second battery. Normal expedition unlocks stay the same.
 	var legacy := yard(CELL,2,0)
