@@ -21,6 +21,12 @@ func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 	caption = subtitle
 	w.stage.add_child(self)
 	w.update_yard(y,0.,-1,Vector2.ZERO)
+	for marker in w.stations.values():
+		marker.hide()
+	if key in ["moto","loader","intro","coin"]:
+		for pile in w.site_visuals:
+			if is_instance_valid(pile):
+				pile.hide()
 	add_child(lens)
 	lens.near = .045
 	lens.current = true
@@ -60,6 +66,7 @@ func finish() -> void:
 	if key=="moto" and not y.driving:
 		y.board_car()
 	w.cam.current = true
+	w.snap_camera_next = true
 	w.update_yard(y,0.,-1,Vector2.ZERO)
 	hide()
 	for voice in voices:
@@ -99,6 +106,7 @@ func weld(at: Vector3, active: bool) -> void:
 
 func advance(dt: float) -> bool:
 	t += dt
+	w.water.set_shader_parameter("tide",w.ticker+t)
 	match key:
 		"loader": loader()
 		"port": port()
@@ -124,6 +132,12 @@ func advance(dt: float) -> bool:
 		"build_ramp": build_ramp()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
+	# Long return paths would fly through the ground and intervening buildings.
+	if blend>0. and lens.position.distance_to(w.cam.position)>20.:
+		if blend>=.5:
+			lens.transform = w.cam.transform
+			lens.fov = w.cam.fov
+		return t>=LENGTH[key]
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
 		lens.transform = lens.transform.interpolate_with(w.cam.transform,blend)
 		lens.fov = lerpf(lens.fov,w.cam.fov,blend)
@@ -140,6 +154,7 @@ func moto() -> void:
 	sound(4.1,"switch.wav")
 	sound(4.7,"bike.ogg",-10.)
 	sound(6.1,"board.wav")
+	w.boot_shadow.hide()
 	w.van_broken.visible = t<3.8
 	w.van_body.material_override = w._mat("#8a7563" if t<3.8 else "#ed612b")
 	w.van_lights.visible = t>=4.1
@@ -162,13 +177,13 @@ func moto() -> void:
 		if not y.reduced:
 			w.van_chassis.position.y = .012*sin(t*43.)
 	if t<1.6:
-		shot(hub,bike.basis*Vector3(1.5,.36,1.65-.68*t))
+		shot(hub,bike.basis*Vector3(-2.2,.88,2.1-.68*t))
 	elif t<3.9:
-		shot(hub,bike.basis*Vector3(.3,.15+.09*t,1.22))
+		shot(hub,bike.basis*Vector3(.49,.52+.07*t,1.96))
 	elif t<5.35:
-		shot(lamp,bike.basis*Vector3(.58,.14,1.15+.32*(t-4.)))
+		shot(lamp,bike.basis*Vector3(-.69,.55,2.2+.32*(t-4.)))
 	else:
-		shot(bike.position+Vector3.UP*.89,bike.basis*Vector3(3.2,1.2,6.-t))
+		shot(bike.position+Vector3.UP*.89,bike.basis*Vector3(3.7,1.56,6.-t))
 
 func loader() -> void:
 	var rig := w.loader_root
@@ -332,14 +347,14 @@ func coin() -> void:
 	sound(7.5,"arc.wav")
 	sound(10.3,"alarm.wav")
 	sound(12.1,"ram.wav")
-	var press := Vector3(Yard.SCALE.x,1.18,Yard.SCALE.y-.16)
+	var press := Vector3(Yard.SCALE.x+.54,1.52,Yard.SCALE.y-.16)
 	token.visible = t<4.7
 	token.position = press+Vector3(0,.66*sin(PI*clampf((t-1.3)/2.,0.,1.)),.41*smoothstep(1.3,3.,t))
 	token.rotation.x = PI*.5+TAU*2.*smoothstep(1.3,3.8,t)
 	if t<1.3:
 		shot(press,Vector3(1.5,1.5,3.-t))
 	elif t<4.7:
-		shot(token.position,Vector3(.18,.13,1.2-.17*(t-1.3)))
+		shot(token.position,Vector3(.27,.29,1.55-.15*(t-1.3)))
 		light.position = token.position+Vector3(.5,.4,.6)
 		light.light_color = Color("#ffcc69")
 		light.light_energy = 1.
@@ -388,7 +403,7 @@ func build_launch() -> void:
 	for i in 3:
 		var bot := w.worker.duplicate(0) as Node3D
 		add_child(bot)
-		bot.position = Vector3(-2.6+i*2.35,.03,10.3)
+		bot.position = Vector3(-2.6+i*2.35,.03,6.8)
 		bot.rotation.y = -.25
 		var animation := bot.find_child("AnimationPlayer",true,false) as AnimationPlayer
 		animation.pause()
@@ -423,7 +438,7 @@ func intro() -> void:
 		bot.visible = t>=54. and t<65.
 	if t<10.:
 		caption.text = "Antes del silencio, la isla fabricaba de todo." if t>2. else ""
-		shot(plant-Vector3.UP*2.,Vector3(-15.+1.8*t,10.-.77*t,19.-.84*t))
+		shot(plant-Vector3.UP*2.,Vector3(-10.+1.4*t,6.-.47*t,15.-.55*t))
 	elif t<20.:
 		caption.text = "Hasta que la Central tomó el control de las fábricas."
 		awaken(smoothstep(12.,17.,t))
@@ -446,7 +461,7 @@ func intro() -> void:
 	elif t<54.:
 		caption.text = "La última nave se llevó a los humanos."
 		var u := clampf((t-38.)/16.,0.,1.)
-		ship.position = Vector3(1.,5.+47.*u*u,-4.-64.*u*u)
+		ship.position = Vector3(1.,5.+32.*u*u,-4.-45.*u*u)
 		ship.rotation.x = PI-.62*smoothstep(.03,.6,u)
 		ship.rotation.z = -.14*sin(u*PI)
 		for jet in jets:
@@ -455,13 +470,13 @@ func intro() -> void:
 			shot(ship.position,Vector3(13.-12.*u,3.-16.*u,14.))
 		else:
 			var eye := Vector3(0,3.,-4.)
-			shot(ship.position,(eye-ship.position).normalized()*lerpf(18.,76.,smoothstep(45.,54.,t)))
+			shot(ship.position,(eye-ship.position).normalized()*lerpf(18.,38.,smoothstep(45.,54.,t)))
 	elif t<65.:
 		caption.text = "Sin luz, los robots solares se apagaron uno a uno."
 		for i in solar.size():
 			var head := solar[i].find_child("Head",true,false) as Node3D
 			head.rotation.x = .81*smoothstep(55.+i*2.,56.6+i*2.,t)
-		shot(solar[1].position+Vector3.UP,Vector3(4.8-.7*(t-54.),.32,5.1))
+		shot(solar[1].position+Vector3.UP,Vector3(3.8-.64*(t-54.),.5,4.))
 	elif t<78.:
 		caption.text = "Pasaron los años." if t<73. else "Hasta que una mañana…"
 		shot(w.worker.position+Vector3.UP*.8,Vector3(10.-.6*(t-65.),16.-1.05*(t-65.),12.-.6*(t-65.)))

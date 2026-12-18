@@ -27,7 +27,11 @@ func run() -> void:
 			if render and portrait!=(args[0]=="portrait"):
 				continue
 			y.phase = "day"
-			y.day = 3
+			y.day = 3 if id=="merchant" else 2
+			y.arms_port_day = 2 if id in ["merchant","port"] else 0
+			y.day_clock = y.DAY_LIMIT*.3
+			y.civic._built = 0
+			game.world.night_view.update(y,0.)
 			y.boat.repaired = true
 			y.intro_step = y.Intro.DONE
 			y.ridge_open = true
@@ -48,7 +52,8 @@ func run() -> void:
 				y.day = 1
 				y.central_awake = true
 				y._open_night(false)
-			game.size = Vector2(390,844) if portrait else Vector2(844,390)
+			if not render:
+				game.size = Vector2(390,844) if portrait else Vector2(844,390)
 			y.driving = false
 			y.position = y.HOME
 			if id=="moto":
@@ -58,15 +63,18 @@ func run() -> void:
 			if id=="coin":
 				y.position = y.SCALE
 			game.world.snap_camera_next = true
+			game.world.update_yard(y,1.,-1,Vector2.ZERO)
 			game._screen(id)
 			var film = game.cinema
 			assert(film.lens.current)
+			if id.begins_with("boss_"):
+				assert(film.actor[1].kind==id)
 			var steps := int(game.Cinema.LENGTH[id]*5)
 			for i in steps:
 				if film.advance(.2):
 					break
 				assert(film.lens.transform.is_finite())
-				if render and (i in [int(steps*.17),int(steps*.46),int(steps*.72)] or (id=="intro" and i%20==0)):
+				if render and (i in [int(steps*.17),int(steps*.33),int(steps*.46),int(steps*.72),int(steps*.81)] or (id=="intro" and i%20==0)):
 					await process_frame
 					await RenderingServer.frame_post_draw
 					var photo := root.get_texture().get_image()
