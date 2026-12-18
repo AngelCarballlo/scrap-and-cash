@@ -72,11 +72,11 @@ static func airframe(w, ship: Node3D) -> void:
 				ship.add_child(exhaust)
 				exhaust.position = Vector3(x,-.5,-5.1)
 				exhaust.emitting = false
-				exhaust.local_coords = false
+				exhaust.local_coords = true
 				exhaust.amount = 22
-				exhaust.lifetime = .65 if i==0 else 1.4
+				exhaust.lifetime = .38 if i==0 else .87
 				exhaust.direction = Vector3.FORWARD
-				exhaust.gravity = Vector3(0,.33,0)
+				exhaust.gravity = Vector3.ZERO
 				exhaust.spread = 5. if i==0 else 12.
 				exhaust.initial_velocity_min = 6.
 				exhaust.initial_velocity_max = 9.

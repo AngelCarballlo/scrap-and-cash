@@ -57,7 +57,7 @@ func grade() -> void:
 	environment.adjustment_enabled = true
 	environment.adjustment_contrast = 1.055
 	environment.adjustment_saturation = 1.065
-	environment.adjustment_brightness = 1.055
+	environment.adjustment_brightness = 1.015
 	environment.fog_enabled = true
 	environment.fog_light_color = Color("#7593aa") if y.phase=="day" else Color("#374261")
 	environment.fog_density = .006 if key.begins_with("biome") else .0025
@@ -292,6 +292,9 @@ func moto() -> void:
 		w.seat_time = .24
 		w.snap_camera_next = true
 		w.update_yard(y,0.,-1,Vector2.ZERO)
+		for pile in w.site_visuals:
+			if is_instance_valid(pile):
+				pile.hide()
 	if t>=4.1:
 		light.position = lamp+bike.basis.z*.26
 		light.light_color = Color("#ffde8a")
@@ -299,9 +302,9 @@ func moto() -> void:
 		if not y.reduced:
 			w.van_chassis.position.y = .012*sin(t*43.)
 	if t<1.6:
-		shot(hub,bike.basis*Vector3(-2.5,1.16,2.55-.68*t))
+		shot(hub,bike.basis*Vector3(-2.5,1.16,2.75-.55*t))
 	elif t<3.9:
-		shot(hub.lerp(torch.position,.42)+Vector3.UP*.18,bike.basis*Vector3(.52,1.12+.05*t,2.85-.24*(t-1.6)))
+		shot(hub.lerp(torch.position,.42)+Vector3.UP*.18,bike.basis*Vector3(.43,1.18+.04*t,3.04-.14*(t-1.6)))
 	elif t<5.35:
 		shot(lamp,bike.basis*Vector3(-.69,.55,2.2+.32*(t-4.)))
 	else:
@@ -376,7 +379,7 @@ func port() -> void:
 		shot(dock.to_global(Vector3(0,.25,1.7)),dock.basis*Vector3(3.2,3.8,3.-t))
 	else:
 		if t<5.94:
-			shot(beam,dock.basis*Vector3(1.7,.58,2.1))
+			shot(beam,dock.basis*Vector3(.34,1.18,1.32))
 		else:
 			shot(beam,dock.basis*Vector3(3.,2.+.54*(t-6.),4.6))
 			caption.text = "Muelle este · Listo para atracar"
@@ -422,7 +425,7 @@ func merchant() -> void:
 	if t<4.:
 		shot(bow.lerp(skipper,.55),dock.basis*Vector3(-3.1,1.3,-7.+.6*t))
 	elif t<8.5:
-		shot(bow,dock.basis*Vector3(3.9,.61+.33*(t-4.),-1.6))
+		shot(bow+Vector3.UP*.56,dock.basis*Vector3(4.5,1.34+.28*(t-4.),-1.95))
 	else:
 		shot(skipper-Vector3.UP*.22,dock.basis*Vector3(-.84,.27,-2.62+.19*(t-8.5)))
 		caption.text = "El contrabandista aguarda en el puerto."
@@ -623,7 +626,7 @@ func intro() -> void:
 	environment.background_color = sky.lerp(Color("#192235"),eclipse)
 	environment.ambient_light_energy = w.env.ambient_light_energy*(1.-.61*eclipse)
 	environment.fog_light_color = Color("#99c8dc").lerp(Color("#48435a"),eclipse)
-	environment.fog_density = .009+.011*eclipse
+	environment.fog_density = .004+.009*eclipse
 	environment.fog_sky_affect = .27+.56*eclipse
 	skyline.visible = t<10.
 	rail.position.x = -16.+4.*t
@@ -684,7 +687,7 @@ func intro() -> void:
 		if t<45.:
 			shot(ship.position,Vector3(13.-12.*u,3.-16.*u,14.))
 		else:
-			var eye := Vector3(0,3.,-4.)
+			var eye := Vector3(-10.,5.,-4.)
 			shot(ship.position,(eye-ship.position).normalized()*lerpf(18.,38.,smoothstep(45.,54.,t)))
 			# Portrait framing increases the distance. Keep the tracking camera above the sea.
 			if lens.position.y<4.:
@@ -918,7 +921,7 @@ func vista(id: int, focus: Vector3, start_at: Vector3, end_at: Vector3, cue: Str
 		caption.add_theme_font_size_override("font_size",25)
 		caption.add_theme_color_override("font_color",Color("#fff3c9"))
 		environment.fog_light_color = Color(["#f6ce93","#8db99c","#96c5ef","#7abac8","#ffc690"][id])
-		environment.fog_density = [.009,.014,.009,.012,.017][id]
+		environment.fog_density = [.0028,.005,.003,.004,.005][id]
 	if id in [1,3]:
 		coastline(focus)
 	if id==4:

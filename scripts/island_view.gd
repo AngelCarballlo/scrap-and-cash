@@ -419,7 +419,10 @@ func _relief(w):
 		_cliff_solid(w,peak,radius)
 		var district := maxi(0,Road.region(Vector2(peak.x,peak.z)))
 		cliffs.set_uv(Vector2(1. if peak==S2 else 0.,0.))
-		_outcrop(cliffs,peak,radius,Color(STONE[district]),Color(TOP[district]))
+		if district==4:
+			_iron_seams(cliffs,peak,radius)
+		else:
+			_outcrop(cliffs,peak,radius,Color(STONE[district]),Color(TOP[district]))
 	cliffs.generate_normals()
 	var terrain_relief := Node3D.new()
 	terrain_relief.name = "TerrainRelief"
@@ -458,6 +461,36 @@ func _relief(w):
 				else:
 					var boulder = w._cyl(w.stage,base,.38*h,.44*h,STONE[id] if j%2 else TOP[id],6)
 					boulder.rotation.z=.43*sin(i+j)
+
+# Shared with the mill establishing shot. Preserve the old footprint, UV mask
+# and collision bounds while breaking up the silhouettes with tilted ore beds.
+func _iron_seams(mesh: SurfaceTool, peak: Vector3, radius: float) -> void:
+	const SIDES := 13
+	const LEVELS := [0.,.17,.25,.29,.48,.54,.59,.79,.87,1.]
+	const WIDTH := [1.24,.91,.85,.77,.71,.76,.61,.54,.39,.26]
+	const PALETTE := ["#774437","#a55535","#e18b4d","#884432","#583936","#ca7847","#974832","#773832","#d6854c"]
+	var lower := PackedVector3Array()
+	var lean := Vector3(cos(peak.z),0,sin(peak.x))*.36*radius
+	for layer in LEVELS.size():
+		var u: float = LEVELS[layer]
+		var ring := PackedVector3Array()
+		for i in SIDES:
+			var a := TAU*i/SIDES+.16*sin(peak.x)
+			var r: float = radius*WIDTH[layer]*(.94+.14*sin(i*2.39+peak.z)+.058*cos(i*2.+layer))
+			var height := peak.y*u*(1.+.14*cos(a+peak.x)+.05*sin(i*1.72+peak.z))
+			ring.append(peak+Vector3(r*cos(a),height-peak.y-.09,r*.82*sin(a))+lean*u)
+		if layer>0:
+			for i in SIDES:
+				var j := (i+1)%SIDES
+				mesh.set_color(Color(PALETTE[layer-1]).darkened(.13+.12*sin(2.2*i+peak.x)))
+				for point in [lower[i],ring[j],ring[i],lower[i],lower[j],ring[j]]:
+					mesh.add_vertex(point)
+		lower = ring
+	for i in SIDES:
+		mesh.set_color(Color("#da955a").darkened(.15+.11*cos(i)))
+		mesh.add_vertex(peak+lean+Vector3.UP*.16)
+		mesh.add_vertex(lower[i])
+		mesh.add_vertex(lower[(i+1)%SIDES])
 
 func _outcrop(mesh: SurfaceTool, peak: Vector3, radius: float, stone: Color, cap: Color) -> void:
 	const SIDES := 9
