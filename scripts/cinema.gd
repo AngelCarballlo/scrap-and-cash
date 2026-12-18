@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"biome_1":6,"biome_0":6,"drain":12,"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"biome_2":6,"biome_1":6,"biome_0":6,"drain":12,"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -111,6 +111,7 @@ func advance(dt: float) -> bool:
 		"drain": drain()
 		"biome_0": biome_0()
 		"biome_1": biome_1()
+		"biome_2": biome_2()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -644,3 +645,6 @@ func biome_0() -> void:
 
 func biome_1() -> void:
 	vista(1,Vector3(-63.,1.4,3.8),Vector3(-8.,4.,11.),Vector3(6.,7.,9.),"splash.wav")
+
+func biome_2() -> void:
+	vista(2,Vector3(63.5,4.,-3.1),Vector3(9.,6.,14.),Vector3(-5.,3.,11.),"arc.wav")
