@@ -169,6 +169,7 @@ var dog_roam := DogRoam.new()
 var dog_motion: AnimationPlayer
 var dog_pose := ""
 var dog_pose_age := 0.
+var dog_mark_lift := 0.
 var dog_idle_nodes: Dictionary = {}
 var dog_bark: AudioStreamPlayer3D
 var merchant_scene := false
@@ -2909,7 +2910,7 @@ func event(yard: Yard) -> void:
 func _dog_action(clip: String,yard: Yard,dt: float) -> void:
 	if dog_idle_nodes.is_empty():
 		for key in ["DogBody","DogHead","DogTail","EarL","EarR","Lids",
-				"Front_L","Front_R","Back_L","Back_R","Front_LPad","Front_RPad","Back_LPad","Back_RPad"]:
+				"Front_L","Front_R","Back_L","Back_R","MarkLeg","Front_LPad","Front_RPad","Back_LPad","Back_RPad"]:
 			var n := dog.find_child(key,true,false) as Node3D
 			if n:
 				dog_idle_nodes[key] = [n,n.transform]
@@ -2933,7 +2934,6 @@ func _dog_action(clip: String,yard: Yard,dt: float) -> void:
 	dog.set_meta("action",clip)
 	dog_pose_age += dt
 	var t := dog_pose_age
-	var ease := 1. if yard.reduced else smoothstep(0.,.28,t)
 	match clip:
 		"sniff":
 			_dog_sniff(1. if yard.reduced else t,1. if yard.reduced else dog_roam.left)
@@ -2943,10 +2943,16 @@ func _dog_action(clip: String,yard: Yard,dt: float) -> void:
 			var pip := absf(sin(t*12.))*maxf(0.,1.-t*1.35)
 			_dog_joint("DogHead",Vector3(-.48*pip,0,.08))
 			_dog_joint("DogBody",Vector3(-.12*pip,0,0),Vector3.UP*.045*pip)
-		"mark":
-			_dog_joint("Back_R",Vector3(-.48*ease,0,-.92*ease))
-			_dog_joint("DogBody",Vector3(0,0,.12*ease))
-			_dog_joint("DogTail",Vector3(-.25*ease,0,0))
+	if clip=="mark" or dog_mark_lift>0.:
+		if clip=="mark":
+			var peak := .35 if yard.reduced else 1.
+			var lift := peak*smoothstep(0.,.28,t)*smoothstep(0.,.27,dog_roam.left)
+			# Below this speed the pose keeps its normal easing; a live setting change cannot snap it.
+			dog_mark_lift = move_toward(dog_mark_lift,lift,dt*5.6)
+		else:
+			dog_mark_lift = move_toward(dog_mark_lift,0.,dt*5.)
+		# The visible leg settles on top of the trot clip if roaming cuts the pose short.
+		_dog_joint("MarkLeg",Vector3(-.48*dog_mark_lift,0,.92*dog_mark_lift))
 
 # The toe pads stay level. Solve body pitch from the two hip heights and
 # counter-rotate each ankle, rather than pushing the whole dog into the dirt.

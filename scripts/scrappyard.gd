@@ -120,8 +120,9 @@ func tuerca(w,dog):
 			var hip = body.find_child(prefix+("_L" if s<0 else "_R"),true,false)
 			w._cyl(hip,Vector3(.041*s,0,0),.091,.118,GOLD,10).rotation.z = PI/2
 			w._cyl(hip,Vector3(.106*s,0,0),.05,.022,STEEL,10).rotation.z = PI/2
-			w._box(hip,Vector3(0,-.088,0),Vector3(.085,.17,.1),STEEL)
-			var pad := pivot(hip,String(hip.name)+"Pad",Vector3(0,-.164,0))
+			var leg: Node3D = pivot(hip,"MarkLeg",Vector3.ZERO) if hip.name=="Back_R" else hip
+			w._box(leg,Vector3(0,-.088,0),Vector3(.085,.17,.1),STEEL)
+			var pad := pivot(leg,String(hip.name)+"Pad",Vector3(0,-.164,0))
 			w._box(pad,Vector3(0,0,.032),Vector3(.122,.075,.16),IRON)
 
 func digger(w,model,turret,grab):
