@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -97,6 +97,7 @@ func advance(dt: float) -> bool:
 		"intro": intro()
 		"first_watch": first_watch()
 		"boss_hammer": boss_hammer()
+		"boss_spider": boss_spider()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -527,3 +528,22 @@ func boss_hammer() -> void:
 	else:
 		var jolt := .13*exp(-5.*(t-5.4))*sin(43.*t)
 		shot(chest+Vector3.UP*jolt,boss.basis*Vector3(1.7,.45,4.8+.4*(t-5.4)))
+
+func boss_spider() -> void:
+	challenge("La Araña · Interfiere con las defensas",Color("#9974ff"))
+	pose.ability_wait = absf(5.-t)*.32
+	pose.dash = 1. if t>6. and t<7. else 0.
+	actor[1].pose(t,"walk",false,pose)
+	sound(.8,"foot_plate.wav",-4.,.78)
+	sound(2.2,"foot_plate.wav")
+	sound(4.3,"arc.wav")
+	sound(5.1,"pulse.wav")
+	sound(6.2,"swipe.wav")
+	var body := boss.position+Vector3.UP*.94
+	if t<3.6:
+		shot(body,boss.basis*Vector3(3.2-.84*t,-.55,2.7))
+	elif t<6.2:
+		shot(body,boss.basis*Vector3(1.,4.7-.81*(t-3.6),1.6))
+		light.light_energy += 2.1*exp(-absf(t-5.)*2.)
+	else:
+		shot(body,boss.basis*Vector3(-3.3,1.3,4.+.55*(t-6.2)))
