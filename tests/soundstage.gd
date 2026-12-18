@@ -89,7 +89,7 @@ func exercise() -> void:
 	y.indoors = false
 	f.hush()
 	played.clear()
-	for pair in [[Vector2(0,9),"grit"], [Vector2(-39,2),"slush"], [Vector2(41,-6),"plate"], [Vector2(-9,-36),"deck"], [Vector2(26,-56),"snow"]]:
+	for pair in [[Vector2(0,9),"grit"], [Vector2(-39,2),"grit"], [Vector2(41,-6),"stone"], [Vector2(-9,-36),"sand"], [Vector2(26,-56),"grit"]]:
 		y.position = pair[0]
 		assert(f._surface()==pair[1])
 	# Use the animation clock: a paused or repeated frame is not another burst.

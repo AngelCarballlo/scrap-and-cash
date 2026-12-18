@@ -341,7 +341,7 @@ func _marisma(w) -> void:
 		[Vector2(-8.39,30.52),Vector2(-8.02,30.86),Vector2(-8.31,31.37)],
 		[Vector2(-8.02,30.86),Vector2(-7.84,30.43),Vector2(-7.38,30.22)]
 	])
-	_path([[-15,25.79],[-15.24,28.45],[-16.27,30.14],[-16,31.52],[-14.38,33.08],[-12.4,33.28],[-10.58,32.5]],1.35,"#c09365",true)
+	_path(Arch.MARSH_BOARDS,Arch.MARSH_BOARD_WIDTH,"#c09365",true)
 	w.collision_yard.add_solid(Rect2(-22.15,30.87,3.29,1.26))
 	for tree in [Vector3(-23.72,1.06,29.51),Vector3(-18.91,.73,26.87),Vector3(-11.35,.98,27.63),Vector3(-8.09,.61,28.14),Vector3(-23.19,.74,33.44)]:
 		var center := Vector2(tree.x,tree.z)
