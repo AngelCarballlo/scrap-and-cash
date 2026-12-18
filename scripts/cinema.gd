@@ -135,6 +135,10 @@ func finish() -> void:
 		w.arms_merchant.rotation.z = 0.
 	if key=="port":
 		reset_port()
+	if torch and not w.bike_seated:
+		w.mover.play("idle")
+		w.mover.seek(0.,true)
+		w.anim = ""
 	if key=="moto" and not y.driving:
 		y.board_car()
 	if score:
@@ -229,6 +233,43 @@ func advance(dt: float) -> bool:
 		lens.fov = lerpf(lens.fov,w.cam.fov,blend)
 	return t>=LENGTH[key]
 
+var torch: Node3D
+var visor: Node3D
+var torso: Node3D
+var roof_cell: Node3D
+
+func service(rig: Node3D, seam: Vector3, start_time: float, stop_time: float, distance: float) -> void:
+	if not torch:
+		visor = w.worker.find_child("Head",true,false)
+		torso = w.worker.find_child("Body",true,false)
+		w.mover.play("idle")
+		w.mover.seek(0.,true)
+		w.mover.pause()
+		torch = w.art.pivot(self,"Torch",Vector3.ZERO)
+		w._box(torch,Vector3(0,0,-.12),Vector3(.11,.12,.24),"#f3a03e")
+		w._box(torch,Vector3(0,-.08,-.06),Vector3(.08,.14,.12),"#283843")
+		w._cyl(torch,Vector3(0,0,-.31),.042,.17,"#9ebec5",10).rotation.x = PI/2
+		w._cyl(torch,Vector3(0,0,-.41),.025,.07,"#4bd6fe",8).rotation.x = PI/2
+	var reach := smoothstep(start_time-1.,start_time,t)*(1.-smoothstep(stop_time,stop_time+.75,t))
+	var working := t>=start_time and t<stop_time
+	var target := seam+rig.basis.z*.108*sin(5.*t)
+	w.boot_shadow.hide()
+	w.worker.position = rig.to_global(Vector3(distance,.03,rig.to_local(seam).z-.12))
+	w.worker.rotation.y = rig.rotation.y-PI*.5
+	torso.rotation.x = reach*(.45+.03*sin(t*9.))
+	visor.rotation.x = .18*reach+.055*sin(t*3.)
+	for i in 2:
+		var arm := w.riding_arms[i]
+		var elbow := w.riding_elbows[i]
+		arm.rotation.x = -reach*(.82 if i==0 else .31)
+		elbow.rotation.x = -reach*(.26 if i==0 else .49)
+	var grip := w.riding_hands[0].global_position
+	torch.position = grip
+	torch.look_at(target,Vector3.UP)
+	torch.scale.z = clampf(grip.distance_to(target)/.445,.75,1.66)
+	torch.visible = t<stop_time+.6
+	weld(torch.to_global(Vector3(0,0,-.445)),working)
+
 func moto() -> void:
 	var bike := w.drive_van
 	var hub := bike.to_global(Vector3(.23,.48,.06))
@@ -243,13 +284,14 @@ func moto() -> void:
 	w.van_broken.visible = t<3.8
 	w.van_body.material_override = w._mat("#8a7563" if t<3.8 else "#ed612b")
 	w.van_lights.visible = t>=4.1
-	weld(hub,t>1.7 and t<3.8)
+
 	if t<6.1:
 		var mount := smoothstep(5.45,6.1,t)
-		var lean := smoothstep(.45,1.65,t)*(1.-smoothstep(3.6,4.6,t))
+		service(bike,hub,1.7,3.8,1.02)
 		w.worker.position = bike.to_global(Vector3(1.02*(1.-mount),.03+.26*mount+.42*sin(mount*PI),-.04))
 		w.worker.rotation.y = bike.rotation.y-PI*.5*(1.-mount)
-		w.worker.rotation.x = lean*(.42+.045*sin(t*12.))
+		visor.rotation.x = lerpf(visor.rotation.x,-.14,mount)
+		torso.rotation.x += .2*mount
 	elif not y.driving:
 		y.board_car()
 		w.seat_time = .24
@@ -264,7 +306,7 @@ func moto() -> void:
 	if t<1.6:
 		shot(hub,bike.basis*Vector3(-2.5,1.16,2.55-.68*t))
 	elif t<3.9:
-		shot(hub,bike.basis*Vector3(.65,1.2+.07*t,2.64))
+		shot(hub.lerp(torch.position,.42)+Vector3.UP*.18,bike.basis*Vector3(.52,1.12+.05*t,2.85-.24*(t-1.6)))
 	elif t<5.35:
 		shot(lamp,bike.basis*Vector3(-.69,.55,2.2+.32*(t-4.)))
 	else:
@@ -281,7 +323,26 @@ func loader() -> void:
 	sound(5.8,"loader.ogg",-9.)
 	sound(6.7,"winch.wav")
 	sound(8.35,"land.wav")
-	weld(joint,t>1.3 and t<2.8)
+	if t<3.1:
+		service(rig,joint,1.3,2.8,1.34)
+	else:
+		if torch:
+			torch.hide()
+	if not roof_cell:
+		roof_cell = w.art.pivot(self,"PowerCartridge",roof)
+		roof_cell.basis = rig.basis
+		w._box(roof_cell,Vector3.ZERO,Vector3(.72,.23,.33),"#253d4d")
+		for side in [-1,1]:
+			w._box(roof_cell,Vector3(side*.32,0,0),Vector3(.094,.27,.39),"#ff9b38")
+		for i in 5:
+			w._box(roof_cell,Vector3((i-2)*.106,.12,0),Vector3(.079,.024,.22),"#69efab").material_override = w._mat("#69efab",true)
+	roof_cell.visible = t>=3. and t<4.4
+	roof_cell.position = roof+Vector3.UP*(.83-1.0*smoothstep(3.1,4.4,t))
+	sound(4.25,"socket.wav")
+	if t>=5.8:
+		w.worker.position = rig.to_global(Vector3(1.42,.03,1.))
+		visor.rotation.x = -.3+.15*sin(t*3.)
+		w.riding_arms[1].rotation.x = -1.96*smoothstep(6.,7.,t)*(1.-smoothstep(7.7,8.35,t))
 	var power := smoothstep(4.2,5.6,t)
 	w.loader_gauge.scale.x = .015+.985*power
 	w.loader_gauge.material_override = w._mat("#69efab",true)
@@ -290,7 +351,7 @@ func loader() -> void:
 		light.light_color = Color("#58ffbb")
 		light.light_energy = power*(1.-smoothstep(5.6,6.6,t))
 	if t<3.:
-		shot(joint,rig.basis*Vector3(3.6-.81*t,.58,1.36))
+		shot(joint+Vector3.UP*.29,rig.basis*Vector3(1.7-.41*t,.84,3.1))
 	elif t<5.8:
 		shot(roof,rig.basis*Vector3(1.5-.3*(t-3.),1.18,1.43))
 	else:
@@ -383,6 +444,14 @@ func voyage() -> void:
 	sound(4.5,"winch.wav")
 	sound(7.6,"beacon.wav",-8.,.84)
 	var deck := model.position+Vector3.UP
+	for i in sparks.size():
+		var crest := sparks[i]
+		var u := fposmod(t*.82+i*.618,1.)
+		crest.visible = not y.reduced
+		crest.material_override = w._mat("#c9f1f3",true)
+		crest.position = model.to_global(Vector3((1.05+u*.88)*(1. if i%2 else -1.),.24+.12*sin(PI*u),1.2-3.8*u))
+		crest.rotation.y = model.rotation.y
+		crest.scale = Vector3(3.,1.,4.)*sin(u*PI)
 	if t<3.4:
 		shot(bow,model.basis*Vector3(2.5,.57,2.7-.58*t))
 	elif t<7.6:
