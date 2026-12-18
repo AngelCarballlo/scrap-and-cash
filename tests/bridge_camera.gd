@@ -54,7 +54,12 @@ func exercise() -> void:
 		check(travel.dot(Yard.Road.OUT[i])>1.5,name_+": camera follows the build axis")
 		check(w.ground_direction(Vector2.RIGHT).dot(walking_yaw)>.999,name_+": stable steering")
 		if i>=2:
-			await frames(55)
+			if i==2:
+				for j in 55:
+					await frames(1)
+					check(site.is_visible_in_tree()!=w.showing_outer,name_+": gantry visibility follows the shot handoff")
+			else:
+				await frames(55)
 			var link: Node3D = w.island.links[i-2]
 			check_shot(link,link.global_position,name_+" outer crossing")
 			check(w.showing_outer and w.ground_direction(Vector2.RIGHT).dot(walking_yaw)>.999,name_+": no yaw change at the cut")
