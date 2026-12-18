@@ -60,7 +60,8 @@ var recovery_models := {}
 var salvage_boat := preload("res://scripts/salvage_boat.gd").new()
 var loader_cells: Array[Node3D] = []
 var loader_gauge: MeshInstance3D
-var loader_hubs: Array[Node3D] = []
+const LOADER_WHEEL_RADIUS := .39
+var loader_wheels: Array[Node3D] = []
 var hydraulic: Array[Node3D] = []
 var last_loader := Vector2.INF
 var seat_time := 0.
@@ -911,8 +912,6 @@ func _build_loader() -> void:
 	_box(loader_root,Vector3(0,.61,-.53),Vector3(1.34,.73,1.08),"#d39338")
 	_box(loader_root,Vector3(0,1.32,-.38),Vector3(.88,.85,.82),"#334755")
 	for side in [-1,1]:
-		for z in [-.67,.66]:
-			_cyl(loader_front if z>0 else loader_root,Vector3(side*.65,.39,z),.39,.33,"#242b32",12).rotation.z = PI*.5
 		var arm := _box(loader_front,Vector3(side*.42,.61,.52),Vector3(.15,.23,1.),"#d39338")
 		_box(arm,Vector3(0,.154,0),Vector3(.094,.094,.89),art.TRIM)
 		hydraulic.append(arm)
@@ -926,13 +925,25 @@ func _build_loader() -> void:
 		_box(loader_root,Vector3(side*.43,1.34,.04),Vector3(.067,.81,.079),art.GOLD)
 		_box(loader_root,Vector3(side*.46,1.4,-.37),Vector3(.037,.47,.54),"#6297a7")
 		for z in [-.67,.66]:
-			var hub := _cyl(loader_front if z>0 else loader_root,Vector3(side*.824,.39,z),.217,.04,art.GOLD,10)
-			hub.rotation.z=PI/2
-			loader_hubs.append(hub)
-			_box(hub,Vector3(0,-side*.027,0),Vector3(.32,.026,.076),art.IRON)
+			var axle := loader_front if z>0 else loader_root
+			loader_wheels.append(_loader_wheel(axle,Vector3(side*.65,LOADER_WHEEL_RADIUS,z),side))
 	bucket_load.name = "Load"
 	bucket.add_child(bucket_load)
 	_register_meshes("loader",loader_root)
+
+func _loader_wheel(axle: Node3D,at: Vector3,side: int) -> MeshInstance3D:
+	# Rubber, treads and hub share the same axle. Keep one painted mesh per wheel.
+	var parts := Node3D.new()
+	_cyl(parts,Vector3.ZERO,LOADER_WHEEL_RADIUS,.33,"#242b32",16).rotation.z = PI*.5
+	var hub := _cyl(parts,Vector3(side*.174,0,0),.217,.04,art.GOLD,10)
+	hub.rotation.z = PI*.5
+	_box(hub,Vector3(0,-side*.027,0),Vector3(.32,.026,.076),art.IRON)
+	for i in 8:
+		var angle := (i+.5)*TAU/8.
+		var outside := Vector3.UP.rotated(Vector3.RIGHT,angle)
+		var block := _box(parts,outside*.380,Vector3(.29,.018,.072),"#39434d")
+		block.rotation.x = angle
+	return art.Workyard.batch(self,axle,parts,"TreadLeft" if side<0 else "TreadRight",at)
 
 func _build_bucket() -> void:
 	# One wear assembly; only the four lamps, the load and the lift move.
@@ -978,9 +989,13 @@ func _sync_loader(yard: Yard) -> void:
 	loader_gauge.position.x = -.42*(1.-loader_gauge.scale.x)
 	loader_gauge.material_override = _mat("#ef553e" if machine.charge<=15. else ("#ffbd42" if machine.charge<=35. else "#65ffac"),true)
 	loader_root.position = Vector3(machine.at.x,.012*sin(ticker*23.) if machine.occupied and not yard.reduced else 0.,machine.at.y)
-	if last_loader.is_finite() and not yard.reduced:
-		for hub in loader_hubs:
-			hub.rotate_object_local(Vector3.UP,-last_loader.distance_to(machine.at)/.39)
+	if machine.occupied and last_loader.is_finite() and not yard.reduced and machine.at!=last_loader:
+		# Sideways slip doesn't spin a tire; backing up rolls it in the other direction.
+		var travel := (machine.at-last_loader)/LOADER_WHEEL_RADIUS
+		var rear_roll := travel.dot(Vector2.from_angle(PI*.5-machine.heading))
+		var front_roll := travel.dot(Vector2.from_angle(PI*.5-machine.heading-machine.joint))
+		for wheel in loader_wheels:
+			wheel.rotate_x(front_roll if wheel.get_parent()==loader_front else rear_roll)
 	last_loader=machine.at
 	loader_root.rotation.y = machine.heading
 	loader_front.rotation.y = machine.joint if machine.occupied else 0.
