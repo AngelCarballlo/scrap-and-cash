@@ -74,6 +74,8 @@ func finish() -> void:
 	if boss:
 		boss.position = boss_start
 	if construction_id!="":
+		if construction_id in ["foundry","robotics"]:
+			w.civic_view.additions[construction_id].reset_cycle()
 		var ruin = w.civic_view.ruins[construction_id]
 		ruin.show_state(w.civic_view.additions[construction_id],true,false,0.)
 	if key=="drain":
@@ -810,15 +812,19 @@ func grid() -> void:
 	var plant := w.district_effects.coil
 	var peak := plant.position
 	if t<4.3:
-		shot(peak+Vector3(-2.69,-3.+.67*t,0),Vector3(-3.2,.7,5.))
+		shot(peak+Vector3(-2.69,-3.+2.9*travel(.1,4.3),0),Vector3(-3.2,.7,5.))
 	elif t<8.:
-		shot(peak,Vector3(1.6-.81*(t-4.3),.65,5.2))
+		var current := travel(4.3,7.7)
+		shot(peak,Vector3(1.6-3.1*current,.65+.34*sin(PI*current),5.2),41.)
+		rim.light_color = Color("#99dfff")
+		rim.light_energy = 1.+1.8*exp(-3.*(t-4.3))
 	elif t<11.:
-		shot(peak-Vector3.UP*2.,Vector3(-7.,4.,11.))
+		var restore := travel(8.,11.)
+		shot(peak-Vector3.UP*(1.+restore),Vector3(-6.-restore,2.+3.*restore,8.+3.*restore))
 		caption.text = "Distribución restablecida"
 	else:
 		var cache: Vector2 = w.Shore.CACHES[Yard.Siding.CACHES[0]][0]
-		shot(Vector3(cache.x,.57,cache.y),Vector3(2.,6.,6.5-.76*(t-11.)))
+		shot(Vector3(cache.x,.57,cache.y),Vector3(2.,6.,6.5-2.95*travel(11.,14.6)))
 		caption.text = "El paso al cofre está despejado."
 		w.siding.remaining = 0.
 		w.siding.reveal = -1
@@ -835,13 +841,16 @@ func drain() -> void:
 	pump.shot = pump.LENGTH*(1.-clampf((t-.85)/9.,0.,1.))
 	pump.update(w,y,0.,Vector2.ZERO)
 	if t<3.3:
-		shot(pump.spokes.global_position,Vector3(1.6,2.,2.8-.34*t))
+		var turn := travel(.35,3.3)
+		shot(pump.spokes.global_position,Vector3(1.6-turn,2.,2.8-turn),41.)
 	elif t<6.2:
-		shot(w.district_effects.outlet.position,Vector3(3.9,.85+.4*(t-3.3),3.7))
+		var outflow := travel(3.3,6.2)
+		shot(w.district_effects.outlet.position,Vector3(3.9,.85+1.25*outflow,3.7+outflow))
+		rim.light_color = Color("#9acdc5")
 	else:
 		var arm := smoothstep(6.2,10.4,t)
 		var focus := Vector3(-46.5,.15,-8.1).lerp(Vector3(-43.,.15,-6.),arm)
-		shot(focus,Vector3(1.3,4.+arm*5.,4.4))
+		shot(focus,Vector3(1.3-2.6*arm,4.+arm*5.,4.4),45.+4.*arm)
 		if t>8.5:
 			caption.text = "Paso drenado · Ya puedes cruzar a pie."
 	w.district_effects.sync(lens,t,y.reduced,y)
@@ -869,14 +878,26 @@ func coastline(focus: Vector3) -> void:
 		bird.get_child(2).rotation.z = flap
 
 func vista(id: int, focus: Vector3, start_at: Vector3, end_at: Vector3) -> void:
-	var progress := smoothstep(-1.,5.5,t)
-	shot(focus,start_at.lerp(end_at,progress)+Vector3.UP*2.*sin(PI*progress),49.)
+	var progress := travel(-.45,5.45)
+	var offset := start_at.lerp(end_at,progress)
+	match id:
+		0: # Descend from the yard perimeter to the working floor.
+			shot(focus+Vector3.LEFT*3.*(1.-progress),offset,54.-9.*progress)
+		1: # Rise above the birds, keeping their direction of flight.
+			shot(focus+Vector3.RIGHT*(progress-.5)*4.,offset+Vector3.UP*2.*progress,49.)
+		2: # Reveal the height of the live coil before retreating.
+			var coil := w.district_effects.coil.global_position
+			shot(focus.lerp(coil,travel(0.,2.3)-travel(2.3,5.2)),offset,45.+6.*travel(2.3,5.))
+		3: # Skim the waterline before the wrecks open up.
+			shot(focus,Vector3(offset.x,1.35+6.*travel(1.6,5.3),offset.z),52.)
+		4: # Approach along the slope.
+			shot(focus+Vector3.UP*2.*(1.-progress),offset+Vector3.UP*sin(PI*progress),51.-9.*progress)
 	if previous<0.:
 		caption.add_theme_font_size_override("font_size",25)
 		caption.add_theme_color_override("font_color",Color("#fff3c9"))
 		environment.fog_light_color = Color(["#f6ce93","#8db99c","#96c5ef","#7abac8","#ffc690"][id])
 		environment.fog_density = [.0028,.005,.003,.004,.005][id]
-	if id in [1,3]:
+	if id in [1,3] and not y.reduced:
 		coastline(focus)
 	if id==4:
 		light.position = focus+Vector3(-1.,-.3,2.)
@@ -917,7 +938,11 @@ func build_warehouse() -> void:
 	light.position = door+Vector3.BACK
 	light.light_energy = smoothstep(2.6,3.8,t)
 	light.light_color = Color("#ffcf7e")
-	shot(door,Vector3(-1.+t*.42,.4+.22*t,2.1+.63*t))
+	if t<3.1:
+		shot(door-Vector3.UP*.43*travel(.5,2.75),Vector3(-1.+travel(0.,3.1),.4,2.65))
+	else:
+		var reveal := travel(3.1,5.6)
+		shot(door,Vector3(1.25,1.+reveal,3.4+3.*reveal))
 	if t>=3.:
 		caption.text = "Almacén abierto"
 
@@ -935,13 +960,22 @@ func assemble(id: String, title: String, accent: Color) -> Vector3:
 		for side in [-1,1]:
 			w._box(girder,Vector3(side*.91,3.,0),Vector3(.028,6.,.028),"#263844")
 			w._box(girder,Vector3(side*.91,0.,0),Vector3(.21,.22,.21),"#ffba43")
-	var drop := smoothstep(.5,2.4,t)
+	var drop := travel(.5,2.4)
+	girder.rotation.z = .11*sin(3.*t)*(1.-drop)
 	girder.position = base+Vector3(0,4.2-2.85*drop,1.)
 	girder.visible = t<2.4
 	ruin.site.visible = t<2.4
 	ruin.debris.visible = t<1.6
+	ruin.debris.scale = ruin.site.scale*maxf(.01,1.-travel(.75,1.6))
 	model.visible = t>=2.4
-	model.scale.y = 1.
+	# Seat the structure behind the moving weld, then let its tool cycle.
+	model.scale.y = .76+.24*travel(2.4,2.96)
+	if id in ["foundry","robotics"]:
+		model.set_process(false)
+		var stroke := travel(3.58,4.18)-travel(4.48,5.12)
+		model.tool.rotation.z = stroke*(-.90 if id=="foundry" else -.31)
+		if id=="foundry":
+			model.stream.visible = stroke>.94
 	var seam := base+Vector3(-1.1+2.2*smoothstep(1.7,3.55,t),1.33,1.19)
 	weld(seam,t>1.7 and t<3.55)
 	if t>3.55:
@@ -950,30 +984,32 @@ func assemble(id: String, title: String, accent: Color) -> Vector3:
 		light.light_color = accent
 		caption.text = title
 	if t<1.7:
-		shot(base+Vector3.UP*1.1,Vector3(-2.2+t,1.7,5.))
+		var side := -1. if id in ["foundry","dynamo"] else 1.
+		shot(base+Vector3.UP*(2.45-drop),Vector3(side*(2.2-travel(0.,1.7)),3. if id=="ramp" else 1.7,5.))
 	elif t<3.55:
-		shot(seam,Vector3(1.,.53,2.6))
+		shot(seam,Vector3(.62,.53,1.7+.92*travel(2.4,3.55)))
 	return base
 
 func build_foundry() -> void:
 	var base := assemble("foundry","Fundición en marcha",Color("#ff7934"))
 	if t>=3.55:
-		shot(base+Vector3.UP*1.45,Vector3(3.1,1.2,5.+.68*(t-3.55)))
+		light.light_energy += 1.3*(travel(3.85,4.18)-travel(4.48,5.12))
+		shot(base+Vector3.UP*1.45,Vector3(3.1,1.2,5.+1.65*travel(3.55,5.6)))
 
 func build_robotics() -> void:
 	var base := assemble("robotics","Taller de robótica operativo",Color("#65edff"))
 	if t>=3.55:
-		if previous<3.55:
-			w.civic_view.additions.robotics.reset_cycle()
-		shot(base+Vector3.UP*1.25,Vector3(-1.9+.81*(t-3.55),1.,4.7))
+		var test := travel(3.55,5.5)
+		shot(base+Vector3.UP*1.25,Vector3(-1.9+2.*test,1.,4.7-.64*sin(PI*test)))
 
 func build_expansion() -> void:
 	var base := assemble("dynamo","Perímetro ampliado · Caseta de la dínamo restaurada",Color("#ffe393"))
 	if t>=3.55:
 		var pull := smoothstep(3.55,5.6,t)
-		shot(base.lerp(Vector3(0,1.,8.),pull),Vector3(-2.,2.+pull*18.,4.8+pull*14.))
+		shot(base.lerp(Vector3(0,1.,8.),pull),Vector3(-2.,2.+pull*18.,4.8+pull*14.),43.+9.*pull)
 
 func build_ramp() -> void:
 	var bank := assemble("ramp","Rampa de defensa costera lista",Color("#66e5ce"))
 	if t>=3.55:
-		shot(bank,Vector3(3.4-(t-3.55),2.6,4.9))
+		var launch := travel(3.55,5.5)
+		shot(bank,Vector3(3.4-2.4*launch,2.6-1.6*launch,4.9+launch),49.)
