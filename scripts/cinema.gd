@@ -11,45 +11,14 @@ var previous := -1.
 var lens := Camera3D.new()
 var light := OmniLight3D.new()
 var sparks: Array[Node3D] = []
-var voices: Array[AudioStreamPlayer] = []
+var soundtrack := preload("res://scripts/cinema_audio.gd").new()
 var caption: Label
 var fade := ColorRect.new()
 var rim := OmniLight3D.new()
-var score: AudioStreamPlayer
-var score_start := 0.
-var mix_level := -17.
 var environment: Environment
 
-func music(track: String) -> void:
-	if y.muted or y.music_muted:
-		return
-	if score:
-		score.stop()
-		score.queue_free()
-	score = AudioStreamPlayer.new()
-	add_child(score)
-	score.stream = load("res://assets/music/"+track+".ogg")
-	score_start = t
-	score.volume_db = -60.
-	score.play()
-
 func pause_audio(paused: bool) -> void:
-	if score:
-		score.stream_paused = paused
-	for voice in voices:
-		voice.stream_paused = paused
-
-func mix() -> void:
-	var remaining: float = LENGTH[key]-t
-	if score:
-		var gain := smoothstep(0.,.75,t-score_start)*smoothstep(0.,.85,remaining)
-		if key=="intro":
-			for stop in [38.,54.,75.]:
-				if t<stop:
-					gain *= smoothstep(0.,1.4,stop-t)
-		score.volume_db = mix_level+linear_to_db(maxf(.003,gain))
-	for voice in voices:
-		voice.volume_db = float(voice.get_meta("db"))+linear_to_db(maxf(.003,smoothstep(0.,.48,remaining)))
+	soundtrack.pause(paused)
 
 func grade() -> void:
 	environment = w.env.duplicate() as Environment
@@ -71,16 +40,6 @@ func grade() -> void:
 	caption.get_parent().add_child(fade)
 	caption.get_parent().move_child(fade,0)
 	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var track := "taller"
-	if key in ["voyage","merchant","port","drain","biome_1","biome_3"]:
-		track = "muelle" if key in ["port","merchant"] else "islas"
-	elif y.phase=="night" or key=="coin":
-		track = "noche"
-	elif key=="intro":
-		track = "entrada"
-	elif key in ["grid","biome_2","biome_4"]:
-		track = "sierra"
-	music(track)
 
 
 func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
@@ -108,10 +67,15 @@ func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 		chip.material_override = w._mat("#ffbd4a" if i%2 else "#fff6bf",true)
 		chip.hide()
 		sparks.append(chip)
+	soundtrack.start(self)
 	advance(0.)
 
 func finish() -> void:
+	if boss:
+		boss.position = boss_start
 	if construction_id!="":
+		if construction_id in ["foundry","robotics"]:
+			w.civic_view.additions[construction_id].reset_cycle()
 		var ruin = w.civic_view.ruins[construction_id]
 		ruin.show_state(w.civic_view.additions[construction_id],true,false,0.)
 	if key=="drain":
@@ -126,6 +90,7 @@ func finish() -> void:
 		w.night_view.story = -1.
 		y.watch.told = true
 	if key=="intro":
+		w.gait.head.transform = head_rest
 		w.sun.light_energy = sunlight
 		w.env.background_color = sky
 	if key=="merchant":
@@ -141,34 +106,26 @@ func finish() -> void:
 		w.anim = ""
 	if key=="moto" and not y.driving:
 		y.board_car()
-	if score:
-		score.stop()
+	soundtrack.stop()
 	w.cam.current = true
 	w.snap_camera_next = true
 	w.update_yard(y,0.,-1,Vector2.ZERO)
 	hide()
-	for voice in voices:
-		voice.stop()
 	queue_free()
+
+func travel(start_time: float, end_time: float) -> float:
+	return smoothstep(start_time,end_time,t)
 
 func shot(at: Vector3, offset: Vector3, fov := 43.) -> void:
 	var aspect := w.size.x/maxf(1.,w.size.y)
 	lens.fov = fov
 	rim.position = at+Vector3.UP*2.15-offset.normalized()*1.35
-	lens.position = at+offset*maxf(1.,.72/maxf(.32,aspect))
+	# Back up in portrait without driving low-angle shots through the ground.
+	var framing := maxf(1.,.72/maxf(.32,aspect))
+	lens.position = at+offset*framing
+	if offset.y<0.:
+		lens.position.y = maxf(.28,at.y+offset.y)
 	lens.look_at(at,Vector3.UP)
-
-func sound(when: float, clip: String, db := -6., pitch := 1.) -> void:
-	if previous>=when or t<when or y.muted:
-		return
-	var player := AudioStreamPlayer.new()
-	add_child(player)
-	voices.append(player)
-	player.stream = load(clip if clip.begins_with("res://") else "res://assets/foley/yard/"+clip)
-	player.set_meta("db",db)
-	player.volume_db = db
-	player.pitch_scale = pitch
-	player.play()
 
 func weld(at: Vector3, active: bool) -> void:
 	light.position = at
@@ -214,10 +171,10 @@ func advance(dt: float) -> bool:
 		"build_ramp": build_ramp()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
-	mix()
+	soundtrack.mix(self,t,LENGTH[key])
 	previous = t
 	var distant := key.begins_with("biome_") or lens.position.distance_to(w.cam.position)>15.
-	var cut := distant or w.cam.projection!=Camera3D.PROJECTION_PERSPECTIVE
+	var cut := distant or key in ["merchant","port","loader","voyage"] or w.cam.projection!=Camera3D.PROJECTION_PERSPECTIVE
 	fade.color.a = maxf(1.-smoothstep(0.,.32,t),smoothstep(.15,.5,blend)*(1.-smoothstep(.5,.91,blend)) if cut else 0.)
 	if cut and blend>=.5:
 		w.cam.current = true
@@ -269,12 +226,6 @@ func moto() -> void:
 	var bike := w.drive_van
 	var hub := bike.to_global(Vector3(.23,.48,.06))
 	var lamp := w.van_lights.global_position
-	sound(.25,"wrench.wav")
-	sound(1.7,"weld.wav")
-	sound(2.85,"weld.wav",-8.,1.2)
-	sound(4.1,"switch.wav")
-	sound(4.7,"bike.ogg",-10.)
-	sound(6.1,"board.wav")
 	w.boot_shadow.hide()
 	w.van_broken.visible = t<3.8
 	w.van_body.material_override = w._mat("#8a7563" if t<3.8 else "#ed612b")
@@ -300,27 +251,21 @@ func moto() -> void:
 		light.light_color = Color("#ffde8a")
 		light.light_energy = smoothstep(4.1,4.4,t)
 		if not y.reduced:
-			w.van_chassis.position.y = .012*sin(t*43.)
+			w.van_chassis.position.y = .012*sin(t*43.)*travel(4.7,4.93)-.047*exp(-7.*absf(t-6.1))
 	if t<1.6:
-		shot(hub,bike.basis*Vector3(-2.5,1.16,2.75-.55*t))
+		shot(hub,bike.basis*Vector3(-2.5,1.16,2.75-.88*travel(0.,1.6)))
 	elif t<3.9:
 		shot(hub.lerp(torch.position,.42)+Vector3.UP*.18,bike.basis*Vector3(.43,1.18+.04*t,3.04-.14*(t-1.6)))
 	elif t<5.35:
-		shot(lamp,bike.basis*Vector3(-.69,.55,2.2+.32*(t-4.)))
+		shot(lamp,bike.basis*Vector3(-.69,.55,2.2+.52*travel(4.1,5.35)))
 	else:
-		shot(bike.position+Vector3.UP*.89,bike.basis*Vector3(3.7,1.56,6.-t))
+		var sweep := travel(5.35,7.65)
+		shot(bike.position+Vector3.UP*(.89+.14*sin(sweep*PI)),bike.basis*Vector3(3.7,1.56-.7*sweep,.85-2.85*sweep))
 
 func loader() -> void:
 	var rig := w.loader_root
 	var roof := rig.to_global(Vector3(0,1.96,-.38))
 	var joint := rig.to_global(Vector3(.57,.61,.52))
-	sound(.35,"wrench.wav")
-	sound(1.3,"weld.wav")
-	sound(3.1,"hatch.wav")
-	sound(4.2,"charge.wav")
-	sound(5.8,"loader.ogg",-9.)
-	sound(6.7,"winch.wav")
-	sound(8.35,"land.wav")
 	if t<3.1:
 		service(rig,joint,1.3,2.8,1.34)
 	else:
@@ -336,9 +281,12 @@ func loader() -> void:
 			w._box(roof_cell,Vector3((i-2)*.106,.12,0),Vector3(.079,.024,.22),"#69efab").material_override = w._mat("#69efab",true)
 	roof_cell.visible = t>=3. and t<4.4
 	roof_cell.position = roof+Vector3.UP*(.83-1.0*smoothstep(3.1,4.4,t))
-	sound(4.25,"socket.wav")
+	if t>=3.1:
+		var step := travel(3.45,5.25)
+		w.worker.position = rig.to_global(Vector3(1.34+.08*step,.03+.035*absf(sin(step*TAU)),.4+.6*step))
+		torso.rotation.x = .18*(1.-step)
+		w.riding_arms[0].rotation.x = -.35*(1.-step)
 	if t>=5.8:
-		w.worker.position = rig.to_global(Vector3(1.42,.03,1.))
 		visor.rotation.x = -.3+.15*sin(t*3.)
 		w.riding_arms[1].rotation.x = -1.96*smoothstep(6.,7.,t)*(1.-smoothstep(7.7,8.35,t))
 	var power := smoothstep(4.2,5.6,t)
@@ -351,13 +299,15 @@ func loader() -> void:
 	if t<3.:
 		shot(joint+Vector3.UP*.29,rig.basis*Vector3(1.7-.41*t,.84,3.1))
 	elif t<5.8:
-		shot(roof,rig.basis*Vector3(1.5-.3*(t-3.),1.18,1.43))
+		shot(roof,rig.basis*Vector3(1.5-.85*travel(3.,5.8),1.18,1.43))
 	else:
 		var lift := smoothstep(6.45,7.56,t)*(1.-smoothstep(7.7,8.4,t))
-		w.bucket.position.y = .16+lift*.69
+		w.bucket.position.y = .16+lift*.69+.046*exp(-7.*absf(t-8.42))
 		w.bucket.rotation.x = -.3*lift
 		w._align_pistons()
-		shot(rig.position+Vector3.UP,rig.basis*Vector3(3.7,1.+.47*(t-6.),3.8))
+		var bucket := w.bucket.global_position
+		var follow := travel(6.45,7.6)-travel(8.35,9.7)
+		shot((rig.position+Vector3.UP).lerp(bucket,.34*follow),rig.basis*Vector3(3.7,1.+1.8*travel(6.,9.4),3.8))
 
 func port() -> void:
 	var dock := w.arms_dock
@@ -366,20 +316,19 @@ func port() -> void:
 	for i in 7:
 		var plank := dock.get_child(i) as Node3D
 		var settle := smoothstep(1.35+.37*i,1.94+.37*i,t)
-		plank.position.y = .01+(.6+.13*i)*(1.-settle)
+		var landing := 1.94+.37*i
+		var rebound := travel(landing,landing+.07)-travel(landing+.07,landing+.19)
+		plank.position.y = .01+(.6+.13*i)*(1.-settle)+.04*rebound
 		plank.rotation.x = (1.-settle)*.68
-		sound(1.92+.37*i,"girder.wav",-10.,.87+.05*i)
-	sound(.35,"break.wav")
-	sound(4.5,"weld.wav")
-	sound(6.1,"beacon.wav")
 	weld(beam+dock.basis.x*(t-5.1),t>4.5 and t<5.8)
 	if t<1.35:
 		shot(beam-Vector3.UP*.5,dock.basis*Vector3(1.9,1.23,1.48))
 	elif t<4.4:
-		shot(dock.to_global(Vector3(0,.25,1.7)),dock.basis*Vector3(3.2,3.8,3.-t))
+		var build := travel(1.35,4.4)
+		shot(dock.to_global(Vector3(0,.25,1.+1.5*build)),dock.basis*Vector3(3.2,3.8,1.6-3.*build))
 	else:
 		if t<5.94:
-			shot(beam,dock.basis*Vector3(.34,1.18,1.32))
+			shot(beam+dock.basis.x*(t-5.1),dock.basis*Vector3(.34,1.18,1.32))
 		else:
 			shot(beam,dock.basis*Vector3(3.,2.+.54*(t-6.),4.6))
 			caption.text = "Muelle este · Listo para atracar"
@@ -393,14 +342,15 @@ func reset_port() -> void:
 func merchant() -> void:
 	var dock := w.arms_dock
 	var vessel := w.arms_merchant
-	var run := 1.-smoothstep(0.,8.5,t)
-	vessel.position.z = 9.*run
+	var run := pow(1.-clampf(t/8.5,0.,1.),1.6)
+	w.berth_merchant(9.*run)
 	vessel.position.y = .054*sin(t*2.7)
 	vessel.rotation.z = .034*sin(t*1.91)
 	var bow := vessel.to_global(Vector3(0,.35,2.1))
 	var skipper := w.art.head.global_position
 	var glance := smoothstep(7.7,8.9,t)*(1.-smoothstep(10.,11.4,t))
-	w.art.head.rotation.y = .38*glance-.14*sin(t*.92)
+	var check_pier := smoothstep(4.,5.3,t)*(1.-smoothstep(7.,8.35,t))
+	w.art.head.rotation.y = .31*glance-.48*check_pier-.09*sin(t*.92)
 	w.art.head.rotation.x = .08+.16*sin(glance*PI)
 	w.art.arm.rotation.x = -.12-1.6*glance
 	w.art.arm.rotation.z = .27*glance*sin(t*4.2)
@@ -409,38 +359,37 @@ func merchant() -> void:
 	for i in sparks.size():
 		var drop := sparks[i]
 		var u := fposmod(t*1.3+i*.618,1.)
-		drop.visible = run>.012
+		drop.visible = run>.012 and not y.reduced
 		drop.material_override = w._mat("#ace7ed",true)
 		drop.position = vessel.to_global(Vector3((-1. if i%2 else 1.)*(1.3+.74*u),-.49+.22*sin(u*PI),1.87+u*3.1))
 		drop.rotation.y = dock.rotation.y
 		drop.scale = Vector3(3.,1.,3.7)*sin(PI*u)*sqrt(run)
-	sound(.1,"boat.ogg",-13.,.84)
-	sound(.8,"beacon.wav",-6.,.74)
-	sound(4.4,"splash.wav")
-	sound(8.35,"hatch.wav")
-	sound(9.2,"radio.wav")
 	light.position = skipper+dock.basis*Vector3(.55,.35,-1.2)
 	light.light_color = Color("#ffc476")
 	light.light_energy = smoothstep(5.,7.,t)*1.6
+	rim.light_color = Color("#99e3ee")
 	if t<4.:
-		shot(bow.lerp(skipper,.55),dock.basis*Vector3(-3.1,1.3,-7.+.6*t))
+		var close := smoothstep(0.,4.,t)
+		shot(bow.lerp(skipper,.46),dock.basis*Vector3(-3.9,1.05+close,-8.6+2.6*close),46.)
 	elif t<8.5:
-		shot(bow+Vector3.UP*.56,dock.basis*Vector3(4.5,1.34+.28*(t-4.),-1.95))
+		# Hold the last bollard in the composition while the bow eases in.
+		var settle := smoothstep(4.,8.5,t)
+		var pier := dock.to_global(Vector3(0,.35,2.48))
+		shot(pier.lerp(bow,.72)+dock.basis*Vector3(0,.62,.92),dock.basis*Vector3(-9.4+1.6*settle,4.4-1.3*settle,-1.2),48.)
 	else:
-		shot(skipper-Vector3.UP*.22,dock.basis*Vector3(-.84,.27,-2.62+.19*(t-8.5)))
+		var greet := smoothstep(8.5,10.8,t)
+		shot(skipper-Vector3.UP*.21,dock.basis*Vector3(-.85+.52*greet,.32,-3.3+.64*greet),39.)
 		caption.text = "El contrabandista aguarda en el puerto."
 
 func voyage() -> void:
 	var model: Node3D = w.recovery_models["V03"][0]
-	var bow := model.to_global(Vector3(0,.92,1.1))
 	model.rotation.z = .047*sin(t*2.6)
 	model.rotation.x = .024*sin(t*2.38)-.046
 	model.position.y = -.71+.055*sin(t*2.1)
+	var bow := model.to_global(Vector3(0,.92,1.1))
 	w.salvage_boat._drift(w.ticker+t)
-	sound(.1,"boat.ogg",-8.)
-	sound(1.7,"splash.wav")
-	sound(4.5,"winch.wav")
-	sound(7.6,"beacon.wav",-8.,.84)
+	rim.light_color = Color("#ffdf99")
+	environment.fog_light_color = Color("#94becd")
 	var deck := model.position+Vector3.UP
 	for i in sparks.size():
 		var crest := sparks[i]
@@ -451,11 +400,13 @@ func voyage() -> void:
 		crest.rotation.y = model.rotation.y
 		crest.scale = Vector3(3.,1.,4.)*sin(u*PI)
 	if t<3.4:
-		shot(bow,model.basis*Vector3(2.5,.57,2.7-.58*t))
+		shot(bow,model.basis*Vector3(2.5,.57,2.7-1.95*travel(0.,3.4)))
 	elif t<7.6:
-		shot(deck,model.basis*Vector3(5.2,1.8+.41*(t-3.),3.8-1.6*(t-3.)))
+		var pass_by := travel(3.4,7.6)
+		shot(deck,model.basis*Vector3(5.2,1.8+1.94*pass_by,3.8-7.*pass_by),46.)
 	else:
-		shot(deck+model.basis.z*(t-7.6),model.basis*Vector3(1.,4.+1.8*(t-7.6),-7.))
+		var horizon := travel(7.6,11.5)
+		shot(deck+model.basis.z*3.1*horizon,model.basis*Vector3(1.,4.+6.*horizon,-7.),51.)
 		caption.text = "Primer viaje · Aguas del desguace"
 
 var iris: Node3D
@@ -512,18 +463,13 @@ func coin() -> void:
 		build_core()
 		token = w.art.pivot(self,"FirstCoin",Vector3.ZERO)
 		w.art.coin(w,token)
-	sound(.35,"girder.wav")
-	sound(1.35,"cache.wav")
-	sound(4.7,"pulse.wav")
-	sound(7.5,"arc.wav")
-	sound(10.3,"alarm.wav")
-	sound(12.1,"ram.wav")
 	var press := Vector3(Yard.SCALE.x+.54,1.52,Yard.SCALE.y-.16)
 	token.visible = t<4.7
 	token.position = press+Vector3(0,.66*sin(PI*clampf((t-1.3)/2.,0.,1.)),.41*smoothstep(1.3,3.,t))
-	token.rotation.x = PI*.5+TAU*2.*smoothstep(1.3,3.8,t)
+	token.rotation.x = PI*.5+TAU*2.*travel(1.3,3.28)
+	token.rotation.z = .24*sin((t-3.28)*17.)*travel(3.28,3.38)*(1.-travel(3.38,4.45))
 	if t<1.3:
-		shot(press,Vector3(1.5,1.5,3.-t))
+		shot(press,Vector3(1.5,1.5,3.-1.1*travel(0.,1.3)))
 	elif t<4.7:
 		shot(token.position,Vector3(.27,.29,1.55-.15*(t-1.3)))
 		light.position = token.position+Vector3(.5,.4,.6)
@@ -532,9 +478,14 @@ func coin() -> void:
 	else:
 		awaken(smoothstep(7.5,11.,t))
 		if t<10.5:
-			shot(iris.global_position,Vector3(.4,.1,7.8-.96*(t-4.7)))
+			var lock := travel(4.7,9.7)
+			shot(iris.global_position,Vector3(-1.+lock,.8-.7*lock,7.8-5.5*lock),45.-6.*lock)
 		else:
-			shot(core.position+Vector3(0,1.48,2.),Vector3(1.2,.46,7.1-.44*(t-10.5)))
+			for i in drones.size():
+				var step := travel(10.47+i*.33,11.35+i*.33)
+				drones[i][0].position.z += step*.74
+				drones[i][1].body.rotation.x = -.14*sin(PI*step)
+			shot(core.position+Vector3(0,1.48,2.),Vector3(1.2,.46,6.+2.*travel(10.5,14.)))
 			caption.text = "La Central ha detectado la primera moneda."
 
 const Art = preload("res://scripts/cinema_art.gd")
@@ -544,10 +495,12 @@ var solar_heads: Array[Node3D] = []
 var ship: Node3D
 var jets: Array[Node3D] = []
 var solar: Array[Node3D] = []
+var head_rest: Transform3D
 var sunlight := 1.
 var sky := Color.WHITE
 
 func build_launch() -> void:
+	head_rest = w.gait.head.transform
 	sunlight = w.sun.light_energy
 	skyline = w.art.pivot(self,"Before",w.district_effects.coil.position-Vector3.UP*6.14)
 	Art.city(w,skyline)
@@ -601,26 +554,6 @@ func intro() -> void:
 	if not ship:
 		build_launch()
 		build_core()
-	if previous<38. and t>=38.:
-		music("islas")
-	if previous<54. and t>=54.:
-		music("noche")
-	if previous<75. and t>=75.:
-		music("darsena")
-	sound(3.,"steam.wav")
-	sound(11.,"radio.wav")
-	sound(16.,"alarm.wav")
-	sound(22.,"girder.wav")
-	sound(25.,"ram.wav")
-	sound(30.,"blast.wav")
-	sound(34.,"break.wav")
-	sound(39.,"beacon.wav")
-	sound(43.,"wind.ogg",-15.,.73)
-	sound(55.,"blackout.wav")
-	sound(64.,"low.wav")
-	sound(78.,"dawn.wav")
-	sound(85.,"charge.wav")
-	sound(89.,"switch.wav")
 	var eclipse := smoothstep(25.,57.,t)*(1.-smoothstep(72.,87.,t))
 	w.sun.light_energy = sunlight*(1.-.91*eclipse)
 	environment.background_color = sky.lerp(Color("#192235"),eclipse)
@@ -631,14 +564,6 @@ func intro() -> void:
 	skyline.visible = t<10.
 	rail.position.x = -16.+4.*t
 	rim.light_energy = .84*(1.-eclipse)
-	sound(.1,"wind.ogg",-22.)
-	sound(7.4,"beacon.wav",-13.,1.16)
-	sound(20.3,"wheel.ogg",-21.,.95)
-	sound(39.2,"blast.wav",-12.,.55)
-	sound(41.8,"steam.wav",-13.,.62)
-	sound(56.,"switch.wav",-7.,.94)
-	sound(58.,"switch.wav",-8.,.78)
-	sound(60.,"switch.wav",-10.,.66)
 
 	var plant := w.district_effects.coil.global_position
 	ship.visible = t>=38. and t<54.
@@ -652,28 +577,39 @@ func intro() -> void:
 	if t<10.:
 		caption.text = "Antes del silencio, la isla fabricaba de todo." if t>2. else ""
 		if t<6.4:
-			shot(plant-Vector3.UP*.38,Vector3(-9.+1.72*t,4.6-.42*t,17.-.76*t))
+			var track := travel(-1.,6.4)
+			var train := rail.global_position-Vector3.RIGHT*3.
+			shot(plant.lerp(train,.45*sin(PI*track)),Vector3(-10.+13.*track,5.-3.*track,18.-6.*track),47.)
 		else:
 			shot(plant,Vector3(5.-.8*(t-6.4),.6,8.2-.84*(t-6.4)))
 	elif t<20.:
 		caption.text = "Hasta que la Central tomó el control de las fábricas."
 		awaken(smoothstep(12.,17.,t))
-		shot(iris.global_position,Vector3(1.-t*.07,.3,9.-.69*(t-10.)))
+		if t<16.:
+			var push := travel(10.,16.)
+			shot(iris.global_position,Vector3(1.7-1.6*push,1.1-.9*push,9.-5.*push))
+		else:
+			shot(iris.global_position,Vector3(-.34+.44*travel(16.,19.5),.03,2.88),39.)
 	elif t<29.:
 		caption.text = "Solo quedó una orden. Construir más máquinas."
 		awaken(1.)
 		for i in drones.size():
 			var bot: Array = drones[i]
-			bot[0].position.z = 1.+fposmod((t-20.)*1.2+floor(i/3.)*3.,6.)
+			bot[0].position.z = 1.4+floor(i/3.)*2.15+.94*(t-20.)
 			w.night_view._pose_agent(bot,t+i,"walk",false)
-		shot(core.position+Vector3(0,1.1,3.8),Vector3(2.8-.45*(t-20.),-.44,4.7))
+		var lead: Vector3 = drones[4][0].global_position
+		if t<25.:
+			shot(lead+Vector3.UP*.95,Vector3(2.65-1.7*travel(20.,25.),-.42,4.6))
+		else:
+			shot(lead+Vector3(0,.66,-1.),Vector3(-3.,4.+3.*travel(25.,29.),4.2),51.)
 	elif t<38.:
 		caption.text = "El humo tapó el sol. Los vertidos llegaron al mar."
 		var spill := w.district_effects.outlet.global_position
 		light.position = spill+Vector3.UP*1.8
 		light.light_color = Color("#ff7741")
 		light.light_energy = 4.*exp(-absf(t-30.)*3.)
-		shot(spill,Vector3(2.6+.58*(t-29.),1.3+.66*(t-29.),5.+.57*(t-29.)))
+		var spread := travel(30.,38.)
+		shot(spill,Vector3(2.6+5.*spread,1.3+6.*spread,5.+5.*spread),41.+7.*spread)
 	elif t<54.:
 		caption.text = "La última nave se llevó a los humanos."
 		var u := clampf((t-38.)/16.,0.,1.)
@@ -684,8 +620,14 @@ func intro() -> void:
 		for jet in jets:
 			jet.scale.y = .8+u*2.35+.16*sin(t*33.)
 			jet.position.z = -1.97-.55*jet.scale.y
-		if t<45.:
+		light.position = ship.to_global(Vector3(0,-1.,-5.))
+		light.light_color = Color("#84ecff")
+		light.light_energy = 3.*travel(38.,39.2)*(1.-travel(43.,48.))
+		if t<41.8:
 			shot(ship.position,Vector3(13.-12.*u,3.-16.*u,14.))
+		elif t<45.:
+			var liftoff := travel(41.8,45.)
+			shot(jets[0].global_position.lerp(ship.position,liftoff),Vector3(6.,-1.,8.+8.*liftoff),48.)
 		else:
 			var eye := Vector3(-10.,5.,-4.)
 			shot(ship.position,(eye-ship.position).normalized()*lerpf(18.,38.,smoothstep(45.,54.,t)))
@@ -705,7 +647,12 @@ func intro() -> void:
 				led.visible = off<.91
 				led.scale.y = maxf(.03,1.-off)
 				led.material_override = w._mat("#ffc174" if off>.16 else "#82ffef",true)
-		shot(solar[1].position+Vector3.UP,Vector3(3.8-.64*(t-54.),.5,4.))
+		if t<60.6:
+			var scan := travel(54.,60.6)
+			shot(solar_heads[0].global_position.lerp(solar_heads[2].global_position,scan),Vector3(-.65,.18,2.9))
+		else:
+			var still := travel(60.6,64.5)
+			shot(solar[1].position+Vector3.UP,Vector3(-1.,1.+2.*still,6.+4.*still),48.)
 	elif t<78.:
 		caption.text = "Pasaron los años." if t<73. else "Hasta que una mañana…"
 		if t<71.:
@@ -718,13 +665,16 @@ func intro() -> void:
 			shot(w.worker.position+Vector3.UP*.94,Vector3(-3.+wake*2.,4.7-wake*2.,5.))
 	else:
 		caption.text = ""
+		var stir := travel(85.,87.)-travel(89.5,92.)
+		w.gait.head.rotation = head_rest.basis.get_euler()+Vector3(-.15*stir,.32*stir*sin((t-85.)*1.25),.09*stir)
 		var face := (w.eyes[0].global_position+w.eyes[1].global_position)*.5
 		var front := w.worker.basis.z.normalized()
 		light.position = face+Vector3.UP*1.6+front*.85
 		light.light_color = Color("#ffde94")
 		light.light_energy = 2.4*smoothstep(78.,85.,t)*(1.-smoothstep(89.,94.,t))
 		if t<85.:
-			shot(face,front*(5.1-.52*(t-78.))+Vector3.UP*(2.7-.35*(t-78.)))
+			var approach := travel(77.,85.)
+			shot(face,front*(5.1-3.64*approach)+Vector3.UP*(2.7-2.45*approach))
 		elif t<91.:
 			shot(face,front*(.98-.041*(t-85.))+Vector3.UP*.04)
 		else:
@@ -740,29 +690,41 @@ func first_watch() -> void:
 	var clock := minf(15.99,t*4./3.)
 	w.night_view.story = clock
 	w.update_yard(y,maxf(0.,t-maxf(0.,previous)),-1,Vector2.ZERO)
-	sound(.1,"rain.ogg",-13.)
-	sound(3.35,"foot_plate.wav")
-	sound(4.65,"break.wav")
-	sound(6.7,"alarm.wav",-9.)
-	sound(9.2,"swipe.wav")
 	var gate := Vector3(-14.45,.88,9.)
+	rim.light_color = Color("#84abef")
+	rim.light_energy = 1.15
+	environment.fog_light_color = Color("#354360")
 	if t<3.:
 		caption.text = "Creí que era lluvia sobre el tejado."
-		shot(w.worker.position,Vector3(2.6-.42*t,2.4,2.6))
+		var listen := travel(.65,2.8)
+		shot(w.worker.position+Vector3.UP*.74,Vector3(2.6-1.2*listen,1.8-.85*listen,2.6),40.)
 	elif t<6.:
 		caption.text = "¡Están rompiendo la valla!"
-		shot(gate+Vector3.LEFT*(1.-smoothstep(3.,5.,t)),Vector3(-2.8,1.3,4.-.42*(t-3.)))
+		var impact := travel(4.56,4.65)-travel(4.65,5.1)
+		light.position = gate+Vector3.UP
+		light.light_color = Color("#f6ac61")
+		light.light_energy = 2.4*impact
+		shot(gate+Vector3.LEFT*(1.-travel(3.,5.)),Vector3(-2.8,1.3+.095*impact,4.-1.25*travel(3.,4.65)+.7*travel(4.65,5.1)))
 	elif t<9.:
 		caption.text = "Van a por la caja. La Fundición permitirá reforzar la defensa."
 		var safe := w.vault_body.position+Vector3.UP*.65
 		light.position = safe+Vector3(0,1.4,1.2)
 		light.light_color = Color("#ffc36a")
-		light.light_energy = 1.4
-		shot(safe,Vector3(2.2,1.95,4.-.54*(t-6.)))
+		light.light_energy = .6+1.35*travel(6.4,6.65)-.8*travel(6.65,7.6)
+		shot(safe,Vector3(2.2,1.95,4.-1.65*travel(6.,8.75)))
 	else:
 		caption.text = "Desliza sobre los ladrones para usar la cuchilla."
-		shot(gate+Vector3.RIGHT*(.6+(t-9.)*1.25),Vector3(3.,2.+(t-9.)*1.6,4.))
+		shot(gate+Vector3.RIGHT*(.6+(t-9.)*1.25),Vector3(3.,2.+4.8*travel(9.,11.7),4.))
+	for i in sparks.size():
+		var drop := sparks[i]
+		drop.visible = t<3. and not y.reduced
+		if drop.visible:
+			var fall := fposmod(t*1.8+i*.618,1.)
+			drop.position = w.worker.position+Vector3(-1.6+.19*i-.32*fall,3.8-4.*fall,.75*sin(i*8.))
+			drop.rotation = Vector3(1.57,0,-.08)
+			drop.material_override = w._mat("#83a5bc",true)
 
+var boss_start: Vector3
 var boss: Node3D
 var actor: Array
 var pose := {}
@@ -774,54 +736,60 @@ func challenge(title: String, tint: Color) -> void:
 			if enemy.kind==key:
 				actor = w.night_view.agents[i]
 				boss = actor[0]
+				boss_start = boss.position
 				pose = enemy.duplicate()
 				actor[2].hide()
 				actor[3].hide()
 				break
+	rim.light_color = tint
+	rim.light_energy = 1.35
+	environment.fog_light_color = Color("#29334c").lerp(tint,.16)
 	light.position = boss.to_global(Vector3(-1.3,2.1,2.))
 	light.light_color = tint
 	light.omni_range = 6.
 	light.light_energy = 2.+sin(t*3.)*.28
-	sound(.1,"boss.wav")
 	if t>6.:
 		caption.text = title
 
 func boss_hammer() -> void:
 	challenge("El Demoledor · Rompe la muralla a martillazos",Color("#ff853f"))
 	pose.state = "breach"
-	pose.slam_pending = true
+	pose.slam_pending = t<5.85
+	pose.delay = .82*(1.-travel(5.85,6.65))
+	pose.ability_wait = 0.
 	pose.windup = clampf((5.4-t)*.35,0.,.9)
 	actor[1].pose(t,"strike",false,pose)
-	sound(3.2,"winch.wav")
-	sound(5.35,"smash.wav")
-	sound(5.5,"ram.wav")
 	var chest := boss.to_global(Vector3(0,1.26,0))
 	if t<3.:
-		shot(chest,boss.basis*Vector3(-3.85+.43*t,-.55+.23*t,3.8))
+		shot(chest,boss.basis*Vector3(-3.85+1.3*travel(0.,3.),-.55+.69*travel(.5,3.),3.8))
 	elif t<5.4:
-		shot(chest+Vector3.UP*.45,boss.basis*Vector3(-3.2,-.26,3.8))
+		var lift := travel(3.,4.95)
+		shot(chest+Vector3.UP*.55*lift,boss.basis*Vector3(-3.2,-.36,4.4-.87*lift),41.)
 	else:
-		var jolt := .13*exp(-5.*(t-5.4))*sin(43.*t)
-		shot(chest+Vector3.UP*jolt,boss.basis*Vector3(-3.3,1.3+.64*(t-5.4),3.7))
+		var jolt := .13*exp(-5.*(t-5.4))*sin(43.*(t-5.4))
+		light.light_energy += 3.*exp(-6.*(t-5.4))
+		for i in sparks.size():
+			var chip := sparks[i]
+			var flight := clampf((t-5.4)/(.42+.03*i),0.,1.)
+			chip.visible = flight<1. and not y.reduced
+			chip.position = boss.to_global(Vector3(1.08+1.5*flight*cos(i*2.4),.12+(.4+.035*i)*sin(PI*flight),1.3+flight*sin(i*2.4)))
+			chip.rotation.x = i+8.*flight
+		shot(chest+Vector3.UP*jolt,boss.basis*Vector3(-3.3,1.3+2.7*travel(5.6,9.),3.7))
 
 func boss_spider() -> void:
 	challenge("La Araña · Interfiere con las defensas",Color("#9974ff"))
 	pose.ability_wait = absf(5.-t)*.32
 	pose.dash = 1. if t>6. and t<7. else 0.
 	actor[1].pose(t,"walk",false,pose)
-	sound(.8,"foot_plate.wav",-4.,.78)
-	sound(2.2,"foot_plate.wav")
-	sound(4.3,"arc.wav")
-	sound(5.1,"pulse.wav")
-	sound(6.2,"swipe.wav")
+	boss.position = boss_start+boss.basis*Vector3(.34*sin(t*1.6),0,-1.55+1.55*travel(5.95,6.83))
 	var body := boss.position+Vector3.UP*.94
 	if t<3.6:
 		shot(body,boss.basis*Vector3(3.9-.76*t,.2+.18*t,3.6))
 	elif t<6.2:
-		shot(body,boss.basis*Vector3(1.,4.7-.81*(t-3.6),1.6))
+		shot(body,boss.basis*Vector3(1.-1.8*travel(3.6,6.),4.7-1.8*travel(3.6,5.),1.6))
 		light.light_energy += 2.1*exp(-absf(t-5.)*2.)
 	else:
-		shot(body,boss.basis*Vector3(-3.3,1.3,4.+.55*(t-6.2)))
+		shot(body,boss.basis*Vector3(-3.3,1.3,3.6+2.7*travel(6.2,8.5)),49.)
 
 func boss_king() -> void:
 	challenge("El Rey · Derriba su escudo",Color("#ffb338"))
@@ -829,36 +797,34 @@ func boss_king() -> void:
 	pose.ability_wait = absf(6.-t)*.24
 	pose.dash = 1. if t>=6. and t<6.45 else 0.
 	actor[1].pose(t,"walk",false,pose)
-	sound(2.1,"hatch.wav")
-	sound(3.2,"hatch.wav",-4.,.86)
-	sound(4.5,"shield.wav")
-	sound(6.,"ram.wav")
+	boss.position = boss_start-boss.basis.z*(1.3-.64*travel(0.,3.2)-.66*travel(5.85,6.42))
+	light.light_energy += 1.6*(exp(-6.*absf(t-2.1))+exp(-6.*absf(t-3.2)))+2.*exp(-4.*absf(t-6.))
 	var crown := boss.position+Vector3.UP*1.98
 	if t<4.:
-		shot(crown,boss.basis*Vector3(1.7,-1.62+t*.41,4.7-t*.39))
+		shot(crown,boss.basis*Vector3(1.7,-1.4+1.5*travel(.15,4.),4.7-1.1*travel(0.,3.2)))
 	elif t<6.5:
-		shot(crown-Vector3.UP*.43,boss.basis*Vector3(-2.2,-.55,3.8))
+		var shield: Vector3 = actor[1].shield.global_position
+		shot(crown.lerp(shield,.76*travel(4.,5.8)),boss.basis*Vector3(-2.2,-.42,3.8),39.)
 	else:
-		shot(crown-Vector3.UP*.56,boss.basis*Vector3(1.8,-.25,4.6+.7*(t-6.5)))
+		shot(crown-Vector3.UP*.56,boss.basis*Vector3(1.8,-.25,4.6+2.3*travel(6.5,9.)))
 
 func grid() -> void:
 	var plant := w.district_effects.coil
 	var peak := plant.position
-	sound(.1,"switch.wav")
-	sound(1.7,"charge.wav")
-	sound(4.3,"arc.wav")
-	sound(7.7,"pulse.wav")
-	sound(10.3,"beacon.wav")
 	if t<4.3:
-		shot(peak+Vector3(-2.69,-3.+.67*t,0),Vector3(-3.2,.7,5.))
+		shot(peak+Vector3(-2.69,-3.+2.9*travel(.1,4.3),0),Vector3(-3.2,.7,5.))
 	elif t<8.:
-		shot(peak,Vector3(1.6-.81*(t-4.3),.65,5.2))
+		var current := travel(4.3,7.7)
+		shot(peak,Vector3(1.6-3.1*current,.65+.34*sin(PI*current),5.2),41.)
+		rim.light_color = Color("#99dfff")
+		rim.light_energy = 1.+1.8*exp(-3.*(t-4.3))
 	elif t<11.:
-		shot(peak-Vector3.UP*2.,Vector3(-7.,4.,11.))
+		var restore := travel(8.,11.)
+		shot(peak-Vector3.UP*(1.+restore),Vector3(-6.-restore,2.+3.*restore,8.+3.*restore))
 		caption.text = "Distribución restablecida"
 	else:
 		var cache: Vector2 = w.Shore.CACHES[Yard.Siding.CACHES[0]][0]
-		shot(Vector3(cache.x,.57,cache.y),Vector3(2.,6.,6.5-.76*(t-11.)))
+		shot(Vector3(cache.x,.57,cache.y),Vector3(2.,6.,6.5-2.95*travel(11.,14.6)))
 		caption.text = "El paso al cofre está despejado."
 		w.siding.remaining = 0.
 		w.siding.reveal = -1
@@ -874,20 +840,17 @@ func drain() -> void:
 	pump.pending = false
 	pump.shot = pump.LENGTH*(1.-clampf((t-.85)/9.,0.,1.))
 	pump.update(w,y,0.,Vector2.ZERO)
-	sound(.35,"switch.wav")
-	sound(.95,"winch.wav")
-	sound(3.2,"steam.wav")
-	sound(5.1,"splash.wav")
-	sound(7.5,"girder.wav")
-	sound(9.7,"beacon.wav")
 	if t<3.3:
-		shot(pump.spokes.global_position,Vector3(1.6,2.,2.8-.34*t))
+		var turn := travel(.35,3.3)
+		shot(pump.spokes.global_position,Vector3(1.6-turn,2.,2.8-turn),41.)
 	elif t<6.2:
-		shot(w.district_effects.outlet.position,Vector3(3.9,.85+.4*(t-3.3),3.7))
+		var outflow := travel(3.3,6.2)
+		shot(w.district_effects.outlet.position,Vector3(3.9,.85+1.25*outflow,3.7+outflow))
+		rim.light_color = Color("#9acdc5")
 	else:
 		var arm := smoothstep(6.2,10.4,t)
 		var focus := Vector3(-46.5,.15,-8.1).lerp(Vector3(-43.,.15,-6.),arm)
-		shot(focus,Vector3(1.3,4.+arm*5.,4.4))
+		shot(focus,Vector3(1.3-2.6*arm,4.+arm*5.,4.4),45.+4.*arm)
 		if t>8.5:
 			caption.text = "Paso drenado · Ya puedes cruzar a pie."
 	w.district_effects.sync(lens,t,y.reduced,y)
@@ -914,42 +877,52 @@ func coastline(focus: Vector3) -> void:
 		bird.get_child(1).rotation.z = -flap
 		bird.get_child(2).rotation.z = flap
 
-func vista(id: int, focus: Vector3, start_at: Vector3, end_at: Vector3, cue: String) -> void:
-	var progress := smoothstep(-1.,5.5,t)
-	shot(focus,start_at.lerp(end_at,progress)+Vector3.UP*2.*sin(PI*progress),49.)
+func vista(id: int, focus: Vector3, start_at: Vector3, end_at: Vector3) -> void:
+	var progress := travel(-.45,5.45)
+	var offset := start_at.lerp(end_at,progress)
+	match id:
+		0: # Descend from the yard perimeter to the working floor.
+			shot(focus+Vector3.LEFT*3.*(1.-progress),offset,54.-9.*progress)
+		1: # Rise above the birds, keeping their direction of flight.
+			shot(focus+Vector3.RIGHT*(progress-.5)*4.,offset+Vector3.UP*2.*progress,49.)
+		2: # Reveal the height of the live coil before retreating.
+			var coil := w.district_effects.coil.global_position
+			shot(focus.lerp(coil,travel(0.,2.3)-travel(2.3,5.2)),offset,45.+6.*travel(2.3,5.))
+		3: # Skim the waterline before the wrecks open up.
+			shot(focus,Vector3(offset.x,1.35+6.*travel(1.6,5.3),offset.z),52.)
+		4: # Approach along the slope.
+			shot(focus+Vector3.UP*2.*(1.-progress),offset+Vector3.UP*sin(PI*progress),51.-9.*progress)
 	if previous<0.:
 		caption.add_theme_font_size_override("font_size",25)
 		caption.add_theme_color_override("font_color",Color("#fff3c9"))
 		environment.fog_light_color = Color(["#f6ce93","#8db99c","#96c5ef","#7abac8","#ffc690"][id])
 		environment.fog_density = [.0028,.005,.003,.004,.005][id]
-	if id in [1,3]:
+	if id in [1,3] and not y.reduced:
 		coastline(focus)
 	if id==4:
 		light.position = focus+Vector3(-1.,-.3,2.)
 		light.light_color = Color("#ff782b")
 		light.light_energy = 2.+sin(t*8.)*.38
 		light.omni_range = 6.
-		sound(3.2,"girder.wav",-10.,.79)
 	caption.text = Yard.Arch.PORTS[id][0]
 	caption.modulate.a = smoothstep(.3,1.3,t)*(1.-smoothstep(4.,5.4,t))
-	sound(.1,cue,-10.)
 	w.rows.sync(lens,w.ticker+t,y)
 	w.district_effects.sync(lens,w.ticker+t,false,y)
 
 func biome_0() -> void:
-	vista(0,Vector3(-2.,1.,6.),Vector3(-11.,10.,15.),Vector3(4.,6.,11.),"girder.wav")
+	vista(0,Vector3(-2.,1.,6.),Vector3(-11.,10.,15.),Vector3(4.,6.,11.))
 
 func biome_1() -> void:
-	vista(1,Vector3(-63.,1.4,3.8),Vector3(-8.,4.,11.),Vector3(6.,7.,9.),"splash.wav")
+	vista(1,Vector3(-63.,1.4,3.8),Vector3(-8.,4.,11.),Vector3(6.,7.,9.))
 
 func biome_2() -> void:
-	vista(2,Vector3(63.5,4.,-3.1),Vector3(9.,6.,14.),Vector3(-5.,3.,11.),"arc.wav")
+	vista(2,Vector3(63.5,4.,-3.1),Vector3(9.,6.,14.),Vector3(-5.,3.,11.))
 
 func biome_3() -> void:
-	vista(3,w.district_effects.surf.position+Vector3.UP*1.1,Vector3(-10.,4.,12.),Vector3(5.,7.,14.),"wind.ogg")
+	vista(3,w.district_effects.surf.position+Vector3.UP*1.1,Vector3(-10.,4.,12.),Vector3(5.,7.,14.))
 
 func biome_4() -> void:
-	vista(4,Vector3(30.,2.8,-50.1),Vector3(-10.,7.8,13.2),Vector3(4.,2.,9.2),"forge.ogg")
+	vista(4,Vector3(30.,2.8,-50.1),Vector3(-10.,7.8,13.2),Vector3(4.,2.,9.2))
 
 func build_warehouse() -> void:
 	var boards := w.civic_view.repairs
@@ -961,21 +934,22 @@ func build_warehouse() -> void:
 		board.position.z = 4.35+u*.44
 		board.rotation.z = .07*(i-1)+u*(.65-.57*i)
 		board.visible = u<1.
-		sound(.54+.73*i,"wrench.wav")
-		sound(1.19+.73*i,"drop.wav",-9.)
-	sound(3.1,"hatch.wav")
 	var door := Vector3(-9.72,1.22,4.35)
 	light.position = door+Vector3.BACK
 	light.light_energy = smoothstep(2.6,3.8,t)
 	light.light_color = Color("#ffcf7e")
-	shot(door,Vector3(-1.+t*.42,.4+.22*t,2.1+.63*t))
+	if t<3.1:
+		shot(door-Vector3.UP*.43*travel(.5,2.75),Vector3(-1.+travel(0.,3.1),.4,2.65))
+	else:
+		var reveal := travel(3.1,5.6)
+		shot(door,Vector3(1.25,1.+reveal,3.4+3.*reveal))
 	if t>=3.:
 		caption.text = "Almacén abierto"
 
 var construction_id := ""
 var girder: Node3D
 
-func assemble(id: String, title: String, accent: Color, effect: String) -> Vector3:
+func assemble(id: String, title: String, accent: Color) -> Vector3:
 	var ruin = w.civic_view.ruins[id]
 	var model: Node3D = w.civic_view.additions[id]
 	var base: Vector3 = ruin.site.global_position
@@ -986,49 +960,56 @@ func assemble(id: String, title: String, accent: Color, effect: String) -> Vecto
 		for side in [-1,1]:
 			w._box(girder,Vector3(side*.91,3.,0),Vector3(.028,6.,.028),"#263844")
 			w._box(girder,Vector3(side*.91,0.,0),Vector3(.21,.22,.21),"#ffba43")
-	var drop := smoothstep(.5,2.4,t)
+	var drop := travel(.5,2.4)
+	girder.rotation.z = .11*sin(3.*t)*(1.-drop)
 	girder.position = base+Vector3(0,4.2-2.85*drop,1.)
 	girder.visible = t<2.4
 	ruin.site.visible = t<2.4
 	ruin.debris.visible = t<1.6
+	ruin.debris.scale = ruin.site.scale*maxf(.01,1.-travel(.75,1.6))
 	model.visible = t>=2.4
-	model.scale.y = 1.
+	# Seat the structure behind the moving weld, then let its tool cycle.
+	model.scale.y = .76+.24*travel(2.4,2.96)
+	if id in ["foundry","robotics"]:
+		model.set_process(false)
+		var stroke := travel(3.58,4.18)-travel(4.48,5.12)
+		model.tool.rotation.z = stroke*(-.90 if id=="foundry" else -.31)
+		if id=="foundry":
+			model.stream.visible = stroke>.94
 	var seam := base+Vector3(-1.1+2.2*smoothstep(1.7,3.55,t),1.33,1.19)
 	weld(seam,t>1.7 and t<3.55)
-	sound(.35,"winch.wav")
-	sound(1.7,"weld.wav")
-	sound(2.4,"girder.wav")
-	sound(3.55,effect)
 	if t>3.55:
 		light.position = base+Vector3(0,1.8,2.)
 		light.light_energy = 1.8*smoothstep(3.55,3.9,t)
 		light.light_color = accent
 		caption.text = title
 	if t<1.7:
-		shot(base+Vector3.UP*1.1,Vector3(-2.2+t,1.7,5.))
+		var side := -1. if id in ["foundry","dynamo"] else 1.
+		shot(base+Vector3.UP*(2.45-drop),Vector3(side*(2.2-travel(0.,1.7)),3. if id=="ramp" else 1.7,5.))
 	elif t<3.55:
-		shot(seam,Vector3(1.,.53,2.6))
+		shot(seam,Vector3(.62,.53,1.7+.92*travel(2.4,3.55)))
 	return base
 
 func build_foundry() -> void:
-	var base := assemble("foundry","Fundición en marcha",Color("#ff7934"),"forge.ogg")
+	var base := assemble("foundry","Fundición en marcha",Color("#ff7934"))
 	if t>=3.55:
-		shot(base+Vector3.UP*1.45,Vector3(3.1,1.2,5.+.68*(t-3.55)))
+		light.light_energy += 1.3*(travel(3.85,4.18)-travel(4.48,5.12))
+		shot(base+Vector3.UP*1.45,Vector3(3.1,1.2,5.+1.65*travel(3.55,5.6)))
 
 func build_robotics() -> void:
-	var base := assemble("robotics","Taller de robótica operativo",Color("#65edff"),"socket.wav")
+	var base := assemble("robotics","Taller de robótica operativo",Color("#65edff"))
 	if t>=3.55:
-		if previous<3.55:
-			w.civic_view.additions.robotics.reset_cycle()
-		shot(base+Vector3.UP*1.25,Vector3(-1.9+.81*(t-3.55),1.,4.7))
+		var test := travel(3.55,5.5)
+		shot(base+Vector3.UP*1.25,Vector3(-1.9+2.*test,1.,4.7-.64*sin(PI*test)))
 
 func build_expansion() -> void:
-	var base := assemble("dynamo","Perímetro ampliado · Caseta de la dínamo restaurada",Color("#ffe393"),"switch.wav")
+	var base := assemble("dynamo","Perímetro ampliado · Caseta de la dínamo restaurada",Color("#ffe393"))
 	if t>=3.55:
 		var pull := smoothstep(3.55,5.6,t)
-		shot(base.lerp(Vector3(0,1.,8.),pull),Vector3(-2.,2.+pull*18.,4.8+pull*14.))
+		shot(base.lerp(Vector3(0,1.,8.),pull),Vector3(-2.,2.+pull*18.,4.8+pull*14.),43.+9.*pull)
 
 func build_ramp() -> void:
-	var bank := assemble("ramp","Rampa de defensa costera lista",Color("#66e5ce"),"splash.wav")
+	var bank := assemble("ramp","Rampa de defensa costera lista",Color("#66e5ce"))
 	if t>=3.55:
-		shot(bank,Vector3(3.4-(t-3.55),2.6,4.9))
+		var launch := travel(3.55,5.5)
+		shot(bank,Vector3(3.4-2.4*launch,2.6-1.6*launch,4.9+launch),49.)
