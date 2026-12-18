@@ -29,6 +29,23 @@ const CENTERS := [Vector2(-11,-54),Vector2(-43,29.3),Vector2(60,30.5),Vector2(-1
 # route planning, surf, the chart and the cliff mesh. Points are X / Z.
 const SALT := 4
 const MARSH := 5
+# Shared with the visible boards on Marisma. Width is the walkable timber,
+# not the wider silt bank the planks are supported on.
+const MARSH_BOARDS := [[-15,25.79],[-15.24,28.45],[-16.27,30.14],[-16,31.52],[-14.38,33.08],[-12.4,33.28],[-10.58,32.5]]
+const MARSH_BOARD_WIDTH := 1.35
+
+static func on_marsh_boards(at:Vector2) -> bool:
+	for i in range(1,MARSH_BOARDS.size()):
+		var a:=Vector2(MARSH_BOARDS[i-1][0],MARSH_BOARDS[i-1][1])
+		var b:=Vector2(MARSH_BOARDS[i][0],MARSH_BOARDS[i][1])
+		# The ends are cut square; projecting past the last plank lands on mud.
+		if (i==1 and (at-a).dot(b-a)<0.) or (i==MARSH_BOARDS.size()-1 and (at-b).dot(b-a)>0.):
+			continue
+		var nearest:=Geometry2D.get_closest_point_to_segment(at,a,b)
+		if at.distance_squared_to(nearest)<MARSH_BOARD_WIDTH*MARSH_BOARD_WIDTH*.25:
+			return true
+	return false
+
 const SHORES := [
 	[[-44.6,-77.2],[-43.2,-80.2],[-39.4,-81.3],[-36,-80.8],[-33.5,-82.7],[-28.9,-82.05],[-26.1,-80],[-24,-79.8],[-21.8,-77.6],[-22.6,-74.75],[-25,-74.6],[-25.4,-72.3],[-23.75,-70.2],[-26.6,-67.8],[-29.6,-67.2],[-32.3,-67.2],[-35.3,-68.4],[-37.5,-70],[-40.3,-69.6],[-43.8,-72],[-44.9,-73.8]],
 	[[-26.4,29.3],[-24.6,26.8],[-21,25.25],[-18,25.7],[-16.5,25],[-13.4,25],[-10.6,26.85],[-7.6,27.05],[-5.65,29.6],[-6.3,31.7],[-8.15,32.5],[-8.1,34.65],[-10.9,36.1],[-13.8,35.6],[-15.7,37.3],[-19.2,36.65],[-21.25,34.7],[-24.25,34.4],[-25.3,32.65],[-24.15,31.2]]

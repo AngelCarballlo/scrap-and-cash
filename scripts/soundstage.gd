@@ -39,6 +39,10 @@ var clock := 0.
 var previous_time := -1.
 var panel := ""
 var foot := -1
+var last_boot_stamp := -1.
+var last_boot_at := Vector2.INF
+var last_boot_space := -3
+var boots := preload("res://scripts/boot_bank.gd").new()
 var gates := -1
 var winding := false
 var previous_energy := -1
@@ -82,6 +86,8 @@ func hush() -> void:
 	previous_load.fill(-1)
 	previous_time = -1.
 	foot = -1
+	last_boot_at = Vector2.INF
+	last_boot_stamp = -1.
 	gates = -1
 	dial = -1
 	previous_energy = -1
@@ -125,10 +131,14 @@ func cue(key: String, trim := 0., pitch := 1.) -> void:
 			add_child(voice)
 			voices.append(voice)
 	var index := int(variant.get(key,0))
-	if key not in LEGACY and key not in TONAL:
-		pitch *= VARIATION[index]
-		variant[key] = (index+1)%VARIATION.size()
-	voice.stream = _clip(key)
+	if key.begins_with("foot_"):
+		voice.stream = boots.take(key.trim_prefix("foot_"),_boot_room(),index)
+		variant[key] = (index+1)%boots.ORDER.size()
+	else:
+		if key not in LEGACY and key not in TONAL:
+			pitch *= VARIATION[index]
+			variant[key] = (index+1)%VARIATION.size()
+		voice.stream = _clip(key)
 	voice.volume_db = float(LEGACY.get(key,-13.))+trim
 	voice.pitch_scale = pitch
 	voice.play()
@@ -241,35 +251,74 @@ func _night(audible := true) -> void:
 		cue("steam",-3.)
 	overheated = watch.overheated
 
+# Only the foot has a room response. Keep exterior UI/music/alerts dry.
+func _boot_room() -> int:
+	if not y.indoors:
+		return 0
+	if y.in_siding and y.station==Yard.Siding.WEATHER and Yard.Siding.WeatherLayout.height(y.room_position)>=Yard.Siding.WeatherLayout.ROOF_Y:
+		return 0 # Open roof above the instrument cabin.
+	if y.in_pump or (y.in_siding and y.station in [Yard.Siding.GRID,Yard.Siding.STEAM,Yard.Siding.ORE]):
+		return 2
+	return 1
+
 func _surface() -> String:
-	if y.in_pump or (y.pump_stage==2 and Yard.Pump.lane(y.position)):
-		return "plate"
 	if y.indoors:
-		return "deck"
-	for link: Rect2 in Yard.Road.LINKS:
-		if link.has_point(y.position):
-			return "plate"
-	match Yard.Road.region(y.position):
+		return "plate" if y.in_pump or (y.in_siding and y.station in [Yard.Siding.GRID,Yard.Siding.STEAM,Yard.Siding.ORE,Yard.Siding.WEATHER]) else "deck"
+	var at := y.position
+	if y.pump_stage==2 and Yard.Pump.lane(at):
+		return "plate"
+	if y.barge_state>0 and Yard.COAST.barge_lane(at.x) and at.y>=Yard.COAST.BARGE_END and at.y<=-41.:
+		return "plate"
+	for i in Yard.Road.LINKS.size():
+		if Yard.Road.LINKS[i].has_point(at):
+			return ["deck","plate","plate","stone","plate","deck"][i]
+	# pier_at includes collision clearance for the BOAT. The robot's sole
+	# should only sound like planks over the visible deck, not on the beach.
+	for i in Yard.Arch.PORTS.size():
+		var landing:Vector2 = Yard.Arch.PORTS[i][1]
+		var offset := at-landing
+		if offset.length_squared()>36.:
+			continue
+		var axis := landing.direction_to(Yard.Arch.PORTS[i][2])
+		if absf(axis.cross(offset))<=Yard.Arch.PIER_HALF_WIDTH and offset.dot(axis)>=0. and offset.dot(axis)<=Yard.Arch.pier_length(i):
+			return "deck"
+	match Yard.Road.region(at):
 		-1:
-			match Yard.Arch.island_at(y.position):
+			match Yard.Arch.island_at(at):
 				3: return "snow"
-				4: return "grit"
-				_: return "slush"
-		1: return "slush"
-		2: return "plate"
-		3: return "deck"
-		4: return "snow"
+				Yard.Arch.MARSH: return "deck" if Yard.Arch.on_marsh_boards(at) else "slush"
+				_: return "sand"
+		1: return "slush" if y.in_mud(at) else "grit"
+		2: return "stone"
+		3: return "sand"
+		4:
+			# Tracks stay clear even when snow settles beside the road.
+			return "snow" if float(game.world.shift_atmosphere.coating.get(4,0.))>.35 and not Yard.Road.reserved(at) else "grit"
 	return "grit"
 
 func _movement() -> void:
 	var mover: AnimationPlayer = game.world.mover
-	# worker-source.py plants a boot at p=0 and p=.5 for both walk cycles.
-	if not y.driving and y.jump_left<=0. and mover and mover.current_animation in ["walk","carry"]:
+	var at := y.room_position if y.indoors else y.position
+	var space := (y.station+2 if y.in_siding else (1 if y.in_pump else 0)) if y.indoors else -1
+	var delta := at.distance_squared_to(last_boot_at)
+	var same_space := last_boot_space==space
+	last_boot_space = space
+	last_boot_at = at
+	var gait = game.world.gait
+	if same_space and delta>.000001 and delta<.55*.55 and not y.driving and y.jump_left<=0. and mover and mover.current_animation in ["walk","carry"]:
+		# Normal motion plants a tread at d=-REACH, independently of the
+		# source clip. Reduced motion uses the authored walk/carry instead.
 		var side := int(mover.current_animation_position*2./maxf(.001,mover.current_animation_length))%2
-		if foot!=side:
-			foot = side
-			if clock>=foot_after:
-				cue("foot_"+_surface(),-8.,(.96 if side==0 else 1.03)*(.91 if y.kg()>0 else 1.))
+		if gait.active:
+			side = floori((gait.travel+gait.REACH)/gait.step)%2
+		if foot>=0 and foot!=side and clock>=foot_after:
+			# The short-legged bot can plant five times per second while
+			# sprinting. Keep the offbeat a scuff instead of five equal hits.
+			var interval := clock-last_boot_stamp
+			var soft := (1.-smoothstep(.19,.28,interval))*7. if side==1 else 0.
+			last_boot_stamp = clock
+			cue("foot_"+_surface(),-8.-soft,.97 if y.kg()>0 else 1.)
+		foot = side
 	else:
 		foot = -1
 	if game.jump_armed and not winding:
@@ -400,6 +449,9 @@ func _shift() -> void:
 
 func advance(dt: float) -> void:
 	if not can_play():
+		# Do not inherit a contact across browser mute, pause or a cutscene.
+		foot = -1
+		last_boot_at = Vector2.INF
 		# The existing press and spatial dog voices live in the 3D viewport.
 		_quiet_world()
 		if y.phase=="night":
@@ -425,6 +477,7 @@ func advance(dt: float) -> void:
 	else:
 		motor.stop()
 		foot = -1
+		last_boot_at = Vector2.INF
 		if menu=="" and y.phase=="night":
 			_night()
 	if y.phase=="day" and not y.indoors and menu in ["","arms_port"]:
