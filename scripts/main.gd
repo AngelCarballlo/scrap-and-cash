@@ -428,8 +428,8 @@ func _process(dt: float) -> void:
 			route.cancel()
 		elif not route.path.is_empty():
 			current_dir = route.steer(state,step)
-		if move_finger!=-2 and not dragged and pressed_object=="" and state.can_jump() and world.freight_shot<0 and not world.bridge_following:
-			jump_hold = minf(.85,jump_hold+step*state.jump_charge_rate())
+		if _can_charge_jump():
+			jump_hold = minf(state.jump_charge_cap(),jump_hold+step*state.jump_charge_rate())
 			jump_armed = jump_hold>=.24
 		if jump_armed or state.jump_left>0.:
 			current_dir = Vector2.ZERO
@@ -490,7 +490,8 @@ func _process(dt: float) -> void:
 	if overlay_name=="" or (overlay_name=="arms_port" and world.merchant_scene and pause_reasons==0):
 		var scare_before: float = world.merchant_scare_time
 		var frozen:bool = pause_reasons!=0 and (state.in_pump or state.in_siding or world.pump_apron.shot>0.)
-		world.update_yard(state,0. if frozen else dt,-1 if state.indoors else state.nearest_site(),current_dir)
+		var charge := jump_hold if overlay_name=="" and pause_reasons==0 and _can_charge_jump() else 0.
+		world.update_yard(state,0. if frozen else dt,-1 if state.indoors else state.nearest_site(),current_dir,charge)
 		if scare_before>=0. and overlay_name=="arms_port":
 			if scare_before<.97 and world.merchant_scare_time>=.97:
 				_play("heavy_pick")
@@ -986,7 +987,13 @@ func _hud() -> void:
 	status_panel.visible = overlay_name=="" and (jump_armed or shift_notice_time>0 or machine_occupied or (not riding_bike and at_station))
 	status_panel.modulate.a = minf(1.,shift_notice_time/.45) if shift_notice_time>0 and shift_notice in [FREIGHT_HINT,MERCHANT_NOTICE] and not state.reduced else 1.
 	if jump_armed:
-		status_label.text = "Salto listo · Arrastra y suelta" if jump_hold>=.65 else "Cargando salto… %d%%" % int(jump_hold/.65*100.)
+		var cap := state.jump_charge_cap()
+		if jump_hold>=cap-.001:
+			status_label.text = "Salto N%d · Arrastra y suelta" % state.jump_boots
+		elif jump_hold>Yard.JUMP_CHARGE_BASE:
+			status_label.text = "Sobrecarga N%d · %d%%" % [state.jump_boots,roundi(100.*inverse_lerp(Yard.JUMP_CHARGE_BASE,cap,jump_hold))]
+		else:
+			status_label.text = "Cargando salto N%d · %d%%" % [state.jump_boots,roundi(jump_hold/Yard.JUMP_CHARGE_BASE*100.)]
 	elif shift_notice_time>0:
 		status_label.text = shift_notice
 	elif state.boat.occupied:
@@ -1452,8 +1459,11 @@ func _object_at(at: Vector2) -> String:
 		keys.append("pump_door")
 	return world.interaction_at(pixel,keys)
 
-func _jump(direction: Vector2, strength: float) -> void:
-	if overlay_name=="" and pause_reasons==0 and state.start_jump(direction,strength):
+func _can_charge_jump() -> bool:
+	return move_finger!=-2 and not dragged and pressed_object=="" and state.can_jump() and world.freight_shot<0 and not world.bridge_following
+
+func _jump(direction: Vector2, strength: float, overcharge := 0.) -> void:
+	if overlay_name=="" and pause_reasons==0 and state.start_jump(direction,strength,overcharge):
 		route.cancel()
 		_play("spring",0.,.93+.2*strength)
 
@@ -1614,7 +1624,7 @@ func _end_touch(finger: int,at: Vector2,canceled := false) -> void:
 			_use_siding(int(target.get_slice("_",1)))
 		return
 	if armed and not canceled and aim.length()>=11.:
-		_jump(world.ground_direction(aim.normalized()),clampf(charge/.85+.18*aim.length()/110.,0.,1.))
+		_jump(world.ground_direction(aim.normalized()),clampf(charge/Yard.JUMP_CHARGE_BASE+.18*aim.length()/110.,0.,1.),maxf(0.,charge-Yard.JUMP_CHARGE_BASE))
 	if not canceled and dragged and state.in_pump and target!="" and target==state.pump_control():
 		if target=="pump_rake" and aim.y< -23. and absf(aim.x)< -aim.y:
 			_use_pump(target)
@@ -2207,8 +2217,10 @@ func _notification(what: int) -> void:
 
 func _clear_touch() -> void:
 	siding_target = -1
-	if is_instance_valid(world) and world.pump_room:
-		world.pump_room.turn_preview = 0.
+	if is_instance_valid(world):
+		world.stop_jump_charge()
+		if world.pump_room:
+			world.pump_room.turn_preview = 0.
 	pump_target = ""
 	jump_armed = false
 	jump_hold = 0.
