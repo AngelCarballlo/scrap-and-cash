@@ -1,78 +1,61 @@
-<h1 align="center">Scrappyard</h1>
-<p align="center"><strong>Recoge. Reconstruye. Resiste.</strong></p>
-<p align="center">Un juego incremental 3D de exploración, gestión de chatarra y defensa nocturna, de Gherkin Games.</p>
-<p align="center">
-  <a href="https://gherkin-games.cream-raven-3881.chatgpt.site/play/scrap-and-cash/"><strong>▶ Jugar en el navegador</strong></a>
-  · <a href="README.en.md">English</a>
-</p>
+# Scrapyard
 
-![El robot frente a la Fundición, el Dínamo y el Taller de Robótica en ruinas](docs/ruinas/01-inicio-talleres.webp)
+**La chatarra que recoges de día paga las defensas que necesitas de noche.**
 
-Eres un robot que intenta ganarse la vida en una isla industrial abandonada. Recorre el desguace, recoge piezas y conviértelas en dinero en **La Mandíbula**. Reconstruye edificios, recupera vehículos y abre nuevas rutas. Cuando anochezca, protege la caja fuerte de quienes quieren llevarse tu recaudación.
+Explora una isla industrial abandonada con un pequeño robot. Convierte la chatarra en monedas en **La Mandíbula**, dale una segunda vida a sus máquinas y protege tu recaudación cuando caiga el sol. Un juego incremental 3D de **Gherkin Games**.
 
-## Tu isla, tus decisiones
+[**Jugar a Scrapyard**](https://gherkin-games.cream-raven-3881.chatgpt.site/play/scrap-and-cash/) · [Probar Scrapyard Test](https://gherkin-games.cream-raven-3881.chatgpt.site/play/scrappyard-test/) · [English](README.en.md)
 
-<table>
-  <tr>
-    <td width="50%" align="center" valign="top"><img src="docs/preview/45-talleres.webp" alt="Fundición y Taller de Robótica reconstruidos de día y de noche"><br><strong>Reconstruye el desguace</strong><br>Restaura el almacén, fabrica defensas y monta robots recolectores.</td>
-    <td width="50%" align="center" valign="top"><img src="docs/preview/store/03-pala.webp" alt="Pala cargadora recogiendo chatarra en el vertedero"><br><strong>Recupera maquinaria</strong><br>Repara la moto, la pala cargadora y otros vehículos para explorar y transportar más.</td>
-  </tr>
-  <tr>
-    <td width="50%" align="center" valign="top"><img src="docs/preview/structure-muelle.webp" alt="Embarcación junto al muelle de una isla secundaria"><br><strong>Explora más allá de la costa</strong><br>Descubre islas, embarcaderos, pecios y alijos.</td>
-    <td width="50%" align="center" valign="top"><img src="docs/preview/store/05-noche.webp" alt="Combate nocturno contra un jefe junto al perímetro"><br><strong>Defiende lo que has ganado</strong><br>Sobrevive a las incursiones y a los jefes hasta el amanecer.</td>
-  </tr>
-</table>
+![El robot junto a la noria y la pasarela de Acequia, en una isla rodeada de mar](docs/screenshots/acequia.webp)
 
-## De día: construye tu negocio
+<sub>Acequia, una de las instalaciones del archipiélago. Captura de Scrapyard Test.</sub>
 
-- Recoge chatarra a pie, mejora tu mochila, herramientas, botas e imán y administra la batería del robot.
-- Repara edificios en ruinas y amplía el perímetro. Guarda piezas para fabricar mejoras, instala rotores en el Dínamo para recuperar energía al procesar chatarra y asigna trabajos a tus robots recolectores.
-- Recupera vehículos, repara puentes y conecta las tolvas de otros biomas a La Mandíbula mediante teleféricos y carros de transporte. La reparación es el coste de acceso; los envíos posteriores no tienen tarifa.
-- Explora instalaciones como la estación de bombeo, resuelve sus mecanismos y busca cofres con mejoras permanentes.
+## De una mochila a un desguace en marcha
 
-## De noche: protege la caja
+- **Recoge y vende.** Pasa por encima de la chatarra para llenar la mochila. Decide qué piezas guardar y cuáles vender en la prensa.
+- **Recupera máquinas y abre caminos.** Repara la moto para moverte más rápido y usa la pala para recoger montones. Amplía el patio, encarga trabajos a robots recolectores y conecta los cargamentos de otras zonas con La Mandíbula.
+- **Aguanta hasta el amanecer.** Refuerza el perímetro, consigue ayuda de Tuerca y combina las defensas con tus propias armas para frenar las incursiones.
 
-La primera guardia se defiende manualmente. A medida que crece el patio, puedes reforzar la valla, conseguir a Tuerca y fabricar defensas automáticas en la Fundición. El contrabandista visita el puerto y ofrece armas y mejoras para las incursiones. Combina tus defensas con ataques directos para hacer frente a oleadas, saboteadores y jefes.
+## Qué puedes probar en Test
 
-## Un mundo por descubrir
+Recorre el Desguace, el Vertedero inundado, la Central eléctrica, el Cementerio de barcos, la Montaña de hierro y el archipiélago. Atraca en sus muelles, entra en instalaciones como Bombeo o Aparejos y acciona sus mecanismos para cambiar lo que hay fuera. Los cofres de exploración desbloquean mejoras permanentes.
 
-**Desguace · Vertedero inundado · Central eléctrica · Cementerio de barcos · Montaña de hierro**
+![Fundición, Dínamo y Taller de Robótica reconstruidos frente al robot y sus piezas](docs/screenshots/talleres.webp)
 
-Cinco regiones principales y un archipiélago con rutas marítimas. Cada zona tiene sus propios materiales, paisajes e instalaciones.
+<sub>Los talleres del Desguace. Captura de Scrapyard Test.</sub>
 
-<p align="center"><img src="docs/preview/11-isla.webp" alt="Vista aérea de las cinco regiones principales de la isla" width="720"></p>
-<p align="center"><sub>Vista general de la isla principal durante su desarrollo; no incluye toda la expansión marítima posterior.</sub></p>
+La Fundición fabrica defensas, Robótica monta recolectores y el Dínamo usa rotores para recuperar energía al procesar la carga de la mochila. La muralla cambia de aspecto al mejorarla. Cada nivel de botas tiene su propia señal de carga y aterrizaje. En las guardias nuevas, cuando la Araña sabotea la Torre o la Bobina, una cruz marca la defensa bloqueada.
+
+<img src="docs/screenshots/guardia.webp" width="320" alt="Vista vertical de una guardia nocturna; una cruz coral señala la defensa bloqueada">
+<br><sub>Guardia nocturna. Captura de Scrapyard Test.</sub>
+
+## Controles rápidos
+
+| | Táctil y ratón | Teclado |
+| --- | --- | --- |
+| Moverse | Toca o haz clic en el suelo, o arrastra para dirigir al robot. | Flechas. |
+| Interactuar | Toca o haz clic en el objeto. | Espacio para la acción cercana. |
+| Saltar, con las botas desbloqueadas | Mantén pulsado sobre el suelo, arrastra en la dirección del salto y suelta. | Mayús para saltar en la dirección en la que miras. |
+| Mochila y pausa | Iconos de la mochila y de pausa. | B y Esc, respectivamente. |
+
+De noche, selecciona un arma en pantalla: desliza para cortar, mantén pulsado para disparar o toca para lanzar, según el arma elegida.
 
 <details>
-<summary>Más imágenes y animaciones</summary>
+<summary>Versiones y desarrollo</summary>
 
-<p align="center"><img src="docs/preview/darsena.gif" alt="Secuencia animada de la dársena" width="560"></p>
+**Scrapyard** publica la rama `main`; **Scrapyard Test** publica la rama `test`. El apartado «Qué puedes probar en Test» describe la versión de pruebas. Las capturas son de distintas compilaciones de Test (#96, #100 y #104), no de Estable. Esta edición se comprobó con [Test en #104](https://github.com/AngelCarballlo/scrap-and-cash/pull/104) y [estable en `7fea4a8`](https://github.com/AngelCarballlo/scrap-and-cash/commit/7fea4a8edeb7ad49e7d3bcae132f69253d724773). En el navegador necesitas WebGL 2; iniciar sesión habilita el guardado web. Las dos versiones tienen partidas separadas.
 
-[Edificios en ruinas](docs/ruinas/01-inicio-talleres.webp) · [Talleres reconstruidos](docs/preview/45-vertical.webp) · [Dínamo en funcionamiento](docs/preview/dynamo/recarga.webp) · [Puente de la Central](docs/preview/47-puente.webp)
-
-</details>
-
-**Incremental 3D · Exploración · Gestión · Defensa nocturna · Táctil y teclado**
-
-La demo web está disponible en Gherkin Games. El juego sigue en desarrollo; las capturas proceden de diferentes entregas reales de Godot. La documentación describe las mecánicas integradas en `test`, no las propuestas todavía pendientes.
-
-<details>
-<summary>Desarrollo local</summary>
-
-Requisitos: Godot 4.8 (renderizador Compatibility) y FFmpeg con Theora y Vorbis para preparar las cinemáticas.
+Para abrir la rama Test en local necesitas **Godot 4.8 estable** (Compatibility), Git, Bash, `unzip` y FFmpeg con los codificadores `libtheora` y `libvorbis`.
 
 ```bash
+git clone --branch test https://github.com/AngelCarballlo/scrap-and-cash.git
+cd scrap-and-cash
 bash tools/prepare_cinematics.sh
+godot -e --path .
 ```
 
-Abre `project.godot` con Godot y pulsa F5. Para ejecutar la batería de pruebas:
+Pulsa **F5** en Godot. En Linux, tras importar el proyecto y con `timeout` disponible, puedes pasar las pruebas con `GODOT=godot bash tools/test.sh`. El lanzador web usa las exportaciones generadas por [el workflow de estable](.github/workflows/browser-build.yml) y [el de Test](.github/workflows/browser-build-test.yml).
 
-```bash
-GODOT=/ruta/a/godot bash tools/test.sh
-```
-
-`main` es la rama principal; `test` contiene la versión de integración. El workflow de publicación genera una exportación web identificada por el commit de origen.
-
-[Defensa nocturna](docs/night-combat/README.md) · [Robot protagonista](docs/WORKER.md) · [Créditos de modelos](assets/perimeter/CREDITS.md) · [Licencia de Space Grotesk](assets/fonts/OFL.txt)
+[Créditos de modelos](assets/perimeter/CREDITS.md) · [Licencia de Space Grotesk](assets/fonts/OFL.txt)
 
 </details>
