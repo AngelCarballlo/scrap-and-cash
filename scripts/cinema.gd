@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -98,6 +98,7 @@ func advance(dt: float) -> bool:
 		"first_watch": first_watch()
 		"boss_hammer": boss_hammer()
 		"boss_spider": boss_spider()
+		"boss_king": boss_king()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -547,3 +548,21 @@ func boss_spider() -> void:
 		light.light_energy += 2.1*exp(-absf(t-5.)*2.)
 	else:
 		shot(body,boss.basis*Vector3(-3.3,1.3,4.+.55*(t-6.2)))
+
+func boss_king() -> void:
+	challenge("El Rey · Derriba su escudo",Color("#ffb338"))
+	pose.boss_stage = int(t>=2.1)+int(t>=3.2)
+	pose.ability_wait = absf(6.-t)*.24
+	pose.dash = 1. if t>=6. and t<6.45 else 0.
+	actor[1].pose(t,"walk",false,pose)
+	sound(2.1,"hatch.wav")
+	sound(3.2,"hatch.wav",-4.,.86)
+	sound(4.5,"shield.wav")
+	sound(6.,"ram.wav")
+	var crown := boss.position+Vector3.UP*1.98
+	if t<4.:
+		shot(crown,boss.basis*Vector3(1.7,-1.62+t*.41,4.7-t*.39))
+	elif t<6.5:
+		shot(crown-Vector3.UP*.43,boss.basis*Vector3(-2.2,-.55,3.8))
+	else:
+		shot(crown-Vector3.UP*.56,boss.basis*Vector3(1.8,-.25,4.6+.7*(t-6.5)))
