@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"drain":12,"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -35,6 +35,10 @@ func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 	advance(0.)
 
 func finish() -> void:
+	if key=="drain":
+		w.pump_apron.pending = false
+		w.pump_apron.shot = 0.
+		w.snap_camera_next = true
 	if key=="grid":
 		w.siding.remaining = 0.
 		w.siding.reveal = -1
@@ -104,6 +108,7 @@ func advance(dt: float) -> bool:
 		"boss_spider": boss_spider()
 		"boss_king": boss_king()
 		"grid": grid()
+		"drain": drain()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -599,3 +604,26 @@ func grid() -> void:
 		if plant.visible:
 			w.district_effects.tesla.redraw(lens.position-peak)
 			w.district_effects.flash.light_energy = 2.+.55*sin(t*9.)
+
+func drain() -> void:
+	var pump := w.pump_apron
+	pump.pending = false
+	pump.shot = pump.LENGTH*(1.-clampf((t-.85)/9.,0.,1.))
+	pump.update(w,y,0.,Vector2.ZERO)
+	sound(.35,"switch.wav")
+	sound(.95,"winch.wav")
+	sound(3.2,"steam.wav")
+	sound(5.1,"splash.wav")
+	sound(7.5,"girder.wav")
+	sound(9.7,"beacon.wav")
+	if t<3.3:
+		shot(pump.spokes.global_position,Vector3(1.6,2.,2.8-.34*t))
+	elif t<6.2:
+		shot(w.district_effects.outlet.position,Vector3(3.9,.85+.4*(t-3.3),3.7))
+	else:
+		var arm := smoothstep(6.2,10.4,t)
+		var focus := Vector3(-46.5,.15,-8.1).lerp(Vector3(-43.,.15,-6.),arm)
+		shot(focus,Vector3(1.3,4.+arm*5.,4.4))
+		if t>8.5:
+			caption.text = "Paso drenado · Ya puedes cruzar a pie."
+	w.district_effects.sync(lens,t,y.reduced,y)

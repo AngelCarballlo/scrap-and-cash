@@ -2105,6 +2105,8 @@ func _fit_merchant_purchase_notice(card: Control) -> void:
 	note.size = Vector2(width,height)
 
 func _event() -> void:
+	if state.state_event=="pump_balance":
+		state.films_seen["drain_pending"] = true
 	world.event(state)
 	sfx.event(state.state_event)
 	_save()
@@ -3534,4 +3536,7 @@ func _check_films() -> void:
 		return
 	if state.films_seen.erase("grid_pending"):
 		_premiere("grid")
+		return
+	if state.films_seen.erase("drain_pending"):
+		_premiere("drain")
 		return

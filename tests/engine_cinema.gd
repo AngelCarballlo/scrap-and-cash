@@ -21,6 +21,7 @@ func run() -> void:
 		for portrait in [true,false]:
 			y.phase = "day"
 			y.circuits[0] = y.Siding.COMPLETE
+			y.pump_stage = 2
 			if id.begins_with("boss_"):
 				y.day = 5*(["boss_hammer","boss_spider","boss_king"].find(id)+1)
 				y.central_awake = true
