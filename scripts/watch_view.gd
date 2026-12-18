@@ -596,7 +596,7 @@ func update(y,dt: float) -> void:
 		if a[1].shield!=null:
 			a[1].shield.visible = e.get("shield",0)>0
 		a[2].position = point+Vector3.UP*.1
-		a[2].scale = Vector3.ONE*(1.65 if e.get("dash",0.)>0 else (1.4 if e.flash>0 else 1.))
+		a[2].scale = Vector3.ONE if y.reduced else Vector3.ONE*(1.65 if e.get("dash",0.)>0 else (1.4 if e.flash>0 else 1.))
 		a[3].position = point+Vector3.UP*(3.25 if e.has("boss") else 2.)+w.cam.basis.y*.39
 		if e.has("boss"):
 			a[3].position += w.cam.basis.y*.97

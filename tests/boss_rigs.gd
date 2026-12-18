@@ -22,6 +22,30 @@ func exercise():
 		check(parts.size()<=30,"A single boss must fit the rigid mesh budget: "+boss.kind)
 		y.reduced = true
 		var point := view.target(view.agents.size()-1)
+		# A touch or a dash must not make the ground marker jump in reduced mode.
+		var halo: Node3D = a[2]
+		var hp: int = boss.hp
+		var shield: int = boss.get("shield",0)
+		w._hurt(boss,1)
+		view.update(y,.02)
+		check(halo.visible and halo.scale.is_equal_approx(Vector3.ONE),
+			"Reduced hit marker stays grounded: "+boss.kind+" scale="+str(halo.scale))
+		check(boss.hp+int(boss.get("shield",0))==hp+shield-1,"Hit still lands")
+		boss.dash = .30
+		view.update(y,.02)
+		check(halo.scale.is_equal_approx(Vector3.ONE),"Reduced dash marker stays grounded: "+boss.kind)
+		y.reduced = false
+		view.update(y,.02)
+		check(halo.scale.x>1.5,"Default dash cue stays visible: "+boss.kind)
+		boss.dash = 0.
+		view.update(y,.02)
+		check(halo.scale.x>1. and halo.scale.x<1.5,"Default hit cue stays visible: "+boss.kind)
+		y.reduced = true
+		view.update(y,.02)
+		check(halo.scale.is_equal_approx(Vector3.ONE),"Switching back settles a live hit marker")
+		boss.hp = hp
+		boss.shield = shield
+		boss.flash = 0.
 		match day:
 			5:
 				var ram := model.find_child("Tamper",true,false) as Node3D
