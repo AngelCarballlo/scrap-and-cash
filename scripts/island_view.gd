@@ -387,6 +387,22 @@ func _shallows(w):
 	shallows = ImageTexture.create_from_image(map)
 	w.water.set_shader_parameter("shore",shallows)
 
+func _cliff_solid(w,peak: Vector3,radius: float) -> void:
+	var center := Vector3(peak.x,0,peak.z)
+	var width := radius*1.52
+	if peak!=Vector3(-42,3,-43):
+		w._solid(center,Vector3(width,0,width))
+		return
+	# The west cemetery road grazes the southwest corner of this square,
+	# where the rock triangles sit below grade. Keep every other side.
+	var base := Rect2(Vector2(peak.x,peak.z)-Vector2.ONE*width*.5,Vector2.ONE*width)
+	var shave := Vector2(-43.56,-41.33)
+	var top := Rect2(base.position,Vector2(base.size.x,shave.y-base.position.y))
+	var east := Rect2(shave,base.end-shave)
+	for part in [top,east]:
+		var at: Vector2 = part.get_center()
+		w._solid(Vector3(at.x,0,at.y),Vector3(part.size.x,0,part.size.y))
+
 func _relief(w):
 	var rng := RandomNumberGenerator.new()
 	rng.seed=74326
@@ -400,8 +416,7 @@ func _relief(w):
 	cliffs.set_smooth_group(-1)
 	for peak in PEAKS:
 		var radius: float = minf(4.,peak.y*.48+1.)
-		var center := Vector3(peak.x,0,peak.z)
-		w._solid(center,Vector3(radius*1.52,0,radius*1.52))
+		_cliff_solid(w,peak,radius)
 		var district := maxi(0,Road.region(Vector2(peak.x,peak.z)))
 		cliffs.set_uv(Vector2(1. if peak==S2 else 0.,0.))
 		_outcrop(cliffs,peak,radius,Color(STONE[district]),Color(TOP[district]))
