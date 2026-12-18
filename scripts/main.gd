@@ -202,7 +202,8 @@ func _screen(id: String) -> void:
 	if not play_cutscenes or is_instance_valid(opening_layer):
 		return
 	_clear_touch()
-	route.cancel()
+	combat_finger = -2
+	get_viewport().gui_release_focus()
 	_save()
 	score.advance(0,0.,false)
 	sfx.hush()
@@ -1526,8 +1527,20 @@ func _jump(direction: Vector2, strength: float, overcharge := 0.) -> void:
 		_play("spring",0.,.93+.2*strength)
 
 func _input(e: InputEvent) -> void:
+	# A premiere can interrupt a walk or a press. Track physical releases
+	# even while the film owns input, or dialogue can wait for them forever.
+	var pointer := -2
+	if e is InputEventScreenTouch:
+		pointer = e.index
+	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT and e.device!=InputEvent.DEVICE_ID_EMULATION:
+		pointer = -1
+	if pointer!=-2:
+		if e.is_pressed() and not e.is_canceled():
+			purchase_pointers[pointer] = true
+		else:
+			purchase_pointers.erase(pointer)
 	if is_instance_valid(opening_layer):
-		if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_SPACE,KEY_ENTER]:
+		if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_SPACE,KEY_ENTER,KEY_KP_ENTER]:
 			_finish_opening()
 			get_viewport().set_input_as_handled()
 		return
@@ -1540,7 +1553,7 @@ func _input(e: InputEvent) -> void:
 		return
 	if state.phase=="night":
 		if _story_open():
-			if e is InputEventKey and e.pressed and e.keycode in [KEY_ESCAPE,KEY_SPACE,KEY_ENTER]:
+			if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_SPACE,KEY_ENTER,KEY_KP_ENTER]:
 				_end_story()
 				get_viewport().set_input_as_handled()
 			return
@@ -1549,16 +1562,6 @@ func _input(e: InputEvent) -> void:
 	if pause_reasons!=0:
 		get_viewport().set_input_as_handled()
 		return
-	var pointer := -2
-	if e is InputEventScreenTouch:
-		pointer = e.index
-	elif e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
-		pointer = -1
-	if pointer!=-2:
-		if e.is_pressed() and not e.is_canceled():
-			purchase_pointers[pointer] = true
-		else:
-			purchase_pointers.erase(pointer)
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_ESCAPE:
 		if overlay_name=="how":
 			guide()
@@ -1576,6 +1579,14 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if overlay_name != "":
+		if overlay_name=="arms_port" and overlay.has_node("Card/MerchantLine") and e is InputEventKey and e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
+			get_viewport().set_input_as_handled()
+			if e.pressed and not e.echo and merchant_input_armed:
+				if overlay.get_node("Card/CloseModal").has_focus():
+					_close()
+				else:
+					_advance_merchant_line()
+			return
 		if overlay_name=="cargo" and is_instance_valid(cargo_menu) and cargo_menu.route_event(e):
 			get_viewport().set_input_as_handled()
 		return
@@ -1609,6 +1620,7 @@ func _input(e: InputEvent) -> void:
 	elif e is InputEventKey and e.keycode==KEY_SHIFT and e.pressed and not e.echo:
 		_jump(state.heading,.85)
 	elif e is InputEventKey and e.physical_keycode==KEY_SPACE and e.pressed and not e.echo:
+		get_viewport().set_input_as_handled()
 		_start_action()
 
 func _begin_touch(at: Vector2,finger: int) -> void:
