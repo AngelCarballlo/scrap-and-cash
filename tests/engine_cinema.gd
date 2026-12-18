@@ -6,6 +6,7 @@ func _initialize() -> void:
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var render := not args.is_empty() and args[0] in ["portrait","landscape"]
+	var record := args.size()>1 and args[0]=="audio"
 	var movie := args.size()>1 and args[0]=="movie"
 	if movie:
 		root.size = Vector2i(640,360)
@@ -25,12 +26,17 @@ func run() -> void:
 	y.zone = 3
 	y.car_repaired = true
 	y.shovel.repaired = true
+	if record:
+		var created := DirAccess.make_dir_recursive_absolute(args[1])
+		assert(created==OK)
 	var sequence: Array = game.Cinema.LENGTH.keys()
 	if movie:
 		sequence = Array(args[1].split(","))
+	elif record and args.size()>2:
+		sequence = Array(args[2].split(","))
 	for id in sequence:
 		for portrait in [true,false]:
-			if movie and portrait:
+			if (movie or record) and portrait:
 				continue
 			if render and portrait!=(args[0]=="portrait"):
 				continue
@@ -60,7 +66,7 @@ func run() -> void:
 				y.day = 1
 				y.central_awake = true
 				y._open_night(false)
-			if not render and not movie:
+			if not render and not movie and not record:
 				game.size = Vector2(390,844) if portrait else Vector2(844,390)
 			y.driving = false
 			y.position = y.HOME
@@ -72,14 +78,22 @@ func run() -> void:
 				y.position = y.SCALE
 			game.world.snap_camera_next = true
 			game.world.update_yard(y,1.,-1,Vector2.ZERO)
+			var capture: AudioEffectCapture
+			if record:
+				capture = AudioEffectCapture.new()
+				capture.buffer_length = 1.
+				AudioServer.add_bus_effect(0,capture)
 			game._screen(id)
 			var film = game.cinema
 			assert(film.lens.current)
 			if id.begins_with("boss_"):
 				assert(film.actor[1].kind==id)
+			if record:
+				await record_mix(capture,film,args[1])
+				AudioServer.remove_bus_effect(0,0)
 			var fps := 10 if movie else 5
 			var steps := int(game.Cinema.LENGTH[id]*fps)
-			for i in steps:
+			for i in (0 if record else steps):
 				if movie:
 					await process_frame
 				if film.advance(1./fps):
@@ -98,7 +112,7 @@ func run() -> void:
 			if game.overlay_name!="":
 				game._close()
 			assert(game.world.cam.current and not game.cinema)
-			if movie:
+			if movie or record:
 				continue
 			game._screen(id)
 			game._finish_opening()
@@ -112,3 +126,33 @@ func run() -> void:
 	OS.delay_msec(180)
 	await process_frame
 	quit()
+
+# godot --headless --max-fps 30 -s tests/engine_cinema.gd -- audio /tmp/reel
+# Advance on actual Master frames. The dummy audio driver runs in real time.
+func record_mix(capture: AudioEffectCapture, film, directory: String) -> void:
+	var buffer := PackedVector2Array()
+	var rate := AudioServer.get_mix_rate()
+	while film.t<film.LENGTH[film.key]:
+		await process_frame
+		var n := capture.get_frames_available()
+		if n>0:
+			buffer.append_array(capture.get_buffer(n))
+			film.advance(n/rate)
+	assert(capture.get_discarded_frames()==0)
+	var peak := 0.
+	var pcm := PackedByteArray()
+	pcm.resize(buffer.size()*4)
+	for i in buffer.size():
+		var pair := buffer[i]
+		peak = maxf(peak,maxf(absf(pair.x),absf(pair.y)))
+		pcm.encode_s16(i*4,roundi(pair.x*32767.))
+		pcm.encode_s16(i*4+2,roundi(pair.y*32767.))
+	print(film.key," Master peak ",linear_to_db(peak)," dBFS")
+	assert(peak>.001 and peak<1.)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.stereo = true
+	wav.mix_rate = int(rate)
+	wav.data = pcm
+	var result := wav.save_to_wav(directory.path_join(film.key+".wav"))
+	assert(result==OK)
