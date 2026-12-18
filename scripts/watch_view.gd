@@ -3,7 +3,7 @@ const Raid = preload("res://scripts/yard_raids.gd")
 const Civic := preload("res://scripts/civic_progress.gd")
 const Firefly = preload("res://scripts/firefly.gd")
 const BossRig = preload("res://scripts/boss_rig.gd")
-const WIRE = preload("res://assets/parts/wire.gdshader")
+const FENCE := preload("res://scripts/fence_finish.gd")
 var w
 var panels := []
 var fence_variants := []
@@ -38,47 +38,16 @@ func _glow(parent: Node3D,at: Vector3,tint: String,radius: float,energy: float) 
 	l.light_energy = energy
 	parent.add_child(l)
 
-func _wire(parent: Node3D,span: float) -> void:
-	var mesh := QuadMesh.new()
-	mesh.size = Vector2(span,1.42)
-	var m := ShaderMaterial.new()
-	m.shader = WIRE
-	m.set_shader_parameter("span",span)
-	var net := MeshInstance3D.new()
-	net.mesh = mesh
-	net.material_override = m
-	net.position.y = .77
-	net.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(net)
-	for y in [.10,1.51]:
-		w._box(parent,Vector3(0,y,0),Vector3(span,.057,.058),"#54676b")
-
 func _reinforced(length: float,tier: int) -> Mesh:
 	var key := Vector2(length,tier)
-	if fence_meshes.has(key):
-		return fence_meshes[key]
-	var section := Node3D.new()
-	var count := ceili(length/1.2)
-	var width := length/count
-	for j in count:
-		var x := (j+.5)*width-length*.5
-		if tier==1:
-			for bar in 5:
-				w._box(section,Vector3(x+(bar-2)*width*.18,.81,0),Vector3(.09,1.52,.13),"#607b84")
-			for rail: float in [.15,.78,1.50]:
-				w._box(section,Vector3(x,rail,.063),Vector3(width-.025,.12,.10),"#b4a07a")
-		else:
-			w._box(section,Vector3(x,.86,0),Vector3(width-.035,1.65,.18),"#354f61")
-			w._box(section,Vector3(x,1.53,.115),Vector3(width-.07,.14,.08),"#d5a257")
-			w._box(section,Vector3(x,.75,.115),Vector3(.12,1.34,.08),"#879b9b").rotation.z = .38
-	fence_meshes[key] = w.batches.bake(section)
-	section.free()
+	if not fence_meshes.has(key):
+		fence_meshes[key] = FENCE.cladding(w,length,tier)
 	return fence_meshes[key]
 
 func _fence(parent: Node3D,length: float):
 	var basic := Node3D.new()
 	parent.add_child(basic)
-	_wire(basic,length)
+	FENCE.wire(w,basic,length)
 	var armor := MeshInstance3D.new()
 	parent.add_child(armor)
 	armor.hide()
@@ -101,11 +70,8 @@ func _span(a: Vector2,b: Vector2,index := -1) -> void:
 	root.rotation.y = -(b-a).angle()
 	var length := a.distance_to(b)
 	var is_gate := index in Raid.AUTO_GATES
-	var frames := 1 if is_gate else ceili(length/2.95)
-	for j in range(frames+1):
-		var x := length*(float(j)/frames-.5)
-		w._cyl(root,Vector3(x,.84,0),.059,1.68,"#354753",8)
-		w._cyl(root,Vector3(x,1.68,0),.077,.10,"#d69250",8)
+	var frames := 1 if is_gate else ceili(length/FENCE.BAY_SPAN)
+	FENCE.posts(w,root,length,frames)
 	if is_gate:
 		for side: int in [-1,1]:
 			w._box(root,Vector3(side*length*.5,1.76,0),Vector3(.14,3.52,.17),"#354753")
@@ -130,7 +96,7 @@ func _span(a: Vector2,b: Vector2,index := -1) -> void:
 		tear.add_child(strip)
 		strip.position = Vector3(side*((length-Raid.TORN_END)*.5),.018,0)
 		strip.rotation.z = side*.16
-		_wire(strip,Raid.TORN_END)
+		FENCE.wire(w,strip,Raid.TORN_END,.06,1.42,false)
 	var marker = w._box(root,Vector3(-length*.5,1.78,0),Vector3(.22,.19,.22),"#ee8864")
 	var bar = w._combat_bar("#ff9767",true)
 	bar.position = root.position+Vector3.UP*2.15
