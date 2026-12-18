@@ -336,7 +336,7 @@ func _solid(at: Vector3,dims: Vector3,unlock: StringName = &"") -> void:
 
 func _build(yard: Yard) -> void:
 	collision_yard = yard
-	for rail: Rect2 in Yard.Wrecks.BAY_RAILS:
+	for rail: Rect2 in Yard.Wrecks.BAY_RAILS+Yard.Wrecks.STORE_WALLS:
 		yard.add_solid(rail)
 	var first_static := stage.get_child_count()
 	_terrain()

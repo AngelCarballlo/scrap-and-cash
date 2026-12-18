@@ -18,6 +18,11 @@ func _initialize() -> void:
 	y.position = Yard.COAST.CACHES[5][0]
 	check(y.recover()==-1,"Locked chest cannot pay")
 	y.zone = 1
+	check(y.recover()==-1,"Recovery requires opening the physical maintenance gate")
+	y.position = Yard.Wrecks.CENTERS[Yard.Wrecks.STORE]+Vector2.DOWN
+	y.maul = 2
+	check(y.dismantle_wreck(),"Maintenance gate opens with maul N2")
+	y.position = Yard.COAST.CACHES[5][0]
 	var old_radius := y.pickup_radius()
 	check(y.recover()==5 and y.pickup_radius()>old_radius,"Magnetic upgrade")
 	var clone := Yard.new()

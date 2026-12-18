@@ -21,6 +21,7 @@ static func barge_lane(x: float) -> bool:
 # Point and territory. First four are also the crane progression components.
 enum Cache { JUMP_COIL=12, MOTOR_GEAR=13 }
 const FIRST_JUMP_CACHE := Cache.JUMP_COIL
+const MagneticStore := preload("res://scripts/wrecks.gd")
 enum MarineCache { GOVERNOR=14, BEACON, VANE, KEEL, FILTER }
 const PLATFORM_HEIGHT := .72
 const CORRAL := Rect2(-22.2,13.85,2.4,2.3)
@@ -32,7 +33,7 @@ const CACHES := [
 	[Vector2(54.,-14.),2],
 	[Vector2(11.0,-34.0),3],
 	[Vector2(10.3,9.3),0],
-	[Vector2(-45.,7.),1],
+	[MagneticStore.LOCKER,1],
 	[Vector2(49.,6.),2],
 	[Vector2(-44.,-40.),3],
 	[Vector2(12.,-55.),3],

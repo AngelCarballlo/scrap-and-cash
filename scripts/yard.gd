@@ -134,6 +134,8 @@ func nearby_wreck() -> int:
 	for i in Wrecks.CENTERS.size():
 		if i==0 and (driving or jump_left>0.):
 			continue
+		if i==Wrecks.STORE and (position.y<Wrecks.CENTERS[i].y+.55 or absf(position.x-Wrecks.CENTERS[i].x)>Wrecks.HALF.x):
+			continue
 		if blocked(i) and area_at(Wrecks.CENTERS[i])<=zone and Wrecks.bounds(i).grow(1.04).has_point(position):
 			return i
 	return -1
@@ -794,8 +796,11 @@ func solid_active(i: int) -> bool:
 func car_bounds() -> Rect2:
 	return Rect2(car_position-Vector2(.94,.94),Vector2(1.88,1.88))
 
+func _crosses_maintenance_wall(from:Vector2,to:Vector2) -> bool:
+	return Wrecks.crosses_bay(from,to,blocked(0)) or Wrecks.crosses_store(from,to,blocked(Wrecks.STORE))
+
 func near_car() -> bool:
-	return (car_repaired or zone>=1) and phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65 and not Wrecks.crosses_bay(position,car_position,blocked(0))
+	return (car_repaired or zone>=1) and phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65 and not _crosses_maintenance_wall(position,car_position)
 
 func can_repair_vehicle(id: String) -> bool:
 	if intro_step!=Intro.DONE or not VEHICLE_REPAIR_PARTS.has(id):
@@ -843,7 +848,7 @@ func repair_car() -> bool:
 	return repair_vehicle("car")
 
 func near_loader() -> bool:
-	return (shovel.repaired or zone>=2) and phase=="day" and not indoors and not driving and position.distance_to(shovel.at)<=2.6 and not Wrecks.crosses_bay(position,shovel.at,blocked(0))
+	return (shovel.repaired or zone>=2) and phase=="day" and not indoors and not driving and position.distance_to(shovel.at)<=2.6 and not _crosses_maintenance_wall(position,shovel.at)
 
 func use_loader() -> bool:
 	if not near_loader() or intro_step!=Intro.DONE:
@@ -883,7 +888,7 @@ func free_exit(origin: Vector2, quarry := false) -> Vector2:
 			var at: Vector2 = origin+Vector2.RIGHT.rotated(direction*PI/4)*radius
 			if not land(at,false) or parked.any(func(rect: Rect2): return rect.has_point(at) or (quarry and _quarry_exit_crosses(origin,at,rect))):
 				continue
-			if Wrecks.crosses_bay(origin,at,blocked(0)):
+			if _crosses_maintenance_wall(origin,at):
 				continue
 			var blocked_exit := false
 			for i in solids.size():
@@ -1206,6 +1211,8 @@ func nearby_cache() -> int:
 		if id>=0 and not station_open(id):
 			continue
 		if distance>closest or entry[1]>zone or has_cache(i):
+			continue
+		if i==Wrecks.STORE_CACHE and blocked(Wrecks.STORE):
 			continue
 		if tool<COAST.CACHE_TOOL[i] or (i in [8,11] and not ridge_open):
 			continue
@@ -2909,6 +2916,8 @@ func restore(data: Dictionary) -> bool:
 		if data.get("field_masks") is Array and data.field_masks.size()==sites.size():
 			field.saved_masks = data.field_masks.duplicate()
 	_repark_before_closed_bay()
+	_repark_before_closed_store()
+	_recover_store_drops()
 	car_position = _dry_position(car_position)
 	shovel.at = _dry_position(shovel.at)
 	if active_machine()==null and not indoors:
@@ -2954,6 +2963,43 @@ func _repark_before_closed_bay() -> void:
 			position = car_position
 	if not driving and not indoors and Wrecks.needs_bay_repark(position,false):
 		position = Wrecks.WALK_EXIT
+
+# Retain the reward, inventory and opened bit in old v6 snapshots.
+func _repark_before_closed_store() -> void:
+	if not blocked(Wrecks.STORE):
+		return
+	if Wrecks.needs_store_repark(shovel.at,true):
+		shovel.at = Wrecks.STORE_EXIT
+		if shovel.occupied:
+			position = shovel.at
+	if Wrecks.needs_store_repark(car_position,true):
+		car_position = Wrecks.STORE_EXIT+Vector2.RIGHT*1.6
+		if driving and not shovel.occupied and active_machine()==null:
+			position = car_position
+	if not driving and not indoors and Wrecks.needs_store_repark(position,false):
+		position = Wrecks.STORE_EXIT+Vector2.DOWN*1.18
+
+# Legacy loose stacks can be trapped by the new cage even if the player
+# was already on the public side. Only move anchors inside the new obstruction.
+func _recover_store_drops() -> void:
+	var shut := blocked(Wrecks.STORE)
+	var slot := 0
+	for drop in ground_drops:
+		var old: Vector2 = drop.at
+		var trapped := shut and Wrecks.needs_store_repark(old,false)
+		if not trapped:
+			trapped = Wrecks.STORE_WALLS.any(func(wall:Rect2): return wall.grow(.18).has_point(old))
+		if not trapped:
+			continue
+		# 72 dry slots on the public apron for at most 64 saved stacks.
+		# An existing anchor can exclude only one slot; never join stacks.
+		while slot<72:
+			var at := Wrecks.STORE_EXIT+Vector2(.29*(slot%9-4),1.+.29*floorf(slot/9.))
+			slot += 1
+			if ground_drops.any(func(other:Dictionary): return at.distance_squared_to(other.at)<.13*.13):
+				continue
+			drop.at = at
+			break
 
 func _int(n: Variant,lo: int,hi: int) -> bool:
 	return _finite(n) and n >= lo and n <= hi and float(int(n))==float(n)
