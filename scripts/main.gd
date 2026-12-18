@@ -232,6 +232,8 @@ func _screen(id: String) -> void:
 	button.pressed.connect(_finish_opening)
 	cinema = preload("res://scripts/cinema.gd").new()
 	cinema.start(world,state,id,subtitle)
+	if pause_reasons!=0:
+		cinema.pause_audio(true)
 
 func _fit_opening() -> void:
 	var button := opening_layer.get_node("Skip") as Button
@@ -441,10 +443,8 @@ func _process(dt: float) -> void:
 			west = null
 			intro_pointer.hide()
 			west_mark.hide()
-		if cinema:
-			cinema.pause_audio(pause_reasons!=0)
-			if pause_reasons==0 and cinema.advance(dt):
-				_finish_opening()
+		if cinema and pause_reasons==0 and cinema.advance(dt):
+			_finish_opening()
 		return
 	if overlay_name=="arms_port" and pause_reasons==0:
 		state.update_visor(dt)
@@ -498,8 +498,12 @@ func _process(dt: float) -> void:
 		else:
 			state.walk_and_collect(current_dir,step)
 			_flush_event()
+			if opening_layer:
+				return
 			state.unload_if_ready()
 			_flush_event()
+			if opening_layer:
+				return
 			if state.phase=="day" and state.at_bed():
 				state.enter_cabin()
 		var current_position := state.room_position if state.indoors else state.position
@@ -2300,6 +2304,9 @@ func _notification(what: int) -> void:
 		NOTIFICATION_WM_WINDOW_FOCUS_OUT: pause_reasons |= PAUSE_UNFOCUSED
 		NOTIFICATION_WM_WINDOW_FOCUS_IN: pause_reasons &= ~PAUSE_UNFOCUSED
 		_: return
+	# A mobile suspend can stop frames immediately. Freeze the mixer here.
+	if cinema and (previous==0)!=(pause_reasons==0):
+		cinema.pause_audio(pause_reasons!=0)
 	if previous==0 and pause_reasons!=0:
 		purchase_pointers.clear()
 		combat_finger = -2

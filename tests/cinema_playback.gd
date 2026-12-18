@@ -119,9 +119,14 @@ func playback(id: String, skip: bool) -> void:
 	var last := -1.
 	game.set_process(true)
 	game.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	check(film.soundtrack.effects.stream_paused,label+" audio did not suspend")
+	game.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	game.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	check(film.soundtrack.effects.stream_paused,label+" resumed before foreground")
 	await process_frame
 	check(film.t==0.,label+" pause ignored")
 	game.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	check(not film.soundtrack.effects.stream_paused,label+" audio stayed paused")
 	while game.cinema:
 		var camera: Camera3D = game.world.viewport.get_camera_3d()
 		check(camera in [film.lens,game.world.cam] and camera.transform.is_finite(),label+" camera")
