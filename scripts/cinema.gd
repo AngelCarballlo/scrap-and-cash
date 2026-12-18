@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -35,6 +35,9 @@ func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 	advance(0.)
 
 func finish() -> void:
+	if key=="intro":
+		w.sun.light_energy = sunlight
+		w.env.background_color = sky
 	if key=="merchant":
 		w.arms_merchant.position.y = 0.
 		w.arms_merchant.rotation.z = 0.
@@ -61,7 +64,7 @@ func sound(when: float, clip: String, db := -6., pitch := 1.) -> void:
 	var player := AudioStreamPlayer.new()
 	add_child(player)
 	voices.append(player)
-	player.stream = load("res://assets/foley/yard/"+clip)
+	player.stream = load(clip if clip.begins_with("res://") else "res://assets/foley/yard/"+clip)
 	player.volume_db = db
 	player.pitch_scale = pitch
 	player.play()
@@ -88,6 +91,7 @@ func advance(dt: float) -> bool:
 		"merchant": merchant()
 		"voyage": voyage()
 		"coin": coin()
+		"intro": intro()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -316,3 +320,137 @@ func coin() -> void:
 		else:
 			shot(core.position+Vector3(0,1.48,2.),Vector3(1.2,.46,7.1-.44*(t-10.5)))
 			caption.text = "La Central ha detectado la primera moneda."
+
+var ship: Node3D
+var jets: Array[Node3D] = []
+var solar: Array[Node3D] = []
+var sunlight := 1.
+var sky := Color.WHITE
+
+func build_launch() -> void:
+	sunlight = w.sun.light_energy
+	sky = w.env.background_color
+	ship = w.art.pivot(self,"LastTransport",Vector3.ZERO)
+	var hull := "#c4d6d3"
+	var edge := "#35485e"
+	for i in 9:
+		var r := 2.4-.16*absf(4.-i)-.27*maxf(0.,i-5.)
+		var ring := w._cyl(ship,Vector3(0,0,i-4.),r,1.04,edge if i in [1,6] else hull,12)
+		ring.rotation.x = PI/2
+	for side in [-1,1]:
+		var wing := w.art.pivot(ship,"Wing",Vector3(side*3.1,-.38,-1.2))
+		wing.rotation.y = side*.42
+		w._box(wing,Vector3.ZERO,Vector3(4.3,.32,2.7),hull)
+		w._box(wing,Vector3(0,0,1.24),Vector3(4.35,.37,.31),"#eb7939")
+		w._box(wing,Vector3(side*1.95,.36,0),Vector3(.34,1.12,2.5),edge)
+		for j in 6:
+			var pane := w._box(ship,Vector3(side*(2.35-.16*absf(j-3.)),.41,j-3.),Vector3(.18,.29,.49),edge)
+			pane.material_override = w._mat("#8df8ff",true)
+		for k in 2:
+			var pod := w.art.pivot(ship,"Thruster",Vector3(side*(1.18+2.18*k),-.5,-3.))
+			for j in 5:
+				w._cyl(pod,Vector3(0,0,-.44*j),.71-.046*j,.46,edge if j%2==0 else "#cb8043",12).rotation.x = PI/2
+			var flame := w._cyl(pod,Vector3(0,0,-2.36),.46,1.1,"#69efff",12)
+			flame.rotation.x = PI/2
+			flame.material_override = w._mat("#adffff",true)
+			jets.append(flame)
+	w._box(ship,Vector3(0,1.15,2.94),Vector3(2.26,.72,1.6),"#244157").rotation.x = .27
+	for i in 3:
+		var bot := w.worker.duplicate(0) as Node3D
+		add_child(bot)
+		bot.position = Vector3(-2.6+i*2.35,.03,10.3)
+		bot.rotation.y = -.25
+		var animation := bot.find_child("AnimationPlayer",true,false) as AnimationPlayer
+		animation.pause()
+		solar.append(bot)
+
+func intro() -> void:
+	if not ship:
+		build_launch()
+		build_core()
+	if not y.muted and not y.music_muted:
+		sound(0.,"res://assets/music/entrada.ogg",-13.)
+	sound(3.,"steam.wav")
+	sound(11.,"radio.wav")
+	sound(16.,"alarm.wav")
+	sound(22.,"girder.wav")
+	sound(25.,"ram.wav")
+	sound(30.,"blast.wav")
+	sound(34.,"break.wav")
+	sound(39.,"beacon.wav")
+	sound(43.,"wind.ogg",-15.,.73)
+	sound(55.,"blackout.wav")
+	sound(64.,"low.wav")
+	sound(78.,"dawn.wav")
+	sound(85.,"charge.wav")
+	sound(89.,"switch.wav")
+	var eclipse := smoothstep(25.,57.,t)*(1.-smoothstep(72.,87.,t))
+	w.sun.light_energy = sunlight*(1.-.91*eclipse)
+	w.env.background_color = sky.lerp(Color("#192235"),eclipse)
+	var plant := w.district_effects.coil.global_position
+	ship.visible = t>=38. and t<54.
+	for bot in solar:
+		bot.visible = t>=54. and t<65.
+	if t<10.:
+		caption.text = "Antes del silencio, la isla fabricaba de todo." if t>2. else ""
+		shot(plant-Vector3.UP*2.,Vector3(-15.+1.8*t,10.-.77*t,19.-.84*t))
+	elif t<20.:
+		caption.text = "Hasta que la Central tomó el control de las fábricas."
+		awaken(smoothstep(12.,17.,t))
+		shot(iris.global_position,Vector3(1.-t*.07,.3,9.-.69*(t-10.)))
+	elif t<29.:
+		caption.text = "Solo quedó una orden. Construir más máquinas."
+		awaken(1.)
+		for i in drones.size():
+			var bot: Array = drones[i]
+			bot[0].position.z = 1.+fposmod((t-20.)*1.2+floor(i/3.)*3.,6.)
+			w.night_view._pose_agent(bot,t+i,"walk",false)
+		shot(core.position+Vector3(0,1.1,3.8),Vector3(2.8-.45*(t-20.),-.44,4.7))
+	elif t<38.:
+		caption.text = "El humo tapó el sol. Los vertidos llegaron al mar."
+		var spill := w.district_effects.outlet.global_position
+		light.position = spill+Vector3.UP*1.8
+		light.light_color = Color("#ff7741")
+		light.light_energy = 4.*exp(-absf(t-30.)*3.)
+		shot(spill,Vector3(2.6+.58*(t-29.),1.3+.66*(t-29.),5.+.57*(t-29.)))
+	elif t<54.:
+		caption.text = "La última nave se llevó a los humanos."
+		var u := clampf((t-38.)/16.,0.,1.)
+		ship.position = Vector3(1.,5.+47.*u*u,-4.-64.*u*u)
+		ship.rotation.x = PI-.62*smoothstep(.03,.6,u)
+		ship.rotation.z = -.14*sin(u*PI)
+		for jet in jets:
+			jet.scale.y = .8+u*3.+.16*sin(t*33.)
+		if t<45.:
+			shot(ship.position,Vector3(13.-12.*u,3.-16.*u,14.))
+		else:
+			var eye := Vector3(0,3.,-4.)
+			shot(ship.position,(eye-ship.position).normalized()*lerpf(18.,76.,smoothstep(45.,54.,t)))
+	elif t<65.:
+		caption.text = "Sin luz, los robots solares se apagaron uno a uno."
+		for i in solar.size():
+			var head := solar[i].find_child("Head",true,false) as Node3D
+			head.rotation.x = .81*smoothstep(55.+i*2.,56.6+i*2.,t)
+		shot(solar[1].position+Vector3.UP,Vector3(4.8-.7*(t-54.),.32,5.1))
+	elif t<78.:
+		caption.text = "Pasaron los años." if t<73. else "Hasta que una mañana…"
+		shot(w.worker.position+Vector3.UP*.8,Vector3(10.-.6*(t-65.),16.-1.05*(t-65.),12.-.6*(t-65.)))
+	else:
+		caption.text = ""
+		var face := (w.eyes[0].global_position+w.eyes[1].global_position)*.5
+		var front := w.worker.basis.z.normalized()
+		light.position = face+Vector3.UP*1.6+front*.85
+		light.light_color = Color("#ffde94")
+		light.light_energy = 2.4*smoothstep(78.,85.,t)*(1.-smoothstep(89.,94.,t))
+		if t<85.:
+			shot(face,front*(5.1-.52*(t-78.))+Vector3.UP*(2.7-.35*(t-78.)))
+		elif t<91.:
+			shot(face,front*(.98-.041*(t-85.))+Vector3.UP*.04)
+		else:
+			var rise := smoothstep(91.,96.,t)
+			shot(face,front*(1.+3.*rise)+Vector3.UP*(.16+rise*3.))
+			lens.transform = lens.transform.interpolate_with(w.cam.transform,rise)
+	for eye in w.eyes:
+		eye.visible = t>=85.
+		eye.scale.y = .06+.94*smoothstep(85.,86.,t)*(1.-.96*exp(-pow((t-88.)/.12,2.)))
+	w.district_effects.sync(lens,t,y.reduced,y)

@@ -133,18 +133,11 @@ var pump_target := ""
 var siding_target := -1
 var pump_pause_back: Panel
 var first_frame := true
-const OPENING_LANDSCAPE := "res://assets/cinematics/landscape.ogv"
-const OPENING_PORTRAIT := "res://assets/cinematics/portrait.ogv"
-const CENTRAL_LANDSCAPE := "res://assets/cinematics/coin-landscape.ogv"
-const CENTRAL_PORTRAIT := "res://assets/cinematics/coin-portrait.ogv"
-const MOTO_LANDSCAPE := "res://assets/cinematics/moto-landscape.ogv"
-const MOTO_PORTRAIT := "res://assets/cinematics/moto-portrait.ogv"
 var central_was_awake := false
 var play_cutscenes := DisplayServer.get_name()!="headless"
 const Cinema = preload("res://scripts/cinema.gd")
 var cinema: Cinema
 var opening_layer: Control
-var opening_video: VideoStreamPlayer
 var shop_cash_refresh: Array[Callable] = []
 var shop_cash_refresh_pending := false
 var purchase_pointers := {}
@@ -238,51 +231,7 @@ func _screen(id: String) -> void:
 	cinema.start(world,state,id,subtitle)
 
 func _show_opening() -> void:
-	_play_story_clip(OPENING_PORTRAIT,OPENING_LANDSCAPE)
-
-func _play_story_clip(vertical: String,horizontal: String,landscape_ratio := 850.0/478.0) -> void:
-	var portrait := size.y>size.x
-	var path := vertical if portrait else horizontal
-	if not ResourceLoader.exists(path):
-		portrait = not portrait
-		path = vertical if portrait else horizontal
-	if not ResourceLoader.exists(path):
-		return
-	var stream := load(path) as VideoStream
-	if stream==null:
-		return
-	_clear_touch()
-	score.advance(0,0.,false)
-	sfx.hush()
-	opening_layer = Control.new()
-	opening_layer.z_index = 100
-	add_child(opening_layer)
-	opening_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var shade := ColorRect.new()
-	shade.color = Color.BLACK
-	opening_layer.add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var frame := AspectRatioContainer.new()
-	frame.ratio = 1.0/landscape_ratio if portrait else landscape_ratio
-	opening_layer.add_child(frame)
-	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	opening_video = VideoStreamPlayer.new()
-	opening_video.expand = true
-	opening_video.stream = stream
-	opening_video.volume_db = -80.0 if state.muted else 0.0
-	frame.add_child(opening_video)
-	opening_video.finished.connect(_finish_opening)
-	var skip_opening := Button.new()
-	skip_opening.text = "Saltar"
-	opening_layer.add_child(skip_opening)
-	skip_opening.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	skip_opening.offset_left = -118.0
-	skip_opening.offset_top = -76.0
-	skip_opening.offset_right = -20.0
-	skip_opening.offset_bottom = -28.0
-	skip_opening.pressed.connect(_finish_opening)
-	world.settle_pickups()
-	opening_video.play()
+	_screen("intro")
 
 func _finish_opening() -> void:
 	if not is_instance_valid(opening_layer):
@@ -290,10 +239,7 @@ func _finish_opening() -> void:
 	if cinema:
 		cinema.finish()
 		cinema = null
-	else:
-		opening_video.stop()
 	opening_layer.queue_free()
-	opening_video = null
 	opening_layer = null
 	_clear_touch()
 	_save()
@@ -476,8 +422,6 @@ func _process(dt: float) -> void:
 				voice.stream_paused = pause_reasons!=0
 			if pause_reasons==0 and cinema.advance(dt):
 				_finish_opening()
-		else:
-			opening_video.paused = pause_reasons!=0
 		return
 	if overlay_name=="arms_port" and pause_reasons==0:
 		state.update_visor(dt)

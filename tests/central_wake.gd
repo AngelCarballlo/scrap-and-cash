@@ -33,9 +33,9 @@ func exercise() -> void:
 		game.size = Vector2(390,844) if portrait else Vector2(1024,576)
 		game._show_opening()
 		var orientation := "portrait" if portrait else "landscape"
-		check(is_instance_valid(game.opening_video) and game.opening_video.stream.resource_path.ends_with("/"+orientation+".ogv"),"The new-game intro uses the "+orientation+" stream")
+		check(game.cinema and game.cinema.key=="intro","New game engine intro "+orientation)
 		await create_timer(.18).timeout
-		check(is_instance_valid(game.opening_video) and game.opening_video.is_playing() and game.opening_video.stream_position>0.,"The real "+orientation+" intro starts decoding")
+		check(game.cinema and game.cinema.t>0.,"Intro advances "+orientation)
 		game._finish_opening()
 	y.position = Yard.SCALE
 	y.bag[1] = 2
