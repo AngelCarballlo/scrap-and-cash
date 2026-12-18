@@ -216,19 +216,14 @@ func advance(dt: float) -> bool:
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	mix()
 	previous = t
-	var distant := lens.position.distance_to(w.cam.position)>20.
+	var distant := key.begins_with("biome_") or lens.position.distance_to(w.cam.position)>15.
 	var cut := distant or w.cam.projection!=Camera3D.PROJECTION_PERSPECTIVE
 	fade.color.a = maxf(1.-smoothstep(0.,.32,t),smoothstep(.15,.5,blend)*(1.-smoothstep(.5,.91,blend)) if cut else 0.)
 	if cut and blend>=.5:
 		w.cam.current = true
 		caption.modulate.a = 0.
 	# Long return paths would fly through the ground and intervening buildings.
-	if blend>0. and lens.position.distance_to(w.cam.position)>20.:
-		if blend>=.5:
-			lens.transform = w.cam.transform
-			lens.fov = w.cam.fov
-		return t>=LENGTH[key]
-	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
+	if blend>0. and not cut:
 		lens.transform = lens.transform.interpolate_with(w.cam.transform,blend)
 		lens.fov = lerpf(lens.fov,w.cam.fov,blend)
 	return t>=LENGTH[key]
@@ -894,9 +889,44 @@ func drain() -> void:
 			caption.text = "Paso drenado · Ya puedes cruzar a pie."
 	w.district_effects.sync(lens,t,y.reduced,y)
 
+var flock: Array[Node3D] = []
+
+func coastline(focus: Vector3) -> void:
+	if flock.is_empty():
+		for i in 5:
+			var bird := w.art.pivot(self,"Gull",focus)
+			w._box(bird,Vector3.ZERO,Vector3(.108,.105,.32),"#f9e9c2")
+			for side: int in [-1,1]:
+				var wing := w.art.pivot(bird,"Wing",Vector3.ZERO)
+				w._box(wing,Vector3(.186*side,0,0),Vector3(.39,.047,.155),"#fff5dc")
+				w._box(wing,Vector3(.406*side,0,-.045),Vector3(.154,.041,.093),"#293949").rotation.y = side*.37
+			flock.append(bird)
+	for i in flock.size():
+		var bird := flock[i]
+		var time := t-.29*i
+		bird.position = focus+Vector3(-11.+time*4.3,2.4+.22*i+.4*sin(time),2.1+(1. if i%2 else -1.)*.39*i)
+		bird.rotation.y = PI*.5
+		bird.rotation.z = .13*sin(time)
+		var flap := .16+.43*sin(t*8.+i)*smoothstep(.2,.8,sin(time*1.9))
+		bird.get_child(1).rotation.z = -flap
+		bird.get_child(2).rotation.z = flap
+
 func vista(id: int, focus: Vector3, start_at: Vector3, end_at: Vector3, cue: String) -> void:
-	var progress := smoothstep(0.,5.6,t)
+	var progress := smoothstep(-1.,5.5,t)
 	shot(focus,start_at.lerp(end_at,progress)+Vector3.UP*2.*sin(PI*progress),49.)
+	if previous<0.:
+		caption.add_theme_font_size_override("font_size",25)
+		caption.add_theme_color_override("font_color",Color("#fff3c9"))
+		environment.fog_light_color = Color(["#f6ce93","#8db99c","#96c5ef","#7abac8","#ffc690"][id])
+		environment.fog_density = [.009,.014,.009,.012,.017][id]
+	if id in [1,3]:
+		coastline(focus)
+	if id==4:
+		light.position = focus+Vector3(-1.,-.3,2.)
+		light.light_color = Color("#ff782b")
+		light.light_energy = 2.+sin(t*8.)*.38
+		light.omni_range = 6.
+		sound(3.2,"girder.wav",-10.,.79)
 	caption.text = Yard.Arch.PORTS[id][0]
 	caption.modulate.a = smoothstep(.3,1.3,t)*(1.-smoothstep(4.,5.4,t))
 	sound(.1,cue,-10.)
@@ -904,7 +934,7 @@ func vista(id: int, focus: Vector3, start_at: Vector3, end_at: Vector3, cue: Str
 	w.district_effects.sync(lens,w.ticker+t,false,y)
 
 func biome_0() -> void:
-	vista(0,Vector3(-2.,1.,6.),Vector3(-14.,13.,17.),Vector3(6.,8.,12.),"girder.wav")
+	vista(0,Vector3(-2.,1.,6.),Vector3(-11.,10.,15.),Vector3(4.,6.,11.),"girder.wav")
 
 func biome_1() -> void:
 	vista(1,Vector3(-63.,1.4,3.8),Vector3(-8.,4.,11.),Vector3(6.,7.,9.),"splash.wav")
@@ -916,7 +946,7 @@ func biome_3() -> void:
 	vista(3,w.district_effects.surf.position+Vector3.UP*1.1,Vector3(-10.,4.,12.),Vector3(5.,7.,14.),"wind.ogg")
 
 func biome_4() -> void:
-	vista(4,Vector3(30.,2.8,-50.1),Vector3(-14.,13.,17.),Vector3(6.,4.,11.),"forge.ogg")
+	vista(4,Vector3(30.,2.8,-50.1),Vector3(-10.,7.8,13.2),Vector3(4.,2.,9.2),"forge.ogg")
 
 func build_warehouse() -> void:
 	var boards := w.civic_view.repairs

@@ -6,6 +6,9 @@ func _initialize() -> void:
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var render := not args.is_empty() and args[0] in ["portrait","landscape"]
+	var movie := args.size()>1 and args[0]=="movie"
+	if movie:
+		root.size = Vector2i(640,360)
 	if render:
 		root.size = Vector2i(390,844) if args[0]=="portrait" else Vector2i(1056,594)
 	var game = load("res://main.tscn").instantiate()
@@ -22,8 +25,13 @@ func run() -> void:
 	y.zone = 3
 	y.car_repaired = true
 	y.shovel.repaired = true
-	for id in game.Cinema.LENGTH:
+	var sequence: Array = game.Cinema.LENGTH.keys()
+	if movie:
+		sequence = Array(args[1].split(","))
+	for id in sequence:
 		for portrait in [true,false]:
+			if movie and portrait:
+				continue
 			if render and portrait!=(args[0]=="portrait"):
 				continue
 			y.phase = "day"
@@ -52,7 +60,7 @@ func run() -> void:
 				y.day = 1
 				y.central_awake = true
 				y._open_night(false)
-			if not render:
+			if not render and not movie:
 				game.size = Vector2(390,844) if portrait else Vector2(844,390)
 			y.driving = false
 			y.position = y.HOME
@@ -69,9 +77,12 @@ func run() -> void:
 			assert(film.lens.current)
 			if id.begins_with("boss_"):
 				assert(film.actor[1].kind==id)
-			var steps := int(game.Cinema.LENGTH[id]*5)
+			var fps := 10 if movie else 5
+			var steps := int(game.Cinema.LENGTH[id]*fps)
 			for i in steps:
-				if film.advance(.2):
+				if movie:
+					await process_frame
+				if film.advance(1./fps):
 					break
 				assert(film.lens.transform.is_finite())
 				if id=="intro" and film.t>=45. and film.t<54.:
@@ -87,6 +98,8 @@ func run() -> void:
 			if game.overlay_name!="":
 				game._close()
 			assert(game.world.cam.current and not game.cinema)
+			if movie:
+				continue
 			game._screen(id)
 			game._finish_opening()
 			if game.overlay_name!="":

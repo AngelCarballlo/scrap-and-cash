@@ -35,3 +35,42 @@ jobs:
           name: cinema-${{ matrix.view }}
           path: frames/*.jpg
           if-no-files-found: error
+  motion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - reel: origen
+            ids: intro
+          - reel: puerto
+            ids: moto,loader,port,merchant,voyage
+          - reel: guardia
+            ids: coin,first_watch,boss_hammer,boss_spider,boss_king
+          - reel: isla
+            ids: biome_0,biome_1,biome_2,biome_3,biome_4,drain,grid
+          - reel: talleres
+            ids: build_warehouse,build_foundry,build_robotics,build_expansion,build_ramp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record a real-time edit with game audio
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri ffmpeg
+          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          mv /tmp/Godot_v4.8-stable_linux.x86_64 /tmp/godot
+          /tmp/godot --headless --import >/tmp/import.log 2>&1
+          xvfb-run -a /tmp/godot --write-movie /tmp/review.avi --fixed-fps 10 --resolution 640x360 -s tests/engine_cinema.gd -- movie "${{ matrix.ids }}" 2>&1 | tee /tmp/review.log
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:' /tmp/review.log; then exit 1; fi
+          ffmpeg -loglevel error -i /tmp/review.avi -map 0:v -map 0:a -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart "${{ matrix.reel }}.mp4"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reel-${{ matrix.reel }}
+          path: '*.mp4'
+          retention-days: 7
