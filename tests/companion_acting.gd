@@ -52,6 +52,29 @@ func exercise() -> void:
 			break
 	check(rest_y<.17 and left_rest,"Seeded rest and exit reached")
 	check(heard,"Ears rise separately")
+	# Marking is a one-legged pose: lift the right paw outwards, never through
+	# the left hock, and set it down before the next trot begins.
+	var right: Node3D = body.find_child("Back_RPad",true,false)
+	var other_rear: Node3D = body.find_child("Back_LPad",true,false)
+	w.dog_roam.action = "mark"
+	w.dog_roam.at = y.position+Vector2(3.,0.)
+	w.dog_roam.left = 1.3
+	w.update_yard(y,0.,-1,Vector2.ZERO)
+	var neutral: Vector3 = w.dog.to_local(right.global_position)
+	var planted: Vector3 = w.dog.to_local(other_rear.global_position)
+	for frame in 76:
+		w.update_yard(y,1./60.,-1,Vector2.ZERO)
+		var toe: Vector3 = w.dog.to_local(right.global_position)
+		if frame==35:
+			print("mark peak dx/dy: ",toe.x-neutral.x," / ",toe.y-neutral.y)
+			check(w.dog_pose=="mark" and toe.x>neutral.x+.06 and toe.y>neutral.y+.04,"Right paw lifts to its own side")
+			check(w.dog.to_local(other_rear.global_position).distance_to(planted)<.004,"Supporting rear paw stays planted")
+		elif frame==75:
+			print("mark paw distance to stand before trot: ",toe.distance_to(neutral))
+			check(w.dog_pose=="mark" and toe.distance_to(neutral)<.012,"Paw returns before trot instead of snapping at clip change")
+	_mark_to_trot(y,w,right,false)
+	_mark_to_trot(y,w,right,true)
+	_mark_toggle_motion(y,w,right)
 	y.enter_cabin()
 	w.update_yard(y,.05,-1,Vector2.ZERO)
 	check(not w.cam.is_position_in_frustum(w.dog.global_position),"The dog stays outside the cabin")
@@ -103,3 +126,56 @@ func exercise() -> void:
 	await frames(2)
 	print("Companion acting: ","FAIL" if failed else "PASS")
 	quit(int(failed))
+
+func _mark_to_trot(y: Yard,w,right: Node3D,reduced: bool) -> void:
+	const DT := 1./60.
+	y.reduced = reduced
+	y.position = Vector2(-7.,8.)
+	w.dog_roam._rng.seed = 44
+	w.dog_roam.at = y.position+Vector2(4.5,0.)
+	w.dog_roam.action = "idle"
+	w.dog_roam.left = 1.8
+	w.update_yard(y,0.,-1,Vector2.ZERO)
+	w.dog_roam.action = "mark"
+	var neutral: Vector3 = w.dog.to_local(right.global_position)
+	var previous := neutral
+	var elapsed := -1
+	for frame in 64:
+		var direction := Vector2.LEFT if frame>=30 else Vector2.ZERO
+		y.walk(direction,DT)
+		w.update_yard(y,DT,-1,direction)
+		w.dog_motion.advance(DT)
+		var toe: Vector3 = w.dog.to_local(right.global_position)
+		if frame==29 and reduced:
+			check(toe.x>neutral.x+.025 and toe.distance_to(neutral)<.080,"Reduced motion holds a smaller lifted pose")
+		if w.dog_roam.action=="trot":
+			elapsed += 1
+			if elapsed==0:
+				check(w.dog_pose=="trot" and w.dog_roam.left>1.,"Walking away starts the normal trot immediately, before the idle ends")
+			if elapsed<=12:
+				check(toe.distance_to(previous)<.045,"Rear paw settles without a snap as the gait blends in")
+		previous = toe
+	check(elapsed>=12,"Real movement interrupted the mark and advanced the trot")
+	y.reduced = false
+
+func _mark_toggle_motion(y: Yard,w,right: Node3D) -> void:
+	w.dog_roam.action = "idle"
+	w.dog_roam.left = 1.8
+	w.update_yard(y,0.,-1,Vector2.ZERO)
+	var neutral: Vector3 = w.dog.to_local(right.global_position)
+	w.dog_roam.action = "mark"
+	var previous := neutral
+	for frame in 76:
+		if frame==32 or frame==53:
+			game._motion()
+			check(y.reduced==(frame==32),"Real motion setting toggles")
+		w.update_yard(y,1./60.,-1,Vector2.ZERO)
+		var toe: Vector3 = w.dog.to_local(right.global_position)
+		check(w.dog_pose=="mark","Motion setting leaves the current pose active")
+		if frame>=32:
+			check(toe.distance_to(previous)<.025,"Toggling motion never snaps the lifted paw")
+		if frame==52:
+			check(toe.distance_to(neutral)<.080,"Mark settles at its reduced amplitude")
+		elif frame==75:
+			check(toe.x>neutral.x+.10,"Mark settles back at its full amplitude")
+		previous = toe
