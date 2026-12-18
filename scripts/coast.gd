@@ -58,14 +58,14 @@ const CACHE_NAMES := [
 	"Regulador de caldera","Baliza de recalada","Veleta de deriva","Quilla de salina","Filtro de juncos",
 ]
 const CACHE_REWARDS := [
-	"Menos lastre · pieza de grúa","Prensa +10% · pieza de grúa",
-	"Extrae un 10% antes · grúa","Imán +10 cm · pieza de grúa",
-	"+0,60 m/s a pie","Imán +28 cm","+2 energía/s por la noche","Armas: −8% de consumo",
-	"Pala: −15% de gasto · plano","Barco: +15% extracción · plano",
-	"+8 pt en barro · plano de moto","Extrae +15% · plano de pinza",
-	"Botas: +45% de velocidad de carga","Moto: +20% de velocidad",
-	"Barco: +20% de aceleración","Venta naval +12%","Barco: +20% de giro",
-	"La carga frena la mitad","Barco: +10% de velocidad",
+	"Lastre de mochila −74%","Ritmo de la prensa +10%",
+	"Tiempo de extracción −10%","Alcance de recogida +10 cm",
+	"Velocidad a pie +0,60 m/s","Alcance de recogida +28 cm","Energía nocturna +2/s","Consumo de armas −8%",
+	"Consumo de la pala −15%","Extracción naval +15%",
+	"Agarre en barro: hasta +8 pt","Extracción con pinza +15%",
+	"Carga del salto +45%","Velocidad en moto +20%",
+	"Aceleración naval +20%","Venta naval +12%","Giro del barco +20%",
+	"Lastre de bodega a la mitad","Velocidad naval +10%",
 ]
 const CACHE_COLORS := ["#e6b35b","#e6b35b","#e6b35b","#e6b35b","#79b1a3","#78cbd0","#aa92da","#dc8b67","#bd81db","#78cbd0","#aa92da","#bd81db","#ebbc70","#ebbc70",
 	"#e99651","#dbe0c6","#7bc4c8","#df95b3","#79b1a3"]

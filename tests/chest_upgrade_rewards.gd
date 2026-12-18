@@ -8,6 +8,7 @@ func check(pass_: bool, label: String) -> void:
 		failures += 1
 
 func _initialize() -> void:
+	_check_every_payoff()
 	_check_load_bearings()
 	_check_old_crane_and_ocean()
 	var y := Yard.new()
@@ -27,11 +28,29 @@ func _initialize() -> void:
 	var claim := y.cash_claim
 	check(Yard.COAST.CACHE_NAMES.size()==Yard.COAST.CACHES.size() and Yard.COAST.CACHE_REWARDS.size()==Yard.COAST.CACHES.size(), "every model reward has a player-facing payoff")
 	for i in Yard.COAST.CACHES.size():
+		if i==Yard.Wrecks.STORE_CACHE:
+			y.position = Yard.Wrecks.LOCKER
+			check(y.recover()==-1 and not y.has_cache(i),"closed gate protects the core")
+			y.maul = 2
+			y.position = Yard.Wrecks.CENTERS[Yard.Wrecks.STORE]+Vector2.DOWN
+			check(y.dismantle_wreck(),"normal N2 gate action")
 		y.position = Yard.COAST.CACHES[i][0]
 		check(y.recover()==i, "cache %d claims the upgrade" % i)
 		check(y.has_cache(i) and y.recover()==-1, "cache %d grants exactly once" % i)
 		check(y.cash==credits and y.cash_claim==claim and y.event_value==0, "cache %d is not a coin payment" % i)
 		check(y.bag==inventory and y.ground_drops==ground, "cache %d is not a scrap source" % i)
+	# Reload all 19 at their actual coordinates; a full bag, cash and reward
+	# flags must survive without re-emitting a single acquisition event.
+	y.position = Yard.HOME
+	var copy := Yard.new()
+	var save := preload("res://scripts/local_save.gd")
+	var save_file := "user://all-chest-receipts-%d.json"%Time.get_ticks_usec()
+	check(save.write(save_file,y) and save.read(save_file,copy),"all 19 loaded through the game save system")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save_file))
+	check(copy.bag==inventory and copy.cash==credits and copy.cash_claim==claim,"reloading preserves bag and cash")
+	for i in Yard.COAST.CACHES.size():
+		copy.position = Yard.COAST.CACHES[i][0]
+		check(copy.has_cache(i) and copy.recover()==-1 and copy.state_event!="cache_opened","restored cache %d stays installed, silent and single-use"%i)
 	check(y.crew_parts()==4, "the four crate discoveries still feed crane progression")
 	check(y.start_jump(Vector2.RIGHT,1.)==false, "owning the jump upgrade does not grant the boots")
 	var before := Yard.new()
@@ -104,3 +123,84 @@ func _check_old_crane_and_ocean() -> void:
 		test_y.boat.occupied = true
 		test_y.boat.tick(test_y,Vector2.DOWN,.10)
 	check(restored.boat.velocity.length()>control.boat.velocity.length()*1.19,"a restored marine governor takes effect without another opening")
+
+# Baseline, actual claim and fresh load per ID. Read mechanics, not the
+# description or just the discovery bit; simulation probes get fresh states.
+func _check_every_payoff() -> void:
+	for i in Yard.COAST.CACHES.size():
+		var y := Yard.new()
+		y.zone=3
+		y.tool=3
+		y.ridge_open=true
+		y.boat.repaired=true
+		y.circuits.fill(Yard.Siding.COMPLETE)
+		y.intro_step=Yard.Intro.DONE
+		if i==Yard.Wrecks.STORE_CACHE:
+			y.maul=2
+			y.position=Yard.Wrecks.CENTERS[Yard.Wrecks.STORE]+Vector2.DOWN
+			check(y.dismantle_wreck(),"fixture opens the cargo gate")
+		y.position=Yard.COAST.CACHES[i][0]
+		var base := Yard.new()
+		check(base.restore(JSON.parse_string(JSON.stringify(y.snapshot()))),"baseline save accepted for %d"%i)
+		var ordinary := _payoff(base,i)
+		check(y.recover()==i,"claims catalogued reward %d"%i)
+		var loaded := Yard.new()
+		check(loaded.restore(JSON.parse_string(JSON.stringify(y.snapshot()))),"claimed save accepted for %d"%i)
+		var improved := _payoff(y,i)
+		var persisted := _payoff(loaded,i)
+		check(is_finite(ordinary) and is_finite(improved) and improved>ordinary+.000001 and is_equal_approx(improved,persisted),
+			"cache %d: effect in real mechanics before %.5f, after %.5f, reload %.5f"%[i,ordinary,improved,persisted])
+		print("%02d | %s | %.5f -> %.5f -> %.5f"%[i,Yard.COAST.CACHE_NAMES[i],ordinary,improved,persisted])
+
+func _payoff(y: Yard, i: int) -> float:
+	match i:
+		0:
+			var empty := y.speed()
+			y.bag[0]=y.capacity()
+			return y.speed()-empty # Higher = less penalty with a full bag.
+		1: return y.throughput()
+		2: return -y.work_duration(0)
+		3,5: return y.pickup_radius()
+		4: return y.speed()
+		6,7:
+			y.phase="night"
+			y.watch.begin(y)
+			if i==6:
+				y.watch.combat_energy=0.
+				y.watch.advance(y,1.)
+			else:
+				check(y.watch.fire(0,Vector2.ZERO,Vector2.RIGHT),"test stroke fired")
+			return y.watch.combat_energy
+		8:
+			y.shovel.charge=100.
+			y.shovel.travel_power(y,10.)
+			return y.shovel.charge
+		9,11:
+			var m = y.boat if i==9 else y.digger
+			m.occupied=true
+			m.at=m.sources()[0]
+			check(m.begin(y,0),"real extraction begins")
+			m.tick(y,Vector2.ZERO,.25)
+			return 2.-m.remaining
+		10:
+			y.position=Yard.Loader.MUD.get_center()
+			return y._ride(Vector2.RIGHT,.1).length()
+		12: return y.jump_charge_rate()
+		13: return y._ride(Vector2.RIGHT,.1).length()
+		14,16,17,18:
+			var boat = y.boat
+			boat.occupied=true
+			boat.at=Yard.Recovery.SUBMERGED[0]
+			boat.heading=0.
+			if i==17: boat.cargo=2
+			if i in [17,18]: boat.velocity=Vector2.DOWN*8.
+			var dir := Vector2.RIGHT if i==16 else Vector2.DOWN
+			boat.tick(y,dir,.5 if i in [17,18] else .02)
+			return absf(boat.heading) if i==16 else boat.velocity.length()
+		15:
+			y.boat.at=Vector2(-9.,-43.)
+			y.boat.cargo=2
+			y.boat.occupied=true
+			check(y.boat.use(y),"real harbor delivery")
+			return y.money_pending
+	return -INF
