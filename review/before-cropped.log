@@ -1,0 +1,16 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver.
+     at: set_use_vsync (platform/linuxbsd/x11/gl_manager_x11.cpp:372)
+OpenGL API 4.5 (Core Profile) Mesa 25.0.7-2+deb13u1 - Compatibility - Using Device: Mesa - llvmpipe (LLVM 19.1.7, 256 bits)
+
+Movie Maker mode enabled, recording movie in 390×844 @ 3 FPS...
+WARNING: Current available space on disk is low (7.14 GiB). MovieWriter will fail during movie recording if the disk runs out of available space.
+     at: begin (servers/movie_writer/movie_writer.cpp:117)
+merchant PASS
+--------------------------------------------------------------------------------
+Done recording movie at path: /tmp/before/merchant.avi
+38 frames at 3 FPS (movie length: 00:00:12:02), recorded in 00:03:40 (5% of real-time speed).
+CPU render time: 2.27 seconds (average: 59.66 ms/frame)
+GPU render time: 1.03 seconds (average: 27.13 ms/frame)
+Encoding time: 0.96 seconds (average: 25.38 ms/frame)
+--------------------------------------------------------------------------------

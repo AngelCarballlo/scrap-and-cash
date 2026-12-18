@@ -1,0 +1,35 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+No stranded pointer after skip
+Fresh dialogue accepts input
+Enter advances once and starts dodge
+No queued advance through dodge
+Mouse click on text advances once
+Touch plus emulated mouse advances once
+Space opens shop
+Merchant cinema input (390, 844) FAIL
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+Merchant cinema input (390, 844) PASS
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+Merchant cinema input (844, 390) PASS
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+Merchant cinema input (390, 844) PASS
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+EARLY merchant_line=0 alpha=0.000 scare=-1.000
+Merchant entry (390, 844) PASS
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+Merchant entry (1056, 594) PASS
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+MERCHANT-INK day=3 line=0 box=[P: (1074.0, 452.8), S: (394.0, 63.0)] glyph_rows=2/2 card=1.00 text=1.00 tap=normal transparent=true
+MERCHANT-INK day=3 line=0 box=[P: (1074.0, 452.8), S: (394.0, 63.0)] glyph_rows=2/2 card=1.00 text=1.00 tap=disabled transparent=true
+MERCHANT-INK day=3 line=0 box=[P: (1074.0, 452.8), S: (394.0, 63.0)] glyph_rows=2/2 card=1.00 text=1.00 tap=normal transparent=true
+MERCHANT-INK day=3 line=1 box=[P: (1074.0, 390.8), S: (394.0, 125.0)] glyph_rows=4/4 card=1.00 text=1.00 tap=normal transparent=true
+MERCHANT-INK day=3 line=2 box=[P: (1074.0, 390.8), S: (394.0, 125.0)] glyph_rows=4/4 card=1.00 text=1.00 tap=normal transparent=true
+MERCHANT-INK day=3 line=3 box=[P: (1074.0, 452.8), S: (394.0, 63.0)] glyph_rows=2/2 card=1.00 text=1.00 tap=normal transparent=true
+Late merchant dialogue day 3 (1056, 594) es: PASS
