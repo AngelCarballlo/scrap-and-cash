@@ -72,7 +72,7 @@ func _ready() -> void:
 	gaps = y.watch.gaps()
 
 func can_play() -> bool:
-	return enabled and game.biome_audio.unlocked and not y.muted and game.pause_reasons==0 and not is_instance_valid(game.opening_video)
+	return enabled and game.biome_audio.unlocked and not y.muted and game.pause_reasons==0 and not is_instance_valid(game.opening_layer)
 
 func hush() -> void:
 	for voice in voices:

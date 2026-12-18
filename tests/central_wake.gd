@@ -33,9 +33,9 @@ func exercise() -> void:
 		game.size = Vector2(390,844) if portrait else Vector2(1024,576)
 		game._show_opening()
 		var orientation := "portrait" if portrait else "landscape"
-		check(is_instance_valid(game.opening_video) and game.opening_video.stream.resource_path.ends_with("/"+orientation+".ogv"),"The new-game intro uses the "+orientation+" stream")
+		check(game.cinema and game.cinema.key=="intro","New game engine intro "+orientation)
 		await create_timer(.18).timeout
-		check(is_instance_valid(game.opening_video) and game.opening_video.is_playing() and game.opening_video.stream_position>0.,"The real "+orientation+" intro starts decoding")
+		check(game.cinema and game.cinema.t>0.,"Intro advances "+orientation)
 		game._finish_opening()
 	y.position = Yard.SCALE
 	y.bag[1] = 2
@@ -45,24 +45,24 @@ func exercise() -> void:
 	game.size = Vector2(1024,576)
 	game._flush_event()
 	check(y.get("central_awake") and y.cash>0,"The first paid sale wakes the Central")
-	check(is_instance_valid(game.opening_video) and game.opening_video.stream.resource_path.ends_with("/coin-landscape.ogv"),"The first credit launches the separate Central cutscene")
+	check(is_instance_valid(game.cinema) and game.cinema.key=="coin","The first credit launches the separate Central cutscene")
 	var saved_mid_clip := Yard.new()
 	check(Save.read(game.save_path,saved_mid_clip) and saved_mid_clip.central_awake and saved_mid_clip.cash==y.cash,"The first payout is saved before the video can be skipped or interrupted")
 	await create_timer(.18).timeout
-	check(is_instance_valid(game.opening_video) and game.opening_video.stream_position>0.,"The real first-coin video starts decoding")
+	check(is_instance_valid(game.cinema) and game.cinema.t>0.,"The real first-coin scene advances")
 	game._finish_opening()
 	game.size = Vector2(390,844)
-	game._play_story_clip(game.CENTRAL_PORTRAIT,game.CENTRAL_LANDSCAPE)
-	check(is_instance_valid(game.opening_video) and game.opening_video.stream.resource_path.ends_with("/coin-portrait.ogv"),"The first-coin sequence also has its own vertical stream")
+	game._screen("coin")
+	check(is_instance_valid(game.cinema) and game.cinema.key=="coin","The first-coin sequence also plays in portrait")
 	await create_timer(.18).timeout
-	check(is_instance_valid(game.opening_video) and game.opening_video.stream_position>0.,"The real vertical first-coin video starts decoding")
+	check(is_instance_valid(game.cinema) and game.cinema.t>0.,"The real vertical first-coin scene advances")
 	game._finish_opening()
-	check(not is_instance_valid(game.opening_video) and y.cash>0,"Skipping the movie preserves the payout")
+	check(not is_instance_valid(game.cinema) and y.cash>0,"Skipping the movie preserves the payout")
 	y.bag[1] = 1
 	game._start_action("press")
 	y.tick(5.)
 	game._flush_event()
-	check(not is_instance_valid(game.opening_video),"The second credit does not repeat the cutscene")
+	check(not is_instance_valid(game.cinema),"The second credit does not repeat the cutscene")
 	var clone := Yard.new()
 	check(clone.restore(y.snapshot()) and clone.get("central_awake"),"Continuing preserves the Central's state")
 	var old := y.snapshot()

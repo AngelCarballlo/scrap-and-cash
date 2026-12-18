@@ -30,28 +30,34 @@ func exercise() -> void:
 		game._start_action("loader")
 		var loader_repair := game.overlay.get_node("Card/RepairVehicle") as Button
 		loader_repair.pressed.emit()
-		check(y.shovel.repaired and not is_instance_valid(game.opening_video),"Pala repair does not open a cinematic")
+		check(y.shovel.repaired and game.cinema.key=="loader","Loader starts on repair")
+		for i in 101:
+			game._process(.1)
+		check(not game.cinema,"Loader returns to play")
 
 		y.position = Yard.CAR_HOME+Vector2.RIGHT*1.7
 		game._start_action("car")
 		var no_parts := game.overlay.get_node("Card/RepairVehicle") as Button
-		check(no_parts.disabled and not is_instance_valid(game.opening_video),"Missing parts do not open a cinematic")
+		check(no_parts.disabled and not is_instance_valid(game.cinema),"Missing parts do not open a cinematic")
 		game._close()
 
 		y.bag[1] = 1
 		y.warehouse[2] = 2
 		game._start_action("car")
 		var repair := game.overlay.get_node("Card/RepairVehicle") as Button
-		check(not is_instance_valid(game.opening_video),"Opening the repair sheet does not play the clip")
+		check(not is_instance_valid(game.cinema),"Opening the repair sheet does not play the clip")
 		repair.pressed.emit()
 		var orientation := "portrait" if portrait else "landscape"
 		check(y.car_repaired and not y.driving,"Confirming the repair leaves the bike ready to mount")
-		check(is_instance_valid(game.opening_video) and game.opening_video.stream.resource_path.ends_with("/moto-"+orientation+".ogv"),"The confirmed repair plays the "+orientation+" moto cinematic")
+		check(is_instance_valid(game.cinema) and game.cinema.key=="moto","The confirmed repair plays the "+orientation+" moto cinematic")
 		var saved := Yard.new()
 		check(Save.read(game.save_path,saved) and saved.car_repaired and saved.bag[1]==0 and saved.warehouse[2]==0,"Repair and parts consumption are saved before playback")
 		await create_timer(.25).timeout
-		check(is_instance_valid(game.opening_video) and game.opening_video.stream_position>0.,"The real "+orientation+" moto clip decodes")
+		check(is_instance_valid(game.cinema) and game.cinema.t>0.,"The real "+orientation+" engine scene advances")
+		for i in 75:
+			game._process(.1)
 		game._finish_opening()
+		check(y.driving and game.world.cam.current,"Mounted and camera restored")
 		var save_path: String = game.save_path
 		game.queue_free()
 		await process_frame
@@ -60,7 +66,7 @@ func exercise() -> void:
 		resumed.play_cutscenes = true
 		root.add_child(resumed)
 		await process_frame
-		check(resumed.state.car_repaired and not is_instance_valid(resumed.opening_video),"Continuing does not replay the repair clip")
+		check(resumed.state.car_repaired and not is_instance_valid(resumed.cinema),"Continuing does not replay the repair clip")
 		resumed.queue_free()
 		await process_frame
 	print("Moto cinematic: ", "PASS" if failures==0 else "FAIL")

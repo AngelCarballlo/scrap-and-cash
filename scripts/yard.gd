@@ -287,6 +287,7 @@ var belt := 0
 var watch := Raids.new()
 var arms_port_day := 0
 var merchant_intro_seen := false
+var films_seen := {}
 var watch_modules: Array[int] = [0,0,0]
 var vibration := true
 var show_blood := true
@@ -2466,6 +2467,7 @@ func snapshot() -> Dictionary:
 	for i in field.points.size():
 		field.sync(i,stock[i])
 	return {
+		"films_seen":films_seen.duplicate(),
 		"island_layout":1,"ridge":ridge_open,
 		"construction":construction,"visit_time":visit_time,
 		"arms_port_day":arms_port_day,"merchant_intro_seen":merchant_intro_seen,"vibration":vibration,"show_blood":show_blood,"watch_modules":watch_modules.duplicate(),"night_loot":night_loot.duplicate(true),
@@ -2820,6 +2822,7 @@ func restore(data: Dictionary) -> bool:
 	expression_left = 0.
 	arms_port_day = int(saved_port_day)
 	merchant_intro_seen = seen_merchant
+	films_seen = data.films_seen.duplicate() if data.get("films_seen") is Dictionary else {}
 	show_blood = data.get("show_blood",true) if data.get("show_blood",true) is bool else true
 	watch_modules.assign(saved_modules)
 	night_loot.assign(saved_loot)

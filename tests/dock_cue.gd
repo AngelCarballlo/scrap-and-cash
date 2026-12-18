@@ -148,14 +148,13 @@ func exercise() -> void:
 	check(not game.get("west") and not game.intro_pointer.visible,"No hint over a construction shot")
 	game.world.bridge_following = false
 	await _repair(14)
-	var reel := VideoStreamPlayer.new()
-	game.add_child(reel)
-	game.opening_video = reel
+	game.play_cutscenes = true
+	game._screen("intro")
 	game._process(.5)
 	var mark: Panel = game.get("west_mark")
 	check(not game.get("west") and not game.intro_pointer.visible and (not mark or not mark.visible),"No hint over a cinematic")
-	game.opening_video = null
-	reel.queue_free()
+	game._finish_opening()
+	game.play_cutscenes = false
 	await _repair(14)
 	game._save()
 	game.queue_free()

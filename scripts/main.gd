@@ -133,16 +133,11 @@ var pump_target := ""
 var siding_target := -1
 var pump_pause_back: Panel
 var first_frame := true
-const OPENING_LANDSCAPE := "res://assets/cinematics/landscape.ogv"
-const OPENING_PORTRAIT := "res://assets/cinematics/portrait.ogv"
-const CENTRAL_LANDSCAPE := "res://assets/cinematics/coin-landscape.ogv"
-const CENTRAL_PORTRAIT := "res://assets/cinematics/coin-portrait.ogv"
-const MOTO_LANDSCAPE := "res://assets/cinematics/moto-landscape.ogv"
-const MOTO_PORTRAIT := "res://assets/cinematics/moto-portrait.ogv"
 var central_was_awake := false
 var play_cutscenes := DisplayServer.get_name()!="headless"
+const Cinema = preload("res://scripts/cinema.gd")
+var cinema: Cinema
 var opening_layer: Control
-var opening_video: VideoStreamPlayer
 var shop_cash_refresh: Array[Callable] = []
 var shop_cash_refresh_pending := false
 var purchase_pointers := {}
@@ -176,6 +171,11 @@ func _ready() -> void:
 	var new_game := not Save.read(save_path,state)
 	if new_game:
 		state.begin_intro()
+	elif state.intro_step==Yard.Intro.DONE:
+		# Continuing an existing save is not a discovery.
+		var region := Yard.Road.region(state.position)
+		if region>=0 and Geometry2D.is_point_in_polygon(state.position,Yard.Road.contour(region)):
+			state.films_seen["biome_%d"%region] = true
 	central_was_awake = state.central_awake
 	cash_visible = float(state.cash)
 	world = World.new()
@@ -198,62 +198,62 @@ func _ready() -> void:
 	if new_game and play_cutscenes:
 		_show_opening()
 
-func _show_opening() -> void:
-	_play_story_clip(OPENING_PORTRAIT,OPENING_LANDSCAPE)
-
-func _play_story_clip(vertical: String,horizontal: String,landscape_ratio := 850.0/478.0) -> void:
-	var portrait := size.y>size.x
-	var path := vertical if portrait else horizontal
-	if not ResourceLoader.exists(path):
-		portrait = not portrait
-		path = vertical if portrait else horizontal
-	if not ResourceLoader.exists(path):
-		return
-	var stream := load(path) as VideoStream
-	if stream==null:
+func _screen(id: String) -> void:
+	if not play_cutscenes or is_instance_valid(opening_layer):
 		return
 	_clear_touch()
+	route.cancel()
+	_save()
 	score.advance(0,0.,false)
 	sfx.hush()
-	opening_layer = Control.new()
+	opening_layer = TextureRect.new()
 	opening_layer.z_index = 100
+	opening_layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	opening_layer.texture = world.viewport.get_texture()
 	add_child(opening_layer)
 	opening_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var shade := ColorRect.new()
-	shade.color = Color.BLACK
-	opening_layer.add_child(shade)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var frame := AspectRatioContainer.new()
-	frame.ratio = 1.0/landscape_ratio if portrait else landscape_ratio
-	opening_layer.add_child(frame)
-	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	opening_video = VideoStreamPlayer.new()
-	opening_video.expand = true
-	opening_video.stream = stream
-	opening_video.volume_db = -80.0 if state.muted else 0.0
-	frame.add_child(opening_video)
-	opening_video.finished.connect(_finish_opening)
-	var skip_opening := Button.new()
-	skip_opening.text = "Saltar"
-	opening_layer.add_child(skip_opening)
-	skip_opening.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	skip_opening.offset_left = -118.0
-	skip_opening.offset_top = -76.0
-	skip_opening.offset_right = -20.0
-	skip_opening.offset_bottom = -28.0
-	skip_opening.pressed.connect(_finish_opening)
-	world.settle_pickups()
-	opening_video.play()
+	var subtitle := Label.new()
+	subtitle.add_theme_font_override("font",BOLD)
+	subtitle.add_theme_font_size_override("font_size",19)
+	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	subtitle.add_theme_constant_override("outline_size",6)
+	subtitle.add_theme_color_override("font_outline_color",Color("#101b25"))
+	opening_layer.add_child(subtitle)
+	subtitle.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	subtitle.offset_top = -157
+	subtitle.offset_bottom = -78
+	subtitle.offset_left = 24
+	subtitle.offset_right = -24
+	var button := Button.new()
+	button.text = "Saltar"
+	opening_layer.add_child(button)
+	button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	button.offset_left = -118
+	button.offset_top = -76
+	button.offset_bottom = -28
+	button.offset_right = -20
+	button.pressed.connect(_finish_opening)
+	cinema = preload("res://scripts/cinema.gd").new()
+	cinema.start(world,state,id,subtitle)
+
+func _show_opening() -> void:
+	_screen("intro")
 
 func _finish_opening() -> void:
 	if not is_instance_valid(opening_layer):
 		return
-	opening_video.stop()
+	var finished := cinema.key if cinema else ""
+	if cinema:
+		cinema.finish()
+		cinema = null
 	opening_layer.queue_free()
-	opening_video = null
 	opening_layer = null
 	_clear_touch()
 	_save()
+	if finished=="build_warehouse":
+		_open_cargo(true)
 
 func _fit() -> void:
 	if state.in_siding:
@@ -423,12 +423,15 @@ func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
 func _process(dt: float) -> void:
 	if first_frame or not is_instance_valid(world):
 		return
-	if is_instance_valid(opening_video):
+	if is_instance_valid(opening_layer):
 		if west:
 			west = null
 			intro_pointer.hide()
 			west_mark.hide()
-		opening_video.paused = pause_reasons!=0
+		if cinema:
+			cinema.pause_audio(pause_reasons!=0)
+			if pause_reasons==0 and cinema.advance(dt):
+				_finish_opening()
 		return
 	if overlay_name=="arms_port" and pause_reasons==0:
 		state.update_visor(dt)
@@ -460,7 +463,7 @@ func _process(dt: float) -> void:
 			if sleeping and state.phase=="night" and combat_finger!=-2 and selected_arm==1:
 				_fire_at(combat_at,combat_at)
 		_flush_event()
-		if is_instance_valid(opening_video):
+		if is_instance_valid(opening_layer):
 			return
 		var was_inside := state.indoors
 		if sleeping or state.phase=="night":
@@ -523,6 +526,10 @@ func _process(dt: float) -> void:
 		if world.destination.visible:
 			var end := route.path[-1]
 			world.destination.position = Vector3(end.x,.144,end.y)+(state.room_origin() if state.indoors else Vector3.ZERO)
+	if play_cutscenes and not opening_layer and overlay_name=="" and pause_reasons==0:
+		_check_films()
+		if opening_layer:
+			return
 	cash_visible = move_toward(cash_visible,float(state.cash),maxf(60.0,absf(state.cash-cash_visible)*5.5)*dt)
 	if state.reduced:
 		cash_visible = float(state.cash)
@@ -580,6 +587,9 @@ func _end_story() -> void:
 	_save()
 
 func _story_frame(dt: float) -> void:
+	if play_cutscenes and not state.reduced:
+		_screen("first_watch")
+		return
 	tale_time += dt
 	if tale_time>=16.:
 		_end_story()
@@ -1516,7 +1526,7 @@ func _jump(direction: Vector2, strength: float, overcharge := 0.) -> void:
 		_play("spring",0.,.93+.2*strength)
 
 func _input(e: InputEvent) -> void:
-	if is_instance_valid(opening_video):
+	if is_instance_valid(opening_layer):
 		if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_SPACE,KEY_ENTER]:
 			_finish_opening()
 			get_viewport().set_input_as_handled()
@@ -1717,6 +1727,8 @@ func _room_changed() -> void:
 func _set_siding(slot:int) -> void:
 	siding_target = -1
 	if state.operate_station(slot):
+		if state.station==Yard.Siding.GRID and state.station_open(state.station):
+			state.films_seen["grid_pending"] = true
 		world.worker.rotation.y = PI
 		world._gesture("pickup",state)
 		_play("wrench",-2.,.93 if slot==0 else 1.15)
@@ -2054,7 +2066,11 @@ func _repair_arms_port() -> void:
 		if state.zone==0:
 			west = DockCue.new()
 		_flush_event()
-		arms_port_menu()
+		if play_cutscenes:
+			_close()
+			_screen("port")
+		else:
+			arms_port_menu()
 
 func _use_freight(index: int) -> void:
 	route.cancel()
@@ -2099,6 +2115,8 @@ func _fit_merchant_purchase_notice(card: Control) -> void:
 	note.size = Vector2(width,height)
 
 func _event() -> void:
+	if state.state_event=="pump_balance":
+		state.films_seen["drain_pending"] = true
 	world.event(state)
 	sfx.event(state.state_event)
 	_save()
@@ -2167,7 +2185,7 @@ func _event() -> void:
 			if state.state_event=="sold" and state.central_awake and not central_was_awake:
 				central_was_awake = true
 				if play_cutscenes:
-					_play_story_clip(CENTRAL_PORTRAIT,CENTRAL_LANDSCAPE)
+					_screen("coin")
 		"repaired":
 			receipt_text = "+%d%% integridad" % state.event_value
 			receipt_time = 1.5
@@ -2192,9 +2210,9 @@ func _event() -> void:
 		"car_repaired":
 			receipt_text = "Moto reparada"
 			receipt_time = 1.7
-			if play_cutscenes and not is_instance_valid(opening_video):
-				_play_story_clip(MOTO_PORTRAIT,MOTO_LANDSCAPE,16.0/9.0)
-			if not is_instance_valid(opening_video):
+			if play_cutscenes and not is_instance_valid(opening_layer):
+				_screen("moto")
+			if not is_instance_valid(opening_layer):
 				_play("upgrade")
 		"mended":
 			receipt_text = "Valla reparada"
@@ -2246,7 +2264,7 @@ func _play(key: String, trim := 0., pitch := 1.) -> void:
 	sfx.cue(key,trim,pitch)
 
 func _save() -> void:
-	if is_instance_valid(opening_video):
+	if is_instance_valid(opening_layer):
 		return
 	good_save = Save.write(save_path,state)
 
@@ -2356,6 +2374,10 @@ func _build_civic(id: String,station: String) -> void:
 	if not _near_civic(station) or not state.civic.build(state,id):
 		return
 	_flush_event()
+	if play_cutscenes and not state.reduced and Cinema.LENGTH.has("build_"+id):
+		_close()
+		_screen("build_"+id)
+		return
 	if id=="warehouse":
 		_open_cargo(true)
 	elif id in ["expansion","ramp"]:
@@ -2881,6 +2903,8 @@ func _repair_vehicle(id: String) -> void:
 		_close()
 		_flush_event()
 		_save()
+		if id=="loader":
+			_screen("loader")
 
 func vending_menu() -> void:
 	var sheet := _sheet("vending","Expendedora","Energía %d%%  ·  Caja %s" % [state.energy_percent(),Yard.money(state.cash)])
@@ -3505,3 +3529,34 @@ func _skin_button(b: Button,strong: bool) -> void:
 	b.add_theme_stylebox_override("hover",_look(Color("#ffed9a") if strong else Color("#315673"),YELLOW if strong else LINE,8))
 	b.add_theme_stylebox_override("pressed",_look(Color("#eeb853") if strong else COLOR,LINE,8))
 	b.add_theme_stylebox_override("disabled",_look(COLOR,LINE,8))
+
+func _premiere(id: String, tag := "") -> void:
+	state.films_seen[tag if tag!="" else id] = true
+	_screen(id)
+
+func _check_films() -> void:
+	if state.phase=="night" and not state.reduced and not state.passive_watch:
+		for enemy in state.watch.enemies:
+			if enemy.has("boss") and enemy.state=="approach" and Cinema.LENGTH.has(enemy.kind) and not state.films_seen.has(enemy.kind):
+				_premiere(enemy.kind)
+				return
+	if state.indoors or state.phase!="day" or state.reduced:
+		return
+	if state.merchant_present() and state.arms_port_day>0 and not state.merchant_intro_seen and not state.films_seen.has("merchant"):
+		_premiere("merchant")
+		return
+	if state.boat.occupied and state.boat.velocity.length()>.4 and not state.films_seen.has("voyage"):
+		_premiere("voyage")
+		return
+	if state.films_seen.erase("grid_pending"):
+		_premiere("grid")
+		return
+	if state.films_seen.erase("drain_pending"):
+		_premiere("drain")
+		return
+	if state.intro_step!=Yard.Intro.DONE or state.boat.occupied or state.jump_left>0. or world.bridge_following or world.freight_shot>=0:
+		return
+	var region := Yard.Road.region(state.position)
+	var id := "biome_%d"%region
+	if region>=0 and Cinema.LENGTH.has(id) and not state.films_seen.has(id) and Geometry2D.is_point_in_polygon(state.position,Yard.Road.contour(region)):
+		_premiere(id)
