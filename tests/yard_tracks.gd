@@ -50,6 +50,14 @@ func exercise():
 	var field := hash(y.field.points)
 	w.update_yard(y,.05,-1,Vector2.ZERO)
 	var expanded: Image = w.civic_view.expanded_mask.get_image()
+	var grounds: Dictionary = w.civic_view.ground_meshes
+	check(grounds.size()==1,"Only the Desguace terrain changes after expanding")
+	for ground: MeshInstance3D in grounds:
+		var material := ground.material_override as ShaderMaterial
+		check(material.get_shader_parameter("shore_rock")==w.island.shallows,
+			"The expanded Desguace keeps its original rocky shoreline")
+		check(material.get_shader_parameter("roads")==w.civic_view.expanded_mask,
+			"The expanded Desguace shows its new tracks, not the old ones")
 	for point in [Vector2(15.,-.15),Vector2(18.1,15.1),Vector2(-12.,-.15)]:
 		check(at(expanded,point)>.46,"No path through a closed fence at "+str(point))
 	for point in [Vector2(0,-.15),Vector2(-18.3,6.35),Vector2(9.2,15.25),Vector2(14.5,16.75),Yard.ARMS_PORT,Vector2(22,19)]:
