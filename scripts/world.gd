@@ -83,6 +83,7 @@ var loot_nodes: Array[Node3D] = []
 var van_chassis: Node3D
 var van_wheels: Array[Node3D] = []
 var van_steering: Array[Node3D] = []
+var bike_fork_stays: Array[MeshInstance3D] = []
 var van_seat: Node3D
 var bike_seated := false
 var handlebars: Node3D
@@ -1148,7 +1149,7 @@ func _van(at: Vector3,_usable := true) -> void:
 			fork.name = "Handlebar"
 			van_steering.append(fork)
 			for side in [-1,1]:
-				_box(fork,Vector3(side*.14,.4,0),Vector3(.05,.81,.05),"#adb3b6")
+				bike_fork_stays.append(_box(fork,Vector3(side*.14,.4,0),Vector3(.05,1.,.05),"#adb3b6"))
 		for side in [-1,1]:
 			_cyl(wheel,Vector3(side*.122,0,0),.085,.045,art.GOLD,8).rotation.z=PI/2
 			_box(wheel,Vector3(side*.116,0,0),Vector3(.012,.29,.035),art.IRON)
@@ -1164,6 +1165,7 @@ func _van(at: Vector3,_usable := true) -> void:
 	handlebars = Node3D.new()
 	van_chassis.add_child(handlebars)
 	handlebars.position = Vector3(0,1.12,.63)
+	_box(handlebars,Vector3(0,.005,0),Vector3(.34,.056,.075),art.STEEL)
 	_box(handlebars,Vector3(0,.081,-.13),Vector3(.068,.063,.31),art.IRON).rotation.x=.56
 	_box(handlebars,Vector3(0,.168,-.270),Vector3(.75,.061,.064),art.IRON)
 	for side: float in [-1,1]:
@@ -1196,6 +1198,8 @@ func _update_van(yard: Yard,dt: float) -> void:
 	van_chassis.position.y = .014*sin(ticker*31.)+.022*sin(van_travel*2.0)*clampf(van_velocity/5.,0.,1.) if moving else 0.
 	van_chassis.rotation.z = lerpf(van_chassis.rotation.z,clampf(-turn*speed*.08,-.39,.39) if moving else 0.,minf(1.,dt*9.))
 	van_chassis.rotation.x = lerpf(van_chassis.rotation.x,-.035*clampf((speed-van_velocity)/3.,-1.,1.) if moving else 0.,minf(1.,dt*9.))
+	if drive_van.visible:
+		_update_bike_fork()
 	van_broken.visible = not yard.car_repaired
 	van_lights.visible = yard.car_repaired
 	var mounted := yard.phase=="day" and not yard.indoors and yard.driving and yard.active_machine()==null and not yard.shovel.occupied
@@ -1203,6 +1207,16 @@ func _update_van(yard: Yard,dt: float) -> void:
 	var mount := 1. if yard.reduced else smoothstep(0.,.24,seat_time)
 	van_seat.position = Vector3(.43*(1.-mount),.29+.24*sin(mount*PI),-.032)
 	van_body.material_override = _mat("#ed612b" if yard.car_repaired else "#8a7563")
+
+func _update_bike_fork() -> void:
+	# The chassis banks above the grounded wheel; the two stays follow both mounts.
+	var crown := van_steering[0].transform.affine_inverse()*van_chassis.transform*handlebars.transform
+	for i in bike_fork_stays.size():
+		var pin := Vector3((i*2-1)*.14,-.005,0.)
+		var tip := crown*Vector3(pin.x,.005,0.)
+		var span := tip-pin
+		var basis := Basis(Quaternion(Vector3.UP,span.normalized()))
+		bike_fork_stays[i].transform = Transform3D(basis.scaled_local(Vector3(1.,span.length(),1.)),(pin+tip)*.5)
 
 func _container(at: Vector3,length: float,col: String) -> void:
 	_solid(at,Vector3(1.38,0,length))
