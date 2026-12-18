@@ -61,10 +61,8 @@ func preview() -> void:
 	await booth("taller-n0")
 	game._dynamo_menu()
 	await capture("n0")
-	game.cargo_menu.filled=[0,1,2,3]
-	game.cargo_menu._update()
-	game.cargo_menu._install()
-	await capture("tutorial")
+	game.overlay.get_node("Card/DynamoMenu")._install()
+	await capture("instalada")
 	game._close()
 	await settle()
 	await booth("taller-n1")

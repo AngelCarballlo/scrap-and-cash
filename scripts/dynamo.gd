@@ -1,7 +1,6 @@
 extends RefCounted
 
-# The booth is built into the extended workshop row. Four sockets per
-# upgrade, with a precise inventory source for every individual unit.
+# Stable part IDs and upgrade costs, shared with the workshop sheet.
 const FRONT := Vector2(8.30,3.35)
 const RECIPES := [[23,12,12,13],[23,24,24,19],[23,24,22,20]]
 const STEP_KG := [0,8,6,4]
@@ -14,26 +13,32 @@ var reason := ""
 func at_counter(y) -> bool:
 	return y.civic.has("expansion") and y.phase=="day" and not y.indoors and not y.driving and y.near(FRONT)
 
-func install(y,stage: int,lanes: Array) -> bool:
-	if not at_counter(y) or stage!=level or stage>=RECIPES.size() or y.zone<=stage:
+func recipe(stage: int) -> Dictionary:
+	var needs := {}
+	if stage>=0 and stage<RECIPES.size():
+		for part: int in RECIPES[stage]:
+			needs[part]=needs.get(part,0)+1
+	return needs
+
+func can_install(y,stage: int) -> bool:
+	if not at_counter(y) or stage!=level or stage<0 or stage>=RECIPES.size() or y.zone<=stage:
 		return false
-	var recipe: Array = RECIPES[stage]
-	if lanes.size()!=recipe.size():
+	var needs:=recipe(stage)
+	for part: int in needs:
+		if y.parts_available(part)<needs[part]:
+			return false
+	return true
+
+func install(y,stage: int) -> bool:
+	if not can_install(y,stage):
 		return false
-	var cost := [{},{}]
-	for i in recipe.size():
-		var part: int = recipe[i]
-		if not lanes[i] is int or lanes[i] not in [0,1]:
-			return false
-		var units: Dictionary = cost[lanes[i]]
-		units[part] = units.get(part,0)+1
-		if units[part]>(y.bag[part] if lanes[i]==0 else y.warehouse[part]):
-			return false
-	for part: int in cost[0]:
-		y.bag[part] -= cost[0][part]
-	for part: int in cost[1]:
-		y.warehouse[part] -= cost[1][part]
-	level += 1
+	# Match the other workshops: use stored pieces first, then the backpack.
+	var needs:=recipe(stage)
+	for part: int in needs:
+		var stored:=mini(y.warehouse[part],needs[part])
+		y.warehouse[part]-=stored
+		y.bag[part]-=int(needs[part])-stored
+	level+=1
 	y._emit("upgrade")
 	return true
 
