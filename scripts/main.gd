@@ -3540,3 +3540,9 @@ func _check_films() -> void:
 	if state.films_seen.erase("drain_pending"):
 		_premiere("drain")
 		return
+	if state.intro_step!=Yard.Intro.DONE or state.boat.occupied or state.jump_left>0. or world.bridge_following or world.freight_shot>=0:
+		return
+	var region := Yard.Road.region(state.position)
+	var id := "biome_%d"%region
+	if region>=0 and Cinema.LENGTH.has(id) and not state.films_seen.has(id) and Geometry2D.is_point_in_polygon(state.position,Yard.Road.contour(region)):
+		_premiere(id)

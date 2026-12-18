@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"drain":12,"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"biome_0":6,"drain":12,"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -109,6 +109,7 @@ func advance(dt: float) -> bool:
 		"boss_king": boss_king()
 		"grid": grid()
 		"drain": drain()
+		"biome_0": biome_0()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -627,3 +628,15 @@ func drain() -> void:
 		if t>8.5:
 			caption.text = "Paso drenado · Ya puedes cruzar a pie."
 	w.district_effects.sync(lens,t,y.reduced,y)
+
+func vista(id: int, focus: Vector3, start_at: Vector3, end_at: Vector3, cue: String) -> void:
+	var progress := smoothstep(0.,5.6,t)
+	shot(focus,start_at.lerp(end_at,progress)+Vector3.UP*2.*sin(PI*progress),49.)
+	caption.text = Yard.Arch.PORTS[id][0]
+	caption.modulate.a = smoothstep(.3,1.3,t)*(1.-smoothstep(4.,5.4,t))
+	sound(.1,cue,-10.)
+	w.rows.sync(lens,w.ticker+t,y)
+	w.district_effects.sync(lens,w.ticker+t,false,y)
+
+func biome_0() -> void:
+	vista(0,Vector3(-2.,1.,6.),Vector3(-14.,13.,17.),Vector3(6.,8.,12.),"girder.wav")
