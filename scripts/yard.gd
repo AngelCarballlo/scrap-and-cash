@@ -190,6 +190,7 @@ var jump_left := 0.
 var jump_top := 0.
 var jump_vector := Vector2.ZERO
 var jump_safe_at := Vector2.ZERO
+var _jump_origin := Vector2.ZERO
 var heading := Vector2.UP
 
 func raised_level(at: Vector2) -> float:
@@ -213,6 +214,7 @@ func start_jump(direction: Vector2, charge: float, overcharge := 0.) -> bool:
 	jump_vector = direction.normalized()*(lerpf(1.05,3.8,strength)+.22*reserve)
 	jump_top = lerpf(.51,2.18,strength*strength)+.06*(jump_boots-1)+.10*reserve
 	jump_safe_at = position
+	_jump_origin = position
 	jump_left = JUMP_TIME
 	heading = direction.normalized()
 	reset_work()
@@ -223,6 +225,34 @@ func jump_height() -> float:
 		return raised_level(position)
 	var t := jump_left/JUMP_TIME
 	return maxf(raised_level(position),4.*t*(1.-t)*jump_top)
+
+func _recover_jump_on_fence(fences: Array[Rect2]) -> void:
+	if fences.any(func(wall: Rect2): return wall.has_point(position)) and not fences.any(func(wall: Rect2): return wall.has_point(jump_safe_at)):
+		position = jump_safe_at
+
+func _settle_dusk_jump() -> void:
+	var fences := fence_walls()
+	# _walk_axis allows exact contact with a face, not penetration.
+	if not fences.any(func(wall: Rect2):
+		return position.x>wall.position.x and position.x<wall.end.x and position.y>wall.position.y and position.y<wall.end.y):
+		return
+	_recover_jump_on_fence(fences)
+	for wall in fences:
+		if not wall.has_point(position):
+			continue
+		# A gate may close or a gap be repaired since the last free sample.
+		# Exit across the thickness, on the approach side. A launch from
+		# inside an open gate instead uses the nearest available face.
+		var axis := 0 if wall.size.x<wall.size.y else 1
+		var before := _jump_origin[axis]
+		var inside := before>wall.position[axis] and before<wall.end[axis]
+		var positive := before>=wall.end[axis] or (inside and position[axis]>=wall.get_center()[axis])
+		for far: bool in ([positive,not positive] if inside else [positive]):
+			var face := (wall.end[axis]+.002) if far else (wall.position[axis]-.002)
+			var at := _walk_axis(position,axis,face-position[axis],parked_bounds())
+			if land(at,false) and not fences.any(func(blocker: Rect2): return blocker.has_point(at)):
+				position = at
+				return
 
 func _advance_jump(dt: float) -> void:
 	if jump_left<=0.:
@@ -241,8 +271,7 @@ func _advance_jump(dt: float) -> void:
 		if not clears:
 			# A grazing jump may still be over the span as its feet descend.
 			# Put it on the last clear side rather than land inside a fence.
-			if fences.any(func(wall: Rect2): return wall.has_point(position)) and not fences.any(func(wall: Rect2): return wall.has_point(jump_safe_at)):
-				position = jump_safe_at
+			_recover_jump_on_fence(fences)
 			barriers.append_array(fences)
 		for axis in 2:
 			var candidate := _walk_axis(position,axis,delta[axis],barriers)
@@ -1986,7 +2015,9 @@ func _open_night(missed_bed: bool) -> void:
 		energy = 0
 		watch.told = true
 	damaged = 0
-	jump_left = 0.
+	if jump_left>0.:
+		jump_left = 0.
+		_settle_dusk_jump()
 	bike_speed = 0.
 	steering = 0.
 	reset_work()
