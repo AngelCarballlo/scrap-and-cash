@@ -4,6 +4,7 @@ const Models := preload("res://scripts/civic_models.gd")
 const Workshops := preload("res://scripts/civic_workshops.gd")
 const Roads := preload("res://scripts/civic_roads.gd")
 const CIVIC_GROUND := preload("res://assets/perimeter/ground.gdshader")
+const FENCE := preload("res://scripts/fence_finish.gd")
 const GATES := [0,-3,4]
 const Ruin := preload("res://scripts/civic_ruin.gd")
 const Slip := preload("res://scripts/harbor_slip.gd")
@@ -103,46 +104,26 @@ func _create_perimeter(y) -> void:
 		arms[id].reparent(perimeter,true)
 
 func _wall(p: Node3D,id: int,length: float) -> void:
-	w._box(p,Vector3(0,.27,0),Vector3(length,.54,.39),"#465754")
-	w._box(p,Vector3(0,.56,0),Vector3(length,.09,.43),"#777f72")
 	var top := Node3D.new()
 	p.add_child(top)
-	w._box(top,Vector3(0,1.1,0),Vector3(length,.095,.25),"#647577")
-	var n := maxi(2,roundi(length/.42))
-	for i in n:
-		var x := -.5*length+(i+.5)*length/n
-		w._box(top,Vector3(x,.82,0),Vector3(.037,.53,.06),"#586e70")
-	var spans := maxi(1,ceili(length/2.75))
-	for i in spans+1:
-		var x := -.5*length+float(i)*length/spans
-		w._box(top,Vector3(x,.68,0),Vector3(.22,1.38,.26),"#3b4e56")
-		w._box(top,Vector3(x,1.4,0),Vector3(.31,.09,.33),"#708082")
+	FENCE.posts(w,top,length,maxi(1,ceili(length/FENCE.BAY_SPAN)))
 	w.batches.scenery(top,0)
-	walls.append({"id":id,"cap":top,"plinth":p,"length":length,"skins":{}})
+	var wire := Node3D.new()
+	wire.name = "MeshBay"
+	top.add_child(wire)
+	FENCE.wire(w,wire,length)
+	walls.append({"id":id,"cap":top,"wire":wire,"plinth":p,"length":length,"skins":{}})
 	if id>=0:
 		w._register_meshes("mend_%d"%id,p)
 
 func _fence_skin(section: Dictionary,tier: int) -> void:
 	var skins: Dictionary = section.skins
+	section.wire.visible = tier==0
 	if tier>0 and not skins.has(tier):
 		var length: float = section.length
 		var key := Vector2(length,tier)
 		if not armor_meshes.has(key):
-			var rib := Node3D.new()
-			var count := maxi(1,ceili(length/1.28))
-			var pitch: float = length/count
-			for i in count:
-				var x: float = -.5*length+(i+.5)*pitch
-				var h := .50 if tier==1 else .68
-				w._box(rib,Vector3(x,.79,0),Vector3(pitch-.047,h,.14),"#8a9b9c" if tier==1 else "#384650")
-				w._box(rib,Vector3(x,.79+h*.5,0),Vector3(pitch-.047,.07,.19),"#b9c5bb" if tier==1 else "#73919c")
-				if tier==2:
-					for side in [-1,1]:
-						w._box(rib,Vector3(x,.74,side*.091),Vector3(pitch*.58,.35,.048),"#536874")
-						for end in [-1,1]:
-							w._box(rib,Vector3(x+end*pitch*.34,.99,side*.085),Vector3(.069,.076,.068),"#e2a454")
-			armor_meshes[key] = w.batches.bake(rib)
-			rib.free()
+			armor_meshes[key] = FENCE.cladding(w,length,tier)
 		var skin := MeshInstance3D.new()
 		skin.name = "SteelPanels" if tier==1 else "ArmoredPanels"
 		skin.mesh = armor_meshes[key]
@@ -156,29 +137,54 @@ func _fence_skin(section: Dictionary,tier: int) -> void:
 func _gate(p: Node3D,id: int,length: float) -> void:
 	var tint: String = GATE_PAINT[id]
 	var half := length*.5
+	var width := half-.13
 	var leaves: Array[Node3D] = []
 	for side in [-1,1]:
+		# Keep the existing frame, hinges and door clearances exactly.
 		w._box(p,Vector3(side*(half+.04),.82,0),Vector3(.36,1.65,.53),"#30404c")
 		w._box(p,Vector3(side*(half+.04),1.70,0),Vector3(.42,.11,.58),tint)
 		var hinge := Node3D.new()
 		p.add_child(hinge)
-		hinge.position.x = side*(half-.13)
+		hinge.position.x = side*width
 		leaves.append(hinge)
-		var x: float = -side*(half-.13)*.5
-		w._box(hinge,Vector3(x,.66,0),Vector3(half-.13,1.24,.15),"#4c646b")
-		for row in 4:
-			w._box(hinge,Vector3(x,.29+row*.23,.088),Vector3(half-.20,.065,.037),"#6b8181")
-		for z in [-.10,.10]:
-			var brace: MeshInstance3D = w._box(hinge,Vector3(x,.65,z),Vector3(half-.04,.11,.075),"#303f49")
-			brace.rotation.z = side*.59
-		w._box(hinge,Vector3(x,1.05,.112),Vector3(.38,.115,.033),tint)
+		var x: float = -side*width*.5
+		for edge in [-1,1]:
+			w._box(hinge,Vector3(x+edge*(width*.5-.056),.66,0),Vector3(.112,1.24,.275),"#354753")
+		var wire := Node3D.new()
+		wire.name = "MeshLeaf"
+		wire.position.x = x
+		hinge.add_child(wire)
+		FENCE.wire(w,wire,width,.09,1.12)
+		for face in [-1,1]:
+			w._box(hinge,Vector3(x,1.05,face*.112),Vector3(.38,.115,.033),tint)
 		w.batches.scenery(hinge,0)
 	w._box(p,Vector3(0,1.60,0),Vector3(length+.29,.18,.42),"#465854")
 	for i in 7:
 		w._box(p,Vector3((i-3)*length*.118,1.61,.224),Vector3(.17,.068,.025),tint).material_override = w._mat(tint,true)
-	gates[id]={"leaves":leaves,"progress":0.}
+	gates[id]={"leaves":leaves,"progress":0.,"width":width,"skins":{}}
 	if id>=0:
 		w._register_meshes("mend_%d"%id,p)
+
+func _gate_skin(id: int,gate: Dictionary,tier: int) -> void:
+	var skins: Dictionary = gate.skins
+	if tier>0 and not skins.has(tier):
+		var panel := FENCE.cladding(w,gate.width,tier,.04,1.24,.275)
+		var covers: Array[MeshInstance3D] = []
+		for leaf: Node3D in gate.leaves:
+			var skin := MeshInstance3D.new()
+			skin.name = "SteelLeaf" if tier==1 else "ArmoredLeaf"
+			skin.mesh = panel
+			skin.position.x = -leaf.position.x*.5
+			leaf.add_child(skin)
+			if id>=0:
+				w.register_interaction_mesh("mend_%d"%id,skin)
+			covers.append(skin)
+		skins[tier] = covers
+	for leaf: Node3D in gate.leaves:
+		leaf.get_node("MeshLeaf").visible = tier==0
+	for level: int in skins:
+		for m: MeshInstance3D in skins[level]:
+			m.visible = level==tier
 
 func muzzle(id: String) -> Node3D:
 	var model := arms.get(id) as Node3D
@@ -248,6 +254,8 @@ func sync(y,dt: float) -> void:
 		displayed_fence_tier = y.watch.fence_tier
 		for section in walls:
 			_fence_skin(section,displayed_fence_tier)
+		for id: int in gates:
+			_gate_skin(id,gates[id],displayed_fence_tier)
 	for section in walls:
 		var hp: int = y.watch.fence_hp() if section.id<0 else y.watch.panels[section.id]
 		section.plinth.visible = hp>0
