@@ -22,6 +22,9 @@ func run() -> void:
 			y.phase = "day"
 			y.circuits[0] = y.Siding.COMPLETE
 			y.pump_stage = 2
+			if id.begins_with("build_"):
+				y.civic.enabled = true
+				y.civic._built |= 1<<y.Civic.IDS.find(id.trim_prefix("build_"))
 			if id.begins_with("boss_"):
 				y.day = 5*(["boss_hammer","boss_spider","boss_king"].find(id)+1)
 				y.central_awake = true
@@ -45,9 +48,13 @@ func run() -> void:
 					break
 				assert(film.lens.transform.is_finite())
 			game._finish_opening()
+			if game.overlay_name!="":
+				game._close()
 			assert(game.world.cam.current and not game.cinema)
 			game._screen(id)
 			game._finish_opening()
+			if game.overlay_name!="":
+				game._close()
 			await process_frame
 		print(id," PASS")
 	game.queue_free()

@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"biome_4":6,"biome_3":6,"biome_2":6,"biome_1":6,"biome_0":6,"drain":12,"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"build_warehouse":6,"biome_4":6,"biome_3":6,"biome_2":6,"biome_1":6,"biome_0":6,"drain":12,"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -114,6 +114,7 @@ func advance(dt: float) -> bool:
 		"biome_2": biome_2()
 		"biome_3": biome_3()
 		"biome_4": biome_4()
+		"build_warehouse": build_warehouse()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -656,3 +657,24 @@ func biome_3() -> void:
 
 func biome_4() -> void:
 	vista(4,Vector3(30.,2.8,-50.1),Vector3(-14.,13.,17.),Vector3(6.,4.,11.),"forge.ogg")
+
+func build_warehouse() -> void:
+	var boards := w.civic_view.repairs
+	boards.show()
+	for i in 3:
+		var board := boards.get_child(i) as Node3D
+		var u := smoothstep(.5+.73*i,1.24+.73*i,t)
+		board.position.y = 1.+.225*i-u*u*.96
+		board.position.z = 4.35+u*.44
+		board.rotation.z = .07*(i-1)+u*(.65-.57*i)
+		board.visible = u<1.
+		sound(.54+.73*i,"wrench.wav")
+		sound(1.19+.73*i,"drop.wav",-9.)
+	sound(3.1,"hatch.wav")
+	var door := Vector3(-9.72,1.22,4.35)
+	light.position = door+Vector3.BACK
+	light.light_energy = smoothstep(2.6,3.8,t)
+	light.light_color = Color("#ffcf7e")
+	shot(door,Vector3(-1.+t*.42,.4+.22*t,2.1+.63*t))
+	if t>=3.:
+		caption.text = "Almacén abierto"

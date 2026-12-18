@@ -236,6 +236,7 @@ func _show_opening() -> void:
 func _finish_opening() -> void:
 	if not is_instance_valid(opening_layer):
 		return
+	var finished := cinema.key if cinema else ""
 	if cinema:
 		cinema.finish()
 		cinema = null
@@ -243,6 +244,8 @@ func _finish_opening() -> void:
 	opening_layer = null
 	_clear_touch()
 	_save()
+	if finished=="build_warehouse":
+		_open_cargo(true)
 
 func _fit() -> void:
 	if state.in_siding:
@@ -2364,6 +2367,10 @@ func _build_civic(id: String,station: String) -> void:
 	if not _near_civic(station) or not state.civic.build(state,id):
 		return
 	_flush_event()
+	if play_cutscenes and not state.reduced and Cinema.LENGTH.has("build_"+id):
+		_close()
+		_screen("build_"+id)
+		return
 	if id=="warehouse":
 		_open_cargo(true)
 	elif id in ["expansion","ramp"]:
