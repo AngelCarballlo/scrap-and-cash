@@ -112,7 +112,11 @@ func shot(at: Vector3, offset: Vector3, fov := 43.) -> void:
 	var aspect := w.size.x/maxf(1.,w.size.y)
 	lens.fov = fov
 	rim.position = at+Vector3.UP*2.15-offset.normalized()*1.35
-	lens.position = at+offset*maxf(1.,.72/maxf(.32,aspect))
+	# Back up in portrait without driving low-angle shots through the ground.
+	var framing := maxf(1.,.72/maxf(.32,aspect))
+	lens.position = at+offset*framing
+	if offset.y<0.:
+		lens.position.y = maxf(.28,at.y+offset.y)
 	lens.look_at(at,Vector3.UP)
 
 func weld(at: Vector3, active: bool) -> void:
@@ -162,7 +166,7 @@ func advance(dt: float) -> bool:
 	soundtrack.mix(self,t,LENGTH[key])
 	previous = t
 	var distant := key.begins_with("biome_") or lens.position.distance_to(w.cam.position)>15.
-	var cut := distant or w.cam.projection!=Camera3D.PROJECTION_PERSPECTIVE
+	var cut := distant or key in ["merchant","port","loader","voyage"] or w.cam.projection!=Camera3D.PROJECTION_PERSPECTIVE
 	fade.color.a = maxf(1.-smoothstep(0.,.32,t),smoothstep(.15,.5,blend)*(1.-smoothstep(.5,.91,blend)) if cut else 0.)
 	if cut and blend>=.5:
 		w.cam.current = true
@@ -327,7 +331,8 @@ func merchant() -> void:
 	var bow := vessel.to_global(Vector3(0,.35,2.1))
 	var skipper := w.art.head.global_position
 	var glance := smoothstep(7.7,8.9,t)*(1.-smoothstep(10.,11.4,t))
-	w.art.head.rotation.y = .38*glance-.14*sin(t*.92)
+	var check_pier := smoothstep(4.,5.3,t)*(1.-smoothstep(7.,8.35,t))
+	w.art.head.rotation.y = .31*glance-.48*check_pier-.09*sin(t*.92)
 	w.art.head.rotation.x = .08+.16*sin(glance*PI)
 	w.art.arm.rotation.x = -.12-1.6*glance
 	w.art.arm.rotation.z = .27*glance*sin(t*4.2)
@@ -344,12 +349,18 @@ func merchant() -> void:
 	light.position = skipper+dock.basis*Vector3(.55,.35,-1.2)
 	light.light_color = Color("#ffc476")
 	light.light_energy = smoothstep(5.,7.,t)*1.6
+	rim.light_color = Color("#99e3ee")
 	if t<4.:
-		shot(bow.lerp(skipper,.55),dock.basis*Vector3(-3.1,1.3,-7.+.6*t))
+		var close := smoothstep(0.,4.,t)
+		shot(bow.lerp(skipper,.46),dock.basis*Vector3(-3.9,1.05+close,-8.6+2.6*close),46.)
 	elif t<8.5:
-		shot(bow+Vector3.UP*.56,dock.basis*Vector3(4.5,1.34+.28*(t-4.),-1.95))
+		# Hold the last bollard in the composition while the bow eases in.
+		var settle := smoothstep(4.,8.5,t)
+		var pier := dock.to_global(Vector3(0,.35,2.48))
+		shot(pier.lerp(bow,.64)+Vector3.UP*.48,dock.basis*Vector3(-7.3+2.2*settle,3.8-1.6*settle,-.9),48.)
 	else:
-		shot(skipper-Vector3.UP*.22,dock.basis*Vector3(-.84,.27,-2.62+.19*(t-8.5)))
+		var greet := smoothstep(8.5,10.8,t)
+		shot(skipper-Vector3.UP*.21,dock.basis*Vector3(-.85+.52*greet,.32,-3.3+.64*greet),39.)
 		caption.text = "El contrabandista aguarda en el puerto."
 
 func voyage() -> void:
