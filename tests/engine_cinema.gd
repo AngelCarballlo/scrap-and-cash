@@ -20,6 +20,14 @@ func run() -> void:
 	for id in game.Cinema.LENGTH:
 		for portrait in [true,false]:
 			y.phase = "day"
+			if id.begins_with("boss_"):
+				y.day = 5*(["boss_hammer","boss_spider","boss_king"].find(id)+1)
+				y.central_awake = true
+				y._open_night(false)
+				for i in y.watch.enemies.size():
+					var e = y.watch.enemies[i]
+					if e.kind==id:
+						y.watch._spawn(e,i,y.day)
 			if id=="first_watch":
 				y.day = 1
 				y.central_awake = true

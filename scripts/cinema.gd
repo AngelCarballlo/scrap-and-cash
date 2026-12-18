@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -96,6 +96,7 @@ func advance(dt: float) -> bool:
 		"coin": coin()
 		"intro": intro()
 		"first_watch": first_watch()
+		"boss_hammer": boss_hammer()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -485,3 +486,44 @@ func first_watch() -> void:
 	else:
 		caption.text = "Desliza sobre los ladrones para usar la cuchilla."
 		shot(gate+Vector3.RIGHT*(.6+(t-9.)*1.25),Vector3(3.,2.+(t-9.)*1.6,4.))
+
+var boss: Node3D
+var actor: Array
+var pose := {}
+
+func challenge(title: String, tint: Color) -> void:
+	if not boss:
+		for i in y.watch.enemies.size():
+			var enemy := y.watch.enemies[i]
+			if enemy.kind==key:
+				actor = w.night_view.agents[i]
+				boss = actor[0]
+				pose = enemy.duplicate()
+				actor[2].hide()
+				actor[3].hide()
+				break
+	light.position = boss.to_global(Vector3(-1.3,2.1,2.))
+	light.light_color = tint
+	light.omni_range = 6.
+	light.light_energy = 2.+sin(t*3.)*.28
+	sound(.1,"boss.wav")
+	if t>6.:
+		caption.text = title
+
+func boss_hammer() -> void:
+	challenge("El Demoledor · Rompe la muralla a martillazos",Color("#ff853f"))
+	pose.state = "breach"
+	pose.slam_pending = true
+	pose.windup = clampf((5.4-t)*.35,0.,.9)
+	actor[1].pose(t,"strike",false,pose)
+	sound(3.2,"winch.wav")
+	sound(5.35,"smash.wav")
+	sound(5.5,"ram.wav")
+	var chest := boss.to_global(Vector3(0,1.26,0))
+	if t<3.:
+		shot(chest,boss.basis*Vector3(3.5-t,-.9+.23*t,4.3))
+	elif t<5.4:
+		shot(chest+Vector3.UP*.45,boss.basis*Vector3(-3.2,-.26,3.8))
+	else:
+		var jolt := .13*exp(-5.*(t-5.4))*sin(43.*t)
+		shot(chest+Vector3.UP*jolt,boss.basis*Vector3(1.7,.45,4.8+.4*(t-5.4)))

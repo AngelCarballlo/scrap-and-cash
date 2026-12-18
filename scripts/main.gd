@@ -3517,6 +3517,11 @@ func _premiere(id: String, tag := "") -> void:
 	_screen(id)
 
 func _check_films() -> void:
+	if state.phase=="night" and not state.reduced and not state.passive_watch:
+		for enemy in state.watch.enemies:
+			if enemy.has("boss") and enemy.state=="approach" and Cinema.LENGTH.has(enemy.kind) and not state.films_seen.has(enemy.kind):
+				_premiere(enemy.kind)
+				return
 	if state.indoors or state.phase!="day" or state.reduced:
 		return
 	if state.merchant_present() and state.arms_port_day>0 and not state.merchant_intro_seen and not state.films_seen.has("merchant"):
