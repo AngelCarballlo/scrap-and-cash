@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -86,6 +86,7 @@ func advance(dt: float) -> bool:
 		"loader": loader()
 		"port": port()
 		"merchant": merchant()
+		"voyage": voyage()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -215,3 +216,23 @@ func merchant() -> void:
 	else:
 		shot(skipper,dock.basis*Vector3(-1.3,.77,-3.6+.26*(t-8.5)))
 		caption.text = "El contrabandista aguarda en el puerto."
+
+func voyage() -> void:
+	var model: Node3D = w.recovery_models["V03"][0]
+	var bow := model.to_global(Vector3(0,.92,1.1))
+	model.rotation.z = .047*sin(t*2.6)
+	model.rotation.x = .024*sin(t*2.38)-.046
+	model.position.y = -.71+.055*sin(t*2.1)
+	w.salvage_boat._drift(w.ticker+t)
+	sound(.1,"boat.ogg",-8.)
+	sound(1.7,"splash.wav")
+	sound(4.5,"winch.wav")
+	sound(7.6,"beacon.wav",-8.,.84)
+	var deck := model.position+Vector3.UP
+	if t<3.4:
+		shot(bow,model.basis*Vector3(2.5,.57,2.7-.58*t))
+	elif t<7.6:
+		shot(deck,model.basis*Vector3(5.2,1.8+.41*(t-3.),3.8-1.6*(t-3.)))
+	else:
+		shot(deck+model.basis.z*(t-7.6),model.basis*Vector3(1.,4.+1.8*(t-7.6),-7.))
+		caption.text = "Primer viaje · Aguas del desguace"

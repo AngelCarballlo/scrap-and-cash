@@ -36,5 +36,6 @@ func run() -> void:
 			await process_frame
 		print(id," PASS")
 	game.queue_free()
+	await create_timer(.15).timeout
 	await process_frame
 	quit()

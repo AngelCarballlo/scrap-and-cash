@@ -3575,3 +3575,6 @@ func _check_films() -> void:
 	if state.merchant_present() and state.arms_port_day>0 and not state.merchant_intro_seen and not state.films_seen.has("merchant"):
 		_premiere("merchant")
 		return
+	if state.boat.occupied and state.boat.velocity.length()>.4 and not state.films_seen.has("voyage"):
+		_premiere("voyage")
+		return
