@@ -45,12 +45,11 @@ De noche, selecciona un arma en pantalla: desliza para cortar, mantén pulsado p
 
 **Scrapyard** publica la rama `main`; **Scrapyard Test** publica la rama `test`. El apartado «Qué puedes probar en Test» describe la versión de pruebas. Las capturas son de distintas compilaciones de Test (#96, #100 y #104), no de Estable. Esta edición se comprobó con [Test en #104](https://github.com/AngelCarballlo/scrap-and-cash/pull/104) y [estable en `7fea4a8`](https://github.com/AngelCarballlo/scrap-and-cash/commit/7fea4a8edeb7ad49e7d3bcae132f69253d724773). En el navegador necesitas WebGL 2; iniciar sesión habilita el guardado web. Las dos versiones tienen partidas separadas.
 
-Para abrir la rama Test en local necesitas **Godot 4.8 estable** (Compatibility), Git, Bash, `unzip` y FFmpeg con los codificadores `libtheora` y `libvorbis`.
+Para abrir la rama Test en local necesitas **Godot 4.8 estable** (Compatibility) y Git. Las cinemáticas se ejecutan en el motor.
 
 ```bash
 git clone --branch test https://github.com/AngelCarballlo/scrap-and-cash.git
 cd scrap-and-cash
-bash tools/prepare_cinematics.sh
 godot -e --path .
 ```
 

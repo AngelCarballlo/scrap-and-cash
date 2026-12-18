@@ -4,11 +4,16 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var render := not args.is_empty() and args[0] in ["portrait","landscape"]
+	if render:
+		root.size = Vector2i(390,844) if args[0]=="portrait" else Vector2i(1056,594)
 	var game = load("res://main.tscn").instantiate()
 	game.play_cutscenes = false
 	game.save_path = "user://reel-%d.json"%Time.get_ticks_usec()
 	root.add_child(game)
 	await process_frame
+	game.set_process(false)
 	game.play_cutscenes = true
 	var y = game.state
 	y.arms_port_day = 2
@@ -19,7 +24,13 @@ func run() -> void:
 	y.shovel.repaired = true
 	for id in game.Cinema.LENGTH:
 		for portrait in [true,false]:
+			if render and portrait!=(args[0]=="portrait"):
+				continue
 			y.phase = "day"
+			y.day = 3
+			y.boat.repaired = true
+			y.intro_step = y.Intro.DONE
+			y.ridge_open = true
 			y.circuits[0] = y.Siding.COMPLETE
 			y.pump_stage = 2
 			if id.begins_with("build_"):
@@ -39,14 +50,28 @@ func run() -> void:
 				y._open_night(false)
 			game.size = Vector2(390,844) if portrait else Vector2(844,390)
 			y.driving = false
-			y.position = y.car_position
+			y.position = y.HOME
+			if id=="moto":
+				y.position = y.car_position+Vector2.RIGHT
+			if id=="loader":
+				y.position = y.shovel.at+Vector2.RIGHT*2.
+			if id=="coin":
+				y.position = y.SCALE
+			game.world.snap_camera_next = true
 			game._screen(id)
 			var film = game.cinema
 			assert(film.lens.current)
-			for i in int(game.Cinema.LENGTH[id]*5):
+			var steps := int(game.Cinema.LENGTH[id]*5)
+			for i in steps:
 				if film.advance(.2):
 					break
 				assert(film.lens.transform.is_finite())
+				if render and (i in [int(steps*.17),int(steps*.46),int(steps*.72)] or (id=="intro" and i%20==0)):
+					await process_frame
+					await RenderingServer.frame_post_draw
+					var photo := root.get_texture().get_image()
+					var result := photo.save_jpg("res://frames/%s-%03d.jpg"%[id,i],.92)
+					assert(result==OK)
 			game._finish_opening()
 			if game.overlay_name!="":
 				game._close()

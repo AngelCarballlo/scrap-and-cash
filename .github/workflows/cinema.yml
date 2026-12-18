@@ -1,0 +1,37 @@
+name: In-engine cinema review
+on:
+  push:
+    branches: [codex/engine-cinema]
+    paths: ['tests/engine_cinema.gd', '.github/workflows/cinema.yml', 'scripts/cinema.gd']
+permissions:
+  contents: read
+jobs:
+  frames:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      matrix:
+        view: [portrait, landscape]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Capture the game viewport
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+          curl -fsSL --retry 3 https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp
+          mv /tmp/Godot_v4.8-stable_linux.x86_64 /tmp/godot
+          /tmp/godot --headless --import >/tmp/import.log 2>&1
+          mkdir frames
+          xvfb-run -a /tmp/godot --audio-driver Dummy --fixed-fps 30 -s tests/engine_cinema.gd -- ${{ matrix.view }} 2>&1 | tee /tmp/frames.log
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:' /tmp/frames.log; then exit 1; fi
+          test "$(find frames -name '*.jpg' | wc -l)" -ge 69
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cinema-${{ matrix.view }}
+          path: frames/*.jpg
+          if-no-files-found: error
