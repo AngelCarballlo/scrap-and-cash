@@ -2103,7 +2103,11 @@ func _repair_arms_port() -> void:
 		if state.zone==0:
 			west = DockCue.new()
 		_flush_event()
-		arms_port_menu()
+		if play_cutscenes:
+			_close()
+			_screen("port")
+		else:
+			arms_port_menu()
 
 func _use_freight(index: int) -> void:
 	route.cancel()

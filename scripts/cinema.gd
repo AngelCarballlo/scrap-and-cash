@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"loader":10,"moto":8.0}
+const LENGTH = {"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -35,6 +35,8 @@ func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 	advance(0.)
 
 func finish() -> void:
+	if key=="port":
+		reset_port()
 	if key=="moto" and not y.driving:
 		y.board_car()
 	w.cam.current = true
@@ -79,6 +81,7 @@ func advance(dt: float) -> bool:
 	t += dt
 	match key:
 		"loader": loader()
+		"port": port()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -156,3 +159,30 @@ func loader() -> void:
 		w.bucket.rotation.x = -.3*lift
 		w._align_pistons()
 		shot(rig.position+Vector3.UP,rig.basis*Vector3(3.7,1.+.47*(t-6.),3.8))
+
+func port() -> void:
+	var dock := w.arms_dock
+	var beam := dock.to_global(Vector3(0,.84,.84))
+	w.arms_broken.visible = t<1.6
+	for i in 7:
+		var plank := dock.get_child(i) as Node3D
+		var settle := smoothstep(1.35+.37*i,1.94+.37*i,t)
+		plank.position.y = .01+(.6+.13*i)*(1.-settle)
+		plank.rotation.x = (1.-settle)*.68
+		sound(1.92+.37*i,"girder.wav",-10.,.87+.05*i)
+	sound(.35,"break.wav")
+	sound(4.5,"weld.wav")
+	sound(6.1,"beacon.wav")
+	weld(beam+dock.basis.x*(t-5.1),t>4.5 and t<5.8)
+	if t<1.35:
+		shot(beam-Vector3.UP*.5,dock.basis*Vector3(1.9,1.23,1.48))
+	elif t<4.4:
+		shot(dock.to_global(Vector3(0,.25,1.7)),dock.basis*Vector3(3.2,3.8,3.-t))
+	else:
+		shot(beam,dock.basis*Vector3(3.,1.+.54*(t-4.),3.8))
+
+func reset_port() -> void:
+	for i in 7:
+		var plank := w.arms_dock.get_child(i) as Node3D
+		plank.position.y = .01
+		plank.rotation.x = 0.
