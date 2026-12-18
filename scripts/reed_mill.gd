@@ -2,12 +2,14 @@ extends "res://scripts/workshop.gd"
 
 # A pump house on pilings. The wheel projects over the impounded channel,
 # not the walkable bank, and the spray rises from its retreating buckets.
+const Siding := preload("res://scripts/siding.gd")
 const GREEN := "#427e70"
 const PATINA := "#63a092"
 const WET := "#643f35"
 const HUB := Vector3(-.776,1.02,1.491)
 var wheel: MeshInstance3D
 var spray: CPUParticles3D
+var wheel_start := -1.
 
 func build(world):
 	place(world,Vector2(-20.5,29.3),"ReedMill",Vector2(4.,2.8))
@@ -87,8 +89,15 @@ func _wheel():
 	drum(0,0,.383,.169,.059,BRASS,8).rotation.x=PI*.5
 	wheel=bake("Paddles",HUB)
 
+func powered(yard) -> bool:
+	return yard.station_open(Siding.REED)
+
 func pose(time:float,active:bool):
-	wheel.rotation.z=-time*.932
+	if not active:
+		wheel_start=-1.
+	elif wheel_start<0.:
+		wheel_start=time
+	wheel.rotation.z=fposmod(-(time-wheel_start)*.932,TAU) if active else 0.
 	spray.visible=active
 	spray.emitting=active
 	spray.initial_velocity_max=2.46+.33*sin(wheel.rotation.z*16.)

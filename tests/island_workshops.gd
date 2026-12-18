@@ -58,6 +58,14 @@ func exercise():
 		w.cam.position=site.position+Vector3(1,11,12)
 		y.position=point+Vector2.DOWN*2.
 		w.rows.sync(w.cam,.24,y)
+		if NAMES[i]=="ReedMill":
+			var wake:=site.get_node("Wake") as CPUParticles3D
+			var rest:=part.transform
+			w.rows.sync(w.cam,.51,y)
+			check(part.transform.is_equal_approx(rest) and not wake.emitting and not wake.visible,
+				"Clogged ReedMill is quiet even when the robot is close")
+			y.circuits[Yard.Siding.REED]=Yard.Siding.COMPLETE
+			w.rows.sync(w.cam,.57,y)
 		var prev := part.transform
 		w.rows.sync(w.cam,.8,y)
 		check(not prev.is_equal_approx(part.transform),"Motion "+PARTS[i])

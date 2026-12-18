@@ -123,7 +123,7 @@ func sync(camera: Camera3D,time: float,yard):
 	if not (close or near):
 		return
 	near = close
-	var run: bool = close and not yard.reduced and not yard.fast_render
+	var run: bool = close and not yard.reduced and not yard.fast_render and powered(yard)
 	pose(time if run else 0.,run)
 	var actor := Vector3(yard.position.x,.94,yard.position.y)
 	var rel := actor-site.position
@@ -139,6 +139,9 @@ func sync(camera: Camera3D,time: float,yard):
 	if covered!=(site.material_override!=null):
 		for mesh in meshes:
 			mesh.material_override = cutaway if covered else null
+
+func powered(_yard) -> bool:
+	return true
 
 func pose(_time: float,_active: bool):
 	pass
