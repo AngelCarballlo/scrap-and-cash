@@ -8,8 +8,8 @@ func run() -> void:
 	var render := not args.is_empty() and args[0] in ["portrait","landscape"]
 	var record := args.size()>1 and args[0]=="audio"
 	var movie := args.size()>1 and args[0]=="movie"
-	if movie:
-		root.size = Vector2i(640,360)
+	# MovieWriter allocates its buffer before this script starts. Keep the
+	# --resolution supplied by the caller so portrait recordings aren't cropped.
 	if render:
 		root.size = Vector2i(390,844) if args[0]=="portrait" else Vector2i(1056,594)
 	var game = load("res://main.tscn").instantiate()
@@ -68,12 +68,18 @@ func run() -> void:
 				y._open_night(false)
 			if not render and not movie and not record:
 				game.size = Vector2(390,844) if portrait else Vector2(844,390)
-			y.driving = false
+			y.boat.occupied = id=="voyage"
+			y.driving = y.boat.occupied
 			y.position = y.HOME
 			if id=="moto":
 				y.position = y.car_position+Vector2.RIGHT
 			if id=="loader":
 				y.position = y.shovel.at+Vector2.RIGHT*2.
+			if id in ["port","merchant"]:
+				y.position = y.ARMS_PORT
+			if id=="voyage":
+				y.position = y.boat.at
+				y.boat.velocity = Vector2.RIGHT
 			if id=="coin":
 				y.position = y.SCALE
 			game.world.snap_camera_next = true
@@ -91,7 +97,7 @@ func run() -> void:
 			if record:
 				await record_mix(capture,film,args[1])
 				AudioServer.remove_bus_effect(0,0)
-			var fps := 10 if movie else 5
+			var fps := roundi(1./root.get_process_delta_time()) if movie else 5
 			var steps := int(game.Cinema.LENGTH[id]*fps)
 			for i in (0 if record else steps):
 				if movie:
