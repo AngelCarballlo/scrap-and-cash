@@ -198,8 +198,7 @@ func _roads(on: bool) -> void:
 			if node is MeshInstance3D and node.material_override is ShaderMaterial:
 				var ground: ShaderMaterial = node.material_override
 				if ground.shader==CIVIC_GROUND:
-					var expanded := ShaderMaterial.new()
-					expanded.shader = CIVIC_GROUND
+					var expanded := ground.duplicate() as ShaderMaterial
 					expanded.set_shader_parameter("roads",expanded_mask)
 					ground_meshes[node]=[ground,expanded]
 	for node in ground_meshes:
