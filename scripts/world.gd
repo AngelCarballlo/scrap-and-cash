@@ -163,6 +163,14 @@ var is_setup := false
 var flash := 0.0
 var fx: Node3D
 var landing_cloud: GradientTexture2D
+var jump_ring: MeshInstance3D
+var jump_ring_ink: StandardMaterial3D
+var jump_pressure: MeshInstance3D
+var jump_pressure_ink: StandardMaterial3D
+var jump_charge_waved := false
+var jump_recover := 0.
+var jump_recover_time := .20
+var jump_impact := 0.
 var generation := -1
 var capture_anchor := false
 var dog: Node3D
@@ -2102,7 +2110,7 @@ func _overhead(yard: Yard) -> void:
 	cam.look_at(target,Vector3.UP)
 	snap_camera_next = true
 
-func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
+func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2,charge := 0.) -> void:
 	current_interaction_yard = yard
 	if not is_setup:
 		return
@@ -2176,6 +2184,8 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 	var carrying := yard.kg()!=0
 	var grounded := not (sleeping or blackout or yard.driving or yard.reduced or merchant_scene or yard.jump_left>0.)
 	gait.sync(dt,grounded and (shifted or gesture<=0.),shifted,carrying)
+	var jump_ground := not (sleeping or blackout or yard.driving or merchant_scene or yard.jump_left>0. or yard.indoors or yard.on_island())
+	_jump_art(yard,dt,charge if jump_ground else 0.,jump_ground,shifted and movement.length_squared()>.001)
 	if mover and on_bike and not bike_seated:
 		_sit_on_bike()
 	elif mover and not on_bike and blackout and worker.visible:
@@ -2842,9 +2852,100 @@ func _sell_batch(port: int,yard: Yard) -> void:
 		,0.0,1.0,.48)
 		tween.tween_callback(coin.queue_free)
 
-func landing_dust(yard: Yard,at: Vector2,force: float) -> void:
+func _jump_art(yard: Yard,dt: float,charge: float,on_ground: bool,stepping: bool) -> void:
+	# Keep the ordinary foot targets from the first step through the end of landing recovery.
+	gait.jump_stride = on_ground and jump_recover>0. and (gait.jump_stride or stepping)
+	if charge<=0.:
+		if jump_ring and jump_ring.visible:
+			stop_jump_charge()
+		if jump_recover<=0. and gait.jump_bend<=0.:
+			return
+	var tier := clampi(yard.jump_boots,1,3)
+	var progress := clampf(charge/yard.jump_charge_cap(),0.,1.)
+	var preload_pose := smoothstep(.08,1.,progress)
+	var heel := jump_impact*smoothstep(0.,1.,jump_recover/jump_recover_time)
+	jump_recover = maxf(0.,jump_recover-dt)
+	var bend := maxf((.18+.055*(tier-1))*preload_pose,heel)
 	if yard.reduced:
+		bend = maxf(.105*smoothstep(.08,.33,progress),.45*heel)
+	gait.jump_bend = move_toward(gait.jump_bend,bend,dt*2.35) if on_ground else 0.
+	gait.jump_tremor = .017*sin(ticker*46.)*smoothstep(.72,1.,progress)*(tier-1)*.5 if not yard.reduced else 0.
+	if charge<=0.:
 		return
+	if not jump_ring:
+		var ring := TorusMesh.new()
+		ring.inner_radius = .91
+		ring.outer_radius = 1.
+		ring.rings = 32
+		ring.ring_segments = 6
+		jump_ring = MeshInstance3D.new()
+		jump_ring.name = "JumpChargeRing"
+		jump_ring.mesh = ring
+		jump_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		jump_ring_ink = StandardMaterial3D.new()
+		jump_ring_ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		jump_ring_ink.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		jump_ring.material_override = jump_ring_ink
+		stage.add_child(jump_ring)
+	jump_ring.visible = progress>.10
+	jump_ring.position = Vector3(yard.position.x,yard.raised_level(yard.position)+.061,yard.position.y)
+	var radius := .52+.13*(tier-1)+(0. if yard.reduced else .36*progress)
+	jump_ring.scale = Vector3(radius,.08,radius)
+	jump_ring_ink.albedo_color = Color(.71,.95,.80,lerpf(.18,.79,progress))
+	var pressure := smoothstep(Yard.JUMP_CHARGE_BASE-.055,yard.jump_charge_cap(),charge) if tier>1 and not yard.reduced else 0.
+	if pressure>0.:
+		if not jump_pressure:
+			jump_pressure = _jump_pressure_mesh()
+			jump_pressure_ink = jump_ring_ink.duplicate()
+			jump_pressure.material_override = jump_pressure_ink
+			stage.add_child(jump_pressure)
+		jump_pressure.show()
+		jump_pressure.position = jump_ring.position+Vector3.UP*.016
+		var reach := radius*(1.07+.22*pressure+.08*(tier-2))
+		jump_pressure.scale = Vector3(reach,1.,reach)
+		jump_pressure_ink.albedo_color = Color(.81,.98,.90,pressure*(.56+.22*(tier-2)))
+	elif jump_pressure:
+		jump_pressure.hide()
+	if tier>1 and not yard.reduced and not jump_charge_waved and charge>=Yard.JUMP_CHARGE_BASE:
+		jump_charge_waved = true
+		_jump_puff(yard,yard.position,.18+.14*(tier-2),tier,"JumpChargeDust",true)
+
+func _jump_pressure_mesh() -> MeshInstance3D:
+	var strip := SurfaceTool.new()
+	strip.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for arc in 4:
+		var start := TAU*arc/4.+.09
+		for i in 6:
+			var a := start+.67*i/6.
+			var b := start+.67*(i+1)/6.
+			var from := Vector3(cos(a),0.,sin(a))
+			var to := Vector3(cos(b),0.,sin(b))
+			var r0 := 1.-.085*sin(PI*i/6.)
+			var r1 := 1.-.085*sin(PI*(i+1)/6.)
+			for v in [from, to, from*r0, to, to*r1, from*r0]:
+				strip.add_vertex(v)
+	var mesh := MeshInstance3D.new()
+	mesh.name = "JumpChargePressure"
+	mesh.mesh = strip.commit()
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mesh
+
+func stop_jump_charge() -> void:
+	jump_charge_waved = false
+	if jump_ring:
+		jump_ring.hide()
+	if jump_pressure:
+		jump_pressure.hide()
+
+func landing_dust(yard: Yard,at: Vector2,force: float) -> void:
+	var tier := clampi(yard.jump_boots,1,3)
+	jump_recover_time = .19+.034*(tier-1)
+	jump_recover = jump_recover_time
+	jump_impact = .10+.054*force+.039*(tier-1)
+	if not yard.reduced:
+		_jump_puff(yard,at,force,tier,"JumpDust",false)
+
+func _jump_puff(yard: Yard,at: Vector2,force: float,tier: int,effect_name: String,charging: bool) -> void:
 	if landing_cloud==null:
 		var edge := Gradient.new()
 		edge.offsets = PackedFloat32Array([0.,.50,1.])
@@ -2857,10 +2958,12 @@ func landing_dust(yard: Yard,at: Vector2,force: float) -> void:
 		landing_cloud.fill_from = Vector2(.5,.5)
 		landing_cloud.fill_to = Vector2(.5,0.)
 	var burst := Node3D.new()
-	burst.name = "JumpDust"
+	burst.name = effect_name
 	burst.position = Vector3(at.x,yard.raised_level(at)+.15,at.y)
 	fx.add_child(burst,true)
-	var count := roundi(lerpf(6.,12.,force)) if not yard.fast_render else 5
+	var count := (3+tier if charging else roundi(lerpf(6.,10.,force))+tier-1) if not yard.fast_render else (3 if charging else 5)
+	var tier_radius := (tier-1)*(.13 if charging else .23)
+	var tier_size := 1.+(tier-1)*(.09 if charging else .15)
 	var dust_colors := [Color("#e7cca0"),Color("#cdbca3"),Color("#d6c6b8"),Color("#dfc6a9"),Color("#eaeeeb")]
 	var tint: Color = dust_colors[clampi(Yard.Road.region(at),0,4)]
 	var life := lerpf(.33,.51,force)
@@ -2871,12 +2974,12 @@ func landing_dust(yard: Yard,at: Vector2,force: float) -> void:
 		var mote := Sprite3D.new()
 		mote.texture = landing_cloud
 		mote.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		mote.pixel_size = .029 + .003*(i%3)
+		mote.pixel_size = (.030+.003*(i%3))*tier_size
 		mote.position = outward*(.30+.055*(i%4))
-		mote.scale = Vector3(.56,.39,.56)
-		mote.modulate = Color(tint,.86)
+		mote.scale = Vector3(.62,.44,.62)
+		mote.modulate = Color(tint,.71 if charging else .94)
 		burst.add_child(mote)
-		var end := mote.position+outward*(lerpf(.43,1.20,force)+.085*(i%3))+Vector3.UP*(.20+.075*(i%4))
+		var end := mote.position+outward*(lerpf(.43,1.20,force)+.085*(i%3)+tier_radius)+Vector3.UP*(.09 if charging else .21+.075*(i%4)+.065*(tier-1))
 		scatter.tween_property(mote,"position",end,life).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		scatter.tween_property(mote,"scale",Vector3(1.02,.68,1.02),life).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		scatter.tween_property(mote,"modulate:a",0.,life).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)

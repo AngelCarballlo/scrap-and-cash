@@ -21,6 +21,10 @@ var step := .76
 var rest := RECOVER
 var carry := 0.
 var glance := 0.
+var advancing := false
+var jump_stride := false
+var jump_bend := 0.
+var jump_tremor := 0.
 var rejoin := 0.
 var resume_from: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
 
@@ -39,6 +43,7 @@ func bind(worker: Node3D, player: AnimationPlayer) -> void:
 func sync(dt: float, grounded: bool, shifted: bool, loaded: bool) -> void:
 	var delta := actor.position.distance_to(previous)
 	previous = actor.position
+	advancing = shifted
 	active = grounded and (not shifted or delta<.55)
 	if not active:
 		rest = RECOVER
@@ -78,7 +83,19 @@ func sync(dt: float, grounded: bool, shifted: bool, loaded: bool) -> void:
 	glance = move_toward(glance,side*turn,dt*7.)
 
 func _pose() -> void:
+	if jump_bend>0. and not advancing and not jump_stride:
+		var brace := jump_bend/.28
+		hips.position = Vector3(jump_tremor,.68-jump_bend,-.038*brace)
+		chest.rotation = Vector3(.26*brace,0.,jump_tremor*1.6)
+		head.rotation = Vector3(-.14*brace,0.,0.)
+		for i in 2:
+			shoulders[i].rotation.x = -.35*brace
+			_place(i,Vector3(thighs[i].position.x,TREAD,0.),0.)
+		return
 	if not active:
+		# Reduced motion keeps the authored walk and only absorbs impact in the torso.
+		if jump_bend>0. and (advancing or jump_stride):
+			chest.rotation.x += .40*jump_bend
 		return
 	var drive := smoothstep(0.,.24,travel)*(1.-smoothstep(.07,RECOVER,rest))
 	var cycle := PI*travel/step
@@ -88,6 +105,12 @@ func _pose() -> void:
 	hips.position = Vector3(.026*glance,lerpf(.68-.022*piston,.617+.02*pow(sin(cycle),2.),drive)-.018*brake,0.)
 	chest.rotation = Vector3(-.03+.18*drive+.09*brake,.084*swing+.07*glance,-.045*glance-.029*swing)
 	head.rotation = Vector3(.03-.155*drive-.078*absf(glance),.40*glance-.065*swing,.068*glance)
+	# Absorb the landing without replacing the planted-to-swing foot targets.
+	if jump_bend>0.:
+		var brace := jump_bend/.28
+		hips.position += Vector3(0.,-jump_bend,-.038*brace)
+		chest.rotation.x += .26*brace
+		head.rotation.x -= .14*brace
 	for i in 2:
 		var arm := shoulders[i]
 		var counter := swing*(-1. if i==0 else 1.)

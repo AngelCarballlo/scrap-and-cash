@@ -181,6 +181,8 @@ var boots := 0
 var maul := 0
 var jump_boots := 0
 const JUMP_TIME := .58
+const JUMP_CHARGE_BASE := .85
+const JUMP_CHARGE_PER_TIER := .15
 # Clears even the 1.73 m posts without changing ground or raid collision.
 const JUMP_FENCE_CLEARANCE := 1.79
 signal jump_landed(at: Vector2, force: float)
@@ -199,12 +201,17 @@ func can_jump() -> bool:
 func jump_charge_rate() -> float:
 	return 1.45 if has_cache(COAST.Cache.JUMP_COIL) else 1.
 
-func start_jump(direction: Vector2, charge: float) -> bool:
+func jump_charge_cap() -> float:
+	return JUMP_CHARGE_BASE+JUMP_CHARGE_PER_TIER*maxi(0,jump_boots-1)
+
+func start_jump(direction: Vector2, charge: float, overcharge := 0.) -> bool:
 	if not can_jump() or direction.length_squared()<.001:
 		return false
 	var strength := clampf(charge,0.,1.)
-	jump_vector = direction.normalized() * lerpf(1.05,3.8,strength)
-	jump_top = lerpf(.51,2.18,strength*strength)+.06*(jump_boots-1)
+	# The old charge curve is unchanged; only deliberate extra hold can boost it.
+	var reserve := clampf(overcharge,0.,jump_charge_cap()-JUMP_CHARGE_BASE)/JUMP_CHARGE_PER_TIER
+	jump_vector = direction.normalized()*(lerpf(1.05,3.8,strength)+.22*reserve)
+	jump_top = lerpf(.51,2.18,strength*strength)+.06*(jump_boots-1)+.10*reserve
 	jump_safe_at = position
 	jump_left = JUMP_TIME
 	heading = direction.normalized()
@@ -245,7 +252,7 @@ func _advance_jump(dt: float) -> void:
 			jump_safe_at = position
 	if jump_left<.00001:
 		jump_left = 0.
-		jump_landed.emit(position,inverse_lerp(1.05,3.8,jump_vector.length()))
+		jump_landed.emit(position,clampf(inverse_lerp(1.05,3.8,jump_vector.length()),0.,1.))
 
 var belt := 0
 var watch := Raids.new()
