@@ -171,6 +171,11 @@ func _ready() -> void:
 	var new_game := not Save.read(save_path,state)
 	if new_game:
 		state.begin_intro()
+	elif state.intro_step==Yard.Intro.DONE:
+		# Continuing an existing save is not a discovery.
+		var region := Yard.Road.region(state.position)
+		if region>=0 and Geometry2D.is_point_in_polygon(state.position,Yard.Road.contour(region)):
+			state.films_seen["biome_%d"%region] = true
 	central_was_awake = state.central_awake
 	cash_visible = float(state.cash)
 	world = World.new()
