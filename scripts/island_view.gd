@@ -338,7 +338,9 @@ func construction(w,y,t):
 		rig.visible = working and amount<1. and i==3
 		if i in decks:
 			var crane: Node3D = cranes[i]
-			crane.visible=working and amount<1.
+			# Keep the finished gantry in the near shot until the far deck can take over.
+			var done_in_shot := outer_tread_emerged(0,w.SEA_WATERLINE) if i==2 and working else amount>=1.
+			crane.visible = working and not done_in_shot
 			crane.position.z=-Road.LENGTH[i]*lerpf(.07,.94,smoothstep(.33,.9,amount))
 			for j in piers[i].size():
 				var footing: Node3D = piers[i][j]
