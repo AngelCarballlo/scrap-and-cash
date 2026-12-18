@@ -252,8 +252,10 @@ func view(y,dt:float):
 		knobs[0].visible=not attached and not open
 		coast_cues.show_stage(open,attached)
 		coast_art.haul(1. if open else y.loft_pull,open,y.reduced,dt)
-		haul_rope.visible=attached
-		if attached:
+		# Keep the latch tied while exploring either bay, but don't draw the
+		# taut line through a partition or make the side wings working rails.
+		haul_rope.visible=attached and absf(y.room_position.x)<=S.LOFT_AISLE_HALF_WIDTH
+		if haul_rope.visible:
 			var start:=Vector3(y.room_position.x,.62,y.room_position.y)
 			var finish:=device.position+Vector3(0.,-.43,.64)
 			var span:=finish-start

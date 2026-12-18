@@ -15,6 +15,8 @@ const OPTICS_RADIUS := .26
 const LOFT_HOOK := Vector2(-1.9,2.30)
 const LOFT_STOP := 1.85
 const LOFT_LANE_Y := Vector2(1.78,3.15)
+# The inner faces of the two portal piers in LoftLayout.
+const LOFT_AISLE_HALF_WIDTH := 2.63
 const FAULT := Rect2(37.25,-10.65,3.4,1.3)
 const GridLayout := preload("res://scripts/siding_grid_layout.gd")
 const ReedLayout := preload("res://scripts/siding_reed_layout.gd")
@@ -211,8 +213,12 @@ static func walk(id:int,at:Vector2,step:Vector2) -> Vector2:
 				at=candidate
 	return at
 
-static func in_loft_lane(at:Vector2) -> bool:
-	return at.y>=LOFT_LANE_Y.x and at.y<=LOFT_LANE_Y.y
+static func loft_pull_distance(before:Vector2,after:Vector2) -> float:
+	if before.y<LOFT_LANE_Y.x or before.y>LOFT_LANE_Y.y or after.y<LOFT_LANE_Y.x or after.y>LOFT_LANE_Y.y:
+		return 0.
+	# Only the travelled part inside the central aisles pulls the rope.
+	return maxf(0.,clampf(after.x,-LOFT_AISLE_HALF_WIDTH,LOFT_AISLE_HALF_WIDTH)
+		-clampf(before.x,-LOFT_AISLE_HALF_WIDTH,LOFT_AISLE_HALF_WIDTH))
 
 static func controls(id:int) -> Array:
 	if id==WEATHER:

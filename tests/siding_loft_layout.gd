@@ -87,6 +87,25 @@ func exercise():
 	tap(hook)
 	await settle()
 	check(w.siding_room.haul_rope.visible,"Existing rope attaches from its approach")
+	if not reference:
+		# With the sling attached, take the south walkway to the right wing.
+		# Its floor shares the marked aisle's depth, but not its rails.
+		var rail_bypass_y:=3.34
+		await go(Vector2(S.LOFT_HOOK.x,rail_bypass_y))
+		await go(Vector2(3.43,rail_bypass_y))
+		await go(Vector2(3.43,2.54))
+		check(not w.siding_room.haul_rope.visible,"Rope should not pass through the annex partition")
+		var wing_start:=y.loft_pull
+		var winding_start:float=w.siding_room.coast_art.loft_layout.reel.rotation.x
+		await go(Vector2(4.05,2.54))
+		check(is_equal_approx(y.loft_pull,wing_start) and not y.station_open(S.LOFT),
+			"Lateral annex cannot pull the freight outside the tracks: %f -> %f"%[wing_start,y.loft_pull])
+		check(is_equal_approx(w.siding_room.coast_art.loft_layout.reel.rotation.x,winding_start),
+			"Side room walking cannot turn the reel")
+		await go(Vector2(4.05,rail_bypass_y))
+		await go(Vector2(S.LOFT_HOOK.x,rail_bypass_y))
+		await go(S.LOFT_HOOK)
+		check(w.siding_room.haul_rope.visible,"Returning to the main aisle shows the tether without reattaching")
 	await go(Vector2(.25,S.LOFT_HOOK.y))
 	check(not y.station_open(S.LOFT),"Partial walk still feeds the hoist without completing it")
 	if not reference:
