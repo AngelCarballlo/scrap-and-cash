@@ -16,6 +16,18 @@ func exercise():
 	y.reduced=false
 	await expect_open_and_exit(S.SALT)
 
+	# Check the same machinery from outside before entering the real shutter.
+	y.position=S.DOORS[S.REED]+Vector2.DOWN*.48
+	y.fast_render=false
+	w.snap_camera_next=true
+	await frames(6)
+	var mill:Node3D=w.stage.get_node("ReedMill")
+	var wheel:=mill.get_node("Paddles") as Node3D
+	var wake:=mill.get_node("Wake") as CPUParticles3D
+	var rest:=wheel.rotation.z
+	await frames(18)
+	check(is_equal_approx(wheel.rotation.z,rest) and not wake.emitting and not wake.visible,
+		"Blocked Acequia leaves the exterior paddle wheel and spray motionless")
 	await enter(S.REED)
 	var surface:=part("ReedSurface") as MeshInstance3D
 	var foam:=part("ReedFoam") as MultiMeshInstance3D
@@ -34,6 +46,20 @@ func exercise():
 	check(material!=null and is_equal_approx(material.get_shader_parameter("shift"),epoch) and foam.visible,"Reduced motion freezes surface and foam without hiding the flow")
 	y.reduced=false
 	await expect_open_and_exit(S.REED)
+	check(wake.emitting and wake.visible and not is_equal_approx(wheel.rotation.z,rest),
+		"Opening the sluice starts the exterior wheel and spray on return")
+	var save:=y.snapshot()
+	check(y.restore(save) and y.station_open(S.REED),"Reload preserves the repaired mill")
+	y.position=S.DOORS[S.REED]+Vector2.DOWN*.48
+	w.snap_camera_next=true
+	await frames(10)
+	check(wake.emitting,"Reload preserves the visible exterior effect")
+	y.reduced=true
+	await frames(4)
+	rest=wheel.rotation.z
+	await frames(8)
+	check(is_equal_approx(wheel.rotation.z,rest) and not wake.emitting,
+		"Repaired exterior still honors reduced motion")
 	game.queue_free()
 	await frames(2)
 	print("Salinas and Acequia state-linked art ",root.size," ","FAIL" if failed else "PASS")
