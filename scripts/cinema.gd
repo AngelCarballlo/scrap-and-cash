@@ -71,6 +71,8 @@ func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 	advance(0.)
 
 func finish() -> void:
+	if boss:
+		boss.position = boss_start
 	if construction_id!="":
 		var ruin = w.civic_view.ruins[construction_id]
 		ruin.show_state(w.civic_view.additions[construction_id],true,false,0.)
@@ -673,23 +675,40 @@ func first_watch() -> void:
 	w.night_view.story = clock
 	w.update_yard(y,maxf(0.,t-maxf(0.,previous)),-1,Vector2.ZERO)
 	var gate := Vector3(-14.45,.88,9.)
+	rim.light_color = Color("#84abef")
+	rim.light_energy = 1.15
+	environment.fog_light_color = Color("#354360")
 	if t<3.:
 		caption.text = "Creí que era lluvia sobre el tejado."
-		shot(w.worker.position,Vector3(2.6-.42*t,2.4,2.6))
+		var listen := travel(.65,2.8)
+		shot(w.worker.position+Vector3.UP*.74,Vector3(2.6-1.2*listen,1.8-.85*listen,2.6),40.)
 	elif t<6.:
 		caption.text = "¡Están rompiendo la valla!"
-		shot(gate+Vector3.LEFT*(1.-smoothstep(3.,5.,t)),Vector3(-2.8,1.3,4.-.42*(t-3.)))
+		var impact := travel(4.56,4.65)-travel(4.65,5.1)
+		light.position = gate+Vector3.UP
+		light.light_color = Color("#f6ac61")
+		light.light_energy = 2.4*impact
+		shot(gate+Vector3.LEFT*(1.-travel(3.,5.)),Vector3(-2.8,1.3+.095*impact,4.-1.25*travel(3.,4.65)+.7*travel(4.65,5.1)))
 	elif t<9.:
 		caption.text = "Van a por la caja. La Fundición permitirá reforzar la defensa."
 		var safe := w.vault_body.position+Vector3.UP*.65
 		light.position = safe+Vector3(0,1.4,1.2)
 		light.light_color = Color("#ffc36a")
-		light.light_energy = 1.4
-		shot(safe,Vector3(2.2,1.95,4.-.54*(t-6.)))
+		light.light_energy = .6+1.35*travel(6.4,6.65)-.8*travel(6.65,7.6)
+		shot(safe,Vector3(2.2,1.95,4.-1.65*travel(6.,8.75)))
 	else:
 		caption.text = "Desliza sobre los ladrones para usar la cuchilla."
-		shot(gate+Vector3.RIGHT*(.6+(t-9.)*1.25),Vector3(3.,2.+(t-9.)*1.6,4.))
+		shot(gate+Vector3.RIGHT*(.6+(t-9.)*1.25),Vector3(3.,2.+4.8*travel(9.,11.7),4.))
+	for i in sparks.size():
+		var drop := sparks[i]
+		drop.visible = t<3. and not y.reduced
+		if drop.visible:
+			var fall := fposmod(t*1.8+i*.618,1.)
+			drop.position = w.worker.position+Vector3(-1.6+.19*i-.32*fall,3.8-4.*fall,.75*sin(i*8.))
+			drop.rotation = Vector3(1.57,0,-.08)
+			drop.material_override = w._mat("#83a5bc",true)
 
+var boss_start: Vector3
 var boss: Node3D
 var actor: Array
 var pose := {}
@@ -701,10 +720,14 @@ func challenge(title: String, tint: Color) -> void:
 			if enemy.kind==key:
 				actor = w.night_view.agents[i]
 				boss = actor[0]
+				boss_start = boss.position
 				pose = enemy.duplicate()
 				actor[2].hide()
 				actor[3].hide()
 				break
+	rim.light_color = tint
+	rim.light_energy = 1.35
+	environment.fog_light_color = Color("#29334c").lerp(tint,.16)
 	light.position = boss.to_global(Vector3(-1.3,2.1,2.))
 	light.light_color = tint
 	light.omni_range = 6.
@@ -715,31 +738,42 @@ func challenge(title: String, tint: Color) -> void:
 func boss_hammer() -> void:
 	challenge("El Demoledor · Rompe la muralla a martillazos",Color("#ff853f"))
 	pose.state = "breach"
-	pose.slam_pending = true
+	pose.slam_pending = t<5.85
+	pose.delay = .82*(1.-travel(5.85,6.65))
+	pose.ability_wait = 0.
 	pose.windup = clampf((5.4-t)*.35,0.,.9)
 	actor[1].pose(t,"strike",false,pose)
 	var chest := boss.to_global(Vector3(0,1.26,0))
 	if t<3.:
-		shot(chest,boss.basis*Vector3(-3.85+.43*t,-.55+.23*t,3.8))
+		shot(chest,boss.basis*Vector3(-3.85+1.3*travel(0.,3.),-.55+.69*travel(.5,3.),3.8))
 	elif t<5.4:
-		shot(chest+Vector3.UP*.45,boss.basis*Vector3(-3.2,-.26,3.8))
+		var lift := travel(3.,4.95)
+		shot(chest+Vector3.UP*.55*lift,boss.basis*Vector3(-3.2,-.36,4.4-.87*lift),41.)
 	else:
-		var jolt := .13*exp(-5.*(t-5.4))*sin(43.*t)
-		shot(chest+Vector3.UP*jolt,boss.basis*Vector3(-3.3,1.3+.64*(t-5.4),3.7))
+		var jolt := .13*exp(-5.*(t-5.4))*sin(43.*(t-5.4))
+		light.light_energy += 3.*exp(-6.*(t-5.4))
+		for i in sparks.size():
+			var chip := sparks[i]
+			var flight := clampf((t-5.4)/(.42+.03*i),0.,1.)
+			chip.visible = flight<1. and not y.reduced
+			chip.position = boss.to_global(Vector3(1.08+1.5*flight*cos(i*2.4),.12+(.4+.035*i)*sin(PI*flight),1.3+flight*sin(i*2.4)))
+			chip.rotation.x = i+8.*flight
+		shot(chest+Vector3.UP*jolt,boss.basis*Vector3(-3.3,1.3+2.7*travel(5.6,9.),3.7))
 
 func boss_spider() -> void:
 	challenge("La Araña · Interfiere con las defensas",Color("#9974ff"))
 	pose.ability_wait = absf(5.-t)*.32
 	pose.dash = 1. if t>6. and t<7. else 0.
 	actor[1].pose(t,"walk",false,pose)
+	boss.position = boss_start+boss.basis*Vector3(.34*sin(t*1.6),0,-1.55+1.55*travel(5.95,6.83))
 	var body := boss.position+Vector3.UP*.94
 	if t<3.6:
 		shot(body,boss.basis*Vector3(3.9-.76*t,.2+.18*t,3.6))
 	elif t<6.2:
-		shot(body,boss.basis*Vector3(1.,4.7-.81*(t-3.6),1.6))
+		shot(body,boss.basis*Vector3(1.-1.8*travel(3.6,6.),4.7-1.8*travel(3.6,5.),1.6))
 		light.light_energy += 2.1*exp(-absf(t-5.)*2.)
 	else:
-		shot(body,boss.basis*Vector3(-3.3,1.3,4.+.55*(t-6.2)))
+		shot(body,boss.basis*Vector3(-3.3,1.3,3.6+2.7*travel(6.2,8.5)),49.)
 
 func boss_king() -> void:
 	challenge("El Rey · Derriba su escudo",Color("#ffb338"))
@@ -747,13 +781,16 @@ func boss_king() -> void:
 	pose.ability_wait = absf(6.-t)*.24
 	pose.dash = 1. if t>=6. and t<6.45 else 0.
 	actor[1].pose(t,"walk",false,pose)
+	boss.position = boss_start-boss.basis.z*(1.3-.64*travel(0.,3.2)-.66*travel(5.85,6.42))
+	light.light_energy += 1.6*(exp(-6.*absf(t-2.1))+exp(-6.*absf(t-3.2)))+2.*exp(-4.*absf(t-6.))
 	var crown := boss.position+Vector3.UP*1.98
 	if t<4.:
-		shot(crown,boss.basis*Vector3(1.7,-1.62+t*.41,4.7-t*.39))
+		shot(crown,boss.basis*Vector3(1.7,-1.4+1.5*travel(.15,4.),4.7-1.1*travel(0.,3.2)))
 	elif t<6.5:
-		shot(crown-Vector3.UP*.43,boss.basis*Vector3(-2.2,-.55,3.8))
+		var shield: Vector3 = actor[1].shield.global_position
+		shot(crown.lerp(shield,.76*travel(4.,5.8)),boss.basis*Vector3(-2.2,-.42,3.8),39.)
 	else:
-		shot(crown-Vector3.UP*.56,boss.basis*Vector3(1.8,-.25,4.6+.7*(t-6.5)))
+		shot(crown-Vector3.UP*.56,boss.basis*Vector3(1.8,-.25,4.6+2.3*travel(6.5,9.)))
 
 func grid() -> void:
 	var plant := w.district_effects.coil
