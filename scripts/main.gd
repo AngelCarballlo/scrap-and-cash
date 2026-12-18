@@ -302,8 +302,8 @@ func _fit() -> void:
 				card.position = Vector2(center-195.*compact,size.y-safe_bottom-24.-634.*compact)
 			_fit_modal_header(card)
 			_fit_merchant_purchase_notice(card)
-		elif overlay_name=="dynamo" and is_instance_valid(cargo_menu):
-			cargo_menu.fit_sheet(center,safe_top,safe_bottom)
+		elif overlay_name=="dynamo" and card.has_node("DynamoMenu"):
+			card.get_node("DynamoMenu").fit_sheet(center,safe_top,safe_bottom)
 		elif overlay_name=="cargo":
 			var cargo_scale := minf(1.,minf(size.x/390.,(size.y-safe_top-safe_bottom)/723.))
 			card.scale = Vector2.ONE*cargo_scale
@@ -1508,7 +1508,7 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if overlay_name != "":
-		if overlay_name in ["cargo","dynamo"] and is_instance_valid(cargo_menu) and cargo_menu.route_event(e):
+		if overlay_name=="cargo" and is_instance_valid(cargo_menu) and cargo_menu.route_event(e):
 			get_viewport().set_input_as_handled()
 		return
 	if e is InputEventScreenTouch:
@@ -2297,16 +2297,14 @@ func _build_civic(id: String,station: String) -> void:
 	else:
 		_civic_menu(station)
 
-func _dynamo_menu(resume: Array = []) -> void:
+func _dynamo_menu() -> void:
 	if not state.dynamo.at_counter(state):
 		return
-	var title := "Dínamo · N%d"%state.dynamo.level
-	var card := _sheet("dynamo",title,"Descarga la mochila en La Mandíbula")
-	cargo_menu = preload("res://scripts/dynamo_menu.gd").new()
-	if not resume.is_empty():
-		cargo_menu.filled=resume
-	card.add_child(cargo_menu)
-	cargo_menu.build(self,true)
+	var card := _sheet("dynamo","Dínamo","")
+	var menu := preload("res://scripts/dynamo_menu.gd").new()
+	menu.name = "DynamoMenu"
+	card.add_child(menu)
+	menu.build(self)
 	_fit()
 
 func _open_cargo(stockroom: bool) -> void:

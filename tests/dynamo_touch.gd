@@ -68,43 +68,60 @@ func exercise() -> void:
 		printerr("Touch did not open the dynamo booth")
 		quit(1)
 		return
-	var menu=game.cargo_menu
-	check(menu.slots.size()==4 and menu.sockets.size()==4 and menu.confirm.disabled,"Each piece and required unit gets its own icon")
-	var rotor: Vector2=center(menu.slots[0].control)
-	drag(rotor,center(menu.sockets[1]))
-	check(menu.filled.count(-1)==4,"Wrong silhouette rejects a drop")
-	drag(rotor,center(menu.sockets[0]))
-	tap(center(menu.slots[1].control))
-	check(menu.filled.count(-1)==2 and y.kg()==4 and y.stored()==5,"2/4 is provisional, not an inventory mutation")
-	tap(center(menu.sockets[1]))
-	check(menu.filled.count(-1)==3 and y.stored()==5,"Tap an occupied socket to undo")
-	tap(center(menu.clue.get_node("Map")))
-	await settle()
-	var map=game.overlay.get_node("Card/CoastChart")
-	check(game.overlay_name=="chart" and map.focus_part==12 and not map.pile_points().is_empty(),"Trace the selected part on the real island map")
-	tap(center(game.overlay.get_node("Card/CloseModal")))
-	await settle()
-	if game.overlay_name!="dynamo":
-		printerr("Map should return to the same assembly")
+	var card: Control=game.overlay.get_node("Card")
+	var button:=card.find_child("MountDynamo",true,false) as Button
+	check(button!=null and not button.disabled and not card.has_node("DynamoMenu/ChargeGuide"),"Complete inventory must enable installation immediately, without staging any pieces")
+	if button==null or button.disabled:
 		quit(1)
 		return
-	check(game.cargo_menu.filled.count(-1)==3 and y.kg()==4,"Looking up a part preserves provisional slots")
+	check(y.dynamo.level==0 and y.kg()==4 and y.stored()==5,"Viewing requirements does not charge")
 	game._close()
-	check(y.dynamo.level==0 and y.kg()==4 and y.stored()==5,"Cancellation returns all marked pieces")
-	game._start_action("dynamo")
+	y.warehouse[12]=1
+	game._dynamo_menu()
 	await settle()
-	menu=game.cargo_menu
-	for slot in menu.slots:
-		tap(center(slot.control))
-	check(not menu.confirm.disabled and y.dynamo.level==0 and y.kg()==4,"4/4 still needs explicit confirmation")
-	root.size=Vector2i(844,390)
+	card=game.overlay.get_node("Card")
+	button=card.find_child("MountDynamo",true,false)
+	check(button.disabled and "Faltan" in button.text,"One missing unit disables installation")
+	tap(center(button))
+	check(y.dynamo.level==0 and y.warehouse[12]==1 and y.bag[23]==1,"Rejected tap is atomic")
+	game._close()
+	var original_stock=y.stock.duplicate()
+	y.bag[23]=0
+	for i in y.sites.size():
+		if y.sites[i].part==23:
+			y.stock[i]=0
+	game._dynamo_menu()
 	await settle()
-	var screen:=Rect2(Vector2.ZERO,game.size)
-	for node in menu.sockets+menu.lanes+[menu.confirm]:
-		check(screen.encloses(node.get_global_rect()),"Layout remains usable after rotation")
-	tap(center(menu.confirm))
+	var optional:Button=game.overlay.get_node("Card/DynamoMenu").finder
+	check(optional!=null and not optional.disabled and str(y.PARTS[12][0]) in optional.text,"When the first missing part is depleted, locate a different reachable ingredient")
+	game._close()
+	y.stock.fill(0)
+	game._dynamo_menu()
 	await settle()
-	check(y.dynamo.level==1 and y.kg()==0 and y.stored()==0,"Confirmation installs from exactly the selected sources")
+	optional=game.overlay.get_node("Card/DynamoMenu").finder
+	check(optional!=null and optional.disabled and optional.text=="Hasta mañana","An exhausted island never opens an empty map")
+	game._close()
+	y.stock=original_stock
+	y.bag[23]=1
+	y.bag[12]=1
+	game._dynamo_menu()
+	await settle()
+	card=game.overlay.get_node("Card")
+	button=card.find_child("MountDynamo",true,false)
+	for size in [Vector2i(320,568),Vector2i(844,390)]:
+		root.size=size
+		await settle()
+		var screen:=Rect2(Vector2.ZERO,game.size)
+		for tile in card.find_children("Piece","TextureRect",true,false):
+			check(screen.encloses(tile.get_global_rect()),"Each part is fully visible after rotation")
+		check(screen.encloses(button.get_global_rect()) and screen.encloses(card.get_node("CloseModal").get_global_rect()),"Action and close remain accessible")
+	var pos:=center(button)
+	tap(pos)
+	tap(pos)
+	await settle()
+	check(y.dynamo.level==1 and y.kg()==0 and y.stored()==0,"One tap installs from the real split inventories; second tap cannot double charge")
+	var copper:=card.find_child("Part12",true,false) as Panel
+	check(is_instance_valid(copper) and copper.get_node("Count").text=="2 usadas" and not copper.accessibility_name.contains("disponibles"),"Paid receipt identifies consumed pieces, never claims spent stock is available")
 	var saved=load("res://scripts/yard.gd").new()
 	check(game.Save.read(game.save_path,saved) and saved.dynamo.level==1,"Actual event handling saves the purchase")
 	for i in [76,77]:

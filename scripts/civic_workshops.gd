@@ -152,6 +152,23 @@ func _foundry(shop: Station) -> void:
 	shop.sparks = plume("Sparks",Vector3(.34,.85,.78),12,"#ffd359",Vector3(.037,.135,.037),2.6)
 
 func _hearth() -> void:
+	# A second, open charging cup. The bright recessed mouth and its dark
+	# horseshoe lining are visible from the high playing camera, not just
+	# from the front under the crane.
+	taper(.58,1.30,-.60,.53,.90,1.92,RUST,12)
+	drum(.58,2.19,-.60,.91,.21,IRON,12)
+	taper(.58,2.43,-.60,.88,.79,.32,CLAY,12)
+	drum(.58,2.60,-.60,.735,.035,"#3c2626",12)
+	drum(.58,2.628,-.60,.59,.024,"#f77926",12)
+	drum(.53,2.65,-.55,.37,.018,"#ffca4f",10)
+	for i in 8:
+		var a:=i*TAU/9.
+		var lip:=box(.58+.72*cos(a),2.68,-.60+.72*sin(a),.40,.20,.24,CREAM if i%3 else "#b98757")
+		lip.rotation.y=-a+PI*.5
+	# Tap spout above the ladle and two visible feed straps.
+	box(.39,1.31,.10,.53,.24,.63,IRON).rotation.x=-.30
+	for x in [.12,1.11]:
+		box(x,1.42,.02,.14,1.4,.15,PLATE)
 	# Bell-shaped refractory, armoured throat and exhaust feeding the ridge vent.
 	drum(-1.26,.40,.02,.804,.43,IRON)
 	drum(-1.26,1.04,.02,.753,.93,CLAY)
@@ -175,9 +192,9 @@ func _hearth() -> void:
 
 func _gantry() -> void:
 	box(.65,1.08,-1.14,2.86,1.9,.20,RUST)
-	# Patchwork sloping sheet, with its front edge set back from the rail.
-	for i in 5:
-		box(-.475+.574*i,2.078,-.837,.573,.105,.982,CLAY if i!=3 else RUST).rotation.x = .18
+	# The broken-back canopy shelters only the rear rack; leave the melt open.
+	for i in 2:
+		box(1.60+.21*i,2.07,-.69,.23,.10,.80,RUST).rotation.x=.20
 	box(1.946,1.30,.16,.224,2.25,.26,IRON)
 	box(1.946,.43,.16,.36,.50,.37,PLATE)
 	beam(Vector3(1.94,1.73,.16),Vector3(1.34,2.30,.16),.122,GOLD)
@@ -227,7 +244,7 @@ func _garage(shop: Station) -> void:
 		box(side*1.94,1.29,.984,.092,.936,.034,CYAN)
 		box(.09+side*.152,1.234,1.089,.078,.152,.036,CYAN)
 		box(side*.67,.215,1.091,.118,.053,.382,CYAN)
-		box(side*1.116,2.78,-.609,.096,.036,.896,CYAN)
+		box(side*.54,3.324,-.49,.33,.041,.19,CYAN)
 	for i in 5:
 		var length: float = [.12,.21,.091,.266,.185][i]
 		box(1.155+i*.105,1.204+length*.5,.962,.063,length,.051,CYAN if i<4 else GOLD)
@@ -249,24 +266,40 @@ func _garage(shop: Station) -> void:
 
 func _portal() -> void:
 	box(0,1.21,-1.143,4.038,2.075,.193,IRON)
-	# Three folded roof panels follow the clipped shoulders of the rolling door.
-	box(0,2.672,-.612,2.55,.191,1.405,SHELL)
-	box(0,2.79,-.608,1.884,.098,.831,PLATE)
-	for i in 5:
-		box(-.69+.342*i,2.859,-.61,.206,.051,.606,DARK).rotation.z = .22
+	# An open maintenance cradle instead of a solid garage roof.
+	# Two sweeping rear ribs and the off-centre hoist frame the robot head.
+	for z in [-1.04,-.48]:
+		var rib:=[Vector3(-1.83,1.89,z),Vector3(-1.51,2.73,z),
+			Vector3(-.74,3.21,z),Vector3(.74,3.21,z),Vector3(1.58,2.68,z),Vector3(1.91,1.89,z)]
+		for i in rib.size()-1:
+			beam(rib[i],rib[i+1],.21,ENAMEL if z>-.5 else SHELL)
+	for x in [-.74,.74]:
+		box(x,3.21,-.76,.20,.20,.73,IRON)
+	box(.26,3.02,-.31,.56,.27,1.35,GOLD)
+	drum(.26,2.91,.23,.21,.65,IRON,12).rotation.z=PI*.5
+	for x in [.04,.48]:
+		beam(Vector3(x,2.83,.23),Vector3(x-.02,2.09,.36),.065,IRON)
+	# A suspended round collector shell with one deep-set optical port.
+	taper(.24,1.79,.29,.45,.65,.49,ENAMEL,10)
+	taper(.24,2.12,.29,.65,.37,.19,SHELL,10)
+	drum(.24,1.58,.29,.46,.13,IRON,10)
+	drum(.24,1.83,.80,.36,.16,DARK,12).rotation.x=PI*.43
+	drum(.24,1.88,.89,.23,.105,CYAN,12).rotation.x=PI*.43
+	for x in [-.39,.87]:
+		drum(x,1.86,.27,.25,.24,GOLD,10).rotation.z=PI*.5
 	for side in [-1,1]:
 		var x: float = 1.94*side
 		box(x,1.062,-.116,.225,1.769,2.21,SHELL)
-		box(side*1.591,2.32,-.61,1.103,.193,1.393,SHELL).rotation.z = -side*PI*.25
+		box(side*1.591,2.32,-.73,1.103,.193,.47,SHELL).rotation.z = -side*PI*.25
 		box(side*1.592,2.321,.089,1.18,.204,.21,ENAMEL).rotation.z = -side*PI*.25
 		box(x,1.095,.84,.285,1.86,.267,ENAMEL)
 		box(x,.454,.84,.361,.535,.364,IRON)
 		box(x,1.291,.969,.191,1.028,.042,IRON)
 		box(x,1.984,.376,.323,.168,1.261,SHELL)
 		drum(x,.598,1.038,.063,.065,GOLD,6).rotation.x = PI*.5
-	box(0,2.504,.061,2.597,.358,.31,ENAMEL)
+	box(-.74,2.504,-.80,1.19,.28,.18,ENAMEL)
 	drum(0,2.36,-.211,.181,2.85,PLATE).rotation.z = PI*.5
-	_plate("ROBÓTICA",Vector3(0,2.507,.278),CYAN)
+	_plate("ROBÓTICA",Vector3(.12,.38,1.24),CYAN)
 
 func _assembly() -> void:
 	# Telescopic jig and the open wheel frame of a collector.

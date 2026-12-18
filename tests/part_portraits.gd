@@ -45,14 +45,9 @@ func ready_art(y: Yard) -> void:
 			y.warehouse[part] += 1
 		game._dynamo_menu()
 		await frames(3)
-		var menu = game.cargo_menu
-		for slot in menu.slots:
-			var at: Vector2 = slot.control.get_global_rect().get_center()
-			touch(at,0,true)
-			touch(at,0,false)
-		var result := menu.clue.get_node("Part") as TextureRect
-		check(not menu.confirm.disabled and result.texture.resource_path.ends_with("/%02d.png"%[23,24,20][stage]),
-			"Ready portrait at stage %d"%(stage+1))
+		var button:=game.overlay.find_child("MountDynamo",true,false) as Button
+		check(button!=null and not button.disabled,"Ready at stage %d without arranging parts"%(stage+1))
+		recipe(y.dynamo.recipe(stage).keys(),65)
 		game._close()
 
 func exercise() -> void:

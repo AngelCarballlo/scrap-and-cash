@@ -42,6 +42,13 @@ func mount(world,parent: Node3D,id: String,at: Vector3) -> void:
 	debris.transform = site.transform
 
 func _foundry() -> void:
+	# The cold charging cup keeps the same silhouette and fractured lining.
+	taper(.56,.78,-.43,.46,.77,1.22,RUST,10)
+	drum(.56,1.43,-.43,.76,.14,IRON,10)
+	drum(.56,1.509,-.43,.61,.025,DARK,10)
+	for i in [0,1,2,5,6,7]:
+		var a: float=i*TAU/9.
+		box(.56+.66*cos(a),1.58,-.43+.66*sin(a),.34,.16,.21,DUST).rotation.y=-a+PI*.5
 	# A broken brick flue with a black bore, the cold oven and a buckled hoist.
 	box(-.6,.72,-1.,2.85,1.12,.33,RUST)
 	taper(-1.26,1.31,-.51,.64,.41,2.26,BRICK,10)
@@ -65,6 +72,12 @@ func _foundry() -> void:
 	beam(Vector3(1.04,.22,1.03),Vector3(1.75,1.61,-.58),.16,RUST)
 
 func _robotics() -> void:
+	# Two snapped rails leave the cradle and its salvaged eye exposed.
+	for z in [-1.04,-.48]:
+		beam(Vector3(-1.79,1.07,z),Vector3(-1.47,2.23,z),.19,FADED)
+		beam(Vector3(-1.47,2.23,z),Vector3(-.62,2.52,z),.19,DUST)
+	drum(.77,.85,.58,.41,.42,FADED,10).rotation.x=.82
+	drum(.77,1.05,.78,.26,.12,DARK,10).rotation.x=.82
 	# The chamfered door has lost one jamb. The arm is folded onto the bench.
 	box(.15,.83,-1.,3.75,1.28,.25,FADED)
 	box(1.89,.85,-.03,.31,1.43,2.04,FADED)
@@ -90,7 +103,7 @@ func _robotics() -> void:
 		beam(wrist,Vector3(.1+side*.27,.66,1.),.10,IRON)
 
 func _dynamo() -> void:
-	# Missing rotor, a sagging copper winding and cracked photovoltaic cells.
+	# Missing rotor and the warped frame of the generator.
 	box(0,.78,-1.,3.16,1.19,.25,FADED)
 	box(-1.46,.92,-.03,.29,1.50,2.15,FADED)
 	box(1.47,.53,-.03,.27,.87,2.15,IRON)
@@ -100,17 +113,15 @@ func _dynamo() -> void:
 	for i in [1,2,3,5,6,9,10]:
 		var a: float = i*TAU/12.
 		box(-.42+.63*cos(a),.99+.63*sin(a),.95,.28,.12,.17,RUST).rotation.z=a
-	var base := frame
-	frame = Node3D.new()
-	base.add_child(frame)
-	frame.position = Vector3(0,1.61,-.35)
-	frame.rotation = Vector3(.27,0,-.39)
-	box(0,0,0,2.81,.12,1.43,DUST)
-	for i in 5:
-		for j in 3:
-			if i+j!=4:
-				box((i-2)*.54,.08,(j-1)*.44,.50,.055,.40,"#3d5267" if i%2 else "#48637a")
-	frame=base
+	# Exposed offset laminations, cracked insulators and one cut copper lead.
+	for i in 3:
+		var ring:=hoop(Vector3(-.44,1.12,-.66+.43*i),.74,.18,"#b57b49")
+		ring.rotation=Vector3(PI*.40,.12,.08)
+	for j in 2:
+		var x:=.82+.41*j
+		drum(x,.54,-.22,.248,.72,FADED,8)
+		drum(x,.99,-.22,.19,.16,DUST,8)
+	beam(Vector3(.83,.97,-.22),Vector3(.42,.55,.49),.091,"#b97f58")
 
 func _slip() -> void:
 	# Low, walkable threshold. Both interrupted rails fall below the water.

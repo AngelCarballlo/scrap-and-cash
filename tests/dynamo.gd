@@ -23,26 +23,25 @@ func _initialize() -> void:
 	y.warehouse[12]=2
 	y.bag[13]=1
 	y.position=y.dynamo.FRONT
-	check(not y.dynamo.install(y,0,[0,1,1,0]),"Expansion is required")
+	check(not y.dynamo.install(y,0),"Expansion is required")
 	y.civic._built=3
 	y.position=Yard.SHOP
-	check(not y.dynamo.install(y,0,[0,1,1,0]),"Cannot fit from the normal store")
+	check(not y.dynamo.install(y,0),"Cannot fit from the normal store")
 	y.position=y.dynamo.FRONT
-	check(not y.dynamo.install(y,0,[0,0,1,0]) and y.bag[23]==1 and y.warehouse[12]==2,"Cannot borrow from the other lane silently")
-	check(not y.dynamo.install(y,0,[0,1,1,-1]) and y.bag[13]==1,"Empty socket does not consume stock")
 	y.warehouse[12]=1
-	check(not y.dynamo.install(y,0,[0,1,1,0]),"One copper cannot fill two sockets")
-	y.bag[12]=1
-	check(y.dynamo.install(y,0,[0,1,0,0]) and y.dynamo.level==1 and y.kg()==0 and y.stored()==0,"Consumes exactly selected sources once")
-	check(not y.dynamo.install(y,0,[0,1,0,0]) and y.energy==68 and y.cash==0,"No repeat purchase or extra charge")
+	check(not y.dynamo.install(y,0) and y.bag[23]==1 and y.bag[13]==1,"Partial inventory stays untouched")
+	y.bag[12]=2
+	check(y.dynamo.install(y,0) and y.dynamo.level==1 and y.bag[12]==1 and y.stored()==0,"Consumes exact split, prioritising stored parts")
+	y.bag[12]=0
+	check(not y.dynamo.install(y,0) and y.energy==68 and y.cash==0,"Stale purchase cannot charge twice")
 	for stage in [1,2]:
 		for part in y.dynamo.RECIPES[stage]:
 			y.warehouse[part]+=1
-		check(not y.dynamo.install(y,stage,[1,1,1,1]),"Cannot skip to a locked biome")
+		check(not y.dynamo.install(y,stage),"Cannot skip to a locked biome")
 		y.zone=stage+1
 		y.tool=y.zone
-		check(y.dynamo.install(y,stage,[1,1,1,1]) and y.stored()==0,"Next biome opens a material-only upgrade")
-	check(not y.dynamo.install(y,3,[1,1,1,1]),"Maximum stage is final")
+		check(y.dynamo.install(y,stage) and y.stored()==0,"Next biome opens a material-only upgrade")
+	check(not y.dynamo.install(y,3),"Maximum stage is final")
 	y.position=y.SCALE
 	y.bag[23]=2
 	y.bag[24]=2

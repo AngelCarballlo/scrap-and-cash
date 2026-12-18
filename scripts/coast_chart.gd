@@ -15,13 +15,16 @@ func xy(at: Vector2) -> Vector2:
 	return Vector2(size.x*.5,161)+(at+Vector2(0,27))*1.81
 
 func pile_points() -> Array[Vector2]:
+	return supplies(yard,focus_part)
+
+static func supplies(y,part: int) -> Array[Vector2]:
 	var found: Array[Vector2] = []
-	if not yard or focus_part<0:
+	if not y or part<0 or y.PARTS[part][3]>y.tool:
 		return found
-	for i in range(yard.sites.size()):
-		var site: Dictionary = yard.sites[i]
-		if site.part==focus_part and yard.stock[i]>0 and site.zone<=yard.zone and yard.PARTS[focus_part][3]<=yard.tool:
-			found.append(yard.piece_at(i))
+	for i in y.sites.size():
+		var site: Dictionary = y.sites[i]
+		if site.part==part and y.stock[i]>0 and site.zone<=y.zone:
+			found.append(y.piece_at(i))
 	return found
 
 func closest_pile() -> Vector2:
