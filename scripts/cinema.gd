@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"build_warehouse":6,"biome_4":6,"biome_3":6,"biome_2":6,"biome_1":6,"biome_0":6,"drain":12,"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"build_foundry":6,"build_warehouse":6,"biome_4":6,"biome_3":6,"biome_2":6,"biome_1":6,"biome_0":6,"drain":12,"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -35,6 +35,9 @@ func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 	advance(0.)
 
 func finish() -> void:
+	if construction_id!="":
+		var ruin = w.civic_view.ruins[construction_id]
+		ruin.show_state(w.civic_view.additions[construction_id],true,false,0.)
 	if key=="drain":
 		w.pump_apron.pending = false
 		w.pump_apron.shot = 0.
@@ -115,6 +118,7 @@ func advance(dt: float) -> bool:
 		"biome_3": biome_3()
 		"biome_4": biome_4()
 		"build_warehouse": build_warehouse()
+		"build_foundry": build_foundry()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -678,3 +682,46 @@ func build_warehouse() -> void:
 	shot(door,Vector3(-1.+t*.42,.4+.22*t,2.1+.63*t))
 	if t>=3.:
 		caption.text = "Almacén abierto"
+
+var construction_id := ""
+var girder: Node3D
+
+func assemble(id: String, title: String, accent: Color, effect: String) -> Vector3:
+	var ruin = w.civic_view.ruins[id]
+	var model: Node3D = w.civic_view.additions[id]
+	var base: Vector3 = ruin.site.global_position
+	if not girder:
+		construction_id = id
+		girder = w.art.pivot(self,"Crossbeam",base)
+		w._box(girder,Vector3.ZERO,Vector3(2.3,.16,.18),"#677882")
+		for side in [-1,1]:
+			w._box(girder,Vector3(side*.91,3.,0),Vector3(.028,6.,.028),"#263844")
+			w._box(girder,Vector3(side*.91,0.,0),Vector3(.21,.22,.21),"#ffba43")
+	var drop := smoothstep(.5,2.4,t)
+	girder.position = base+Vector3(0,4.2-2.85*drop,1.)
+	girder.visible = t<2.4
+	ruin.site.visible = t<2.4
+	ruin.debris.visible = t<1.6
+	model.visible = t>=2.4
+	model.scale.y = 1.
+	var seam := base+Vector3(-1.1+2.2*smoothstep(1.7,3.55,t),1.33,1.19)
+	weld(seam,t>1.7 and t<3.55)
+	sound(.35,"winch.wav")
+	sound(1.7,"weld.wav")
+	sound(2.4,"girder.wav")
+	sound(3.55,effect)
+	if t>3.55:
+		light.position = base+Vector3(0,1.8,2.)
+		light.light_energy = 1.8*smoothstep(3.55,3.9,t)
+		light.light_color = accent
+		caption.text = title
+	if t<1.7:
+		shot(base+Vector3.UP*1.1,Vector3(-2.2+t,1.7,5.))
+	elif t<3.55:
+		shot(seam,Vector3(1.,.53,2.6))
+	return base
+
+func build_foundry() -> void:
+	var base := assemble("foundry","Fundición en marcha",Color("#ff7934"),"forge.ogg")
+	if t>=3.55:
+		shot(base+Vector3.UP*1.45,Vector3(3.1,1.2,5.+.68*(t-3.55)))
