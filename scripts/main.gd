@@ -1717,6 +1717,8 @@ func _room_changed() -> void:
 func _set_siding(slot:int) -> void:
 	siding_target = -1
 	if state.operate_station(slot):
+		if state.station==Yard.Siding.GRID and state.station_open(state.station):
+			state.films_seen["grid_pending"] = true
 		world.worker.rotation.y = PI
 		world._gesture("pickup",state)
 		_play("wrench",-2.,.93 if slot==0 else 1.15)
@@ -3529,4 +3531,7 @@ func _check_films() -> void:
 		return
 	if state.boat.occupied and state.boat.velocity.length()>.4 and not state.films_seen.has("voyage"):
 		_premiere("voyage")
+		return
+	if state.films_seen.erase("grid_pending"):
+		_premiere("grid")
 		return

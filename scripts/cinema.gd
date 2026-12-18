@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -35,6 +35,10 @@ func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 	advance(0.)
 
 func finish() -> void:
+	if key=="grid":
+		w.siding.remaining = 0.
+		w.siding.reveal = -1
+		w.snap_camera_next = true
 	if key=="first_watch":
 		w.night_view.story = -1.
 		y.watch.told = true
@@ -99,6 +103,7 @@ func advance(dt: float) -> bool:
 		"boss_hammer": boss_hammer()
 		"boss_spider": boss_spider()
 		"boss_king": boss_king()
+		"grid": grid()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -566,3 +571,31 @@ func boss_king() -> void:
 		shot(crown-Vector3.UP*.43,boss.basis*Vector3(-2.2,-.55,3.8))
 	else:
 		shot(crown-Vector3.UP*.56,boss.basis*Vector3(1.8,-.25,4.6+.7*(t-6.5)))
+
+func grid() -> void:
+	var plant := w.district_effects.coil
+	var peak := plant.position
+	sound(.1,"switch.wav")
+	sound(1.7,"charge.wav")
+	sound(4.3,"arc.wav")
+	sound(7.7,"pulse.wav")
+	sound(10.3,"beacon.wav")
+	if t<4.3:
+		shot(peak+Vector3(-2.69,-3.+.67*t,0),Vector3(-3.2,.7,5.))
+	elif t<8.:
+		shot(peak,Vector3(1.6-.81*(t-4.3),.65,5.2))
+	elif t<11.:
+		shot(peak-Vector3.UP*2.,Vector3(-7.,4.,11.))
+		caption.text = "Distribución restablecida"
+	else:
+		var cache: Vector2 = w.Shore.CACHES[Yard.Siding.CACHES[0]][0]
+		shot(Vector3(cache.x,.57,cache.y),Vector3(2.,6.,6.5-.76*(t-11.)))
+		caption.text = "El paso al cofre está despejado."
+		w.siding.remaining = 0.
+		w.siding.reveal = -1
+	w.district_effects.sync(lens,t,y.reduced,y)
+	if t<8.:
+		plant.visible = t>=4.3
+		if plant.visible:
+			w.district_effects.tesla.redraw(lens.position-peak)
+			w.district_effects.flash.light_energy = 2.+.55*sin(t*9.)

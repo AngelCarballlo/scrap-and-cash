@@ -20,6 +20,7 @@ func run() -> void:
 	for id in game.Cinema.LENGTH:
 		for portrait in [true,false]:
 			y.phase = "day"
+			y.circuits[0] = y.Siding.COMPLETE
 			if id.begins_with("boss_"):
 				y.day = 5*(["boss_hammer","boss_spider","boss_king"].find(id)+1)
 				y.central_awake = true
