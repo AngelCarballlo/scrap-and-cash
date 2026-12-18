@@ -21,10 +21,17 @@ func _initialize() -> void:
 	check(y.position.x < -10,"The original narrow yard must actually be traversable at its sides")
 	y.position = sites[1][0]
 	check(y.recover() == -1,"Locked districts cannot pay")
+	# Discoveries are permanent upgrades, not a second cash/item payout.
+	y.cash = 37
+	var original_can_count: int = y.bag[0]
+	y.bag[0] += 1
+	var balance: int = y.cash
+	var claim: int = y.cash_claim
+	var bag_before: Array = y.bag.duplicate()
 	y.position = sites[0][0]
-	check(y.recover() == 0 and y.cash > 0 and y.crew_parts() == 1,"First route pays and grants a crane component")
-	var paid: int = y.cash
-	check(y.recover() == -1 and y.cash == paid,"Discovery is one-time")
+	check(y.recover() == 0 and y.has_cache(0) and y.crew_parts() == 1,"First discovery grants one permanent crane component")
+	check(y.cash == balance and y.cash_claim == claim and y.bag == bag_before,"Discovery preserves existing money and backpack contents")
+	check(y.recover() == -1 and y.crew_parts() == 1 and y.cash == balance and y.cash_claim == claim and y.bag == bag_before,"Discovery cannot be repeated")
 	var old: Dictionary = y.snapshot()
 	old.version = 1
 	old.stock = old.stock.slice(0,24)
@@ -34,8 +41,11 @@ func _initialize() -> void:
 	old.erase("salvage")
 	old.erase("crane")
 	var restored = Yard.new()
-	check(restored.restore(old) and restored.cash == paid and restored.bag.size() >= 22 and restored.stock.size() >= 64,"Old yard saves migrate without spending cash or discarding new deposits")
-	check(restored.restore(y.snapshot()) and restored.crew_parts() == 1 and restored.recover() == -1,"New saves cannot repay a recovered cache")
+	check(restored.restore(old) and restored.cash == balance and restored.bag[0] == bag_before[0] and restored.bag.size() >= 22 and restored.stock.size() >= 64,"Old yard saves migrate without losing money, cargo or new deposits")
+	check(restored.restore(y.snapshot()) and restored.has_cache(0) and restored.crew_parts() == 1,"New saves preserve the discovery")
+	check(restored.recover() == -1 and restored.cash == balance and restored.cash_claim == claim and restored.bag == bag_before,"Reload cannot repay a recovered cache")
+	# Restore the original unloaded precondition for the crane repair check.
+	y.bag[0] = original_can_count
 	y.zone = 3
 	y.tool = 3
 	y.position = goal

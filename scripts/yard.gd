@@ -1671,12 +1671,21 @@ func _worker_tick(dt: float, second := false) -> void:
 	else:
 		worker_clock = clock
 
-func can_work(index: int, reach_check := true) -> bool:
-	if (driving and not on_bike()) or phase != "day" or energy <= 0 or index < 0 or index >= sites.size() or stock[index] <= 0:
-		return false
+func _can_scan_pickups() -> bool:
+	return (not driving or on_bike()) and phase == "day" and energy > 0
+
+func _eligible_pickup_mass(index: int) -> int:
+	if stock[index] <= 0:
+		return 0
 	var d: Dictionary = sites[index]
 	var item: Array = PARTS[d["part"]]
-	return d["zone"] <= zone and item[3] <= tool and item[1]+kg() <= capacity() and (not reach_check or position.distance_to(piece_at(index))<=maxf(REACH,pickup_radius()))
+	return int(item[1]) if d["zone"] <= zone and item[3] <= tool else 0
+
+func can_work(index: int, reach_check := true) -> bool:
+	if not _can_scan_pickups() or index < 0 or index >= sites.size():
+		return false
+	var mass := _eligible_pickup_mass(index)
+	return mass > 0 and mass+kg() <= capacity() and (not reach_check or position.distance_to(piece_at(index))<=maxf(REACH,pickup_radius()))
 
 func prybar_blocked_site() -> int:
 	# A nearby pile needs the first tool, not more energy or carrying room.
@@ -1697,10 +1706,20 @@ func prybar_blocked_site() -> int:
 	return found
 
 func nearest_site() -> int:
+	if not _can_scan_pickups():
+		return -1
+	var room := -1
 	var found := -1
 	var distance: float = pickup_radius()
 	for i in range(sites.size()):
-		if not can_work(i,false):
+		var mass := _eligible_pickup_mass(i)
+		if mass == 0:
+			continue
+		if room < 0:
+			room = capacity()-kg()
+			if room <= 0:
+				return -1
+		if mass > room:
 			continue
 		var candidate: float = position.distance_to(piece_at(i))
 		if candidate <= distance:
@@ -1709,10 +1728,20 @@ func nearest_site() -> int:
 	return found
 
 func best_site(kind := -1) -> int:
+	if not _can_scan_pickups():
+		return -1
+	var room := -1
 	var found := -1
 	var score := 0.0
 	for i in range(sites.size()):
-		if not can_work(i,false):
+		var mass := _eligible_pickup_mass(i)
+		if mass == 0:
+			continue
+		if room < 0:
+			room = capacity()-kg()
+			if room <= 0:
+				return -1
+		if mass > room:
 			continue
 		if kind != -1 and sites[i]["part"] != kind:
 			continue
