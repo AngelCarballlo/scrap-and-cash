@@ -141,6 +141,8 @@ const MOTO_LANDSCAPE := "res://assets/cinematics/moto-landscape.ogv"
 const MOTO_PORTRAIT := "res://assets/cinematics/moto-portrait.ogv"
 var central_was_awake := false
 var play_cutscenes := DisplayServer.get_name()!="headless"
+const Cinema = preload("res://scripts/cinema.gd")
+var cinema: Cinema
 var opening_layer: Control
 var opening_video: VideoStreamPlayer
 var shop_cash_refresh: Array[Callable] = []
@@ -198,6 +200,43 @@ func _ready() -> void:
 	if new_game and play_cutscenes:
 		_show_opening()
 
+func _screen(id: String) -> void:
+	if not play_cutscenes or is_instance_valid(opening_layer):
+		return
+	_clear_touch()
+	route.cancel()
+	_save()
+	score.advance(0,0.,false)
+	sfx.hush()
+	opening_layer = TextureRect.new()
+	opening_layer.z_index = 100
+	opening_layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	opening_layer.texture = world.viewport.get_texture()
+	add_child(opening_layer)
+	opening_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var subtitle := Label.new()
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	subtitle.add_theme_constant_override("outline_size",6)
+	subtitle.add_theme_color_override("font_outline_color",Color("#101b25"))
+	opening_layer.add_child(subtitle)
+	subtitle.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	subtitle.offset_top = -157
+	subtitle.offset_bottom = -78
+	subtitle.offset_left = 24
+	subtitle.offset_right = -24
+	var button := Button.new()
+	button.text = "Saltar"
+	opening_layer.add_child(button)
+	button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	button.offset_left = -118
+	button.offset_top = -76
+	button.offset_bottom = -28
+	button.offset_right = -20
+	button.pressed.connect(_finish_opening)
+	cinema = preload("res://scripts/cinema.gd").new()
+	cinema.start(world,state,id,subtitle)
+
 func _show_opening() -> void:
 	_play_story_clip(OPENING_PORTRAIT,OPENING_LANDSCAPE)
 
@@ -248,7 +287,11 @@ func _play_story_clip(vertical: String,horizontal: String,landscape_ratio := 850
 func _finish_opening() -> void:
 	if not is_instance_valid(opening_layer):
 		return
-	opening_video.stop()
+	if cinema:
+		cinema.finish()
+		cinema = null
+	else:
+		opening_video.stop()
 	opening_layer.queue_free()
 	opening_video = null
 	opening_layer = null
@@ -423,12 +466,18 @@ func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
 func _process(dt: float) -> void:
 	if first_frame or not is_instance_valid(world):
 		return
-	if is_instance_valid(opening_video):
+	if is_instance_valid(opening_layer):
 		if west:
 			west = null
 			intro_pointer.hide()
 			west_mark.hide()
-		opening_video.paused = pause_reasons!=0
+		if cinema:
+			for voice in cinema.voices:
+				voice.stream_paused = pause_reasons!=0
+			if pause_reasons==0 and cinema.advance(dt):
+				_finish_opening()
+		else:
+			opening_video.paused = pause_reasons!=0
 		return
 	if overlay_name=="arms_port" and pause_reasons==0:
 		state.update_visor(dt)
@@ -460,7 +509,7 @@ func _process(dt: float) -> void:
 			if sleeping and state.phase=="night" and combat_finger!=-2 and selected_arm==1:
 				_fire_at(combat_at,combat_at)
 		_flush_event()
-		if is_instance_valid(opening_video):
+		if is_instance_valid(opening_layer):
 			return
 		var was_inside := state.indoors
 		if sleeping or state.phase=="night":
@@ -1516,7 +1565,7 @@ func _jump(direction: Vector2, strength: float, overcharge := 0.) -> void:
 		_play("spring",0.,.93+.2*strength)
 
 func _input(e: InputEvent) -> void:
-	if is_instance_valid(opening_video):
+	if is_instance_valid(opening_layer):
 		if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_ESCAPE,KEY_SPACE,KEY_ENTER]:
 			_finish_opening()
 			get_viewport().set_input_as_handled()
@@ -2192,9 +2241,9 @@ func _event() -> void:
 		"car_repaired":
 			receipt_text = "Moto reparada"
 			receipt_time = 1.7
-			if play_cutscenes and not is_instance_valid(opening_video):
-				_play_story_clip(MOTO_PORTRAIT,MOTO_LANDSCAPE,16.0/9.0)
-			if not is_instance_valid(opening_video):
+			if play_cutscenes and not is_instance_valid(opening_layer):
+				_screen("moto")
+			if not is_instance_valid(opening_layer):
 				_play("upgrade")
 		"mended":
 			receipt_text = "Valla reparada"
@@ -2246,7 +2295,7 @@ func _play(key: String, trim := 0., pitch := 1.) -> void:
 	sfx.cue(key,trim,pitch)
 
 func _save() -> void:
-	if is_instance_valid(opening_video):
+	if is_instance_valid(opening_layer):
 		return
 	good_save = Save.write(save_path,state)
 

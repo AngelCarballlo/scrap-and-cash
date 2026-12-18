@@ -1,0 +1,127 @@
+extends Node3D
+
+const Yard = preload("res://scripts/yard.gd")
+const World = preload("res://scripts/world.gd")
+const LENGTH = {"moto":8.0}
+var w: World
+var y: Yard
+var key: String
+var t := 0.
+var previous := -1.
+var lens := Camera3D.new()
+var light := OmniLight3D.new()
+var sparks: Array[Node3D] = []
+var voices: Array[AudioStreamPlayer] = []
+var caption: Label
+
+func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
+	w = world
+	y = yard
+	key = id
+	caption = subtitle
+	w.stage.add_child(self)
+	w.update_yard(y,0.,-1,Vector2.ZERO)
+	add_child(lens)
+	lens.near = .045
+	lens.current = true
+	add_child(light)
+	light.omni_range = 4.
+	light.light_energy = 0.
+	for i in 20:
+		var chip := w._box(self,Vector3.ZERO,Vector3(.014,.014,.078),"#ffad38")
+		chip.material_override = w._mat("#ffbd4a" if i%2 else "#fff6bf",true)
+		chip.hide()
+		sparks.append(chip)
+	advance(0.)
+
+func finish() -> void:
+	if key=="moto" and not y.driving:
+		y.board_car()
+	w.cam.current = true
+	w.update_yard(y,0.,-1,Vector2.ZERO)
+	hide()
+	for voice in voices:
+		voice.stop()
+	queue_free()
+
+func shot(at: Vector3, offset: Vector3, fov := 43.) -> void:
+	var aspect := w.size.x/maxf(1.,w.size.y)
+	lens.fov = fov
+	lens.position = at+offset*maxf(1.,.72/maxf(.32,aspect))
+	lens.look_at(at,Vector3.UP)
+
+func sound(when: float, clip: String, db := -6., pitch := 1.) -> void:
+	if previous>=when or t<when or y.muted:
+		return
+	var player := AudioStreamPlayer.new()
+	add_child(player)
+	voices.append(player)
+	player.stream = load("res://assets/foley/yard/"+clip)
+	player.volume_db = db
+	player.pitch_scale = pitch
+	player.play()
+
+func weld(at: Vector3, active: bool) -> void:
+	light.position = at
+	light.light_color = Color("#99edff")
+	light.light_energy = 2.+sin(t*57.) if active and not y.reduced else 0.
+	for i in sparks.size():
+		var p := sparks[i]
+		p.visible = active and not y.reduced
+		if p.visible:
+			var u := fposmod(t*2.7+.618*i,1.)
+			var velocity := Vector3(cos(i*2.4),.6+.17*(i%5),sin(i*2.4))
+			p.position = at+velocity*u*.72-Vector3.UP*u*u*.98
+			p.look_at(p.position+velocity-Vector3.UP*u*2.72)
+			p.scale = Vector3.ONE*(1.-u*.9)
+
+func advance(dt: float) -> bool:
+	t += dt
+	match key:
+		"moto": moto()
+	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
+	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
+		lens.transform = lens.transform.interpolate_with(w.cam.transform,blend)
+		lens.fov = lerpf(lens.fov,w.cam.fov,blend)
+	previous = t
+	return t>=LENGTH[key]
+
+func moto() -> void:
+	var bike := w.drive_van
+	var hub := bike.to_global(Vector3(.23,.48,.06))
+	var lamp := w.van_lights.global_position
+	sound(.25,"wrench.wav")
+	sound(1.7,"weld.wav")
+	sound(2.85,"weld.wav",-8.,1.2)
+	sound(4.1,"switch.wav")
+	sound(4.7,"bike.ogg",-10.)
+	sound(6.1,"board.wav")
+	w.van_broken.visible = t<3.8
+	w.van_body.material_override = w._mat("#8a7563" if t<3.8 else "#ed612b")
+	w.van_lights.visible = t>=4.1
+	weld(hub,t>1.7 and t<3.8)
+	if t<6.1:
+		var mount := smoothstep(5.45,6.1,t)
+		var lean := smoothstep(.45,1.65,t)*(1.-smoothstep(3.6,4.6,t))
+		w.worker.position = bike.to_global(Vector3(1.02*(1.-mount),.03+.26*mount+.42*sin(mount*PI),-.04))
+		w.worker.rotation.y = bike.rotation.y-PI*.5*(1.-mount)
+		w.worker.rotation.x = lean*(.42+.045*sin(t*12.))
+	elif not y.driving:
+		y.board_car()
+		w.seat_time = .24
+		w.snap_camera_next = true
+		w.update_yard(y,0.,-1,Vector2.ZERO)
+	if t>=4.1:
+		light.position = lamp+bike.basis.z*.26
+		light.light_color = Color("#ffde8a")
+		light.light_energy = smoothstep(4.1,4.4,t)
+		if not y.reduced:
+			w.van_chassis.position.y = .012*sin(t*43.)
+	if t<1.6:
+		shot(hub,bike.basis*Vector3(1.5,.36,1.65-.68*t))
+	elif t<3.9:
+		shot(hub,bike.basis*Vector3(.3,.15+.09*t,1.22))
+	elif t<5.35:
+		shot(lamp,bike.basis*Vector3(.58,.14,1.15+.32*(t-4.)))
+	else:
+		shot(bike.position+Vector3.UP*.89,bike.basis*Vector3(3.2,1.2,6.-t))
