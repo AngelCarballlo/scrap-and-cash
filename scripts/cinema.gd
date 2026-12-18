@@ -470,6 +470,10 @@ func coin() -> void:
 			shot(core.position+Vector3(0,1.48,2.),Vector3(1.2,.46,7.1-.44*(t-10.5)))
 			caption.text = "La Central ha detectado la primera moneda."
 
+const Art = preload("res://scripts/cinema_art.gd")
+var skyline: Node3D
+var rail: Node3D
+var solar_heads: Array[Node3D] = []
 var ship: Node3D
 var jets: Array[Node3D] = []
 var solar: Array[Node3D] = []
@@ -478,6 +482,17 @@ var sky := Color.WHITE
 
 func build_launch() -> void:
 	sunlight = w.sun.light_energy
+	skyline = w.art.pivot(self,"Before",w.district_effects.coil.position-Vector3.UP*6.14)
+	Art.city(w,skyline)
+	w._box(skyline,Vector3(0,4.4,-5.),Vector3(44.,.28,1.),"#2c4354")
+	for x in [-16,-8,0,8,16]:
+		w._box(skyline,Vector3(x,2.1,-5.),Vector3(.58,4.3,.8),"#91a7a5")
+	rail = w.art.pivot(skyline,"Commuter",Vector3(0,5.1,-5.))
+	for car in 4:
+		w._box(rail,Vector3(-3.*car,0,0),Vector3(2.87,1.1,1.1),"#cf5e3b")
+		w._box(rail,Vector3(-3.*car,.09,.56),Vector3(2.58,.51,.06),"#83cfd1")
+		w._box(rail,Vector3(-3.*car,.59,0),Vector3(2.87,.14,1.13),"#f6dfaa")
+
 	sky = w.env.background_color
 	ship = w.art.pivot(self,"LastTransport",Vector3.ZERO)
 	var hull := "#c4d6d3"
@@ -504,6 +519,7 @@ func build_launch() -> void:
 			flame.material_override = w._mat("#adffff",true)
 			jets.append(flame)
 	w._box(ship,Vector3(0,1.15,2.94),Vector3(2.26,.72,1.6),"#244157").rotation.x = .27
+	Art.airframe(w,ship)
 	for i in 3:
 		var bot := w.worker.duplicate(0) as Node3D
 		add_child(bot)
@@ -512,6 +528,7 @@ func build_launch() -> void:
 		var animation := bot.find_child("AnimationPlayer",true,false) as AnimationPlayer
 		animation.pause()
 		solar.append(bot)
+		solar_heads.append(bot.find_child("Head",true,false))
 
 func intro() -> void:
 	if not ship:
@@ -539,14 +556,38 @@ func intro() -> void:
 	sound(89.,"switch.wav")
 	var eclipse := smoothstep(25.,57.,t)*(1.-smoothstep(72.,87.,t))
 	w.sun.light_energy = sunlight*(1.-.91*eclipse)
-	w.env.background_color = sky.lerp(Color("#192235"),eclipse)
+	environment.background_color = sky.lerp(Color("#192235"),eclipse)
+	environment.ambient_light_energy = w.env.ambient_light_energy*(1.-.61*eclipse)
+	environment.fog_light_color = Color("#99c8dc").lerp(Color("#48435a"),eclipse)
+	environment.fog_density = .009+.011*eclipse
+	environment.fog_sky_affect = .27+.56*eclipse
+	skyline.visible = t<10.
+	rail.position.x = -16.+4.*t
+	rim.light_energy = .84*(1.-eclipse)
+	sound(.1,"wind.ogg",-22.)
+	sound(7.4,"beacon.wav",-13.,1.16)
+	sound(20.3,"wheel.ogg",-21.,.95)
+	sound(39.2,"blast.wav",-12.,.55)
+	sound(41.8,"steam.wav",-13.,.62)
+	sound(56.,"switch.wav",-7.,.94)
+	sound(58.,"switch.wav",-8.,.78)
+	sound(60.,"switch.wav",-10.,.66)
+
 	var plant := w.district_effects.coil.global_position
 	ship.visible = t>=38. and t<54.
+	if (previous<38. and t>=38.) or (previous<54. and t>=54.):
+		for plume in ship.find_children("*","CPUParticles3D",true,false):
+			plume.emitting = ship.visible
+			if ship.visible:
+				plume.restart()
 	for bot in solar:
 		bot.visible = t>=54. and t<65.
 	if t<10.:
 		caption.text = "Antes del silencio, la isla fabricaba de todo." if t>2. else ""
-		shot(plant-Vector3.UP*2.,Vector3(-10.+1.4*t,6.-.47*t,15.-.55*t))
+		if t<6.4:
+			shot(plant-Vector3.UP*.38,Vector3(-9.+1.72*t,4.6-.42*t,17.-.76*t))
+		else:
+			shot(plant,Vector3(5.-.8*(t-6.4),.6,8.2-.84*(t-6.4)))
 	elif t<20.:
 		caption.text = "Hasta que la Central tomó el control de las fábricas."
 		awaken(smoothstep(12.,17.,t))
@@ -574,7 +615,8 @@ func intro() -> void:
 		ship.rotation.x = -.62*smoothstep(.03,.6,u)
 		ship.rotation.z = -.14*sin(u*PI)
 		for jet in jets:
-			jet.scale.y = .8+u*3.+.16*sin(t*33.)
+			jet.scale.y = .8+u*2.35+.16*sin(t*33.)
+			jet.position.z = -1.97-.55*jet.scale.y
 		if t<45.:
 			shot(ship.position,Vector3(13.-12.*u,3.-16.*u,14.))
 		else:
@@ -587,12 +629,26 @@ func intro() -> void:
 	elif t<65.:
 		caption.text = "Sin luz, los robots solares se apagaron uno a uno."
 		for i in solar.size():
-			var head := solar[i].find_child("Head",true,false) as Node3D
-			head.rotation.x = .81*smoothstep(55.+i*2.,56.6+i*2.,t)
+			var head := solar_heads[i]
+			var off := smoothstep(55.+i*2.,56.6+i*2.,t)
+			head.rotation.x = -.16+.91*off
+			head.rotation.z = .14*off
+			for source in w.eyes:
+				var led := head.get_child(source.get_index()) as MeshInstance3D
+				led.visible = off<.91
+				led.scale.y = maxf(.03,1.-off)
+				led.material_override = w._mat("#ffc174" if off>.16 else "#82ffef",true)
 		shot(solar[1].position+Vector3.UP,Vector3(3.8-.64*(t-54.),.5,4.))
 	elif t<78.:
 		caption.text = "Pasaron los años." if t<73. else "Hasta que una mañana…"
-		shot(w.worker.position+Vector3.UP*.8,Vector3(10.-.6*(t-65.),16.-1.05*(t-65.),12.-.6*(t-65.)))
+		if t<71.:
+			shot(w.worker.position+Vector3.UP*.8,Vector3(10.-.6*(t-65.),16.-1.05*(t-65.),12.-.6*(t-65.)))
+		else:
+			var wake := smoothstep(71.,78.,t)
+			light.light_color = Color("#ffcf83")
+			light.position = w.worker.position+Vector3(-2.+2.5*wake,2.6,.6)
+			light.light_energy = 2.*wake
+			shot(w.worker.position+Vector3.UP*.94,Vector3(-3.+wake*2.,4.7-wake*2.,5.))
 	else:
 		caption.text = ""
 		var face := (w.eyes[0].global_position+w.eyes[1].global_position)*.5

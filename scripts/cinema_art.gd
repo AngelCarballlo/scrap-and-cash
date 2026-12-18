@@ -71,6 +71,7 @@ static func airframe(w, ship: Node3D) -> void:
 				var exhaust := CPUParticles3D.new()
 				ship.add_child(exhaust)
 				exhaust.position = Vector3(x,-.5,-5.1)
+				exhaust.emitting = false
 				exhaust.local_coords = false
 				exhaust.amount = 22
 				exhaust.lifetime = .65 if i==0 else 1.4
