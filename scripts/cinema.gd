@@ -361,7 +361,7 @@ func merchant() -> void:
 		# Hold the last bollard in the composition while the bow eases in.
 		var settle := smoothstep(4.,8.5,t)
 		var pier := dock.to_global(Vector3(0,.35,2.48))
-		shot(pier.lerp(bow,.64)+Vector3.UP*.48,dock.basis*Vector3(-7.3+2.2*settle,3.8-1.6*settle,-.9),48.)
+		shot(pier.lerp(bow,.72)+dock.basis*Vector3(0,.62,.92),dock.basis*Vector3(-9.4+1.6*settle,4.4-1.3*settle,-1.2),48.)
 	else:
 		var greet := smoothstep(8.5,10.8,t)
 		shot(skipper-Vector3.UP*.21,dock.basis*Vector3(-.85+.52*greet,.32,-3.3+.64*greet),39.)
