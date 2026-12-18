@@ -249,15 +249,16 @@ func moto() -> void:
 		light.light_color = Color("#ffde8a")
 		light.light_energy = smoothstep(4.1,4.4,t)
 		if not y.reduced:
-			w.van_chassis.position.y = .012*sin(t*43.)
+			w.van_chassis.position.y = .012*sin(t*43.)*travel(4.7,4.93)-.047*exp(-7.*absf(t-6.1))
 	if t<1.6:
-		shot(hub,bike.basis*Vector3(-2.5,1.16,2.75-.55*t))
+		shot(hub,bike.basis*Vector3(-2.5,1.16,2.75-.88*travel(0.,1.6)))
 	elif t<3.9:
 		shot(hub.lerp(torch.position,.42)+Vector3.UP*.18,bike.basis*Vector3(.43,1.18+.04*t,3.04-.14*(t-1.6)))
 	elif t<5.35:
-		shot(lamp,bike.basis*Vector3(-.69,.55,2.2+.32*(t-4.)))
+		shot(lamp,bike.basis*Vector3(-.69,.55,2.2+.52*travel(4.1,5.35)))
 	else:
-		shot(bike.position+Vector3.UP*.89,bike.basis*Vector3(3.7,1.56,6.-t))
+		var sweep := travel(5.35,7.65)
+		shot(bike.position+Vector3.UP*(.89+.14*sin(sweep*PI)),bike.basis*Vector3(3.7,1.56-.7*sweep,.85-2.85*sweep))
 
 func loader() -> void:
 	var rig := w.loader_root
@@ -278,8 +279,12 @@ func loader() -> void:
 			w._box(roof_cell,Vector3((i-2)*.106,.12,0),Vector3(.079,.024,.22),"#69efab").material_override = w._mat("#69efab",true)
 	roof_cell.visible = t>=3. and t<4.4
 	roof_cell.position = roof+Vector3.UP*(.83-1.0*smoothstep(3.1,4.4,t))
+	if t>=3.1:
+		var step := travel(3.45,5.25)
+		w.worker.position = rig.to_global(Vector3(1.34+.08*step,.03+.035*absf(sin(step*TAU)),.4+.6*step))
+		torso.rotation.x = .18*(1.-step)
+		w.riding_arms[0].rotation.x = -.35*(1.-step)
 	if t>=5.8:
-		w.worker.position = rig.to_global(Vector3(1.42,.03,1.))
 		visor.rotation.x = -.3+.15*sin(t*3.)
 		w.riding_arms[1].rotation.x = -1.96*smoothstep(6.,7.,t)*(1.-smoothstep(7.7,8.35,t))
 	var power := smoothstep(4.2,5.6,t)
@@ -292,13 +297,15 @@ func loader() -> void:
 	if t<3.:
 		shot(joint+Vector3.UP*.29,rig.basis*Vector3(1.7-.41*t,.84,3.1))
 	elif t<5.8:
-		shot(roof,rig.basis*Vector3(1.5-.3*(t-3.),1.18,1.43))
+		shot(roof,rig.basis*Vector3(1.5-.85*travel(3.,5.8),1.18,1.43))
 	else:
 		var lift := smoothstep(6.45,7.56,t)*(1.-smoothstep(7.7,8.4,t))
-		w.bucket.position.y = .16+lift*.69
+		w.bucket.position.y = .16+lift*.69+.046*exp(-7.*absf(t-8.42))
 		w.bucket.rotation.x = -.3*lift
 		w._align_pistons()
-		shot(rig.position+Vector3.UP,rig.basis*Vector3(3.7,1.+.47*(t-6.),3.8))
+		var bucket := w.bucket.global_position
+		var follow := travel(6.45,7.6)-travel(8.35,9.7)
+		shot((rig.position+Vector3.UP).lerp(bucket,.34*follow),rig.basis*Vector3(3.7,1.+1.8*travel(6.,9.4),3.8))
 
 func port() -> void:
 	var dock := w.arms_dock
@@ -307,16 +314,19 @@ func port() -> void:
 	for i in 7:
 		var plank := dock.get_child(i) as Node3D
 		var settle := smoothstep(1.35+.37*i,1.94+.37*i,t)
-		plank.position.y = .01+(.6+.13*i)*(1.-settle)
+		var landing := 1.94+.37*i
+		var rebound := travel(landing,landing+.07)-travel(landing+.07,landing+.19)
+		plank.position.y = .01+(.6+.13*i)*(1.-settle)+.04*rebound
 		plank.rotation.x = (1.-settle)*.68
 	weld(beam+dock.basis.x*(t-5.1),t>4.5 and t<5.8)
 	if t<1.35:
 		shot(beam-Vector3.UP*.5,dock.basis*Vector3(1.9,1.23,1.48))
 	elif t<4.4:
-		shot(dock.to_global(Vector3(0,.25,1.7)),dock.basis*Vector3(3.2,3.8,3.-t))
+		var build := travel(1.35,4.4)
+		shot(dock.to_global(Vector3(0,.25,1.+1.5*build)),dock.basis*Vector3(3.2,3.8,1.6-3.*build))
 	else:
 		if t<5.94:
-			shot(beam,dock.basis*Vector3(.34,1.18,1.32))
+			shot(beam+dock.basis.x*(t-5.1),dock.basis*Vector3(.34,1.18,1.32))
 		else:
 			shot(beam,dock.basis*Vector3(3.,2.+.54*(t-6.),4.6))
 			caption.text = "Muelle este · Listo para atracar"
@@ -371,11 +381,13 @@ func merchant() -> void:
 
 func voyage() -> void:
 	var model: Node3D = w.recovery_models["V03"][0]
-	var bow := model.to_global(Vector3(0,.92,1.1))
 	model.rotation.z = .047*sin(t*2.6)
 	model.rotation.x = .024*sin(t*2.38)-.046
 	model.position.y = -.71+.055*sin(t*2.1)
+	var bow := model.to_global(Vector3(0,.92,1.1))
 	w.salvage_boat._drift(w.ticker+t)
+	rim.light_color = Color("#ffdf99")
+	environment.fog_light_color = Color("#94becd")
 	var deck := model.position+Vector3.UP
 	for i in sparks.size():
 		var crest := sparks[i]
@@ -386,11 +398,13 @@ func voyage() -> void:
 		crest.rotation.y = model.rotation.y
 		crest.scale = Vector3(3.,1.,4.)*sin(u*PI)
 	if t<3.4:
-		shot(bow,model.basis*Vector3(2.5,.57,2.7-.58*t))
+		shot(bow,model.basis*Vector3(2.5,.57,2.7-1.95*travel(0.,3.4)))
 	elif t<7.6:
-		shot(deck,model.basis*Vector3(5.2,1.8+.41*(t-3.),3.8-1.6*(t-3.)))
+		var pass_by := travel(3.4,7.6)
+		shot(deck,model.basis*Vector3(5.2,1.8+1.94*pass_by,3.8-7.*pass_by),46.)
 	else:
-		shot(deck+model.basis.z*(t-7.6),model.basis*Vector3(1.,4.+1.8*(t-7.6),-7.))
+		var horizon := travel(7.6,11.5)
+		shot(deck+model.basis.z*3.1*horizon,model.basis*Vector3(1.,4.+6.*horizon,-7.),51.)
 		caption.text = "Primer viaje · Aguas del desguace"
 
 var iris: Node3D
