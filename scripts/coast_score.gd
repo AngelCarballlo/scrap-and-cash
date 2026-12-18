@@ -19,6 +19,7 @@ const EDGE_DELAY := .26
 var players: Array[AudioStreamPlayer] = []
 var active := -1
 var active_cue := -1
+var outgoing_cue := -1
 var wanted := -1
 var dwell := 0.0
 var blend := 1.0
@@ -47,6 +48,13 @@ func advance(cue: int, dt: float, audible: bool) -> void:
 		dwell = 0.0
 	dwell += dt
 
+	# Turning back across a seam should reverse the two live envelopes, not
+	# finish the wrong district, stop the original loop and start it again.
+	if active >= 0 and blend < 1. and cue==outgoing_cue and dwell>=EDGE_DELAY and players[1-active].playing:
+		outgoing_cue = active_cue
+		active_cue = cue
+		active = 1-active
+		blend = 1.-blend
 	if active >= 0 and blend < 1:
 		blend = minf(1,blend+dt/fade_span)
 		players[active].volume_db = LEVEL+linear_to_db(maxf(.0001,sin(blend*PI*.5)))
@@ -59,6 +67,7 @@ func advance(cue: int, dt: float, audible: bool) -> void:
 		var startup := active<0
 		var old_time := 0.0 if startup else players[active].get_playback_position()
 		active = 0 if startup else 1-active
+		outgoing_cue = active_cue
 		active_cue = cue
 		# Fade in quickly when starting cold; keep the long equal-power district blend.
 		fade_span = STARTUP_FADE if startup else FADE

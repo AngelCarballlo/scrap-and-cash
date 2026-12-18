@@ -77,6 +77,31 @@ func exercise() -> void:
 	score.advance(4,.1,true)
 	score.advance(4,1.3,true)
 	check(score.active_cue==4 and score.players[score.active].playing,"Unmute after a partial fade must resume the soundtrack")
+	# Turn back on an open boundary: a brief brush must not churn decks.
+	# Once the return holds, reverse the live blend without restarting either loop.
+	for hz in [30,60,120]:
+		var dt := 1./int(hz)
+		score.advance(0,0.,false)
+		score.advance(0,dt,true)
+		score.advance(0,.35,true)
+		var home := int(score.active)
+		var track = score.players[home].stream
+		for i in ceili((score.EDGE_DELAY+.23)/dt):
+			score.advance(2,dt,true)
+		var away := 1-home
+		check(score.active_cue==2 and score.players[home].playing,"Both decks must be live before the turn")
+		for i in floori((score.EDGE_DELAY-.04)/dt):
+			score.advance(0,dt,true)
+		check(score.active_cue==2,"A short return across the seam should not reverse the fade")
+		for i in ceili(.10/dt):
+			score.advance(0,dt,true)
+		check(score.active==home and score.active_cue==0 and score.players[home].stream==track,
+			"A sustained return must reuse the original playing deck at %d Hz"%hz)
+		var away_db:float=score.players[away].volume_db
+		score.advance(0,dt,true)
+		check(score.players[away].volume_db<away_db,"The district left behind must already be fading down")
+		score.advance(0,1.3,true)
+		check(score.active==home and not score.players[away].playing,"Return must finish with only the original deck")
 	# Let the audio server release playback before tearing down the scene.
 	score.advance(4,.05,false)
 	await create_timer(.11).timeout
