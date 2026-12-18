@@ -1,0 +1,308 @@
+--- /dev/null
++++ b/tools/perf_route_fixture.gd
+@@ -0,0 +1,81 @@
++extends RefCounted
++
++const Yard := preload("res://scripts/yard.gd")
++const Save := preload("res://scripts/local_save.gd")
++const SCENARIOS := ["home","expanded","ridge","pickup"]
++const PICKUP_SITE := 1
++const PICKUP_SLOT := 0
++const SEED := 48732
++
++# Set up an actual readable save before the world is created. Neither
++# scenario setup nor teleporting belongs in the timed part of a benchmark.
++static func seed_save(path: String, scenario: String, reduced := false) -> bool:
++	if scenario not in SCENARIOS and scenario!="night":
++		return false
++	var y := Yard.new()
++	y.begin_intro()
++	y.intro_step = Yard.Intro.DONE
++	y.central_awake = true
++	y.field.seed_value = SEED
++	y.reduced = reduced
++	y.tool = 1
++	y.boots = 1
++	y.cash = 900
++	y.day = 5
++	y.arms_port_day = 2
++	y.position = Yard.HOME
++	if scenario == "expanded":
++		# An expansion does not unlock the other biomes.
++		y.position = Yard.Civic.site("expansion")
++		var recipe := y.civic.recipe("expansion")
++		for part: int in recipe:
++			y.bag[part] = recipe[part]
++		if not y.civic.build(y,"expansion"):
++			return false
++		y.position = Yard.HOME
++	elif scenario == "ridge":
++		# Mountains are a separate unlock. Never index economy with tier 4.
++		y.zone = 3
++		y.tool = 3
++		y.ridge_open = true
++		y.position = Vector2(36,-58)
++	elif scenario == "pickup":
++		# Match the regular world scatter on load. Set its stock and saved
++		# mask before constructing the scene; do not generate or move props.
++		y.bag[2] = 1
++		for site in y.sites:
++			y.field.saved_masks.append((1<<int(site.limit))-1)
++		y.stock[PICKUP_SITE] = 1
++		y.field.saved_masks[PICKUP_SITE] = 1<<PICKUP_SLOT
++		# The neighboring pipe slot lies within the same pickup radius.
++		# Start with that particular pile exhausted in both A/B copies.
++		y.stock[2] = 0
++		y.field.saved_masks[2] = 0
++	elif scenario == "night":
++		# Save beside the ordinary cot on a later day. The test must use
++		# the cot/touch/shift flow; never manufacture a night or its effects.
++		y.day = 3
++		y.enter_cabin()
++		y.room_position = Vector2(-.9,0.)
++		if not Yard.Cabin.valid_position(y.room_position) or not y.at_bed():
++			return false
++	return y.land(y.position) and Save.write(path,y) and Save.read(path,Yard.new())
++
++static func stops(scenario: String) -> PackedVector2Array:
++	if scenario == "ridge":
++		return PackedVector2Array([Vector2(36,-62),Vector2(36,-58)])
++	if scenario == "pickup":
++		# Pass through the seeded slot rather than placing the avatar on it.
++		return PackedVector2Array([Vector2(1.9,7.65),Vector2(4.,6.),Vector2(4.8,5.3),Vector2(2.6,7.3),Vector2(1.2,8.2),Yard.HOME])
++	return PackedVector2Array([Vector2(0,5.3),Yard.HOME])
++
++# Project a fixed visible ground target through the live game camera and
++# let the same screen-to-world route and process loop used by a player run.
++static func start_leg(game, goal: Vector2) -> bool:
++	var w = game.world
++	var world_at: Vector2 = w.cam.unproject_position(Vector3(goal.x,0.,goal.y))
++	var at: Vector2 = world_at*w.size/Vector2(w.viewport.size)+w.global_position
++	if not game.get_global_rect().grow(-8.).has_point(at):
++		return false
++	game._walk_to(at)
++	return not game.route.path.is_empty() and game.route.path[-1].distance_to(goal)<.25
+--- /dev/null
++++ b/tools/verify_perf_routes.gd
+@@ -0,0 +1,66 @@
++extends "res://tools/test_input.gd"
++
++const Perf := preload("res://tools/perf_route_fixture.gd")
++# Independent expected values from the reviewed seeded save/level.
++const CABLE_SITE := 1
++const CABLE_SLOT := 0
++const CABLE_AT := Vector2(4.,6.)
++
++func exercise() -> void:
++	root.size = Vector2i(1056,594) if "wide" in OS.get_cmdline_user_args() else Vector2i(390,844)
++	for scenario in Perf.SCENARIOS:
++		var file := "user://perf-path-%s-%d.json"%[scenario,Time.get_ticks_usec()]
++		if not Perf.seed_save(file,scenario):
++			check(false,"Fixture must survive the actual save read: "+scenario)
++			continue
++		var seed_sha256 := FileAccess.get_sha256(file)
++		game = (load("res://main.tscn") as PackedScene).instantiate()
++		game.save_path = file
++		game.play_cutscenes = false
++		root.add_child(game)
++		await frames(4)
++		game.world.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
++		var y: Yard = game.state
++		var in_ridge: bool = scenario == "ridge"
++		check(y.day==5 and y.phase=="day" and y.zone==(3 if in_ridge else 0) and y.ridge_open==in_ridge and y.civic.has("expansion")== (scenario=="expanded"),"Exact save state loaded: "+scenario)
++		check(y.vault_capacity()==(22000 if in_ridge else 1200),"Do not pass a tier-4 economy index: "+scenario)
++		var elapsed := y.day_clock
++		var traveled := 0.
++		var moved_frames := 0
++		var first_load := y.kg()
++		var initial_energy := y.energy
++		var closest := INF
++		var largest_step := 0.
++		var first_stock := y.stock.duplicate()
++		if scenario=="pickup":
++			check(first_load==3 and y.capacity()-first_load>=2 and y.energy>0,"Begin with room for a common cable")
++			check(y.field.seed_value==48732 and y.stock[CABLE_SITE]==1 and y.field.masks[CABLE_SITE]==(1<<CABLE_SLOT),"The fixture stock, seed and its single slot survive normal scene load")
++			check(y.field.points[CABLE_SITE][CABLE_SLOT].distance_to(CABLE_AT)<.005 and y.position.distance_to(CABLE_AT)>3.,"Preserve the visible cable coordinate without spawning on it")
++		for goal: Vector2 in Perf.stops(scenario):
++			if not Perf.start_leg(game,goal):
++				check(false,"Camera-ground route available: "+scenario+" "+str(goal))
++				continue
++			for i in 240:
++				var from := y.position
++				await process_frame
++				var distance := y.position.distance_to(from)
++				largest_step = maxf(largest_step,distance)
++				if scenario=="pickup":
++					closest = minf(closest,y.position.distance_to(CABLE_AT))
++				if distance>.001:
++					moved_frames += 1
++					traveled += distance
++				if game.route.path.is_empty():
++					break
++			check(y.position.distance_to(goal)<.26,"Arrives using the real route: "+scenario+" "+str(goal))
++		check(game.pause_reasons==0 and y.day_clock>elapsed and moved_frames>=20 and traveled>5.5,"Simulation stays live and moves throughout: "+scenario)
++		if scenario=="pickup":
++			first_stock[CABLE_SITE] -= 1
++			check(closest<.18 and largest_step<.2,"Continuous walking crosses the actual cable, never teleports")
++			check(y.kg()==first_load+2 and y.bag[1]==1 and y.stock==first_stock and y.field.masks[CABLE_SITE]==0 and y.energy<initial_energy,"One common cable was picked up through the live game, no other pile or unload changed")
++			print("PERF_PICKUP ",JSON.stringify({"window":str(root.size),"seed_sha256":seed_sha256,"seed":y.field.seed_value,"slot":CABLE_SLOT,"x":CABLE_AT.x,"z":CABLE_AT.y,"capacity_kg":y.capacity(),"start_kg":first_load,"end_kg":y.kg(),"min_distance_m":snappedf(closest,.001),"max_step_m":snappedf(largest_step,.001),"energy_delta":y.energy-initial_energy,"remaining_stock":y.stock[CABLE_SITE]}))
++		print("PERF_FIXTURE ",JSON.stringify({"scenario":scenario,"window":str(root.size),"zone":y.zone,"ridge":y.ridge_open,"expanded":y.civic.has("expansion"),"traveled_m":snappedf(traveled,.01),"moved_steps":moved_frames,"bag_delta_kg":y.kg()-first_load}))
++		game.queue_free()
++		await frames(3)
++	print("Moving frame benchmark fixtures: ","FAIL" if failed else "PASS")
++	quit(int(failed))
+--- /dev/null
++++ b/tools/verify_perf_night.gd
+@@ -0,0 +1,152 @@
++extends "res://tools/test_input.gd"
++
++const Perf := preload("res://tools/perf_route_fixture.gd")
++
++var pass_name := ""
++var native_draws := {"day_before":0,"night_wait":0,"active":0,"first_clear":0,"night_idle":0,"day_after":0}
++
++func observe_native_draw() -> void:
++	if pass_name=="sample":
++		var kind := "active" if game.state.watch.combat_fx.any(func(fx): return fx.kind=="blade") else "first_clear"
++		native_draws[kind] += 1
++	elif native_draws.has(pass_name):
++		native_draws[pass_name] += 1
++
++func exercise() -> void:
++	var args := OS.get_cmdline_user_args()
++	root.size = Vector2i(1056,594) if "wide" in args else Vector2i(390,844)
++	var initial_size := root.size
++	var rotated := false
++	var file := "user://perf-night-%d.json"%Time.get_ticks_usec()
++	if not Perf.seed_save(file,"night","reduced" in args):
++		printerr("Night fixture missing: expected a valid saved bedside state")
++		quit(1)
++		return
++	var initial_sha := FileAccess.get_sha256(file)
++	game = (load("res://main.tscn") as PackedScene).instantiate()
++	game.play_cutscenes = false
++	game.save_path = file
++	root.add_child(game)
++	await frames(5)
++	var y: Yard = game.state
++	var w = game.world
++	var watch := y.watch
++	# Native CanvasItem draw signals are observed, never artificially
++	# requested. This counts serviced canvas invalidations, not pixels.
++	game.combat_canvas.draw.connect(observe_native_draw)
++	pass_name = "day_before"
++	await frames(8)
++	pass_name = "night_wait"
++	check(y.day==3 and y.phase=="day" and y.indoors and y.at_bed() and y.energy>0,"Real save opens at a valid bedside on a later day")
++	check(await tap_cot(),"Tap the physical cot through the same screen input used by the game")
++	check(y.phase=="night" and not y.passive_watch and y.blackout_left==0. and not game._story_open(),"The cot starts a playable night, not the spectator phase or opening scene")
++	if y.phase!="night":
++		quit(1)
++		return
++	var source: Dictionary = {}
++	var start := Vector2.ZERO
++	var finish := Vector2.ZERO
++	# Prefer a fixed scripted time once the first organically spawned enemy
++	# is inside the playable field, never an inserted or teleported enemy.
++	for i in 480:
++		await process_frame
++		if watch.time<3.0 or watch.enemies.is_empty():
++			continue
++		for candidate: Dictionary in watch.enemies:
++			if candidate.state in ["waiting","done"]:
++				continue
++			var at: Vector2 = candidate.at
++			var a: Vector2 = game._combat_screen(at-Vector2(.9,0.))
++			var b: Vector2 = game._combat_screen(at+Vector2(.9,0.))
++			if not game._combat_ui(a) and not game._combat_ui(b) and a.distance_to(b)>16.:
++				source = candidate
++				start = a
++				finish = b
++				break
++		if not source.is_empty():
++			break
++
++	check(not source.is_empty() and watch.wave>=1 and w.night_view.agents.size()>0,"Natural wave reaches a projected, touchable target")
++	if source.is_empty():
++		quit(1)
++		return
++	var impact_time := watch.time
++	var hp: int = source.hp
++	var energy: float = watch.combat_energy
++	check(not game.fast_night and game.overlay_name=="" and game.pause_reasons==0 and absf(watch.time-y.night_clock)<.04,"Watch and gameplay clocks both run at 1×")
++	pass_name = "sample"
++	touch(start,9,true)
++	touch(finish,9,false)
++	check(source.hp<hp and watch.combat_energy<energy and watch.actions.size()==1,"A real swipe damages the spawned robot and spends gameplay energy exactly once")
++	var hp_after: int = source.hp
++	var energy_spent := energy-watch.combat_energy
++	var effect: Dictionary = {}
++	for row: Dictionary in watch.combat_fx:
++		if row.kind=="blade":
++			effect = row.duplicate()
++			break
++	check(not effect.is_empty(),"Only normal gameplay produces the blade effect")
++	if effect.is_empty():
++		quit(1)
++		return
++	var expires: float = effect.end
++	var frames_in_view := 0
++	var progressed := false
++	for i in 24:
++		await process_frame
++		if y.phase!="night":
++			break
++		if watch.combat_fx.any(func(fx): return fx.kind=="blade"):
++			var a: Vector2 = game._combat_screen(effect.a)
++			var b: Vector2 = game._combat_screen(effect.b)
++			var visible_area: Rect2 = game.get_viewport_rect()
++			if visible_area.has_point(a) and visible_area.has_point(b) and watch.time<expires:
++				frames_in_view += 1
++			if frames_in_view==3 and "rotate" in args:
++				root.size = Vector2i(1056,594) if initial_size.y>initial_size.x else Vector2i(390,844)
++				rotated = true
++			progressed = progressed or watch.time>impact_time
++		elif watch.time>expires:
++			break
++	check(frames_in_view>=3 and progressed and y.phase=="night" and watch.time>expires,"Effect remains eligible to draw across active frames and expires during the same night")
++	check(watch.combat_fx.is_empty() and not watch.charging_firefly(),"No visible effect input remains after natural expiration")
++	await process_frame
++	check(y.phase=="night" and not game.fast_night and w.night_view.agents.size()>0 and game.night_bottom.is_visible_in_tree() and watch.combat_fx.is_empty(),"Following idle canvas frame still has active guard, but no stale effect data")
++	var cleared_time: float = watch.time
++	pass_name = "night_idle"
++	await frames(8)
++	pass_name = ""
++	# Let the production clock end the shift; never rewrite phase/time or
++	# accelerate the watch. This completion is outside the combat sample.
++	for i in 2700:
++		if y.phase=="day":
++			break
++		await process_frame
++	await frames(3)
++	check(y.phase=="day" and y.day==4 and not y.last_shift.is_empty(),"The active night reports and returns to day on its own")
++	check(not game.night_bottom.visible and not game.night_top.visible and w.night_view.agents.is_empty() and watch.combat_fx.is_empty(),"Daylight removes the battle models, controls and effect state")
++	pass_name = "day_after"
++	await frames(8)
++	pass_name = ""
++	print("NATIVE_DRAW ",JSON.stringify({"window":str(initial_size),"final_window":str(root.size),"reduced":y.reduced,"rotated":rotated,"counts":native_draws}))
++	check(native_draws.active>=3,"Actual native draw callbacks must keep firing for the active blade")
++	check(native_draws.first_clear==1,"Exactly one native cleanup draw after the last visible effect expires")
++	check(native_draws.day_before==0 and native_draws.night_wait==0 and native_draws.night_idle==0 and native_draws.day_after==0,"No native combat canvas redraws on an empty stable day or night")
++	check(not "rotate" in args or (rotated and root.size!=initial_size and game.combat_canvas.size==game.size),"Resize still fits the combat canvas while following the normal active effect")
++	print("PERF_NIGHT ",JSON.stringify({"window":str(root.size),"seed_sha256":initial_sha,"enemy":source.kind,"impact_s":snappedf(impact_time,.001),"enemy_hp_before":hp,"enemy_hp_after":hp_after,"energy_spent":snappedf(energy_spent,.001),"projected_fx_frames":frames_in_view,"cleared_s":snappedf(cleared_time,.001),"dawn_day":y.day,"fx_at_dawn":watch.combat_fx.size()}))
++	game.queue_free()
++	await frames(2)
++	print("Whole live night benchmark fixture: ","FAIL" if failed else "PASS")
++	quit(int(failed))
++
++func tap_cot() -> bool:
++	var w = game.world
++	for mesh: MeshInstance3D in w.interact_meshes.get("cot",[]):
++		var screen: Vector2 = w.cam.unproject_position(mesh.global_transform*mesh.get_aabb().get_center())
++		var at: Vector2 = screen*w.size/Vector2(w.viewport.size)+w.global_position
++		if game.get_viewport_rect().has_point(at) and game._object_at(at)=="cot":
++			touch(at,1,true)
++			touch(at,1,false)
++			await frames(2)
++			return true
++	return false

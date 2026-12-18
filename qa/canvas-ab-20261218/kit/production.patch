@@ -1,0 +1,38 @@
+--- a/scripts/main.gd
++++ b/scripts/main.gd
+@@ -512,8 +512,7 @@
+ 	receipt_time = maxf(0,receipt_time-dt)
+ 	shift_notice_time = maxf(0,shift_notice_time-dt)
+ 	_hud()
+-	if is_instance_valid(combat_canvas):
+-		combat_canvas.queue_redraw()
++	_refresh_combat_canvas()
+ 	_fit_all_text()
+ 	_update_intro_target(dt)
+ 	if sfx.enabled:
+@@ -609,6 +608,7 @@
+ var energy_text: Label
+ var heat_label: Label
+ var combat_canvas: Control
++var combat_canvas_was_active := false
+ var night_top: Panel
+ var night_bottom: Panel
+ var night_title: Label
+@@ -717,6 +717,17 @@
+ func _combat_screen(at: Vector2,height := 0.) -> Vector2:
+ 	return world.cam.unproject_position(Vector3(at.x,.9+height,at.y))*world.size/Vector2(world.viewport.size)+world.global_position
+ 
++func _refresh_combat_canvas() -> void:
++	if not is_instance_valid(combat_canvas):
++		return
++	var active := state.phase=="night" and not _story_open() and (
++		state.watch.charging_firefly() or not state.watch.combat_fx.is_empty())
++	# Canvas commands are retained: issue one empty draw after the last
++	# effect (or after leaving the night), not one on every idle frame.
++	if active or combat_canvas_was_active:
++		combat_canvas.queue_redraw()
++	combat_canvas_was_active = active
++
+ func _draw_combat() -> void:
+ 	if state.phase!="night" or _story_open():
+ 		return
