@@ -1,0 +1,50 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+build_ramp,390x844,full,frames=144,streams=2
+build_ramp,390x844,skip,frames=65,streams=2
+build_expansion,390x844,full,frames=144,streams=2
+build_expansion,390x844,skip,frames=65,streams=2
+build_robotics,390x844,full,frames=144,streams=2
+build_robotics,390x844,skip,frames=65,streams=2
+build_foundry,390x844,full,frames=144,streams=2
+build_foundry,390x844,skip,frames=65,streams=2
+build_warehouse,390x844,full,frames=144,streams=2
+build_warehouse,390x844,skip,frames=65,streams=2
+biome_4,390x844,full,frames=144,streams=2
+biome_4,390x844,skip,frames=65,streams=2
+biome_3,390x844,full,frames=144,streams=2
+biome_3,390x844,skip,frames=65,streams=2
+biome_2,390x844,full,frames=144,streams=2
+biome_2,390x844,skip,frames=65,streams=2
+biome_1,390x844,full,frames=144,streams=2
+biome_1,390x844,skip,frames=65,streams=2
+biome_0,390x844,full,frames=144,streams=2
+biome_0,390x844,skip,frames=65,streams=2
+drain,390x844,full,frames=289,streams=2
+drain,390x844,skip,frames=130,streams=2
+grid,390x844,full,frames=361,streams=2
+grid,390x844,skip,frames=162,streams=2
+boss_king,390x844,full,frames=241,streams=2
+boss_king,390x844,skip,frames=109,streams=2
+boss_spider,390x844,full,frames=241,streams=2
+boss_spider,390x844,skip,frames=109,streams=2
+ERROR: /root: The caller thread can't call the function `propagate_notification()` on this node. Use `call_deferred()` or `call_deferred_thread_group()` instead.
+   at: propagate_notification (scene/main/node.cpp:2610)
+
+================================================================
+handle_crash: Program crashed with signal 11
+Engine version: Godot Engine v4.8.stable.official (6b1d9928daae3867beddb1110a99468b4b09cf34)
+Dumping the backtrace. Please include this when reporting the bug on: https://github.com/godotengine/godot/issues
+Load address: 7fc143e42000
+
+[1] 7fc143e81d70 (main+3fd70) - /lib/x86_64-linux-gnu/libc.so.6(+0x3fd70) [0x7fc143e81d70]
+[2] 560157a98b88 (godot48+539cb88) - /tmp/godot48(+0x539cb88) [0x560157a98b88]
+[3] 560156b5e360 (godot48+4462360) - /tmp/godot48(+0x4462360) [0x560156b5e360]
+[4] 560156b61b55 (godot48+4465b55) - /tmp/godot48(+0x4465b55) [0x560156b61b55]
+[5] 560156b61de2 (godot48+4465de2) - /tmp/godot48(+0x4465de2) [0x560156b61de2]
+[6] 5601574d07e5 (godot48+4dd47e5) - /tmp/godot48(+0x4dd47e5) [0x5601574d07e5]
+[7] 560157f1be84 (godot48+581fe84) - /tmp/godot48(+0x581fe84) [0x560157f1be84]
+[8] 7fc143ed48bb (main+928bb) - /lib/x86_64-linux-gnu/libc.so.6(+0x928bb) [0x7fc143ed48bb]
+[9] 7fc143f52370 (main+110370) - /lib/x86_64-linux-gnu/libc.so.6(__clone+0x40) [0x7fc143f52370]
+-- END OF C++ BACKTRACE --
+================================================================
