@@ -14,6 +14,7 @@ var towers := {}
 var agents := []
 var effects := {}
 var civic_effects := {}
+var civic_jam_marks := {}
 var automatic_gates := {}
 var night_only := Node3D.new()
 var legacy_fence := Node3D.new()
@@ -455,6 +456,32 @@ func _civic_cast(shot: Dictionary) -> Node3D:
 		trace.get_child(-1).material_override = w._mat(color,true)
 	return trace
 
+# Outage cross stays on the actual module. It is not a second attack
+# effect: no lights, animation, shadow, hitbox or motion-setting dependency.
+func _sync_civic_jams(watch: Raid,active: bool) -> void:
+	for kind: String in Raid.CIVIC_JAM_MOUNTS:
+		var beacon: Node3D
+		if active and watch.civic_jammed(kind):
+			var module: Node3D = w.civic_view.arms.get(kind)
+			if module and module.visible:
+				beacon = module.get_node_or_null("Beacon") as Node3D
+		var mark: Node3D = civic_jam_marks.get(kind)
+		if not beacon:
+			if mark:
+				mark.hide()
+			continue
+		if not mark:
+			mark = _joint(night_only,Vector3.ZERO)
+			mark.name = "CivicJam"+kind.capitalize()
+			for sign_ in [-1,1]:
+				var bar: MeshInstance3D = w._box(mark,Vector3.ZERO,Vector3(2.25,.075,.29),"#ff7053")
+				bar.rotation.y = sign_*PI*.25
+				bar.material_override = w._mat("#ff7053",true)
+				bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			civic_jam_marks[kind] = mark
+		mark.global_position = beacon.global_position+Vector3.UP*.30
+		mark.show()
+
 func update(y,dt: float) -> void:
 	var active: bool = y.phase=="night"
 	workshop_span.visible = not y.civic.enabled
@@ -469,6 +496,7 @@ func update(y,dt: float) -> void:
 				armor.mesh = _reinforced(variants[2],watch.fence_tier)
 	night_only.visible = active
 	var expanded: bool = y.civic.enabled and y.civic.has("expansion")
+	_sync_civic_jams(watch,active and expanded)
 	legacy_fence.visible = not expanded
 	legacy_posts.visible = active and watch.legacy_posts_active
 	legacy_night.visible = not expanded

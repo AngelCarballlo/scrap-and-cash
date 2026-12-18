@@ -94,6 +94,8 @@ var _wall_rules := true
 # The first wall release left only the starter in the yard. Keep that
 # night's simulation until dawn, even if it is saved again mid-replay.
 var _wall_starter := true
+# Old dusk snapshots must reconstruct with the original defenses.
+var _civic_jam_rules := false
 var _late_watch := false
 var stopped := 0
 var entered := 0
@@ -124,6 +126,9 @@ const AURORA := 3
 const AURORA_COST := 16.
 const AURORA_WAIT := 2.4
 const FIREFLY_WINDUP := 2.4
+const SPIDER_JAM_RADIUS := 6.
+const SPIDER_JAM_SECONDS := 2.8
+const CIVIC_JAM_MOUNTS := ["tower","coil"]
 var aurora_online := false
 var aurora_wait := 0.
 var firefly_index := -1
@@ -145,6 +150,10 @@ var raid_ports: Array[Vector2] = []
 var civic_shots: Array[Dictionary] = []
 var _civic_mounts := {}
 var _civic_ready := {}
+var _civic_jammed_until := {}
+
+func civic_jammed(kind: String) -> bool:
+	return time<float(_civic_jammed_until.get(kind,0.))
 
 # Include both outside approaches (-24.4 on foot, +23.6 in the air) and the water lane.
 static func expanded_point(point: Vector2) -> Vector2:
@@ -355,7 +364,7 @@ func pack() -> Dictionary:
 		"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),
 		"posts":towers.duplicate(),"disabled_posts":_dusk_disabled if planned else disabled_posts,
 		"sabotage_rules":_sabotage_rules,"aurora_rules":_aurora_rules,"defense_rules":_defense_rules,
-		"wall_rules":_wall_rules,"wall_starter":_wall_starter,
+		"wall_rules":_wall_rules,"wall_starter":_wall_starter,"civic_jam_rules":_civic_jam_rules,
 	}
 	if _defense_rules and _dusk_cash>=0:
 		data.dusk_cash = _dusk_cash
@@ -364,9 +373,10 @@ func pack() -> Dictionary:
 func unpack(data: Dictionary, balance := 1000000000) -> bool:
 	if not data.get("defense_rules",false) is bool or not data.get("wall_rules",false) is bool:
 		return false
-	if not data.get("wall_starter",false) is bool:
+	if not data.get("wall_starter",false) is bool or not data.get("civic_jam_rules",false) is bool:
 		return false
 	_wall_starter = data.get("wall_starter",false)
+	_civic_jam_rules = data.get("civic_jam_rules",false)
 	_defense_rules = data.get("defense_rules",false)
 	_wall_rules = _defense_rules and data.get("wall_rules",false)
 	_dusk_cash = -1
@@ -455,6 +465,7 @@ func begin(y, replaying := false) -> void:
 		_defense_rules = true
 		_wall_rules = true
 		_wall_starter = true
+		_civic_jam_rules = true
 	if not replaying or _dusk_cash<0:
 		_dusk_cash = y.cash
 	_late_watch = _wall_rules and y.day>=4
@@ -465,6 +476,7 @@ func begin(y, replaying := false) -> void:
 	raid_ports.assign(y.civic_ports() if is_expanded else PORTS)
 	_civic_mounts.clear()
 	_civic_ready.clear()
+	_civic_jammed_until.clear()
 	civic_shots.clear()
 	if is_expanded:
 		for kind: String in CIVIC_MOUNTS:
@@ -671,8 +683,13 @@ func _boss_ability(e: Dictionary) -> void:
 		if e.ability_wait<=.0001:
 			e.ability_wait = 5.
 			for i in towers.size():
-				if towers[i] in [1,3] and post_at(i).distance_to(e.at)<6.:
-					jammed[i] = 2.8
+				if towers[i] in [1,3] and post_at(i).distance_to(e.at)<SPIDER_JAM_RADIUS:
+					jammed[i] = SPIDER_JAM_SECONDS
+			if _civic_jam_rules:
+				# The modern equivalents of the legacy sentry and coil share their vulnerability.
+				for mount: String in CIVIC_JAM_MOUNTS:
+					if _civic_mounts.has(mount) and e.at.distance_to(_civic_mounts[mount])<SPIDER_JAM_RADIUS:
+						_civic_jammed_until[mount] = time+SPIDER_JAM_SECONDS
 			combat_fx.append({"kind":"jam","a":e.at,"b":e.at,"end":time+.55})
 	else:
 		var ratio: float = float(e.hp)/e.max
@@ -910,7 +927,7 @@ func _defend_dog() -> void:
 
 func _defend_civic() -> void:
 	for kind: String in _civic_mounts:
-		if time<_civic_ready[kind]:
+		if time<_civic_ready[kind] or civic_jammed(kind):
 			continue
 		var origin: Vector2 = _civic_mounts[kind]
 		var candidates: Array[Dictionary] = []
