@@ -19,7 +19,7 @@ func click(button: Button) -> void:
 	await frames(2)
 
 func exercise() -> void:
-	root.size = Vector2i(1056,594) if "wide" in OS.get_cmdline_user_args() else Vector2i(390,844)
+	root.size = Vector2i(844,390) if "wide" in OS.get_cmdline_user_args() else Vector2i(390,844)
 	game = load("res://main.tscn").instantiate()
 	game.play_cutscenes = false
 	game.save_path = "user://merchant-cinema-%d.json"%Time.get_ticks_usec()
@@ -47,7 +47,9 @@ func exercise() -> void:
 	var frozen := y.day_clock
 	await frames(4)
 	check(y.day_clock==frozen and game.move_finger==-2,"Clock and movement stop during film")
-	await _touch_button(game.opening_layer.find_children("*","Button",true,false)[0])
+	var skip := game.opening_layer.get_node("Skip") as Button
+	check(skip.size.y*game.notice_pixels>=44. and game.notice_safe.encloses(skip.get_global_rect()),"Skip fits safe area and touch target")
+	await _touch_button(skip)
 	check(not game.cinema and game.world.cam.current and y.day_clock>frozen,"Touch skip restores gameplay")
 	check(game.purchase_pointers.is_empty(),"No stranded pointer after skip")
 	key(KEY_SPACE)
@@ -74,7 +76,7 @@ func exercise() -> void:
 	check(not game.cinema and game.world.cam.current and game.overlay_name.is_empty(),"Escape skips only the film")
 	await frames(2)
 	game._screen("merchant")
-	await click(game.opening_layer.find_children("*","Button",true,false)[0])
+	await click(game.opening_layer.get_node("Skip"))
 	check(not game.cinema and game.world.cam.current,"Mouse skip restores camera")
 	touch(at,3,true)
 	check(game.move_finger==3,"Walking accepts a new touch")

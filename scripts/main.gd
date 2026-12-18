@@ -215,7 +215,7 @@ func _screen(id: String) -> void:
 	opening_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var subtitle := Label.new()
 	subtitle.add_theme_font_override("font",BOLD)
-	subtitle.add_theme_font_size_override("font_size",19)
+	subtitle.name = "Caption"
 	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -223,21 +223,31 @@ func _screen(id: String) -> void:
 	subtitle.add_theme_color_override("font_outline_color",Color("#101b25"))
 	opening_layer.add_child(subtitle)
 	subtitle.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	subtitle.offset_top = -157
-	subtitle.offset_bottom = -78
-	subtitle.offset_left = 24
-	subtitle.offset_right = -24
 	var button := Button.new()
+	button.name = "Skip"
 	button.text = "Saltar"
 	opening_layer.add_child(button)
 	button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	button.offset_left = -118
-	button.offset_top = -76
-	button.offset_bottom = -28
-	button.offset_right = -20
+	_fit_opening()
 	button.pressed.connect(_finish_opening)
 	cinema = preload("res://scripts/cinema.gd").new()
 	cinema.start(world,state,id,subtitle)
+
+func _fit_opening() -> void:
+	var button := opening_layer.get_node("Skip") as Button
+	var subtitle := opening_layer.get_node("Caption") as Label
+	var hit := maxf(48.,ceilf(44./notice_pixels))
+	var right := size.x-notice_safe.end.x
+	button.offset_right = -right-20.
+	button.offset_left = button.offset_right-hit*2.
+	button.offset_bottom = notice_safe.end.y-size.y-22.
+	button.offset_top = button.offset_bottom-hit
+	button.add_theme_font_size_override("font_size",roundi(hit*.36))
+	subtitle.add_theme_font_size_override("font_size",roundi(hit*.4))
+	subtitle.offset_left = notice_safe.position.x+24.
+	subtitle.offset_right = -right-24.
+	subtitle.offset_bottom = button.offset_top-6.
+	subtitle.offset_top = subtitle.offset_bottom-hit*2.
 
 func _show_opening() -> void:
 	_screen("intro")
@@ -279,6 +289,8 @@ func _fit() -> void:
 	notice_safe.end = Vector2(size.x-safe_right,size.y-safe_bottom)
 	var physical := Vector2(get_window().size)
 	notice_pixels = maxf(.25,minf(physical.x/maxf(1.,size.x),physical.y/maxf(1.,size.y)))
+	if is_instance_valid(opening_layer):
+		_fit_opening()
 	var wide := size.x>=680
 	var hud_scale := 1.36 if wide else 1.0
 	top.position = Vector2(center-195*hud_scale,maxf(26,safe_top+8))
