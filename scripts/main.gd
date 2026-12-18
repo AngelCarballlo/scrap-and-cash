@@ -572,6 +572,10 @@ func _process(dt: float) -> void:
 		if world.destination.visible:
 			var end := route.path[-1]
 			world.destination.position = Vector3(end.x,.144,end.y)+(state.room_origin() if state.indoors else Vector3.ZERO)
+	if play_cutscenes and not opening_layer and overlay_name=="" and pause_reasons==0:
+		_check_films()
+		if opening_layer:
+			return
 	cash_visible = move_toward(cash_visible,float(state.cash),maxf(60.0,absf(state.cash-cash_visible)*5.5)*dt)
 	if state.reduced:
 		cash_visible = float(state.cash)
@@ -3560,3 +3564,14 @@ func _skin_button(b: Button,strong: bool) -> void:
 	b.add_theme_stylebox_override("hover",_look(Color("#ffed9a") if strong else Color("#315673"),YELLOW if strong else LINE,8))
 	b.add_theme_stylebox_override("pressed",_look(Color("#eeb853") if strong else COLOR,LINE,8))
 	b.add_theme_stylebox_override("disabled",_look(COLOR,LINE,8))
+
+func _premiere(id: String, tag := "") -> void:
+	state.films_seen[tag if tag!="" else id] = true
+	_screen(id)
+
+func _check_films() -> void:
+	if state.indoors or state.phase!="day" or state.reduced:
+		return
+	if state.merchant_present() and state.arms_port_day>0 and not state.merchant_intro_seen and not state.films_seen.has("merchant"):
+		_premiere("merchant")
+		return

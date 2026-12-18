@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -35,6 +35,9 @@ func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 	advance(0.)
 
 func finish() -> void:
+	if key=="merchant":
+		w.arms_merchant.position.y = 0.
+		w.arms_merchant.rotation.z = 0.
 	if key=="port":
 		reset_port()
 	if key=="moto" and not y.driving:
@@ -82,6 +85,7 @@ func advance(dt: float) -> bool:
 	match key:
 		"loader": loader()
 		"port": port()
+		"merchant": merchant()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -186,3 +190,28 @@ func reset_port() -> void:
 		var plank := w.arms_dock.get_child(i) as Node3D
 		plank.position.y = .01
 		plank.rotation.x = 0.
+
+func merchant() -> void:
+	var dock := w.arms_dock
+	var vessel := w.arms_merchant
+	var run := 1.-smoothstep(0.,8.5,t)
+	vessel.position.z = 9.*run
+	vessel.position.y = .054*sin(t*2.7)
+	vessel.rotation.z = .034*sin(t*1.91)
+	var bow := vessel.to_global(Vector3(0,.35,2.1))
+	var skipper := vessel.to_global(Vector3(0,.9,3.8))
+	sound(.1,"boat.ogg",-13.,.84)
+	sound(.8,"beacon.wav",-6.,.74)
+	sound(4.4,"splash.wav")
+	sound(8.35,"hatch.wav")
+	sound(9.2,"radio.wav")
+	light.position = skipper+dock.basis*Vector3(.4,.6,-1.)
+	light.light_color = Color("#ffc476")
+	light.light_energy = smoothstep(5.,7.,t)*1.6
+	if t<4.:
+		shot(bow.lerp(skipper,.55),dock.basis*Vector3(-3.1,1.3,-7.+.6*t))
+	elif t<8.5:
+		shot(bow,dock.basis*Vector3(3.9,.61+.33*(t-4.),-1.6))
+	else:
+		shot(skipper,dock.basis*Vector3(-1.3,.77,-3.6+.26*(t-8.5)))
+		caption.text = "El contrabandista aguarda en el puerto."

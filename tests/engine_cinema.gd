@@ -13,6 +13,7 @@ func run() -> void:
 	var y = game.state
 	y.arms_port_day = 2
 	y.day = 3
+	y.visit_time = 3.
 	y.zone = 3
 	y.car_repaired = true
 	y.shovel.repaired = true
