@@ -1,0 +1,341 @@
+diff --git a/assets/parts/iron_outcrop.gdshader b/assets/parts/iron_outcrop.gdshader
+new file mode 100644
+index 0000000000000000000000000000000000000000..e35e5bc8c56d0151233fb55e99ec91b639e4ad41
+--- /dev/null
++++ b/assets/parts/iron_outcrop.gdshader
+@@ -0,0 +1,33 @@
++shader_type spatial;
++render_mode diffuse_burley;
++
++uniform float coating = 0.0;
++varying vec3 world_p;
++varying float upward;
++
++void vertex() {
++	world_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
++	upward = normalize(MODEL_NORMAL_MATRIX * NORMAL).y;
++}
++
++void fragment() {
++	vec3 p = world_p;
++	// Follow the oblique bedding without painting identical horizontal stripes.
++	float fold = sin(p.x*.62 + p.z*.38);
++	float measure = p.y*7.9 + p.x*.91 - p.z*.47 + .72*fold;
++	float bedding = smoothstep(.84, .99, sin(measure))*(1.0-smoothstep(.33, 1.15, fwidth(measure)));
++	vec3 rock = COLOR.rgb*(1.0-.12*bedding);
++	// Shelves and the buried toe catch crust; near-vertical iron stays exposed.
++	float drift = .58*fold + .42*cos(p.x*1.08 - p.z*.76);
++	float shelves = smoothstep(.35, .81, upward+.14*drift);
++	float toe = smoothstep(.03, .37, upward)*(1.0-smoothstep(.10,.82,p.y))*.75;
++	float frost = coating*max(shelves, toe)*(.85+.10*drift);
++	vec3 crust = mix(vec3(.58,.65,.73),vec3(.76,.82,.89),smoothstep(.38,.93,frost));
++	vec3 color = mix(rock,crust,frost);
++	if (!OUTPUT_IS_SRGB) {
++		color = mix(color/12.92,pow((color+.055)/1.055,vec3(2.4)),step(vec3(.04045),color));
++	}
++	ALBEDO = color;
++	ROUGHNESS = mix(.94,.83,frost);
++	SPECULAR = .22;
++}
+diff --git a/scripts/iron_outcrop.gd b/scripts/iron_outcrop.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..866f8e868db8dc3de70de88caaca9d59bfa0c4ec
+--- /dev/null
++++ b/scripts/iron_outcrop.gd
+@@ -0,0 +1,89 @@
++extends RefCounted
++
++# Visible shoulders of the Pinza de caudal clearing. Road and solid footprints
++# continue to come from IslandView.PEAKS, not this decorative surface.
++const PEAKS := [Vector3(41,7,-65),Vector3(50,5,-61),Vector3(56,6,-54)]
++const PROFILES := [Vector4(-.44,.88,1.10,.77),Vector4(.53,.87,1.01,.92),Vector4(-.19,.86,.92,1.02)]
++const N := [12,14,11]
++const RINGS := [1.22,.93,.84,.88,.62,.65,.30]
++const LEVELS := [0.,.10,.25,.31,.57,.64,1.]
++const BEDS := [Color("#54565b"),Color("#676a6e"),Color("#56595d"),Color("#747b80"),Color("#636970"),Color("#7b8287")]
++const OXIDE := Color("#916b55")
++
++static func append(mesh:SurfaceTool,peak:Vector3,radius:float,ward:int) -> void:
++	var profile:Vector4 = PROFILES[ward]
++	var sides:int = N[ward]
++	var keep_road := ward==0
++	var rings:Array[PackedVector3Array] = []
++	for level in RINGS.size():
++		var ring := PackedVector3Array()
++		for i in sides:
++			var sector := float(i)/sides*TAU
++			var angle := sector+profile.x+.082*sin(sector*3.+ward*1.6)+.026*level*cos(sector*2.+ward)
++			var face := .95+.11*sin(sector*2.+ward*1.8)+.065*cos(sector*3.+level*.75+ward)
++			var spread:float = radius*RINGS[level]*face
++			var height:float = peak.y*profile.y*LEVELS[level]
++			height += .17*radius*LEVELS[level]*(sin(sector+profile.x)+.33*sin(sector*2.+ward))
++			var lean:Vector2 = radius*LEVELS[level]*Vector2(-.18+ward*.055,-.12+ward*.04)
++			ring.append(Vector3(peak.x+cos(angle)*spread*profile.z+lean.x,height-.18,peak.z+sin(angle)*spread*profile.w+lean.y))
++		rings.append(ring)
++	for level in RINGS.size()-1:
++		for i in sides:
++			var j := (i+1)%sides
++			var a := rings[level][i]
++			var b := rings[level][j]
++			var c := rings[level+1][i]
++			var d := rings[level+1][j]
++			var hue:Color = BEDS[level]
++			var band := sin(float(i)*TAU/sides*2.7+ward*1.9+level*.24)
++			var oxide := smoothstep(.57,1.,band)*(.38 if level==2 or level==4 else .18)
++			hue = hue.lerp(OXIDE,oxide).lightened(.05*band)
++			if (i+level)%3==0:
++				_face(mesh,a,b,c,hue,keep_road)
++				_face(mesh,b,d,c,hue.lightened(.025),keep_road)
++			else:
++				_face(mesh,a,d,c,hue,keep_road)
++				_face(mesh,a,b,d,hue.darkened(.025),keep_road)
++	var crown := Vector3.ZERO
++	for point in rings[-1]:
++		crown += point
++	crown /= sides
++	crown.y += radius*.075
++	for i in sides:
++		var j := (i+1)%sides
++		_face(mesh,crown,rings[-1][i],rings[-1][j],BEDS[-1].lightened(.032*cos(float(i))),keep_road)
++	# A broken toe, not freestanding cylinders. Both chips start below grade
++	# and stay low enough to read as scree on the original shoulder.
++	var base := Vector3(peak.x,0.,peak.z)
++	_toe(mesh,base+Vector3(-.72-ward*.08,0,.50+ward*.15)*radius,radius*.285,.33+ward*.49,keep_road)
++	_toe(mesh,base+Vector3(.58+ward*.07,0,.69-ward*.08)*radius,radius*.21,2.1-ward*.44,keep_road)
++
++static func _toe(mesh:SurfaceTool,center:Vector3,radius:float,yaw:float,keep_road:bool) -> void:
++	var heel := PackedVector3Array()
++	var shoulder := PackedVector3Array()
++	for i in 6:
++		var phase := i*TAU/6.+yaw
++		var distance := radius*(.91+.13*sin(i*1.64+yaw))
++		var delta := Vector3(cos(phase)*distance,0,sin(phase)*distance*.72)
++		heel.append(center+delta-Vector3.UP*.13)
++		shoulder.append(center+delta*.63+Vector3(-radius*.12,radius*(.40+.20*sin(i*1.45+yaw)),0.))
++	var cap := center+Vector3(-radius*.14,radius*.58,0)
++	for i in 6:
++		var j := (i+1)%6
++		var shade:Color = BEDS[0].lerp(BEDS[3],.28+.32*sin(i*1.5+yaw))
++		_face(mesh,heel[i],heel[j],shoulder[i],shade,keep_road)
++		_face(mesh,heel[j],shoulder[j],shoulder[i],shade.lightened(.036),keep_road)
++		_face(mesh,cap,shoulder[i],shoulder[j],shade.lightened(.11),keep_road)
++
++# The northern branch passes x=36..36.3. Keep the exposed western toe
++# off its core, with only a graduated foothill beyond the road shoulder.
++static func _road_edge(point:Vector3) -> Vector3:
++	var height := maxf(0.,point.y)
++	var edge := 36.46+2.45*minf(height,.94)+.36*maxf(height-.94,0.)+.026*sin(point.z*1.6)
++	return Vector3(maxf(point.x,edge),point.y,point.z)
++
++static func _face(mesh:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,tint:Color,keep_road:bool) -> void:
++	mesh.set_color(tint)
++	mesh.add_vertex(_road_edge(a) if keep_road else a)
++	mesh.add_vertex(_road_edge(b) if keep_road else b)
++	mesh.add_vertex(_road_edge(c) if keep_road else c)
+diff --git a/scripts/island_view.gd b/scripts/island_view.gd
+index 5e82ce0f5814414be22db409898f7b11381ed939..387d5e27419eb102d882ceb0c334baffcc5da544 100644
+--- a/scripts/island_view.gd
++++ b/scripts/island_view.gd
+@@ -4,6 +4,7 @@ const Road = preload("res://scripts/road.gd")
+ const Arch = preload("res://scripts/archipelago.gd")
+ const Ground = preload("res://assets/parts/island.gdshader")
+ const Shoreland := preload("res://scripts/shoreland.gd")
++const IronOutcrop := preload("res://scripts/iron_outcrop.gd")
+ const NATURAL_EDGES := [0,4]
+ const S2 := Vector3(32,9,-67)
+ const S2_LANE := Rect2(26.4,-77.6,11.1,15.0)
+@@ -398,10 +399,17 @@ func _relief(w):
+ 	var cliffs := SurfaceTool.new()
+ 	cliffs.begin(Mesh.PRIMITIVE_TRIANGLES)
+ 	cliffs.set_smooth_group(-1)
++	var iron := SurfaceTool.new()
++	iron.begin(Mesh.PRIMITIVE_TRIANGLES)
++	iron.set_smooth_group(-1)
+ 	for peak in PEAKS:
+ 		var radius: float = minf(4.,peak.y*.48+1.)
+ 		var center := Vector3(peak.x,0,peak.z)
+ 		w._solid(center,Vector3(radius*1.52,0,radius*1.52))
++		var face := IronOutcrop.PEAKS.find(peak)
++		if face>=0:
++			IronOutcrop.append(iron,peak,radius,face)
++			continue
+ 		var district := maxi(0,Road.region(Vector2(peak.x,peak.z)))
+ 		cliffs.set_uv(Vector2(1. if peak==S2 else 0.,0.))
+ 		_outcrop(cliffs,peak,radius,Color(STONE[district]),Color(TOP[district]))
+@@ -412,6 +420,12 @@ func _relief(w):
+ 	_surface(terrain_relief,cliffs,shale)
+ 	cliffs_view=terrain_relief.get_child(0) as MeshInstance3D
+ 	cliffs_view.name = "Cliffs"
++	iron.generate_normals()
++	var stratum := ShaderMaterial.new()
++	stratum.shader = preload("res://assets/parts/iron_outcrop.gdshader")
++	w.shift_atmosphere.bind_iron_outcrop(stratum)
++	_surface(terrain_relief,iron,stratum)
++	terrain_relief.get_child(-1).name = "IronStrata"
+ 	for id in 5:
+ 		var poly := Road.contour(id)
+ 		for i in poly.size():
+diff --git a/scripts/shift_atmosphere.gd b/scripts/shift_atmosphere.gd
+index 2b29830177d9f83ed03ede67e345472a63bbc56d..2ff050a921c4065b13b4cceb1181eefa23acd381 100644
+--- a/scripts/shift_atmosphere.gd
++++ b/scripts/shift_atmosphere.gd
+@@ -37,6 +37,7 @@ var mist_weight := 0.
+ var weather_time := 0.
+ var did_sync := false
+ var terrain: Dictionary[int, ShaderMaterial] = {}
++var iron_outcrop: ShaderMaterial
+ var coating := {MAP_RAIN:0.,MAP_SNOW:0.}
+ var applied_fog := false
+ var previous_fog_enabled := false
+@@ -59,12 +60,19 @@ func bind_ground(district:int,material:ShaderMaterial) -> void:
+ 		terrain[district] = material
+ 		material.set_shader_parameter("coating",0.)
+ 
++func bind_iron_outcrop(material:ShaderMaterial) -> void:
++	iron_outcrop = material
++	material.set_shader_parameter("coating",smoothstep(0.,1.,coating[MAP_SNOW]))
++
+ func _ground_weather(district:int,step:float) -> void:
+ 	for id in terrain:
+ 		var amount := move_toward(coating[id],1. if district==id else 0.,step)
+ 		if amount!=coating[id]:
+ 			coating[id] = amount
+-			terrain[id].set_shader_parameter("coating",smoothstep(0.,1.,amount))
++			var cover := smoothstep(0.,1.,amount)
++			terrain[id].set_shader_parameter("coating",cover)
++			if id==MAP_SNOW and iron_outcrop:
++				iron_outcrop.set_shader_parameter("coating",cover)
+ 
+ ## Use on room/cinematic early returns. Existing scene lighting belongs to caller.
+ func suspend() -> void:
+diff --git a/tests/iron_ridge_outcrops.gd b/tests/iron_ridge_outcrops.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..efbbfe79d2bf8c539493e728a44ee73bb006447d
+--- /dev/null
++++ b/tests/iron_ridge_outcrops.gd
+@@ -0,0 +1,125 @@
++extends "res://tools/test_input.gd"
++
++const S := Yard.Siding
++const Route := preload("res://scripts/route.gd")
++const PEAKS := [Vector3(41,7,-65),Vector3(50,5,-61),Vector3(56,6,-54)]
++
++func northern_road(faces:PackedVector3Array) -> void:
++	var axis_a := Vector2(36.,-65.)
++	var axis_b := Vector2(36.3,-72.)
++	var side := Vector2(-(axis_b-axis_a).y,(axis_b-axis_a).x).normalized()
++	var top := PackedFloat32Array([-1.,-1.,-1.,-1.])
++	var widths := PackedFloat32Array([0.,.45,1.05,1.60])
++	for i in 141:
++		var p := axis_a.lerp(axis_b,float(i)/140.)
++		for k in widths.size():
++			var xz := p+side*widths[k]
++			var above := Vector3(xz.x,8.,xz.y)
++			var below := Vector3(xz.x,-.4,xz.y)
++			for tri in range(0,faces.size(),3):
++				var hit:Variant = Geometry3D.segment_intersects_triangle(above,below,faces[tri],faces[tri+1],faces[tri+2])
++				if hit is Vector3:
++					top[k]=maxf(top[k],hit.y)
++	print("North road clearance, heights at +0/.45/1.05/1.60 m: ",top)
++	check(top[0]<=.005 and top[1]<=.05 and top[2]<=.36 and top[3]<=.61,"Western mountain toe does not cover the walkable northern road outside the original solids")
++
++func exercise():
++	root.size=Vector2i(1056,594) if "wide" in OS.get_cmdline_user_args() else Vector2i(320,568)
++	game=load("res://main.tscn").instantiate()
++	game.play_cutscenes=false
++	game.save_path="user://iron-strata-%d.json"%Time.get_ticks_usec()
++	game.state.field.seed_value=68131
++	root.add_child(game)
++	await frames(4)
++	game.set_process(false)
++	var y:Yard=game.state
++	var w=game.world
++	w.viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
++	y.zone=3
++	y.ridge_open=true
++	y.tool=3
++	y.day=6
++	y.arms_port_day=2
++	y.central_awake=true
++	y.intro_step=Yard.Intro.DONE
++	y.energy=100
++	var original:=w.stage.get_node("TerrainRelief/Cliffs") as MeshInstance3D
++	var iron:=w.stage.get_node_or_null("TerrainRelief/IronStrata") as MeshInstance3D
++	check(iron!=null,"The three iron shelves around chest 11 are rebuilt separately from the other peaks")
++	if iron!=null:
++		check(iron.mesh.get_surface_count()==1 and iron.mesh.get_faces().size()/3<=760,"The outcrops fit in one bounded static batch")
++		check(original.mesh.get_faces().size()/3==11*81,"Other eleven generic peaks retain their triangle budget")
++		northern_road(iron.mesh.get_faces())
++		var floor_min:=INF
++		var highest:=-INF
++		for vertex in iron.mesh.get_faces():
++			floor_min=minf(floor_min,vertex.y)
++			highest=maxf(highest,vertex.y)
++		print("Iron rock heights ",floor_min," to ",highest)
++		check(floor_min<-.15 and highest>4.5 and highest<7.0,"Rock shelves keep real height and have buried feet")
++		var mat:=iron.material_override as ShaderMaterial
++		check(mat!=null,"Iron weather belongs to its own material")
++		if mat!=null:
++			var sky=w.shift_atmosphere
++			sky._ground_weather(4,1.)
++			check(mat.get_shader_parameter("coating")==1. and sky.terrain[4]!=mat and sky.terrain[4].get_shader_parameter("coating")==1.,"Snow adheres to rock and the original ground from the same weather")
++			sky._ground_weather(4,1.)
++			check(mat.get_shader_parameter("coating")==1.,"Stable snowfall does not reset the coating at rest")
++			sky.suspend()
++			check(mat.get_shader_parameter("coating")==0. and sky.terrain[4].get_shader_parameter("coating")==0.,"Weather changes remove snow from both")
++		print("Iron rock budget ",iron.mesh.get_faces().size()/3," + generic ",original.mesh.get_faces().size()/3)
++	for peak in PEAKS:
++		var width:=minf(4.,peak.y*.48+1.)*1.52
++		var center:=Vector2(peak.x,peak.z)
++		var solid:=Rect2(center-Vector2.ONE*width*.5,Vector2.ONE*width)
++		check(y.solids.count(solid.grow(.18))==1,"Exact pre-art collision footprint retained at "+str(center))
++	var old_snapshot:=y.snapshot()
++	var old_game:=Yard.new()
++	check(old_game.restore(JSON.parse_string(JSON.stringify(old_snapshot))),"Existing shelf-area save still loads")
++	var id:=S.ORE
++	var cache:int=S.CACHES[id]
++	var site:Vector2=y.COAST.CACHES[cache][0]
++	check(cache==11 and site==Vector2(48.,-56.) and Yard.Road.region(site)==4,"Original cache and mountain district")
++	y.position=S.DOORS[id]+Vector2.DOWN*.3
++	check(y.enter_siding(id),"Original approach from the mountain is valid")
++	for action:int in [0,2,0,2,1]:
++		y.room_position=S.controls(id)[action]
++		check(y.operate_station(action),"Original rollers and clutch remain usable")
++	check(y.station_open(id),"Same minigame unlocks the reward")
++	y.leave_siding()
++	# The outside position remains the original Trituración doorstep.
++	# Walk from there to the actual loot, not from a fixture beside the chest.
++	var start := y.position
++	check(start.distance_to(S.DOORS[id])<.31 and y.land(start,false),"Exit Trituración through its real doorstep")
++	var near:=site+Vector2.DOWN*.85
++	var route:=Route.new()
++	route.plan(y,near)
++	for i in 900:
++		if route.path.is_empty() or y.position.distance_to(near)<.14:
++			break
++		y.walk(route.steer(y,1./60.),1./60.)
++	print("Iron reward route from ",start," arrived ",y.position," toward ",near)
++	check(y.position.distance_to(near)<.28 and y.land(y.position,false),"Road still reaches the crate without intersecting the new shelves")
++	w.snap_camera_next=true
++	w.update_yard(y,1./60.,-1,Vector2.RIGHT)
++	w.update_yard(y,1./60.,-1,Vector2.ZERO)
++	check(y.recover()==cache and y.recover()==-1,"Original cofre still pays exactly once")
++	for i in 22: w.update_yard(y,1./60.,-1,Vector2.ZERO)
++	check(w.crates[cache].visible and w.crate_contents[cache].visible,"Original reward pose still stages the pinza in the shot")
++	if iron!=null:
++		var eye:Vector3=w.cam.global_position
++		var faces:=iron.mesh.get_faces()
++		for target:Vector3 in [w.worker.global_position+Vector3.UP*.91,w.crate_contents[cache].global_position]:
++			for i in range(0,faces.size(),3):
++				var intersection=Geometry3D.segment_intersects_triangle(eye,target,faces[i],faces[i+1],faces[i+2])
++				check(intersection==null,"The new ridge cannot hide the visor or prize from the normal camera")
++	var saved:=Yard.new()
++	var io:=preload("res://scripts/local_save.gd")
++	check(io.write(game.save_path,y) and io.read(game.save_path,saved),"Reload the claimed mountain cache through the game save system")
++	DirAccess.remove_absolute(ProjectSettings.globalize_path(game.save_path))
++	check(saved.has_cache(cache) and saved.station_open(id) and saved.recover()==-1,"Reload keeps the pinza and workshop, without a second payout")
++	check(saved.position.distance_to(y.position)<.01 and saved.land(saved.position,false),"Reload returns to the same walkable shoulder")
++	print("Three iron shelves and original cofre ",root.size," ","FAIL" if failed else "PASS")
++	game.queue_free()
++	await frames(2)
++	quit(int(failed))

@@ -1,0 +1,19 @@
+{
+  "base_commit": "54ad1a72c18d08035503b83a520311cbbc8084ad",
+  "base_tree": "dfc451c4deb82b1cd57e346ced9063ba157e9afc",
+  "candidate_tree": "b32eb45cbf2edbac43628b288ad7f01fdbca1754",
+  "origin_v3_tree": "30187cafb3ef59a04d4350a310a82ce77b612b53",
+  "unchanged_v3_patch_sha256": "0e300ce2cfc9a658b8899a91b15510ba59bf8b88188ecb0a4adb27664637591d",
+  "mountain_product_blobs": {
+    "scripts/island_view.gd": "387d5e27419eb102d882ceb0c334baffcc5da544",
+    "scripts/shift_atmosphere.gd": "2ff050a921c4065b13b4cceb1181eefa23acd381",
+    "scripts/iron_outcrop.gd": "866f8e868db8dc3de70de88caaca9d59bfa0c4ec",
+    "assets/parts/iron_outcrop.gdshader": "e35e5bc8c56d0151233fb55e99ec91b639e4ad41",
+    "tests/iron_ridge_outcrops.gd": "efbbfe79d2bf8c539493e728a44ee73bb006447d"
+  },
+  "sunset_base_delta": {
+    "scripts/yard.gd": "246dcc3a2922cb8aa3887e35f037594e7354957f",
+    "tests/fence_sunset.gd": "5aee187cc24543d8289e86d3446c4aa481a95ad2"
+  },
+  "verified_for_reanchor": "GitHub #107 diff is two files affecting only jump recovery/dusk; local exact base tree reconstructed. No game execution at this base."
+}
