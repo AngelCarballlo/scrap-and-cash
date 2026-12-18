@@ -57,6 +57,12 @@ jobs:
           anchor = 'const engine = new Engine(GODOT_CONFIG);'
           if html.count(anchor) != 1:
               raise SystemExit('Godot HTML changed; cannot verify transient storage')
+          # The arcade's direct shell manages the backing buffer. Keep its CSS size in viewport pixels.
+          canvas = '#canvas {\n\tdisplay: block;\n}'
+          if html.count(canvas) != 1:
+              raise SystemExit('Godot HTML changed; cannot verify canvas sizing')
+          css = '#canvas {\n\tdisplay: block;\n\twidth: 100vw;\n\theight: 100vh;\n\theight: 100dvh;\n}'
+          html = html.replace(canvas, css)
           path.write_text(html.replace(anchor, 'GODOT_CONFIG.persistentPaths = [];\n\t' + anchor))
           PY
       - name: Publish files under an immutable source-commit tag
