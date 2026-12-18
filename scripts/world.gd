@@ -502,8 +502,10 @@ func _make_site(i: int,yard: Yard) -> Node3D:
 	shadows.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return holder
 
+const SEA_WATERLINE := -.58
+
 func _terrain() -> void:
-	var sea := _box(stage,Vector3(0,-.65,-14),Vector3(250,.14,212),IRON)
+	var sea := _box(stage,Vector3(0,SEA_WATERLINE-.07,-14),Vector3(250,.14,212),IRON)
 	water.shader = TIDE
 	water.set_shader_parameter("surf_field",preload("res://assets/parts/surf.res"))
 	water.set_shader_parameter("wreck_center",Yard.Arch.WRECK.get_center())
@@ -2261,8 +2263,9 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2) -> void:
 		fov = lerpf(fov,45. if wide else 64.,blend)
 		if not bridge_following and bridge_blend==0.:
 			_clear_bridge_camera()
-	# Cut to the remote crossing instead of sweeping sideways across the island.
-	var outer: bool = bridge_following and bridge_camera>=2 and yard.construction<=Yard.BUILD_SECONDS*(1.-island.OUTER_START)
+	# Cut to the remote crossing as the first tread emerges. Until then
+	# stay with the finished near span; its construction timing is unchanged.
+	var outer: bool = bridge_following and bridge_camera>=2 and island.outer_tread_emerged(bridge_camera-2,SEA_WATERLINE)
 	if outer!=showing_outer:
 		jump = true
 		showing_outer = outer
