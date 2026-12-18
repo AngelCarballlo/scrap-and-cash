@@ -107,6 +107,8 @@ func weld(at: Vector3, active: bool) -> void:
 func advance(dt: float) -> bool:
 	t += dt
 	w.water.set_shader_parameter("tide",w.ticker+t)
+	if key!="first_watch":
+		w.island.herbs.wind(w.ticker+t)
 	match key:
 		"loader": loader()
 		"port": port()
@@ -132,6 +134,7 @@ func advance(dt: float) -> bool:
 		"build_ramp": build_ramp()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
+	previous = t
 	# Long return paths would fly through the ground and intervening buildings.
 	if blend>0. and lens.position.distance_to(w.cam.position)>20.:
 		if blend>=.5:
@@ -141,7 +144,6 @@ func advance(dt: float) -> bool:
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
 		lens.transform = lens.transform.interpolate_with(w.cam.transform,blend)
 		lens.fov = lerpf(lens.fov,w.cam.fov,blend)
-	previous = t
 	return t>=LENGTH[key]
 
 func moto() -> void:
@@ -177,9 +179,9 @@ func moto() -> void:
 		if not y.reduced:
 			w.van_chassis.position.y = .012*sin(t*43.)
 	if t<1.6:
-		shot(hub,bike.basis*Vector3(-2.2,.88,2.1-.68*t))
+		shot(hub,bike.basis*Vector3(-2.5,1.16,2.55-.68*t))
 	elif t<3.9:
-		shot(hub,bike.basis*Vector3(.49,.52+.07*t,1.96))
+		shot(hub,bike.basis*Vector3(.65,1.2+.07*t,2.64))
 	elif t<5.35:
 		shot(lamp,bike.basis*Vector3(-.69,.55,2.2+.32*(t-4.)))
 	else:
@@ -462,7 +464,8 @@ func intro() -> void:
 		caption.text = "La última nave se llevó a los humanos."
 		var u := clampf((t-38.)/16.,0.,1.)
 		ship.position = Vector3(1.,5.+32.*u*u,-4.-45.*u*u)
-		ship.rotation.x = PI-.62*smoothstep(.03,.6,u)
+		ship.rotation.y = PI
+		ship.rotation.x = -.62*smoothstep(.03,.6,u)
 		ship.rotation.z = -.14*sin(u*PI)
 		for jet in jets:
 			jet.scale.y = .8+u*3.+.16*sin(t*33.)
@@ -561,12 +564,12 @@ func boss_hammer() -> void:
 	sound(5.5,"ram.wav")
 	var chest := boss.to_global(Vector3(0,1.26,0))
 	if t<3.:
-		shot(chest,boss.basis*Vector3(3.5-t,-.9+.23*t,4.3))
+		shot(chest,boss.basis*Vector3(-3.85+.43*t,-.55+.23*t,3.8))
 	elif t<5.4:
 		shot(chest+Vector3.UP*.45,boss.basis*Vector3(-3.2,-.26,3.8))
 	else:
 		var jolt := .13*exp(-5.*(t-5.4))*sin(43.*t)
-		shot(chest+Vector3.UP*jolt,boss.basis*Vector3(1.7,.45,4.8+.4*(t-5.4)))
+		shot(chest+Vector3.UP*jolt,boss.basis*Vector3(-3.3,1.3+.64*(t-5.4),3.7))
 
 func boss_spider() -> void:
 	challenge("La Araña · Interfiere con las defensas",Color("#9974ff"))
@@ -580,7 +583,7 @@ func boss_spider() -> void:
 	sound(6.2,"swipe.wav")
 	var body := boss.position+Vector3.UP*.94
 	if t<3.6:
-		shot(body,boss.basis*Vector3(3.2-.84*t,-.55,2.7))
+		shot(body,boss.basis*Vector3(3.9-.76*t,.2+.18*t,3.6))
 	elif t<6.2:
 		shot(body,boss.basis*Vector3(1.,4.7-.81*(t-3.6),1.6))
 		light.light_energy += 2.1*exp(-absf(t-5.)*2.)
