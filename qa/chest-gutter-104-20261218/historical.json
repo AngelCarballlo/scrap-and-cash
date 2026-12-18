@@ -1,0 +1,57 @@
+{
+  "acquisition": "GitHub Actions artifact ZIP via artifact ID",
+  "archive_sha256": "edd5232dcde1beddfa9fd1668b9ecf7270217fae4cb3ecfc50a34448a9ec5cd2",
+  "artifact_id": 17213344235,
+  "original_case": {
+    "badge": "PLANO",
+    "cache": 11,
+    "camera": [
+      49.3578,
+      10.236,
+      -47.6192,
+      0.9847,
+      0.0,
+      -0.1745,
+      -0.1252,
+      0.6965,
+      -0.7066,
+      0.1215,
+      0.7176,
+      0.6858
+    ],
+    "cash": 0,
+    "cash_before": 0,
+    "chest": [
+      48.0,
+      0.107,
+      -56.0
+    ],
+    "chest_visible": true,
+    "effect": "Extracción con pinza +15%",
+    "fov": 57.0329246520996,
+    "icon": true,
+    "mask": 2048,
+    "mask_before": 0,
+    "phase_ticks": 22,
+    "prize": [
+      48.0,
+      1.7079,
+      -56.0863
+    ],
+    "prize_visible": true,
+    "robot": [
+      48.0,
+      -55.15
+    ],
+    "saved_mask": 2048,
+    "sha256": "79946b93102e8af40b671ec3b7c5f117b7aff5f17b444b4292a12e8eb2ce73dd",
+    "shown": true,
+    "sim_tick": 161,
+    "size": [
+      320,
+      568
+    ],
+    "title": "Pinza de caudal"
+  },
+  "original_receipts_sha256": "13705da2504a581566901ae9d9a130136a8762604e2dc157feba94976163ab6f"
+}
