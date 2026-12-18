@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"build_foundry":6,"build_warehouse":6,"biome_4":6,"biome_3":6,"biome_2":6,"biome_1":6,"biome_0":6,"drain":12,"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"build_robotics":6,"build_foundry":6,"build_warehouse":6,"biome_4":6,"biome_3":6,"biome_2":6,"biome_1":6,"biome_0":6,"drain":12,"grid":15,"boss_king":10,"boss_spider":10,"boss_hammer":10,"first_watch":12,"intro":96,"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -119,6 +119,7 @@ func advance(dt: float) -> bool:
 		"biome_4": biome_4()
 		"build_warehouse": build_warehouse()
 		"build_foundry": build_foundry()
+		"build_robotics": build_robotics()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -725,3 +726,10 @@ func build_foundry() -> void:
 	var base := assemble("foundry","Fundición en marcha",Color("#ff7934"),"forge.ogg")
 	if t>=3.55:
 		shot(base+Vector3.UP*1.45,Vector3(3.1,1.2,5.+.68*(t-3.55)))
+
+func build_robotics() -> void:
+	var base := assemble("robotics","Taller de robótica operativo",Color("#65edff"),"socket.wav")
+	if t>=3.55:
+		if previous<3.55:
+			w.civic_view.additions.robotics.reset_cycle()
+		shot(base+Vector3.UP*1.25,Vector3(-1.9+.81*(t-3.55),1.,4.7))
