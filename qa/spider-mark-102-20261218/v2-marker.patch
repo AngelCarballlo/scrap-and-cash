@@ -1,0 +1,396 @@
+--- a/scripts/yard_raids.gd
++++ b/scripts/yard_raids.gd
+@@ -94,6 +94,8 @@
+ # The first wall release left only the starter in the yard. Keep that
+ # night's simulation until dawn, even if it is saved again mid-replay.
+ var _wall_starter := true
++# Old dusk snapshots must reconstruct with the original defenses.
++var _civic_jam_rules := false
+ var _late_watch := false
+ var stopped := 0
+ var entered := 0
+@@ -124,6 +126,9 @@
+ const AURORA_COST := 16.
+ const AURORA_WAIT := 2.4
+ const FIREFLY_WINDUP := 2.4
++const SPIDER_JAM_RADIUS := 6.
++const SPIDER_JAM_SECONDS := 2.8
++const CIVIC_JAM_MOUNTS := ["tower","coil"]
+ var aurora_online := false
+ var aurora_wait := 0.
+ var firefly_index := -1
+@@ -145,6 +150,10 @@
+ var civic_shots: Array[Dictionary] = []
+ var _civic_mounts := {}
+ var _civic_ready := {}
++var _civic_jammed_until := {}
++
++func civic_jammed(kind: String) -> bool:
++	return time<float(_civic_jammed_until.get(kind,0.))
+ 
+ # Include both outside approaches (-24.4 on foot, +23.6 in the air) and the water lane.
+ static func expanded_point(point: Vector2) -> Vector2:
+@@ -355,7 +364,7 @@
+ 		"mesh":panels.duplicate() if initial.is_empty() else initial.duplicate(),
+ 		"posts":towers.duplicate(),"disabled_posts":_dusk_disabled if planned else disabled_posts,
+ 		"sabotage_rules":_sabotage_rules,"aurora_rules":_aurora_rules,"defense_rules":_defense_rules,
+-		"wall_rules":_wall_rules,"wall_starter":_wall_starter,
++		"wall_rules":_wall_rules,"wall_starter":_wall_starter,"civic_jam_rules":_civic_jam_rules,
+ 	}
+ 	if _defense_rules and _dusk_cash>=0:
+ 		data.dusk_cash = _dusk_cash
+@@ -364,9 +373,10 @@
+ func unpack(data: Dictionary, balance := 1000000000) -> bool:
+ 	if not data.get("defense_rules",false) is bool or not data.get("wall_rules",false) is bool:
+ 		return false
+-	if not data.get("wall_starter",false) is bool:
++	if not data.get("wall_starter",false) is bool or not data.get("civic_jam_rules",false) is bool:
+ 		return false
+ 	_wall_starter = data.get("wall_starter",false)
++	_civic_jam_rules = data.get("civic_jam_rules",false)
+ 	_defense_rules = data.get("defense_rules",false)
+ 	_wall_rules = _defense_rules and data.get("wall_rules",false)
+ 	_dusk_cash = -1
+@@ -455,6 +465,7 @@
+ 		_defense_rules = true
+ 		_wall_rules = true
+ 		_wall_starter = true
++		_civic_jam_rules = true
+ 	if not replaying or _dusk_cash<0:
+ 		_dusk_cash = y.cash
+ 	_late_watch = _wall_rules and y.day>=4
+@@ -465,6 +476,7 @@
+ 	raid_ports.assign(y.civic_ports() if is_expanded else PORTS)
+ 	_civic_mounts.clear()
+ 	_civic_ready.clear()
++	_civic_jammed_until.clear()
+ 	civic_shots.clear()
+ 	if is_expanded:
+ 		for kind: String in CIVIC_MOUNTS:
+@@ -671,8 +683,13 @@
+ 		if e.ability_wait<=.0001:
+ 			e.ability_wait = 5.
+ 			for i in towers.size():
+-				if towers[i] in [1,3] and post_at(i).distance_to(e.at)<6.:
+-					jammed[i] = 2.8
++				if towers[i] in [1,3] and post_at(i).distance_to(e.at)<SPIDER_JAM_RADIUS:
++					jammed[i] = SPIDER_JAM_SECONDS
++			if _civic_jam_rules:
++				# The modern equivalents of the legacy sentry and coil share their vulnerability.
++				for mount: String in CIVIC_JAM_MOUNTS:
++					if _civic_mounts.has(mount) and e.at.distance_to(_civic_mounts[mount])<SPIDER_JAM_RADIUS:
++						_civic_jammed_until[mount] = time+SPIDER_JAM_SECONDS
+ 			combat_fx.append({"kind":"jam","a":e.at,"b":e.at,"end":time+.55})
+ 	else:
+ 		var ratio: float = float(e.hp)/e.max
+@@ -910,7 +927,7 @@
+ 
+ func _defend_civic() -> void:
+ 	for kind: String in _civic_mounts:
+-		if time<_civic_ready[kind]:
++		if time<_civic_ready[kind] or civic_jammed(kind):
+ 			continue
+ 		var origin: Vector2 = _civic_mounts[kind]
+ 		var candidates: Array[Dictionary] = []
+--- a/scripts/watch_view.gd
++++ b/scripts/watch_view.gd
+@@ -14,6 +14,7 @@
+ var agents := []
+ var effects := {}
+ var civic_effects := {}
++var civic_jam_marks := {}
+ var automatic_gates := {}
+ var night_only := Node3D.new()
+ var legacy_fence := Node3D.new()
+@@ -489,6 +490,32 @@
+ 		trace.get_child(-1).material_override = w._mat(color,true)
+ 	return trace
+ 
++# Outage cross stays on the actual module. It is not a second attack
++# effect: no lights, animation, shadow, hitbox or motion-setting dependency.
++func _sync_civic_jams(watch: Raid,active: bool) -> void:
++	for kind: String in Raid.CIVIC_JAM_MOUNTS:
++		var beacon: Node3D
++		if active and watch.civic_jammed(kind):
++			var module: Node3D = w.civic_view.arms.get(kind)
++			if module and module.visible:
++				beacon = module.get_node_or_null("Beacon") as Node3D
++		var mark: Node3D = civic_jam_marks.get(kind)
++		if not beacon:
++			if mark:
++				mark.hide()
++			continue
++		if not mark:
++			mark = _joint(night_only,Vector3.ZERO)
++			mark.name = "CivicJam"+kind.capitalize()
++			for sign_ in [-1,1]:
++				var bar: MeshInstance3D = w._box(mark,Vector3.ZERO,Vector3(2.25,.075,.29),"#ff7053")
++				bar.rotation.y = sign_*PI*.25
++				bar.material_override = w._mat("#ff7053",true)
++				bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
++			civic_jam_marks[kind] = mark
++		mark.global_position = beacon.global_position+Vector3.UP*.30
++		mark.show()
++
+ func update(y,dt: float) -> void:
+ 	var active: bool = y.phase=="night"
+ 	workshop_span.visible = not y.civic.enabled
+@@ -503,6 +530,7 @@
+ 				armor.mesh = _reinforced(variants[2],watch.fence_tier)
+ 	night_only.visible = active
+ 	var expanded: bool = y.civic.enabled and y.civic.has("expansion")
++	_sync_civic_jams(watch,active and expanded)
+ 	legacy_fence.visible = not expanded
+ 	legacy_posts.visible = active and watch.legacy_posts_active
+ 	legacy_night.visible = not expanded
+--- /dev/null
++++ b/tests/spider_wall_jam.gd
+@@ -0,0 +1,149 @@
++extends SceneTree
++
++const Yard := preload("res://scripts/yard.gd")
++const Raids := preload("res://scripts/yard_raids.gd")
++const RULE := "civic_jam_rules"
++const TEST_MASK := 1279 # Builds expanded perimeter and every defense, without hiring collectors.
++var failures := 0
++
++func check(ok: bool, issue: String) -> void:
++	if not ok:
++		failures += 1
++		printerr("FAIL: ",issue)
++
++func sample_yard() -> Yard:
++	var y := Yard.new()
++	y.intro_step = Yard.Intro.DONE
++	y.central_awake = true
++	y.arms_port_day = 2
++	y.zone = 2
++	y.day = 10
++	y.position = Yard.REST
++	y.cash = 1500
++	y.energy = 0
++	y.civic.start_new()
++	y.civic._built = TEST_MASK
++	y._register_civic_solids()
++	check(y.close_shift(),"Open a normal, expanded night 10")
++	return y
++
++func saved_roundtrip(y: Yard) -> Dictionary:
++	return JSON.parse_string(JSON.stringify(y.snapshot()))
++
++func resume(data: Dictionary) -> Yard:
++	var y := Yard.new()
++	check(y.restore(data),"Saved night must load through Yard.restore")
++	return y
++
++func step_trace(y: Yard, to_clock: float) -> Dictionary:
++	var tower_ticks: Dictionary = {}
++	var first := -1
++	var radius := 0.
++	while y.phase=="night" and y.night_clock+.00001<to_clock:
++		y.tick(Raids.STEP)
++		var w := y.watch
++		for fx: Dictionary in w.combat_fx:
++			if fx.kind=="jam":
++				var d := Vector2(fx.b).distance_to(w.civic_origin("tower"))
++				if d<6. and first<0:
++					first = roundi((float(fx.end)-.55)/Raids.STEP)
++					radius = d
++		for shot: Dictionary in w.civic_shots:
++			if shot.kind=="tower":
++				var on := roundi((float(shot.end)-.28)/Raids.STEP)
++				tower_ticks[on] = true
++	var ordered := tower_ticks.keys()
++	ordered.sort()
++	return {"ticks":ordered,"first":first,"radius":radius}
++
++func totals(y: Yard) -> Dictionary:
++	return {"day":y.day,"cash":y.cash,"report":y.last_shift.duplicate(true)}
++
++func check_mounts() -> void:
++	var w := sample_yard().watch
++	var tower: Vector2 = w.civic_origin("tower")
++	var coil: Vector2 = w.civic_origin("coil")
++	var spider := {"boss":1,"ability_wait":0.,"at":tower}
++	var target: Dictionary = w.enemies[0]
++	target.at = tower+Vector2.LEFT
++	target.state = "approach"
++	target.panel = 0
++	w.time = 10.
++	w._boss_ability(spider)
++	w._defend_civic()
++	check(w.civic_shots.is_empty(),"Nearby tower cannot fire on an eligible target during the pulse")
++	check(w.civic_jammed("tower") and w._civic_ready["tower"]==0. and not w.civic_jammed("mortar"),
++		"Pulse reaches the tower but not the mortar within the same six metres")
++	check(not w.civic_jammed("coil") and not w.civic_jammed("flak"),"Remote mounts are unaffected")
++	w.time = 12.79
++	w._defend_civic()
++	check(w.civic_shots.is_empty(),"Shot still blocked before 2.8 seconds")
++	w.time = 12.80
++	w._defend_civic()
++	check(w.civic_shots.any(func(shot): return shot.kind=="tower"),"Tower fires again as soon as the pulse expires")
++
++	spider.ability_wait = 0.
++	spider.at = coil+Vector2.DOWN*6.
++	w._boss_ability(spider)
++	check(not w.civic_jammed("coil"),"The strict radius excludes a mount exactly six metres away")
++	spider.ability_wait = 0.
++	spider.at = coil+Vector2.DOWN*5.99
++	w._boss_ability(spider)
++	check(w.civic_jammed("coil"),"Nearby defensive coil is jammed too")
++	w._civic_ready["coil"] = 20.
++	spider.ability_wait = 0.
++	w._boss_ability(spider)
++	check(w.civic_jammed("coil") and w._civic_ready["coil"]==20.,"Pulse never shortens a cooldown already in progress")
++
++func _initialize() -> void:
++	var y := sample_yard()
++	var from_dusk := saved_roundtrip(y)
++	check(from_dusk.watch.get(RULE,false),"New night records its combat rules from dusk")
++	var trace := step_trace(y,42.)
++	var first: int = trace.first
++	var inside: Array = trace.ticks.filter(func(t): return t>=first and t<first+84)
++	check(first>0 and trace.radius>0. and trace.radius<6.,"Araña actually pulses near the west tower")
++	check(trace.ticks.any(func(t): return t<first),"Tower worked before the pulse")
++	check(inside.is_empty(),"New Araña pulse blocks the tower for 2.8 seconds: "+str(inside))
++	print("Current pulse=",first," distance=",trace.radius," tower fire in pulse=",inside," dawn=",totals(y))
++
++	var old_dusk := from_dusk.duplicate(true)
++	old_dusk.watch.erase(RULE)
++	var old := resume(old_dusk)
++	var old_trace := step_trace(old,42.)
++	var old_inside: Array = old_trace.ticks.filter(func(t): return t>=first and t<first+84)
++	check(old_trace.ticks==range(48,569,20) and old_inside==[528,548,568],
++		"Old dusk replay matches the actual unpatched tower shot trace")
++	check(totals(old)=={"day":11,"cash":1322,"report":{"shift":10,"kg":0,"stolen":178,
++		"repelled":17,"gaps":0,"crossed":3}},"Old dusk replay preserves every reported result and cash")
++	print("Legacy tower_ticks=",old_trace.ticks," fire in pulse=",old_inside," dawn=",totals(old))
++
++	var saved_current := resume(from_dusk)
++	step_trace(saved_current,17.8)
++	var spider := saved_current.watch.enemies.find_custom(func(e): return e.get("boss",-1)==1)
++	check(saved_current.watch.aurora(spider),"Record a real player action to replay during the pulse")
++	var mid := saved_roundtrip(saved_current)
++	check(mid.watch.get(RULE,false),"New night persists its rules when saved inside the pulse")
++	var loaded := resume(mid)
++	check(saved_roundtrip(loaded).watch.get(RULE,false),"Re-save before ticking retains the new rule")
++	check(not loaded.watch.advance(loaded,loaded.night_clock,loaded.night_clock),"Mid-pulse save restores its active night")
++	check(loaded.watch.enemies[spider].hp==saved_current.watch.enemies[spider].hp and
++		is_equal_approx(loaded.watch.combat_energy,saved_current.watch.combat_energy),
++		"Replay restores the player's actual Aurora hit and energy cost")
++	var invalid: Dictionary = mid.duplicate(true)
++	invalid.watch[RULE] = 1
++	check(not Yard.new().restore(invalid),"Rule flag accepts only a boolean")
++	step_trace(saved_current,42.)
++	step_trace(loaded,42.)
++	check(totals(saved_current)==totals(loaded),"New rules replay identically after saving in the active pulse")
++
++	var saved_old := resume(old_dusk)
++	step_trace(saved_old,18.1)
++	var resaved_legacy := saved_roundtrip(saved_old)
++	check(not resaved_legacy.watch.get(RULE,false),"Re-saving an old night does not opt it in")
++	var loaded_old := resume(resaved_legacy)
++	step_trace(loaded_old,42.)
++	check(totals(loaded_old)==totals(old),"Old rules replay identically after saving in the active pulse")
++	check_mounts()
++	print("Spider wall jam: ","PASS" if failures==0 else "FAIL")
++	quit(int(failures>0))
+--- /dev/null
++++ b/tests/spider_jam_view.gd
+@@ -0,0 +1,96 @@
++extends SceneTree
++const Yard := preload("res://scripts/yard.gd")
++const Raids := preload("res://scripts/yard_raids.gd")
++const World := preload("res://scripts/world.gd")
++var failures := 0
++
++func check(ok: bool, issue: String) -> void:
++	if not ok:
++		failures += 1
++		printerr("FAIL: ",issue)
++
++func training_night() -> Yard:
++	var y := Yard.new()
++	y.intro_step = Yard.Intro.DONE
++	y.central_awake = true
++	y.arms_port_day = 2
++	y.zone = 2
++	y.day = 10
++	y.position = Yard.REST
++	y.cash = 1500
++	y.energy = 0
++	y.civic.start_new()
++	y.civic._built = 1279
++	y._register_civic_solids()
++	check(y.close_shift(),"Open a normal night at the expanded wall")
++	return y
++
++func mark(w: World, kind: String) -> Node3D:
++	return w.night_view.find_child("CivicJam"+kind.capitalize(),true,false) as Node3D
++
++func visible(w: World, kind: String) -> bool:
++	var m := mark(w,kind)
++	return is_instance_valid(m) and m.is_visible_in_tree()
++
++func render_frame(w: World,y: Yard) -> void:
++	w.civic_view.sync(y,1./60.)
++	w.night_view.update(y,1./60.)
++
++func _initialize() -> void:
++	probe.call_deferred()
++
++func probe() -> void:
++	var y := training_night()
++	var old: Dictionary = JSON.parse_string(JSON.stringify(y.snapshot()))
++	old.watch.erase("civic_jam_rules")
++	var w := World.new()
++	root.add_child(w)
++	w.setup(y)
++	y.tick(18.30)
++	render_frame(w,y)
++	check(visible(w,"tower"),"Tower marker remains visible a full second after the Araña pulse")
++	for kind in ["coil","mortar","flak"]:
++		check(not visible(w,kind),"No marker on unjammed "+kind)
++	var m := mark(w,"tower")
++	if m:
++		var beacon := w.civic_view.arms.tower.get_node("Beacon") as Node3D
++		check(m.global_position.is_equal_approx(beacon.global_position+Vector3.UP*.30),"Mark is attached to the actual mount crown")
++		var pose := m.global_transform
++		y.reduced = true
++		render_frame(w,y)
++		check(m.is_visible_in_tree() and pose.is_equal_approx(m.global_transform),"Reduced mode does not move or scale the marker")
++	var mid: Dictionary = JSON.parse_string(JSON.stringify(y.snapshot()))
++	var loaded := Yard.new()
++	check(loaded.restore(mid),"Restore a mid-pulse save")
++	loaded.tick(Raids.STEP)
++	render_frame(w,loaded)
++	check(visible(w,"tower"),"The same marker is reconstructed after loading mid-pulse")
++	loaded.tick(2.)
++	render_frame(w,loaded)
++	check(not visible(w,"tower"),"Marker vanishes when the actual blackout expires")
++	var watch := loaded.watch
++	watch._civic_ready["tower"] = watch.time+2.25
++	render_frame(w,loaded)
++	check(not visible(w,"tower"),"Normal cooldown is not a jam")
++
++	var spider: Dictionary = watch.enemies.filter(func(e): return e.has("boss"))[0]
++	spider.ability_wait = 0.
++	spider.at = watch.civic_origin("coil")+Vector2.LEFT*.8
++	watch._boss_ability(spider)
++	render_frame(w,loaded)
++	check(visible(w,"coil") and not visible(w,"tower"),"Only the coil marker is shown on a south pulse")
++	for kind in ["mortar","flak"]:
++		check(not visible(w,kind),"Never marks "+kind)
++	loaded.tick(42.)
++	render_frame(w,loaded)
++	check(not visible(w,"coil"),"No jam marker persists after dawn")
++
++	var pre_update := Yard.new()
++	check(pre_update.restore(old),"Restore an old dusk snapshot without the rule")
++	pre_update.tick(18.30)
++	render_frame(w,pre_update)
++	check(not visible(w,"tower") and not visible(w,"coil"),"Old raid replay with no jam has no false indicator")
++	print("Spider jam view: ","PASS" if failures==0 else "FAIL")
++	w.queue_free()
++	await process_frame
++	quit(int(failures>0))
