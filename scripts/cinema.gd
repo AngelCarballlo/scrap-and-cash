@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
+const LENGTH = {"coin":15,"voyage":12,"merchant":12,"port":8,"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -87,6 +87,7 @@ func advance(dt: float) -> bool:
 		"port": port()
 		"merchant": merchant()
 		"voyage": voyage()
+		"coin": coin()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -236,3 +237,82 @@ func voyage() -> void:
 	else:
 		shot(deck+model.basis.z*(t-7.6),model.basis*Vector3(1.,4.+1.8*(t-7.6),-7.))
 		caption.text = "Primer viaje · Aguas del desguace"
+
+var iris: Node3D
+var core: Node3D
+var token: Node3D
+var drones := []
+
+func build_core() -> void:
+	core = w.art.pivot(self,"Central",Vector3(360,0,0))
+	w._box(core,Vector3(0,-.17,0),Vector3(26,.3,26),"#243744")
+	w._box(core,Vector3(0,4,-3),Vector3(22,9,.5),"#192537")
+	for side in [-1,1]:
+		for i in 6:
+			var rack := w.art.pivot(core,"Bank",Vector3(side*(3.+i*.65),2.,-1.+i*1.35))
+			rack.rotation.y = side*-.9
+			w._box(rack,Vector3.ZERO,Vector3(1.25,4.,1.),"#344653")
+			for j in 8:
+				w._box(rack,Vector3(0,-1.7+j*.47,.52),Vector3(1.08,.32,.13),"#122432")
+				w._box(rack,Vector3(.32,-1.7+j*.47,.6),Vector3(.23,.05,.04),"#ff854e").material_override = w._mat("#ff864b",true)
+	iris = w.art.pivot(core,"Iris",Vector3(0,2.7,-1.6))
+	for i in 4:
+		w._cyl(iris,Vector3(0,0,.14*i),2.3-.42*i,.28,["#3b4f60","#172539","#ac6742","#192737"][i],32).rotation.x = PI/2
+	for i in 24:
+		var arm := w.art.pivot(iris,"Blade",Vector3.ZERO)
+		arm.rotation.z = i*TAU/24
+		w._box(arm,Vector3(0,1.66,.35),Vector3(.25,.68,.26),"#587384")
+	var pupil := w._cyl(iris,Vector3(0,0,.63),.74,.19,"#ff4726",32)
+	pupil.rotation.x = PI/2
+	pupil.material_override = w._mat("#ff4824",true)
+	for i in 6:
+		var bot := w.night_view._agent(false,"runner")
+		bot[0].reparent(core,false)
+		bot[0].show()
+		bot[2].queue_free()
+		bot[3].queue_free()
+		drones.append(bot)
+
+func awaken(power: float) -> void:
+	iris.rotation.z = power*PI*.52
+	iris.get_child(-1).scale.z = .012+.988*power
+	light.position = iris.global_position+Vector3(0,0,1.85)
+	light.light_color = Color("#ff3921")
+	light.light_energy = power*(3.4+.4*sin(5.*t))
+	light.omni_range = 9.
+	for i in drones.size():
+		var bot: Array = drones[i]
+		var active := smoothstep(.22+.07*i,.59+.07*i,power)
+		bot[0].position = Vector3((i%3-1)*1.58,0.,1.4+floor(i/3.)*1.97+active*.7)
+		w.night_view._pose_agent(bot,t+i,"walk" if active>.15 and active<.99 else "idle",y.reduced)
+		bot[1].body.rotation.x = .86*(1.-active)
+
+func coin() -> void:
+	if not core:
+		build_core()
+		token = w.art.pivot(self,"FirstCoin",Vector3.ZERO)
+		w.art.coin(w,token)
+	sound(.35,"girder.wav")
+	sound(1.35,"cache.wav")
+	sound(4.7,"pulse.wav")
+	sound(7.5,"arc.wav")
+	sound(10.3,"alarm.wav")
+	sound(12.1,"ram.wav")
+	var press := Vector3(Yard.SCALE.x,1.18,Yard.SCALE.y-.16)
+	token.visible = t<4.7
+	token.position = press+Vector3(0,.66*sin(PI*clampf((t-1.3)/2.,0.,1.)),.41*smoothstep(1.3,3.,t))
+	token.rotation.x = PI*.5+TAU*2.*smoothstep(1.3,3.8,t)
+	if t<1.3:
+		shot(press,Vector3(1.5,1.5,3.-t))
+	elif t<4.7:
+		shot(token.position,Vector3(.18,.13,1.2-.17*(t-1.3)))
+		light.position = token.position+Vector3(.5,.4,.6)
+		light.light_color = Color("#ffcc69")
+		light.light_energy = 1.
+	else:
+		awaken(smoothstep(7.5,11.,t))
+		if t<10.5:
+			shot(iris.global_position,Vector3(.4,.1,7.8-.96*(t-4.7)))
+		else:
+			shot(core.position+Vector3(0,1.48,2.),Vector3(1.2,.46,7.1-.44*(t-10.5)))
+			caption.text = "La Central ha detectado la primera moneda."

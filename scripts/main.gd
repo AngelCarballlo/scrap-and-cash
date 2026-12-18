@@ -2224,7 +2224,7 @@ func _event() -> void:
 			if state.state_event=="sold" and state.central_awake and not central_was_awake:
 				central_was_awake = true
 				if play_cutscenes:
-					_play_story_clip(CENTRAL_PORTRAIT,CENTRAL_LANDSCAPE)
+					_screen("coin")
 		"repaired":
 			receipt_text = "+%d%% integridad" % state.event_value
 			receipt_time = 1.5
