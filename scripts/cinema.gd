@@ -13,6 +13,75 @@ var light := OmniLight3D.new()
 var sparks: Array[Node3D] = []
 var voices: Array[AudioStreamPlayer] = []
 var caption: Label
+var fade := ColorRect.new()
+var rim := OmniLight3D.new()
+var score: AudioStreamPlayer
+var score_start := 0.
+var mix_level := -17.
+var environment: Environment
+
+func music(track: String) -> void:
+	if y.muted or y.music_muted:
+		return
+	if score:
+		score.stop()
+		score.queue_free()
+	score = AudioStreamPlayer.new()
+	add_child(score)
+	score.stream = load("res://assets/music/"+track+".ogg")
+	score_start = t
+	score.volume_db = -60.
+	score.play()
+
+func pause_audio(paused: bool) -> void:
+	if score:
+		score.stream_paused = paused
+	for voice in voices:
+		voice.stream_paused = paused
+
+func mix() -> void:
+	var remaining: float = LENGTH[key]-t
+	if score:
+		var gain := smoothstep(0.,.75,t-score_start)*smoothstep(0.,.85,remaining)
+		if key=="intro":
+			for stop in [38.,54.,75.]:
+				if t<stop:
+					gain *= smoothstep(0.,1.4,stop-t)
+		score.volume_db = mix_level+linear_to_db(maxf(.003,gain))
+	for voice in voices:
+		voice.volume_db = float(voice.get_meta("db"))+linear_to_db(maxf(.003,smoothstep(0.,.48,remaining)))
+
+func grade() -> void:
+	environment = w.env.duplicate() as Environment
+	lens.environment = environment
+	environment.adjustment_enabled = true
+	environment.adjustment_contrast = 1.055
+	environment.adjustment_saturation = 1.065
+	environment.adjustment_brightness = 1.055
+	environment.fog_enabled = true
+	environment.fog_light_color = Color("#7593aa") if y.phase=="day" else Color("#374261")
+	environment.fog_density = .006 if key.begins_with("biome") else .0025
+	environment.fog_sky_affect = .25
+	add_child(rim)
+	rim.omni_range = 5.
+	rim.light_color = Color("#ffce89") if y.phase=="day" else Color("#96caff")
+	rim.light_energy = .84
+	fade.color = Color("#0a141c")
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	caption.get_parent().add_child(fade)
+	caption.get_parent().move_child(fade,0)
+	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var track := "taller"
+	if key in ["voyage","merchant","port","drain","biome_1","biome_3"]:
+		track = "muelle" if key in ["port","merchant"] else "islas"
+	elif y.phase=="night" or key=="coin":
+		track = "noche"
+	elif key=="intro":
+		track = "entrada"
+	elif key in ["grid","biome_2","biome_4"]:
+		track = "sierra"
+	music(track)
+
 
 func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 	w = world
@@ -30,6 +99,7 @@ func start(world: World, yard: Yard, id: String, subtitle: Label) -> void:
 	add_child(lens)
 	lens.near = .045
 	lens.current = true
+	grade()
 	add_child(light)
 	light.omni_range = 4.
 	light.light_energy = 0.
@@ -59,12 +129,16 @@ func finish() -> void:
 		w.sun.light_energy = sunlight
 		w.env.background_color = sky
 	if key=="merchant":
+		w.art.head.rotation.y = 0.
+		w.art.arm.rotation.z = 0.
 		w.arms_merchant.position.y = 0.
 		w.arms_merchant.rotation.z = 0.
 	if key=="port":
 		reset_port()
 	if key=="moto" and not y.driving:
 		y.board_car()
+	if score:
+		score.stop()
 	w.cam.current = true
 	w.snap_camera_next = true
 	w.update_yard(y,0.,-1,Vector2.ZERO)
@@ -76,6 +150,7 @@ func finish() -> void:
 func shot(at: Vector3, offset: Vector3, fov := 43.) -> void:
 	var aspect := w.size.x/maxf(1.,w.size.y)
 	lens.fov = fov
+	rim.position = at+Vector3.UP*2.15-offset.normalized()*1.35
 	lens.position = at+offset*maxf(1.,.72/maxf(.32,aspect))
 	lens.look_at(at,Vector3.UP)
 
@@ -86,6 +161,7 @@ func sound(when: float, clip: String, db := -6., pitch := 1.) -> void:
 	add_child(player)
 	voices.append(player)
 	player.stream = load(clip if clip.begins_with("res://") else "res://assets/foley/yard/"+clip)
+	player.set_meta("db",db)
 	player.volume_db = db
 	player.pitch_scale = pitch
 	player.play()
@@ -134,7 +210,14 @@ func advance(dt: float) -> bool:
 		"build_ramp": build_ramp()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
+	mix()
 	previous = t
+	var distant := lens.position.distance_to(w.cam.position)>20.
+	var cut := distant or w.cam.projection!=Camera3D.PROJECTION_PERSPECTIVE
+	fade.color.a = maxf(1.-smoothstep(0.,.32,t),smoothstep(.15,.5,blend)*(1.-smoothstep(.5,.91,blend)) if cut else 0.)
+	if cut and blend>=.5:
+		w.cam.current = true
+		caption.modulate.a = 0.
 	# Long return paths would fly through the ground and intervening buildings.
 	if blend>0. and lens.position.distance_to(w.cam.position)>20.:
 		if blend>=.5:
@@ -236,7 +319,11 @@ func port() -> void:
 	elif t<4.4:
 		shot(dock.to_global(Vector3(0,.25,1.7)),dock.basis*Vector3(3.2,3.8,3.-t))
 	else:
-		shot(beam,dock.basis*Vector3(3.,1.+.54*(t-4.),3.8))
+		if t<5.94:
+			shot(beam,dock.basis*Vector3(1.7,.58,2.1))
+		else:
+			shot(beam,dock.basis*Vector3(3.,2.+.54*(t-6.),4.6))
+			caption.text = "Muelle este · Listo para atracar"
 
 func reset_port() -> void:
 	for i in 7:
@@ -252,13 +339,28 @@ func merchant() -> void:
 	vessel.position.y = .054*sin(t*2.7)
 	vessel.rotation.z = .034*sin(t*1.91)
 	var bow := vessel.to_global(Vector3(0,.35,2.1))
-	var skipper := vessel.to_global(Vector3(0,.9,3.8))
+	var skipper := w.art.head.global_position
+	var glance := smoothstep(7.7,8.9,t)*(1.-smoothstep(10.,11.4,t))
+	w.art.head.rotation.y = .38*glance-.14*sin(t*.92)
+	w.art.head.rotation.x = .08+.16*sin(glance*PI)
+	w.art.arm.rotation.x = -.12-1.6*glance
+	w.art.arm.rotation.z = .27*glance*sin(t*4.2)
+	for face in w.art.faces:
+		w.art.faces[face].visible = face==("unsure" if t>8.6 and t<10.15 else "neutral")
+	for i in sparks.size():
+		var drop := sparks[i]
+		var u := fposmod(t*1.3+i*.618,1.)
+		drop.visible = run>.012
+		drop.material_override = w._mat("#ace7ed",true)
+		drop.position = vessel.to_global(Vector3((-1. if i%2 else 1.)*(1.3+.74*u),-.49+.22*sin(u*PI),1.87+u*3.1))
+		drop.rotation.y = dock.rotation.y
+		drop.scale = Vector3(3.,1.,3.7)*sin(PI*u)*sqrt(run)
 	sound(.1,"boat.ogg",-13.,.84)
 	sound(.8,"beacon.wav",-6.,.74)
 	sound(4.4,"splash.wav")
 	sound(8.35,"hatch.wav")
 	sound(9.2,"radio.wav")
-	light.position = skipper+dock.basis*Vector3(.4,.6,-1.)
+	light.position = skipper+dock.basis*Vector3(.55,.35,-1.2)
 	light.light_color = Color("#ffc476")
 	light.light_energy = smoothstep(5.,7.,t)*1.6
 	if t<4.:
@@ -266,7 +368,7 @@ func merchant() -> void:
 	elif t<8.5:
 		shot(bow,dock.basis*Vector3(3.9,.61+.33*(t-4.),-1.6))
 	else:
-		shot(skipper,dock.basis*Vector3(-1.3,.77,-3.6+.26*(t-8.5)))
+		shot(skipper-Vector3.UP*.22,dock.basis*Vector3(-.84,.27,-2.62+.19*(t-8.5)))
 		caption.text = "El contrabandista aguarda en el puerto."
 
 func voyage() -> void:
@@ -415,8 +517,12 @@ func intro() -> void:
 	if not ship:
 		build_launch()
 		build_core()
-	if not y.muted and not y.music_muted:
-		sound(0.,"res://assets/music/entrada.ogg",-13.)
+	if previous<38. and t>=38.:
+		music("islas")
+	if previous<54. and t>=54.:
+		music("noche")
+	if previous<75. and t>=75.:
+		music("darsena")
 	sound(3.,"steam.wav")
 	sound(11.,"radio.wav")
 	sound(16.,"alarm.wav")

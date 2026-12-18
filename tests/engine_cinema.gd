@@ -95,5 +95,7 @@ func run() -> void:
 		print(id," PASS")
 	game.queue_free()
 	await create_timer(.15).timeout
+	# The dummy mixer drains on wall time even with --fixed-fps.
+	OS.delay_msec(180)
 	await process_frame
 	quit()

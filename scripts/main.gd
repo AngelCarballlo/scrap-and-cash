@@ -213,6 +213,9 @@ func _screen(id: String) -> void:
 	add_child(opening_layer)
 	opening_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var subtitle := Label.new()
+	subtitle.add_theme_font_override("font",BOLD)
+	subtitle.add_theme_font_size_override("font_size",19)
+	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	subtitle.add_theme_constant_override("outline_size",6)
@@ -426,8 +429,7 @@ func _process(dt: float) -> void:
 			intro_pointer.hide()
 			west_mark.hide()
 		if cinema:
-			for voice in cinema.voices:
-				voice.stream_paused = pause_reasons!=0
+			cinema.pause_audio(pause_reasons!=0)
 			if pause_reasons==0 and cinema.advance(dt):
 				_finish_opening()
 		return

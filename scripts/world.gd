@@ -688,6 +688,7 @@ func _build_arms_port() -> void:
 	for side in [-1,1]:
 		_box(arms_merchant,Vector3(side*.84,.51,3.36),Vector3(.53,.48,.61),"#aa7951")
 	art.merchant(self,arms_merchant)
+	preload("res://scripts/cinema_art.gd").waterfront(self,arms_dock,arms_merchant)
 	arms_merchant.hide()
 	_register_meshes("arms_port",arms_dock)
 	merchant_spanner = art.pivot(stage,"MerchantSpanner",Vector3.ZERO)
