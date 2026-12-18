@@ -1,0 +1,705 @@
+diff --git a/scripts/scatter.gd b/scripts/scatter.gd
+index 61f476e1bcc8828b6ab96312bf8d2ca03e2d1d18..cd5cd03f69fe546b8016ad2c13d903f636dc492d 100644
+--- a/scripts/scatter.gd
++++ b/scripts/scatter.gd
+@@ -114,6 +114,9 @@ func clear_of_props(p: Vector2,yard,original := false) -> bool:
+ 		if i==0 and not original:
+ 			continue
+ 		var base := Rect2(LEGACY_PALLET-Wrecks.HALF,Wrecks.HALF*2) if i==0 else Wrecks.bounds(i)
++		# Preserve deterministic slot IDs from saves made before the Cemetery shortcut.
++		if original and i==Wrecks.CEMETERY_PALLET:
++			base = Rect2(Wrecks.OLD_CEMETERY_PALLET-Wrecks.HALF,Wrecks.HALF*2)
+ 		if base.grow(.36).has_point(p):
+ 			return false
+ 	for i in yard.solids.size():
+diff --git a/scripts/wrecks.gd b/scripts/wrecks.gd
+index 7f1ca23002ea3ac232cd3d154a0a91ed4413a6cf..76fa092b2fdb44c91025db8d41884bcba9bf6876 100644
+--- a/scripts/wrecks.gd
++++ b/scripts/wrecks.gd
+@@ -1,11 +1,15 @@
+ extends RefCounted
+ 
+ # Stable save indices. The first protects a charging bay; the second closes a maintenance store.
+-const CENTERS := [Vector2(-38.27,-5.66),Vector2(-53,-12),Vector2(46,2),Vector2(56,-10),Vector2(-20,-40),Vector2(-34,-41)]
++const CENTERS := [Vector2(-38.27,-5.66),Vector2(-53,-12),Vector2(46,2),Vector2(56,-10),Vector2(-25.68,-47.0),Vector2(-34,-41)]
+ const LEVEL := [1,2,2,3,1,3]
+ const NAMES := ["","Palé roto","Reja oxidada","Bloque de motor"]
+ const COLORS := ["","#ffbf56","#5adacc","#bf9bff"]
+ const HALF := Vector2(1.69,.55)
++# Stable bit 4. Fit the opening between the Sail Loft and its drying racks.
++const CEMETERY_PALLET := 4
++const SHORTCUT_HALF := Vector2(.755,.55)
++const OLD_CEMETERY_PALLET := Vector2(-20,-40)
+ 
+ const T01_LANE := Rect2(-44.6,-9.6,4,10.6)
+ # The settling channel already supplies the eastern side.
+@@ -31,11 +35,14 @@ const BIKE_EXIT := Vector2(-35.92,-2.61)
+ const WALK_EXIT := Vector2(-40.44,-3.15)
+ 
+ static func bounds(i: int) -> Rect2:
+-	return Rect2(CENTERS[i]-HALF,HALF*2)
++	var half := SHORTCUT_HALF if i==CEMETERY_PALLET else HALF
++	return Rect2(CENTERS[i]-half,half*2)
+ 
+ static func build(world,i: int) -> Node3D:
+ 	if i==0:
+ 		return _build_bay_gate(world)
++	if i==CEMETERY_PALLET:
++		return _build_cemetery_pallet(world)
+ 	if i==STORE:
+ 		_build_store_walls(world)
+ 	var root := Node3D.new()
+@@ -79,6 +86,8 @@ static func build(world,i: int) -> Node3D:
+ 	return root
+ 
+ static func reserved(at: Vector2) -> bool:
++	if bounds(CEMETERY_PALLET).grow(.36).has_point(at):
++		return true
+ 	if STORE_PLOT.grow(.29).has_point(at):
+ 		return true
+ 	if CHARGING_BAY.grow(.40).has_point(at) or bounds(0).grow(.62).has_point(at) or T01_LANE.has_point(at):
+@@ -136,6 +145,59 @@ static func crosses_store(from: Vector2,to: Vector2,closed: bool) -> bool:
+ 			return true
+ 	return false
+ 
++static func crosses_cemetery_pallet(from: Vector2,to: Vector2,closed: bool) -> bool:
++	return closed and _cuts_wall(from,to,bounds(CEMETERY_PALLET))
++
++static func needs_cemetery_repark(at: Vector2) -> bool:
++	return _inside_edge(at,bounds(CEMETERY_PALLET).grow(.18))
++
++static func cemetery_bank(at: Vector2) -> float:
++	return -1. if at.y<CENTERS[CEMETERY_PALLET].y else 1.
++
++static func cemetery_vehicle_inside(at: Vector2) -> bool:
++	return _inside_edge(at,bounds(CEMETERY_PALLET).grow(.58))
++
++static func cemetery_escape_crosses(from: Vector2,to: Vector2) -> bool:
++	return cemetery_vehicle_inside(from) and cemetery_bank(from)!=cemetery_bank(to)
++
++# The actual loft footing ends at -26.65 and the canvas racks start at
++# -24.69. Keep rescue poses between them; the wider movement margins are
++# not the visible surfaces, and don't exist yet when an old save is loaded.
++const CEMETERY_AISLE := Rect2(-26.65,-51.8,1.96,9.6)
++const CEMETERY_NEAR := 1.67
++const CEMETERY_LOADER_INWARD := 2.62
++
++static func cemetery_parking_choices(at: Vector2,approach: Vector2,loader := false) -> Array[Vector2]:
++	var mid: Vector2 = CENTERS[CEMETERY_PALLET]
++	var anchor := approach.y if approach.distance_squared_to(at)<4.25*4.25 else at.y
++	var side := -1. if anchor<mid.y else 1.
++	var width := .03 if loader else .35
++	var x := clampf(at.x,mid.x-width,mid.x+width)
++	var slots: Array[Vector2] = [Vector2(x,mid.y+side*CEMETERY_NEAR),Vector2(x,mid.y-side*CEMETERY_NEAR)]
++	if loader:
++		slots.append(Vector2(x,mid.y+side*CEMETERY_LOADER_INWARD))
++		slots.append(Vector2(x,mid.y-side*CEMETERY_LOADER_INWARD))
++	return slots
++
++# Geometry envelopes of the parked running gear and the cutting edge,
++# without the isotropic gameplay padding of parked_bounds().
++static func cemetery_model_clear(at: Vector2,heading: float,loader: bool) -> bool:
++	var forward := Vector2(sin(heading),cos(heading))
++	var across := forward.orthogonal()
++	if loader:
++		return _cemetery_piece_clear(at,forward,across,0.,Vector2(.85,1.10)) \
++			and _cemetery_piece_clear(at,forward,across,1.455,Vector2(.93,.49))
++	# Keep the bike's narrow wheels, seat and high bar separate rather than
++	# rejecting a diagonal just because of the empty corners of one big box.
++	return _cemetery_piece_clear(at,forward,across,0.,Vector2(.18,.96)) \
++		and _cemetery_piece_clear(at,forward,across,-.14,Vector2(.31,.63)) \
++		and _cemetery_piece_clear(at,forward,across,.37,Vector2(.48,.11))
++
++static func _cemetery_piece_clear(at: Vector2,forward: Vector2,across: Vector2,depth: float,dimensions: Vector2) -> bool:
++	var half := across.abs()*dimensions.x+forward.abs()*dimensions.y
++	var piece := Rect2(at+forward*depth-half,half*2.)
++	return CEMETERY_AISLE.encloses(piece) and not bounds(CEMETERY_PALLET).intersects(piece)
++
+ static func needs_store_repark(at: Vector2,mounted: bool) -> bool:
+ 	if STORE_PLOT.has_point(at) or _inside_edge(at,bounds(STORE).grow(.58 if mounted else .18)):
+ 		return true
+@@ -177,6 +239,34 @@ static func _build_store_walls(w) -> void:
+ 			w._box(base,Vector3(0,1.015,z),Vector3(.25,.06,.12),"#88856b")
+ 	Art.batch(w,w.stage,walls,"MagnetStoreWalls",Vector3.ZERO)
+ 
++# A freight pallet wedged upright across the old loading passage. Both faces
++# carry the same single-rank enamel mark; keep the two approaches readable.
++static func _build_cemetery_pallet(w) -> Node3D:
++	var root := Node3D.new()
++	root.name = "Obstruction4"
++	w.stage.add_child(root)
++	var p: Vector2 = CENTERS[CEMETERY_PALLET]
++	root.position = Vector3(p.x,.032,p.y)
++	w._contact(root,Vector3.ZERO,Vector2(1.69,1.14))
++	var model := Node3D.new()
++	for side in [-1,1]:
++		w._box(model,Vector3(side*.4,.47,0),Vector3(.16,.88,.40),WOOD).rotation.z=side*.09
++		w._box(model,Vector3(side*.42,.10,0),Vector3(.19,.18,1.02),IRON)
++	for i in 4:
++		var y := .27+i*.21
++		w._box(model,Vector3(.025*sin(i*3.),y,-.18),Vector3(1.03-i%2*.085,.15,.13),"#b5804e" if i%2==0 else WOOD).rotation.z=.055*(i-2)
++		w._box(model,Vector3(-.03,y,.165),Vector3(.99,.16,.12),OCHRE if i==2 else "#94623f").rotation.z=.04*(1-i)
++		for side in [-1,1]:
++			w._cyl(model,Vector3(side*.39,y,.236),.026,.018,IRON,6).rotation.x=PI*.5
++	w._box(model,Vector3(-.12,.54,.236),Vector3(.162,.62,.045),"#425052").rotation.z=-.48
++	for face in [-1,1]:
++		w._box(model,Vector3(.175,.65,face*.265),Vector3(.29,.335,.043),BLACK)
++	model.scale.x=1.38
++	Art.batch(w,root,model,"LoadingPallet",Vector3.ZERO)
++	for face in [-1,1]:
++		w._box(root,Vector3(.242,.65,face*.294),Vector3(.10,.209,.021),COLORS[1]).material_override = w._mat(COLORS[1],true)
++	return root
++
+ static func _bay_half(w,root: Node3D,side: int) -> void:
+ 	var h := Node3D.new()
+ 	var foot: MeshInstance3D = w._box(h,Vector3(side*.63,.26,.04),Vector3(.32,.54,.90),WOOD)
+diff --git a/scripts/yard.gd b/scripts/yard.gd
+index 246dcc3a2922cb8aa3887e35f037594e7354957f..60fb6939f01de1019284c8ea555a83c8be2016fd 100644
+--- a/scripts/yard.gd
++++ b/scripts/yard.gd
+@@ -831,10 +831,43 @@ func car_bounds() -> Rect2:
+ 	return Rect2(car_position-Vector2(.94,.94),Vector2(1.88,1.88))
+ 
+ func _crosses_maintenance_wall(from:Vector2,to:Vector2) -> bool:
+-	return Wrecks.crosses_bay(from,to,blocked(0)) or Wrecks.crosses_store(from,to,blocked(Wrecks.STORE))
++	return Wrecks.crosses_bay(from,to,blocked(0)) or Wrecks.crosses_store(from,to,blocked(Wrecks.STORE)) \
++		or Wrecks.crosses_cemetery_pallet(from,to,blocked(Wrecks.CEMETERY_PALLET))
++
++# Derived on load only, not a save field. Bit 1 is the bike, bit 2 the loader.
++var _legacy_cemetery_parked := 0
++
++func _vehicle_board_path(at: Vector2,loader: bool) -> bool:
++	if not _crosses_maintenance_wall(position,at):
++		return true
++	# An old vehicle may remain inside the new pallet when neither local
++	# berth is safe. Recover it from its own bank, never through another solid.
++	if not (_legacy_cemetery_parked & (2 if loader else 1)) \
++		or not blocked(Wrecks.CEMETERY_PALLET) or not Wrecks.needs_cemetery_repark(at) \
++		or Wrecks.cemetery_bank(position)!=Wrecks.cemetery_bank(at):
++		return false
++	if Wrecks.crosses_bay(position,at,blocked(0)) or Wrecks.crosses_store(position,at,blocked(Wrecks.STORE)) \
++		or not land(position,false) or not land(at,false):
++		return false
++	for i in solids.size():
++		if solid_active(i) and _cemetery_board_hits(at,solids[i]):
++			return false
++	for fence: Rect2 in fence_walls():
++		if _cemetery_board_hits(at,fence):
++			return false
++	for i in Wrecks.CENTERS.size():
++		if i!=Wrecks.CEMETERY_PALLET and blocked(i) and _cemetery_board_hits(at,Wrecks.bounds(i).grow(.18)):
++			return false
++	var other: Array[Rect2] = _parked_loader_bounds()
++	if loader:
++		other = [car_bounds().grow(.18)]
++	return not other.any(func(wall: Rect2): return _cemetery_board_hits(at,wall))
++
++func _cemetery_board_hits(at: Vector2,wall: Rect2) -> bool:
++	return wall.has_point(position) or wall.has_point(at) or _quarry_exit_crosses(position,at,wall)
+ 
+ func near_car() -> bool:
+-	return (car_repaired or zone>=1) and phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65 and not _crosses_maintenance_wall(position,car_position)
++	return (car_repaired or zone>=1) and phase=="day" and not indoors and not driving and position.distance_to(car_position)<=2.65 and _vehicle_board_path(car_position,false)
+ 
+ func can_repair_vehicle(id: String) -> bool:
+ 	if intro_step!=Intro.DONE or not VEHICLE_REPAIR_PARTS.has(id):
+@@ -882,7 +915,7 @@ func repair_car() -> bool:
+ 	return repair_vehicle("car")
+ 
+ func near_loader() -> bool:
+-	return (shovel.repaired or zone>=2) and phase=="day" and not indoors and not driving and position.distance_to(shovel.at)<=2.6 and not _crosses_maintenance_wall(position,shovel.at)
++	return (shovel.repaired or zone>=2) and phase=="day" and not indoors and not driving and position.distance_to(shovel.at)<=2.6 and _vehicle_board_path(shovel.at,true)
+ 
+ func use_loader() -> bool:
+ 	if not near_loader() or intro_step!=Intro.DONE:
+@@ -924,6 +957,8 @@ func free_exit(origin: Vector2, quarry := false) -> Vector2:
+ 				continue
+ 			if _crosses_maintenance_wall(origin,at):
+ 				continue
++			if blocked(Wrecks.CEMETERY_PALLET) and Wrecks.cemetery_escape_crosses(origin,at):
++				continue
+ 			var blocked_exit := false
+ 			for i in solids.size():
+ 				if not solid_active(i):
+@@ -963,13 +998,17 @@ func exit_car() -> bool:
+ 	_emit("car_exited")
+ 	return true
+ 
++func _parked_loader_bounds() -> Array[Rect2]:
++	var bounds := shovel.parked_bucket()
++	bounds.push_front(Rect2(shovel.at-Vector2.ONE,Vector2.ONE*2.))
++	return bounds
++
+ func parked_bounds(helper := false, omit_digger := false) -> Array[Rect2]:
+ 	var obstacles: Array[Rect2] = []
+ 	if (car_repaired or zone>=1) and (helper or not driving or shovel.occupied):
+ 		obstacles.append(car_bounds().grow(.18))
+ 	if (shovel.repaired or zone>=2) and (helper or not shovel.occupied):
+-		obstacles.append(Rect2(shovel.at-Vector2.ONE,Vector2.ONE*2.))
+-		obstacles.append_array(shovel.parked_bucket())
++		obstacles.append_array(_parked_loader_bounds())
+ 	if not omit_digger and ridge_open and (helper or not digger.occupied):
+ 		obstacles.append(Rect2(digger.at-Vector2.ONE,Vector2.ONE*2.))
+ 	return obstacles
+@@ -1065,6 +1104,8 @@ func _walk_axis(origin: Vector2, axis: int, step: float, barriers: Array[Rect2])
+ 	for i in Wrecks.CENTERS.size():
+ 		if not blocked(i):
+ 			continue
++		if i==Wrecks.CEMETERY_PALLET and driving and axis==1 and Wrecks.cemetery_escape_crosses(origin,next):
++			next.y = Wrecks.CENTERS[i].y+Wrecks.cemetery_bank(origin)*.01
+ 		var wall := Wrecks.bounds(i).grow(.58 if driving else .18)
+ 		if origin[cross]<=wall.position[cross] or origin[cross]>=wall.end[cross]:
+ 			continue
+@@ -2953,6 +2994,7 @@ func restore(data: Dictionary) -> bool:
+ 			field.saved_masks = data.field_masks.duplicate()
+ 	_repark_before_closed_bay()
+ 	_repark_before_closed_store()
++	_repark_before_cemetery_pallet()
+ 	_recover_store_drops()
+ 	car_position = _dry_position(car_position)
+ 	shovel.at = _dry_position(shovel.at)
+@@ -3015,6 +3057,53 @@ func _repark_before_closed_store() -> void:
+ 	if not driving and not indoors and Wrecks.needs_store_repark(position,false):
+ 		position = Wrecks.STORE_EXIT+Vector2.DOWN*1.18
+ 
++# Choose both poses before assigning either: a safe centre can still be
++# inside the other vehicle's heading-dependent bucket. If the two nearby
++# ends cannot fit, keep the old poses so the player can clear space and reload.
++func _repark_before_cemetery_pallet() -> void:
++	_legacy_cemetery_parked=0
++	if zone!=3 or not blocked(Wrecks.CEMETERY_PALLET):
++		return
++	var bike_needs := car_repaired and Wrecks.needs_cemetery_repark(car_position)
++	var loader_needs := shovel.repaired and Wrecks.needs_cemetery_repark(shovel.at)
++	if not (bike_needs or loader_needs):
++		return
++	var pair := bike_needs and loader_needs
++	var bikes: Array[Vector2] = [car_position]
++	var loaders: Array[Vector2] = [shovel.at]
++	if bike_needs:
++		bikes = Wrecks.cemetery_parking_choices(car_position,car_position if pair else position)
++	if loader_needs:
++		loaders = Wrecks.cemetery_parking_choices(shovel.at,shovel.at if pair else position,true)
++	var loader_walls: Array[Rect2] = []
++	if shovel.repaired:
++		loader_walls = _parked_loader_bounds()
++	var bike_wall := car_bounds().grow(.18)
++	var protect_avatar := not driving and not indoors
++	for bike: Vector2 in bikes:
++		var moved_bike := Rect2(bike_wall.position+(bike-car_position),bike_wall.size)
++		if bike_needs and (not _cemetery_parking_land(bike,car_heading,false) or (protect_avatar and moved_bike.has_point(position))):
++			continue
++		for loader: Vector2 in loaders:
++			if loader_needs and not _cemetery_parking_land(loader,shovel.heading,true):
++				continue
++			var overlap := false
++			for wall: Rect2 in loader_walls:
++				var moved_loader := Rect2(wall.position+(loader-shovel.at),wall.size)
++				if (car_repaired and moved_bike.intersects(moved_loader)) \
++					or (loader_needs and protect_avatar and moved_loader.has_point(position)):
++					overlap = true
++					break
++			if overlap:
++				continue
++			car_position = bike
++			shovel.at = loader
++			return
++	_legacy_cemetery_parked=(1 if bike_needs else 0)|(2 if loader_needs else 0)
++
++func _cemetery_parking_land(at: Vector2,heading: float,loader: bool) -> bool:
++	return Road.region(at)==3 and land(at,false) and Wrecks.cemetery_model_clear(at,heading,loader)
++
+ # Legacy loose stacks can be trapped by the new cage even if the player
+ # was already on the public side. Only move anchors inside the new obstruction.
+ func _recover_store_drops() -> void:
+diff --git a/tests/pallet_shortcut.gd b/tests/pallet_shortcut.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..46fa6f8f20645c83efa5f35e886792024809f012
+--- /dev/null
++++ b/tests/pallet_shortcut.gd
+@@ -0,0 +1,385 @@
++extends "res://tools/test_input.gd"
++
++const Route := preload("res://scripts/route.gd")
++const PALLET := 4 # Save bit acquired by the original N1 pallet.
++const DT := 1./60.
++const SOUTH := Vector2(-25.68,-43.9)
++const NORTH := Vector2(-25.68,-49.95)
++const CLEAR := 1<<PALLET
++const THROAT := Vector2(-25.68,-47.)
++const NEAR_BERTH := 1.67
++const FAR_LOADER_BERTH := 2.62
++const Save := preload("res://scripts/local_save.gd")
++
++func actor(at: Vector2, mode: int = 0) -> Yard:
++	var y := Yard.new()
++	y.solids.assign(game.state.solids)
++	y.solid_unlocks.assign(game.state.solid_unlocks)
++	y.day=6
++	y.zone=3
++	y.arms_port_day=2
++	y.intro_step=Yard.Intro.DONE
++	y.tool=3
++	y.energy=100
++	y.maul=1
++	y.position=at
++	y.driving=mode!=0
++	y.car_repaired=mode==1
++	y.car_position=at if mode==1 else y.CAR_HOME
++	y.shovel.repaired=mode==2
++	y.shovel.occupied=mode==2
++	y.shovel.at=at if mode==2 else y.Loader.HOME
++	y.shovel.charge=100.
++	return y
++
++func walk_to(y: Yard, goal: Vector2, routed: bool = false) -> float:
++	var route := Route.new()
++	if routed:
++		route.plan(y,goal)
++	var distance := 0.
++	for i in 900:
++		if y.position.distance_to(goal)<.37 or (routed and route.path.is_empty()):
++			break
++		var prev := y.position
++		y.walk(route.steer(y,DT) if routed else y.position.direction_to(goal),DT)
++		distance+=prev.distance_to(y.position)
++		if not routed and y.position.is_equal_approx(prev):
++			break
++	return distance
++
++func save_reload(y: Yard) -> Yard:
++	var restored := actor(Vector2.ZERO)
++	check(restored.restore(JSON.parse_string(JSON.stringify(y.snapshot()))),"Cemetery save remains readable")
++	return restored
++
++func approach(from: Vector2, to: Vector2, direction: String) -> void:
++	var y := actor(from)
++	var closed_distance := walk_to(y,to)
++	var stopped := y.position
++	check(stopped.distance_to(to)>1.05 and y.nearby_wreck()==PALLET,direction+": intact N1 has an exterior stop and the palé can be hit")
++	y.maul=0
++	check(not y.dismantle_wreck() and y.blocked(PALLET),direction+": weaker maul cannot open the shortcut")
++	y.maul=1
++	check(y.dismantle_wreck() and y.cleared==CLEAR and not y.dismantle_wreck(),direction+": N1 clears exactly the original bit once")
++	var opened := save_reload(y)
++	check(opened.cleared==CLEAR and opened.position.distance_to(stopped)<.01,direction+": restore keeps bit #4 and the approach pose")
++	walk_to(opened,to)
++	check(opened.position.distance_to(to)<.40,direction+": direct new route remains open after reload")
++
++	var alternate := actor(from)
++	var long_distance := walk_to(alternate,to,true)
++	check(alternate.position.distance_to(to)<.45 and alternate.cleared==0,direction+": longer ordinary route still works with the pallet intact")
++	var old_open := actor(from)
++	old_open.cleared=CLEAR
++	var persisted := save_reload(old_open)
++	var shortcut_distance := walk_to(persisted,to,true)
++	check(persisted.position.distance_to(to)<.45 and long_distance-shortcut_distance>4.,direction+": existing cleared saves get a real shortcut without paying/opening again")
++	print("%s: stopped at %s after %.2f m; intact route %.2f m ends %s; cleared route %.2f m ends %s" % [direction,stopped,closed_distance,long_distance,alternate.position,shortcut_distance,persisted.position])
++
++func transfers() -> void:
++	for mode in [1,2]:
++		for side in [-1,1]:
++			var pos: Vector2 = THROAT+Vector2.DOWN*1.24*side
++			var y := actor(pos,mode)
++			check(y.exit_car() and (y.position.y-THROAT.y)*side>0., "Vehicle %d can dismount on its original side %d" % [mode,side])
++			y=actor(THROAT-Vector2.DOWN*1.24*side,mode)
++			y.driving=false
++			y.shovel.occupied=false
++			y.position=THROAT+Vector2.DOWN*.83*side
++			check(not (y.board_car() if mode==1 else y.use_loader()), "Vehicle %d cannot board through intact pallet from side %d" % [mode,side])
++			var open := actor(THROAT-Vector2.DOWN*1.24*side,mode)
++			open.driving=false
++			open.shovel.occupied=false
++			open.position=THROAT+Vector2.DOWN*.83*side
++			open.cleared=CLEAR
++			check(open.board_car() if mode==1 else open.use_loader(), "Vehicle %d can board across the cleared passage" % mode)
++
++			for cleared in [0,CLEAR]:
++				var mounted := actor(SOUTH if side>0 else NORTH,mode)
++				mounted.cleared=cleared
++				var distance := walk_to(mounted,NORTH if side>0 else SOUTH,true)
++				check(mounted.position.distance_to(NORTH if side>0 else SOUTH)<.58, "Vehicle %d retains a routed path to the other bank" % mode)
++				print("Vehicle %d side %d broken %s: %.2f m → %s" % [mode,side,str(cleared!=0),distance,mounted.position])
++
++func saved_in_throat() -> void:
++	# A formerly legal pose and dropped stack may lie under the new pallet.
++	var old := actor(THROAT)
++	old.ground_drops=[{"part":0,"count":3,"at":THROAT}]
++	var reloaded := save_reload(old)
++	check(reloaded.blocked(PALLET) and reloaded.ground_drops.size()==1, "An old save inside the new footprint opens no shortcut and preserves loose scrap")
++	walk_to(reloaded,SOUTH)
++	check(reloaded.position.distance_to(SOUTH)<.4, "A loaded position already inside the new footprint can always leave")
++	walk_to(reloaded,THROAT)
++	check(reloaded.pickup_drop(0) and reloaded.ground_drops[0].count==2 and reloaded.cleared==0, "A saved stack can still be recovered from outside without opening the frontage")
++
++func old_vehicle_parked() -> void:
++	for mode in [1,2]:
++		for side in [-1,1]:
++			var standing: Vector2 = THROAT+Vector2.DOWN*4.05*side
++			for fixture in ["overlap","outside","open"]:
++				var old := actor(THROAT if fixture!="outside" else THROAT+Vector2.DOWN*1.52*side,mode)
++				old.driving=false
++				old.shovel.occupied=false
++				# Approach on the same bank beyond the outbound parked bucket.
++				old.shovel.heading=0. if side>0 else PI
++				old.maul=0
++				old.position=standing
++				old.bag[0]=2
++				old.cash=71
++				if fixture=="open":
++					old.cleared=CLEAR
++				var parking_before: Vector2 = old.car_position if mode==1 else old.shovel.at
++				var label := "Old vehicle %d %s bank %d" % [mode,fixture,side]
++				var path: String = game.save_path+"-v%d-%d-%s" % [mode,side,fixture]
++				check(Save.write(path,old),label+": original save writes")
++				var ready := Yard.new()
++				check(Save.read(path,ready),label+": startup reads with no map scenery yet")
++				ready.solids.assign(game.state.solids)
++				ready.solid_unlocks.assign(game.state.solid_unlocks)
++				var spot: Vector2 = ready.car_position if mode==1 else ready.shovel.at
++				var safe := ready.Road.region(spot)==3 and ready.land(spot,false)
++				for solid: Rect2 in ready.solids:
++					if solid.grow(.42).has_point(spot):
++						safe=false
++				check(safe and ready.position.is_equal_approx(standing),label+": vehicle stays in the clearing and player does not move")
++				if fixture=="overlap":
++					check(absf(spot.x-THROAT.x)<.01 and absf((spot.y-THROAT.y)*side-NEAR_BERTH)<.02,label+": park just outside the intact pallet on the accessible side")
++				else:
++					check(spot.is_equal_approx(parking_before),label+": legal or opened parking must not move")
++				check(ready.cleared==old.cleared and ready.maul==0 and ready.bag==old.bag and ready.cash==71 and ready.shovel.charge==old.shovel.charge,label+": no free clear, charge or inventory changes")
++				var second := save_reload(ready)
++				check((second.car_position if mode==1 else second.shovel.at).is_equal_approx(spot),label+": migration is idempotent")
++				walk_to(ready,spot)
++				check(ready.board_car() if mode==1 else ready.use_loader(),label+": can recover a parked vehicle with no maul")
++				if ready.driving:
++					walk_to(ready,THROAT+Vector2.DOWN*2.05*side)
++					check(ready.position.distance_to(THROAT+Vector2.DOWN*2.05*side)<.4 and ready.exit_car(),label+": drive away and get off")
++				print("%s %s → %s" % [label,parking_before,spot])
++
++func old_neighbor_parking() -> void:
++	var old := actor(THROAT,1)
++	old.driving=false
++	old.maul=0
++	old.shovel.repaired=true
++	old.shovel.at=THROAT+Vector2.DOWN*2.62
++	old.position=THROAT+Vector2.DOWN*.90
++	var loaded := save_reload(old)
++	check(loaded.shovel.at.is_equal_approx(old.shovel.at) and loaded.car_position.y<THROAT.y-1.6,"Use the free end, not the one already occupied by the other vehicle")
++	check(not loaded.board_car() and loaded.blocked(PALLET),"A parked neighbor still never enables boarding through the closed pallet")
++	loaded.position=THROAT+Vector2.UP*2.90
++	check(loaded.board_car(),"The relocated bike can be recovered from the free end with no maul")
++
++func old_bucket_neighbor() -> void:
++	for side in [-1,1]:
++		var old := actor(THROAT+Vector2.DOWN*side*.02,1)
++		old.driving=false
++		old.maul=0
++		old.position=THROAT+Vector2.DOWN*side*4.5
++		old.shovel.repaired=true
++		old.shovel.heading=PI if side>0 else 0.
++		old.shovel.at=THROAT+Vector2.DOWN*3.22*side
++		check(not old.shovel.parked_bucket().any(func(r: Rect2): return r.has_point(old.car_position)),"The original bike anchor is outside the parked bucket strips")
++		var unsafe: Vector2 = THROAT+Vector2.DOWN*side*1.17
++		check(old.shovel.parked_bucket().any(func(r: Rect2): return r.has_point(unsafe)), "The nearby cutting edge occupies V4's near candidate")
++		var reloaded := save_reload(old)
++		check(reloaded.shovel.at.is_equal_approx(old.shovel.at) and absf(reloaded.shovel.heading-old.shovel.heading)<.001,"The parked loader and heading do not move")
++		check(reloaded.car_position.distance_to(THROAT-Vector2.DOWN*side*NEAR_BERTH)<.02, "The bike must use the other end when a bucket occupies the close end")
++		check(not reloaded.shovel.parked_bucket().any(func(r: Rect2): return r.intersects(reloaded.car_bounds().grow(.18))),"Do not load the parked bike into the actual cutting edge")
++		check(save_reload(reloaded).car_position.is_equal_approx(reloaded.car_position),"Directional-bucket fallback is idempotent")
++		reloaded.position=THROAT-Vector2.DOWN*side*3.00
++		check(reloaded.board_car(),"Can recover the bike from the unobstructed end without a maul")
++		print("Bucket opposite approach %d: %s vs rejected %s" % [side,reloaded.car_position,unsafe])
++
++func old_loader_projects_bucket() -> void:
++	for side in [-1,1]:
++		var old := actor(THROAT+Vector2.DOWN*side*.02,2)
++		old.driving=false
++		old.shovel.occupied=false
++		old.maul=0
++		old.position=THROAT+Vector2.DOWN*side*4.5
++		old.car_repaired=true
++		old.car_position=THROAT+Vector2.DOWN*3.22*side
++		old.shovel.heading=0. if side>0 else PI
++		var loaded := save_reload(old)
++		check(loaded.car_position.is_equal_approx(old.car_position) and absf(loaded.shovel.heading-old.shovel.heading)<.001,"The stationary bike and saved bucket heading stay fixed")
++		check(loaded.shovel.at.distance_to(THROAT-Vector2.DOWN*side*FAR_LOADER_BERTH)<.02, "Reject a near loader placement whose translated bucket would enter the bike")
++		check(not loaded.shovel.parked_bucket().any(func(r: Rect2): return r.intersects(loaded.car_bounds().grow(.18))), "The resited loader cutting edge clears the bike")
++		loaded.position=THROAT-Vector2.DOWN*side*(FAR_LOADER_BERTH+1.8)
++		check(loaded.use_loader(),"Can recover the loader from the unobstructed end without a maul")
++		print("Loader projects bucket %d: %s" % [side,loaded.shovel.at])
++
++func old_pair_parking() -> void:
++	for bike_side in [-1,1]:
++		var old := actor(THROAT+Vector2.DOWN*.69*bike_side,1)
++		old.driving=false
++		old.maul=0
++		old.shovel.repaired=true
++		old.shovel.at=THROAT-Vector2.DOWN*.69*bike_side
++		old.shovel.heading=0. if bike_side<0 else PI
++		old.position=THROAT+Vector2.DOWN*4.05
++		var loaded := save_reload(old)
++		check(loaded.car_position.distance_to(THROAT+Vector2.DOWN*NEAR_BERTH*bike_side)<.02 and loaded.shovel.at.distance_to(THROAT-Vector2.DOWN*NEAR_BERTH*bike_side)<.02,"Both overlapping old anchors get distinct legal ends without swapping sides")
++		var footprint := loaded.car_bounds().grow(.18)
++		check(not footprint.intersects(Rect2(loaded.shovel.at-Vector2.ONE,Vector2.ONE*2.)) and not loaded.shovel.parked_bucket().any(func(r: Rect2): return r.intersects(footprint)), "The two resited vehicles do not overlap")
++		var again := save_reload(loaded)
++		check(again.car_position.is_equal_approx(loaded.car_position) and again.shovel.at.is_equal_approx(loaded.shovel.at) and again.blocked(PALLET),"Two-vehicle local migration is idempotent and keeps #4 intact")
++		print("Both parked at %s / %s" % [loaded.car_position,loaded.shovel.at])
++
++func old_no_free_end() -> void:
++	var old := actor(THROAT,1)
++	old.driving=false
++	old.maul=0
++	old.shovel.repaired=true
++	old.shovel.at=THROAT+Vector2.DOWN*2.30
++	old.shovel.heading=PI
++	old.position=THROAT+Vector2.UP*1.17
++	var loaded := save_reload(old)
++	check(loaded.car_position.is_equal_approx(old.car_position) and loaded.shovel.at.is_equal_approx(old.shovel.at) and loaded.position.is_equal_approx(old.position),"If the loader bucket and the robot occupy both ends, do not move anything")
++	check(loaded.blocked(PALLET) and not loaded.board_car(),"No free end never bypasses maul or lets a player board through the pallet")
++	walk_to(loaded,THROAT+Vector2.UP*3.48)
++	var retried := save_reload(loaded)
++	check(retried.car_position.distance_to(THROAT+Vector2.UP*NEAR_BERTH)<.02 and retried.board_car(),"Move outside the berth and reload; the bike is recoverable without a maul")
++	print("Both ends busy: unchanged; after clearing path ",retried.car_position)
++
++func local_berth_edges() -> void:
++	for x in [-.35,.35]:
++		for side in [-1,1]:
++			var old := actor(THROAT+Vector2.RIGHT*x,1)
++			old.driving=false
++			old.maul=0
++			old.position=THROAT+Vector2.DOWN*3.05*side
++			var loaded := save_reload(old)
++			var to := loaded.car_position
++			check(absf(to.x-old.car_position.x)<.02 and absf(to.y-THROAT.y)>1.13 and loaded.land(to,false),"Both longitudinal ends stay on land at aisle width edges")
++			for i in loaded.solids.size():
++				check(not (loaded.solid_active(i) and loaded.solids[i].grow(.42).has_point(to)), "Local berm edge must clear actual wall while mounted")
++
++func footprint_contains(y: Yard,at: Vector2) -> bool:
++	return y.parked_bounds().any(func(rect: Rect2): return rect.has_point(at))
++
++func avoids_avatar_footprint() -> void:
++	for side in [-1,1]:
++		for shape in ["bike_body","loader_body","bucket"]:
++			var mode := 1 if shape=="bike_body" else 2
++			var offset := 2.6 if shape=="bucket" else (2.18 if mode==2 else 1.67)
++			var old := actor(THROAT,mode)
++			old.driving=false
++			old.shovel.occupied=false
++			old.maul=0
++			old.position=THROAT+Vector2.DOWN*side*offset
++			if mode==2:
++				old.shovel.heading=0. if side>0 else PI
++			var label := "%s %d" % [shape,side]
++			check(not footprint_contains(old,old.position),label+": the avatar was outside the actual parked shape")
++			var loaded := save_reload(old)
++			var spot: Vector2 = loaded.car_position if mode==1 else loaded.shovel.at
++			check(loaded.position.is_equal_approx(old.position) and not footprint_contains(loaded,loaded.position),label+": don't place a projected body or directional bucket on the avatar")
++			var expected := FAR_LOADER_BERTH if mode==2 else NEAR_BERTH
++			check(spot.distance_to(THROAT-Vector2.DOWN*side*expected)<.02,label+": use the other end without changing player position or palé state")
++			check(loaded.blocked(PALLET) and not (loaded.board_car() if mode==1 else loaded.use_loader()),label+": may not board through the intact pallet")
++			# Stand beyond even an outward bucket, but still in boarding range.
++			var embark: Vector2 = spot-Vector2.DOWN*side*2.42
++			walk_to(loaded,embark,true)
++			check(loaded.position.distance_to(embark)<.45,label+": ordinary detour reaches a free boarding stance")
++			walk_to(loaded,spot)
++			check(loaded.board_car() if mode==1 else loaded.use_loader(),label+": recover the vehicle from the other end, no maul needed")
++			print("Standing person %s → %s after restore" % [label,spot])
++
++func player_away_from_projected_center() -> void:
++	var old := actor(THROAT,1)
++	old.driving=false
++	old.maul=0
++	old.shovel.repaired=true
++	old.shovel.at=THROAT+Vector2.DOWN*2.30
++	old.shovel.heading=PI
++	old.position=THROAT+Vector2.UP*2.17
++	check(not footprint_contains(old,old.position),"The pedestrian is outside old parked shapes")
++	var loaded := save_reload(old)
++	check(loaded.car_position.is_equal_approx(old.car_position) and loaded.shovel.at.is_equal_approx(old.shovel.at) and loaded.position.is_equal_approx(old.position),"If the loader bucket and the robot off center occupy both ends, keep both vehicles and the avatar in their original positions")
++	check(not footprint_contains(loaded,loaded.position) and loaded.blocked(PALLET) and not loaded.board_car(),"No free end cannot overlap the avatar or bypass the intact pallet")
++	walk_to(loaded,THROAT+Vector2.UP*3.48)
++	var retried := save_reload(loaded)
++	check(retried.car_position.distance_to(THROAT+Vector2.UP*NEAR_BERTH)<.02 and retried.board_car(),"Stepping clear of the full footprint and reloading recovers the bike")
++	print("Person off center + cazo: poses unchanged; recover after leaving the parking berth")
++
++func already_mounted() -> void:
++	for mode in [1,2]:
++		var old := actor(THROAT+Vector2.DOWN*.69,mode)
++		old.maul=0
++		old.shovel.heading=0.
++		var loaded := save_reload(old)
++		check(loaded.driving and loaded.shovel.occupied==(mode==2),"Retain the originally active vehicle")
++		check(loaded.position.distance_to(THROAT+Vector2.DOWN*NEAR_BERTH)<.02 and loaded.blocked(PALLET),"A mounted avatar moves with its own vehicle, not a pedestrian blocking its berth")
++		walk_to(loaded,THROAT+Vector2.DOWN*2.35)
++		check(loaded.position.distance_to(THROAT+Vector2.DOWN*2.35)<.4 and loaded.exit_car(),"Can drive away in the loaded vehicle and dismount")
++
++func no_depth_for_lateral_bucket() -> void:
++	var old := actor(THROAT+Vector2.DOWN*.69,2)
++	old.maul=0
++	old.shovel.heading=PI*.5
++	var loaded := save_reload(old)
++	check(loaded.position.is_equal_approx(old.position) and loaded.shovel.at.is_equal_approx(old.shovel.at),"Do not push a loaded lateral bucket sideways into either fixed building")
++	check(loaded.driving and loaded.shovel.occupied and loaded.blocked(PALLET),"A legacy mounted lateral save stays mounted and does not clear the pallet")
++	walk_to(loaded,SOUTH)
++	check(loaded.position.distance_to(SOUTH)<.5 and loaded.exit_car(),"The legacy mounted vehicle can turn, drive out and dismount")
++
++func on_screen(side: int) -> void:
++	var y: Yard = game.state
++	y.day=6
++	y.zone=3
++	y.arms_port_day=2
++	y.intro_step=Yard.Intro.DONE
++	y.position=THROAT+Vector2.DOWN*.82*side
++	y.maul=1
++	y.cleared=0
++	y.reduced=true
++	var model: Node3D = game.world.wrecks[PALLET]
++	model.show()
++	game.world.snap_camera_next=true
++	game.world.update_yard(y,DT,-1,Vector2.ZERO)
++	var view: Vector2 = game.world.cam.unproject_position(model.global_position+Vector3.UP*.60)
++	view=view*game.world.size/Vector2(game.world.viewport.size)+game.world.global_position
++	check(Rect2(Vector2.ZERO,game.size).has_point(view) and game._object_at(view)=="wreck","N1 is an in-frame tap target from side %d" % side)
++	touch(view,4,true)
++	await frames(1)
++	touch(view,4,false)
++	await frames(2)
++	check(y.cleared==CLEAR and not model.visible,"Touch clears only the pallet and hides it in reduced motion")
++	game._save()
++	var loaded:=actor(Vector2.ZERO)
++	check(Save.read(game.save_path,loaded) and loaded.cleared==CLEAR and loaded.position.distance_to(y.position)<.01,"Load the real file written after a touch")
++	print("On-screen tap side %d @ %s/%s" % [side,view,root.size])
++
++func exercise():
++	var wide := "wide" in OS.get_cmdline_user_args()
++	root.size = Vector2i(1056,594) if wide else Vector2i(320,568)
++	game=load("res://main.tscn").instantiate()
++	game.play_cutscenes=false
++	game.save_path="user://pallet-shortcut-%d.json"%Time.get_ticks_usec()
++	game.state.field.seed_value=61374
++	root.add_child(game)
++	await frames(2)
++	game.set_process(false)
++	game.world.viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
++
++	approach(SOUTH,NORTH,"S → N")
++	approach(NORTH,SOUTH,"N → S")
++	transfers()
++	saved_in_throat()
++	old_vehicle_parked()
++	old_neighbor_parking()
++	old_bucket_neighbor()
++	old_loader_projects_bucket()
++	old_pair_parking()
++	old_no_free_end()
++	local_berth_edges()
++	avoids_avatar_footprint()
++	player_away_from_projected_center()
++	already_mounted()
++	no_depth_for_lateral_bucket()
++	await on_screen(1)
++	await on_screen(-1)
++	game.queue_free()
++	await frames(2)
++	print("Cemetery pallet shortcut ", "FAIL" if failed else "PASS")
++	quit(int(failed))

@@ -1,0 +1,51 @@
+name: Scrapyard Palé V7 sealed visual QA
+on:
+  push:
+    branches: [nyx/qa-pallet-v7-107-20261218]
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-pallet-v7-107-20261218-one-shot
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: >-
+      github.repository == 'AngelCarballlo/scrap-and-cash' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/nyx/qa-pallet-v7-107-20261218' &&
+      github.event.created == true &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      QA_MANIFEST_SHA256: aeac76475342ba660c241a052ba85bb79d9bf3bed1c4356529cf5b9822d5c1d3
+    steps:
+      - name: Read exact transport and direct parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Three serial native fixture sessions
+        shell: bash
+        timeout-minutes: 9
+        run: bash qa/pallet-v7-107-20261218/run-once.sh
+      - name: Attach only sealed A/B frames and receipts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scrapyard-pallet-v7-native-proof-107
+          path: |
+            ${{ runner.temp }}/pallet-v7-107-20261218/validated/h-A-old.png
+            ${{ runner.temp }}/pallet-v7-107-20261218/validated/h-B-old.png
+            ${{ runner.temp }}/pallet-v7-107-20261218/validated/h-B-intact.png
+            ${{ runner.temp }}/pallet-v7-107-20261218/validated/h-B-open.png
+            ${{ runner.temp }}/pallet-v7-107-20261218/validated/v-B-intact.png
+            ${{ runner.temp }}/pallet-v7-107-20261218/validated/v-B-open.png
+            ${{ runner.temp }}/pallet-v7-107-20261218/validated/receipts.json
+          retention-days: 1
+          if-no-files-found: error
+          include-hidden-files: false
