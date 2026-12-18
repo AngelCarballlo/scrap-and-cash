@@ -1,0 +1,44 @@
+name: Scrapyard Calderas native visual comparison (one shot)
+on:
+  push:
+    branches: [nyx/qa-calderas-seal-107-20261218]
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-calderas-seal-107-20261218-one-shot
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: >-
+      github.repository == 'AngelCarballlo/scrap-and-cash' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/nyx/qa-calderas-seal-107-20261218' &&
+      github.event.created == true &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.event.before == '0000000000000000000000000000000000000000' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      QA_MANIFEST_SHA256: eb5010239b1a2f3b7e30043d55f9f10f03ffadae81e208b086076f91f7fa15c1
+    steps:
+      - name: Read exact branch and direct parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Capture unchanged native Calderas scenes, then seal evidence
+        shell: bash
+        timeout-minutes: 16
+        run: bash qa/calderas-seal-107-20261218/run-once.sh
+      - name: Attach only sealed Calderas PNGs and receipts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scrapyard-calderas-native-proof-107
+          path: ${{ runner.temp }}/calderas-seal-107-20261218/validated/
+          retention-days: 1
+          if-no-files-found: error
+          include-hidden-files: false

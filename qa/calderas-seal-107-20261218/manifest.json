@@ -1,0 +1,39 @@
+{
+  "base_commit": "54ad1a72c18d08035503b83a520311cbbc8084ad",
+  "base_tree": "dfc451c4deb82b1cd57e346ced9063ba157e9afc",
+  "approved_base_tree": "990f5eaabdcb5de5788e5b6155450ce5895f8f87",
+  "approved_result_tree": "dab78a7668de30d67db3f4d219cce5c49ed1430f",
+  "patch_sha256": "0ab70a32ff8aa0d664a04f8adca6673595d060f8a1988c6470b294ae2be51182",
+  "result_tree": "d620364249371016b386c9ea6996cc82ee6a838d",
+  "result_directories": {
+    "scripts": "e0acd8d8f16839b47928473a44ebd262534f4df3",
+    "tests": "dc33cc946ed380cdff0032658cb33a99bcd2b7ab"
+  },
+  "blobs": {
+    "scripts/siding.gd": {
+      "old": "1ee351fccc669d0556d77c0457ef9b831abe1266",
+      "new": "213212793390aae4429b39e5836ceb28ccb8b06a"
+    },
+    "scripts/siding_boiler.gd": {
+      "old": "828fc81777304cdcfd7b1950ca56c8581210a4b2",
+      "new": "5f5ef3206209e12d7dc48446b531a8aa4f16188f"
+    },
+    "scripts/steam_bank.gd": {
+      "old": "c5101d9f911fbcbf8444924292a5c502d9d432c2",
+      "new": "ea57947f2504d073f37b24e061bcc14641d71068"
+    },
+    "tests/island_workshops.gd": {
+      "old": "471a0544da9c17866a4efe14aab79007520ebfc5",
+      "new": "ad55b71c6b159ca0ef39abca7575ca77286c4015"
+    },
+    "tests/steam_layout.gd": {
+      "old": "b6d94f68a4ec0767489e4c2adf4fe6b7b73caec9",
+      "new": "3dab2476ac7f4e9387ef16cccefaf230195db54f"
+    }
+  },
+  "source_rebase_from": "0907168e2a2c040916ec444f329c2ca4c07fb653",
+  "base_delta": {
+    "scripts/yard.gd": "246dcc3a2922cb8aa3887e35f037594e7354957f",
+    "tests/fence_sunset.gd": "5aee187cc24543d8289e86d3446c4aa481a95ad2"
+  }
+}
