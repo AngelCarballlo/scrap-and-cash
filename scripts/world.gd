@@ -1020,6 +1020,10 @@ func _sync_loader(yard: Yard) -> void:
 	var curl := 0. if yard.reduced or lift>0. else sin(PI*clampf(machine.pickup_wait/machine.SCOOP_TIME,0.,1.))
 	bucket.position = Vector3(0,.16+.35*fill+lift+.12*curl,1.42)
 	bucket.rotation.x = tip*1.3-.22*curl
+	_align_pistons()
+	bucket.set_meta("state",machine.bucket(yard))
+
+func _align_pistons() -> void:
 	# The silver piston and lift arm share the backplate pin as it curls.
 	var hinge := Vector3(0,.61,.01)
 	var pin_at := bucket.transform*Vector3(0,.25,-.395)
@@ -1029,7 +1033,6 @@ func _sync_loader(yard: Yard) -> void:
 		rod.position = Vector3(rod.position.x,middle.y,middle.z)
 		rod.rotation.x = -atan2(reach.y,reach.z)
 		rod.scale.z = reach.length()
-	bucket.set_meta("state",machine.bucket(yard))
 
 func _sync_loader_cargo(yard: Yard) -> void:
 	var shovel := yard.shovel

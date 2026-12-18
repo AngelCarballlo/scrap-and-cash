@@ -2930,6 +2930,8 @@ func _repair_vehicle(id: String) -> void:
 		_close()
 		_flush_event()
 		_save()
+		if id=="loader":
+			_screen("loader")
 
 func vending_menu() -> void:
 	var sheet := _sheet("vending","Expendedora","Energía %d%%  ·  Caja %s" % [state.energy_percent(),Yard.money(state.cash)])

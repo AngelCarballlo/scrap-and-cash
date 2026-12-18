@@ -30,7 +30,10 @@ func exercise() -> void:
 		game._start_action("loader")
 		var loader_repair := game.overlay.get_node("Card/RepairVehicle") as Button
 		loader_repair.pressed.emit()
-		check(y.shovel.repaired and not is_instance_valid(game.cinema),"Pala repair does not open a cinematic")
+		check(y.shovel.repaired and game.cinema.key=="loader","Loader starts on repair")
+		for i in 101:
+			game._process(.1)
+		check(not game.cinema,"Loader returns to play")
 
 		y.position = Yard.CAR_HOME+Vector2.RIGHT*1.7
 		game._start_action("car")

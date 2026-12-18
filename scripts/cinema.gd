@@ -2,7 +2,7 @@ extends Node3D
 
 const Yard = preload("res://scripts/yard.gd")
 const World = preload("res://scripts/world.gd")
-const LENGTH = {"moto":8.0}
+const LENGTH = {"loader":10,"moto":8.0}
 var w: World
 var y: Yard
 var key: String
@@ -78,6 +78,7 @@ func weld(at: Vector3, active: bool) -> void:
 func advance(dt: float) -> bool:
 	t += dt
 	match key:
+		"loader": loader()
 		"moto": moto()
 	var blend := smoothstep(float(LENGTH[key])-1.35,float(LENGTH[key]),t)
 	if blend>0. and w.cam.projection==Camera3D.PROJECTION_PERSPECTIVE:
@@ -125,3 +126,33 @@ func moto() -> void:
 		shot(lamp,bike.basis*Vector3(.58,.14,1.15+.32*(t-4.)))
 	else:
 		shot(bike.position+Vector3.UP*.89,bike.basis*Vector3(3.2,1.2,6.-t))
+
+func loader() -> void:
+	var rig := w.loader_root
+	var roof := rig.to_global(Vector3(0,1.96,-.38))
+	var joint := rig.to_global(Vector3(.57,.61,.52))
+	sound(.35,"wrench.wav")
+	sound(1.3,"weld.wav")
+	sound(3.1,"hatch.wav")
+	sound(4.2,"charge.wav")
+	sound(5.8,"loader.ogg",-9.)
+	sound(6.7,"winch.wav")
+	sound(8.35,"land.wav")
+	weld(joint,t>1.3 and t<2.8)
+	var power := smoothstep(4.2,5.6,t)
+	w.loader_gauge.scale.x = .015+.985*power
+	w.loader_gauge.material_override = w._mat("#69efab",true)
+	if t>3.:
+		light.position = roof+Vector3.UP*.35
+		light.light_color = Color("#58ffbb")
+		light.light_energy = power*(1.-smoothstep(5.6,6.6,t))
+	if t<3.:
+		shot(joint,rig.basis*Vector3(3.6-.81*t,.58,1.36))
+	elif t<5.8:
+		shot(roof,rig.basis*Vector3(1.5-.3*(t-3.),1.18,1.43))
+	else:
+		var lift := smoothstep(6.45,7.56,t)*(1.-smoothstep(7.7,8.4,t))
+		w.bucket.position.y = .16+lift*.69
+		w.bucket.rotation.x = -.3*lift
+		w._align_pistons()
+		shot(rig.position+Vector3.UP,rig.basis*Vector3(3.7,1.+.47*(t-6.),3.8))
