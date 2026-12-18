@@ -255,8 +255,46 @@ func exercise():
 	await shown_event("freight_waiting",8,-1,"secondary hopper occupied")
 	for index in game.Shore.CACHE_NAMES.size():
 		await shown_event("cache_opened",999,index,"cache reward %d"%index,true)
-		check(game.status_label.text==game.Shore.CACHE_NAMES[index]+"\n"+game.Shore.CACHE_REWARDS[index],"cache %d reports both upgrade lines"%index)
-		check(game.status_label.get_line_count()==2 and not game.gain_pill.visible,"cache %d has two lines and no cash receipt"%index)
+		var portrait := game.status_panel.get_node_or_null("InstalledPart") as TextureRect
+		var title := game.status_panel.get_node_or_null("InstalledName") as Label
+		check(portrait!=null and portrait.is_visible_in_tree() and portrait.texture!=null,"real reward portrait for cache %d"%index)
+		check(title!=null and title.text==game.Shore.CACHE_NAMES[index],"installed part name %d"%index)
+		if portrait and title:
+			if "tiny-wide" in flags:
+				var px: float = minf(root.size.x/game.size.x,root.size.y/game.size.y)*portrait.get_global_rect().size.y
+				print("Portrait ",index,": ",snappedf(px,.1),"px")
+				check(px>=40.,"short landscape: mechanical portrait stays at least 40 px high")
+			if root.size==Vector2i(320,568):
+				var scale_: float = minf(root.size.x/game.size.x,root.size.y/game.size.y)
+				var rail: Rect2 = game.status_panel.get_global_rect()
+				for row: Label in [title,game.status_label]:
+					var face := row.get_theme_font("font")
+					var point := row.get_theme_font_size("font_size")
+					var advance := face.get_string_size(row.text,HORIZONTAL_ALIGNMENT_LEFT,-1,point).x
+					var row_scale: float = row.get_global_transform().get_scale().x
+					var clearance: float = (rail.end.x-row.get_global_rect().position.x-advance*row_scale)*scale_
+					check(clearance>=7.0,"receipt right margin after shaped advance %.2fpx for #%d"%[clearance,index])
+				if game.reward_badge.visible:
+					var badge: Label = game.reward_badge
+					var box := badge.get_global_rect()
+					var badge_advance := badge.get_theme_font("font").get_string_size(badge.text,HORIZONTAL_ALIGNMENT_LEFT,-1,badge.get_theme_font_size("font_size")).x
+					var badge_end := box.get_center().x+badge_advance*badge.get_global_transform().get_scale().x*.5
+					var gap: float = (minf(title.get_global_rect().position.x,game.status_label.get_global_rect().position.x)-badge_end)*scale_
+					var start := box.get_center().x-badge_advance*badge.get_global_transform().get_scale().x*.5
+					print("Badge #",index," text clearance: ",snappedf(gap,.01),"px at ",root.size)
+					check(gap>=7.0,"badge-to-copy clearance after shaped advance %.2fpx for #%d"%[gap,index])
+					check((start-rail.position.x)*scale_>=6.0,"badge left edge stays away from card border")
+			measure(title,game.status_panel,"installed name %d"%index)
+			check(title.accessibility_name.begins_with("Mejora permanente instalada") and title.accessibility_name.contains(game.Shore.CACHE_REWARDS[index]),"screen reader receives installed name and effect")
+			var slice := portrait.texture as AtlasTexture
+			check(slice!=null and slice.region==Rect2(index%5*80,index/5*80,80,80),"cache %d shows its own model"%index)
+			check(game.reward_badge.visible==(index<4 or index in [8,9,10,11]),"no lost secondary crane part or vehicle blueprint")
+			if game.reward_badge.visible:
+				check(game.status_panel.get_global_rect().grow(.5).encloses(game.reward_badge.get_global_rect()),"secondary mark inside receipt")
+			check(title.get_line_count()==1 and not portrait.get_global_rect().intersects(title.get_global_rect()),"name and icon separated")
+			check(not portrait.get_global_rect().intersects(game.status_label.get_global_rect()),"effect stays beside the icon")
+			check(portrait.mouse_filter==Control.MOUSE_FILTER_IGNORE and game.status_panel.mouse_filter==Control.MOUSE_FILTER_IGNORE,"receipt does not consume movement")
+		check(game.status_label.text==game.Shore.CACHE_REWARDS[index] and game.status_label.get_line_count()==1 and not game.gain_pill.visible,"single effect, not a payment or another card")
 	await check_modal_notices()
 	yard.day=2
 	yard.arms_port_day=0

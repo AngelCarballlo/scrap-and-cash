@@ -41,9 +41,11 @@ func exercise():
 	y.position=center+Vector2.RIGHT*3.1
 	y.start_jump(Vector2.LEFT,1.)
 	y._advance_jump(Yard.JUMP_TIME)
-	check(y.recover()==12 and y.recover()==-1 and y.bag[3]==1,"Exactly one valve")
+	var old_charge := y.jump_charge_rate()
+	var old_bag := y.bag.duplicate()
+	check(y.recover()==12 and y.recover()==-1 and y.bag==old_bag and is_equal_approx(y.jump_charge_rate(),old_charge*1.45),"One permanent charging coil, not inventory scrap")
 	# Let the original opening animation finish before checking visibility.
-	for j in 10:
+	for j in ceili(game.world.CACHE_OPEN_SECONDS/.05)+1:
 		game.world.update_yard(y,.05,-1,Vector2.ZERO)
 	check(not game.world.crates[12].visible and pen!=null and pen.visible,"The skip stays after taking its contents")
 	print("Salvage skip: ","FAIL" if failed else "PASS")

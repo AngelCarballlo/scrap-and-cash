@@ -65,6 +65,11 @@ var notice_pixels := 1.
 var notice_safe := Rect2()
 var notice_rail_end := 58.
 var status_label: Label
+var reward_title: Label
+var reward_badge: Label
+var reward_icon: TextureRect
+var reward_slice := AtlasTexture.new()
+var reward_id := -1
 var jump_hold := 0.
 var jump_armed := false
 var control_spread := 0.0
@@ -350,6 +355,17 @@ func _build_hud() -> void:
 	status_panel = _notice_panel(top)
 	status_panel.name = "FieldStatus"
 	status_label = _notice_label(status_panel)
+	reward_slice.atlas = preload("res://assets/ui/cache-portraits.png")
+	reward_slice.filter_clip = true
+	reward_icon = _icon(status_panel,reward_slice,Rect2(10,8,50,50))
+	reward_icon.name = "InstalledPart"
+	reward_icon.hide()
+	reward_title = _notice_label(status_panel,Color("#ffcf83"),true)
+	reward_title.name = "InstalledName"
+	reward_title.hide()
+	reward_badge = _notice_label(status_panel,Color("#a8ddb9"),true)
+	reward_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	reward_badge.hide()
 
 	cargo_button = _button(bottom,"",Rect2(324,778,51,51),_show_backpack)
 	cargo_button.name = "BackpackButton"
@@ -995,7 +1011,7 @@ func _hud() -> void:
 		else:
 			status_label.text = "Cargando salto N%d · %d%%" % [state.jump_boots,roundi(jump_hold/Yard.JUMP_CHARGE_BASE*100.)]
 	elif shift_notice_time>0:
-		status_label.text = shift_notice
+		status_label.text = Shore.CACHE_REWARDS[reward_id] if reward_id>=0 and shift_notice.is_empty() else shift_notice
 	elif state.boat.occupied:
 		status_label.text = _boat_status()
 	elif near_toll>=0:
@@ -1099,9 +1115,41 @@ func _layout_field_notices() -> void:
 	var left := (390.-span)*.5
 	var point := _notice_point(15.,top.scale.y)
 	if status_panel.visible:
-		var width := minf(span,maxf(116.,_notice_single_width(status_label,point)+32.))
+		var installed := reward_id>=0 and shift_notice.is_empty() and shift_notice_time>0. and not jump_armed
+		reward_icon.visible = installed
+		reward_title.visible = installed
+		reward_badge.visible = installed and not reward_badge.text.is_empty()
 		status_panel.position = Vector2(left,y)
-		status_panel.size = Vector2(width,_notice_text(status_label,Vector2(14,5),width-28.,point)+10.)
+		if installed:
+			# On a short landscape phone the normal HUD column is narrow, even
+			# though there is spare room to either side. Widen only this receipt.
+			var available := notice_safe.size.x/top.scale.x-28.
+			var short_wide := size.x>size.y and get_window().size.y<410
+			var column := 98. if short_wide else 66.
+			# On narrow portrait screens the scaled badge can read as the
+			# first word of the effect. Keep its icon and label in place.
+			var copy_x := column+(9. if reward_badge.visible and size.x<=size.y and get_window().size.x<=360 else 0.)
+			var width := minf(available,maxf(_notice_single_width(reward_title,point+2),_notice_single_width(status_label,point))+copy_x+15.)
+			if width>span: status_panel.position.x = (390.-width)*.5
+			var title_h := _notice_text(reward_title,Vector2(copy_x,6),width-copy_x-12.,point+2)
+			var body_h := _notice_text(status_label,Vector2(copy_x,6+title_h),width-copy_x-12.,point)
+			var icon_side := 82. if short_wide else (40. if reward_badge.visible else 52.)
+			var badge_h := 0.
+			if reward_badge.visible:
+				var point_small := _notice_point(11.,top.scale.y)
+				reward_badge.add_theme_font_size_override("font_size",point_small)
+				badge_h = reward_badge.get_theme_font("font").get_height(point_small)+3.
+			var column_h := icon_side+badge_h
+			status_panel.size = Vector2(width,maxf(12.+title_h+body_h,column_h+8.))
+			var top_y := (status_panel.size.y-column_h)*.5
+			reward_icon.size = Vector2.ONE*icon_side
+			reward_icon.position = Vector2((column+6.-icon_side)*.5,top_y)
+			if reward_badge.visible:
+				reward_badge.position = Vector2(6.,top_y+icon_side)
+				reward_badge.size = Vector2(column-6.,badge_h)
+		else:
+			var width := minf(span,maxf(116.,_notice_single_width(status_label,point)+32.))
+			status_panel.size = Vector2(width,_notice_text(status_label,Vector2(14,5),width-28.,point)+10.)
 		y = status_panel.position.y+status_panel.size.y+7.
 	if intro_card.visible:
 		intro_card.position = Vector2(left,y)
@@ -2100,7 +2148,13 @@ func _event() -> void:
 		"cache_opened":
 			# Retire the previous transaction receipt; the upgrade is not a sale.
 			receipt_time = 0.
-			shift_notice = Shore.CACHE_NAMES[state.event_part]+"\n"+Shore.CACHE_REWARDS[state.event_part]
+			reward_id = state.event_part
+			reward_title.text = Shore.CACHE_NAMES[reward_id]
+			reward_badge.text = "GRÚA" if reward_id<4 else ("PLANO" if reward_id in [8,9,10,11] else "")
+			var extra := ". Pieza de grúa" if reward_id<4 else (". Plano de mejora desbloqueado" if not reward_badge.text.is_empty() else "")
+			reward_title.accessibility_name = "Mejora permanente instalada: "+reward_title.text+". "+Shore.CACHE_REWARDS[reward_id]+extra
+			reward_slice.region = Rect2((reward_id%5)*80,(reward_id/5)*80,80,80)
+			shift_notice = ""
 			shift_notice_time = 4.8
 			_play("cache",-1.)
 		"sold","order","salvage","visitor","cash_arrived":

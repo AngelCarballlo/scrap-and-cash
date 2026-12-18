@@ -67,7 +67,22 @@ func exercise() -> void:
 	await frames(2)
 	check(y.has_cache(cache),"real screen touch opens the chest; emulated mouse is not a second claim")
 	game._hud()
-	check(game.status_label.text.contains(y.COAST.CACHE_NAMES[cache]) and not game.gain_pill.visible,"one upgrade confirmation with no irrelevant payment")
+	check(game.reward_title.text==y.COAST.CACHE_NAMES[cache] and game.reward_icon.is_visible_in_tree() and game.status_label.text==y.COAST.CACHE_REWARDS[cache] and not game.gain_pill.visible,"one upgrade confirmation with no irrelevant payment")
+	# A live chest arrives via the real screen tap above. Charging a jump owns
+	# the shared HUD until released; this must not discard or re-grant the part.
+	var original_boots := y.jump_boots
+	y.jump_boots=2
+	game.jump_armed=true
+	var cap: float=y.jump_charge_cap()
+	for stage in [[.3,"Cargando salto N2"],[(Yard.JUMP_CHARGE_BASE+cap)*.5,"Sobrecarga N2"],[cap,"Salto N2 · Arrastra y suelta"]]:
+		game.jump_hold=stage[0]
+		game._hud()
+		check(game.status_label.text.begins_with(stage[1]) and not game.reward_icon.is_visible_in_tree() and not game.reward_title.is_visible_in_tree(),"jump priority: "+stage[1])
+	game.jump_armed=false
+	game.jump_hold=0.
+	y.jump_boots=original_boots
+	game._hud()
+	check(game.reward_icon.is_visible_in_tree() and game.status_label.text==y.COAST.CACHE_REWARDS[cache] and y.has_cache(cache),"unexpired chest receipt resumes without collecting twice")
 	var text_min: Vector2 = game.status_label.get_minimum_size()
 	check(game.status_panel.size.y>=text_min.y and game.status_panel.size.x>=text_min.x+16.,"both reward lines fit inside the actual status card")
 	w.update_yard(y,.10,-1,Vector2.ZERO)
@@ -96,6 +111,21 @@ func exercise() -> void:
 	game._event()
 	w.update_yard(y,.05,-1,Vector2.ZERO)
 	check(not w.crates[4].visible and w.cam.position.is_equal_approx(cam_before),"reduced motion uses static HUD, no forced camera or spinning crate")
+	game._hud()
+	check(game.reward_icon.is_visible_in_tree() and game.reward_title.text==y.COAST.CACHE_NAMES[4],"reduced motion still shows the identified part")
+	var path: String=game.save_path
+	game._save()
+	check(game.good_save,"receipt state saved by real save controller")
+	game.queue_free()
+	await frames(2)
+	game=load("res://main.tscn").instantiate()
+	game.play_cutscenes=false
+	game.save_path=path
+	root.add_child(game)
+	await frames(3)
+	game._hud()
+	check(game.state.has_cache(4) and game.state.has_cache(cache),"both rewards preserved on real app reload")
+	check(not game.reward_icon.is_visible_in_tree() and not game.reward_title.is_visible_in_tree() and game.state.recover()==-1,"no new receipt, claim or animation on reopening a saved game")
 	print("Chest staging and receipt at %s: %s" % [root.size,"FAIL" if failed else "PASS"])
 	quit(int(failed))
 
