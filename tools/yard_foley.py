@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import wave
 import numpy as np
+from key_foley import YARD_REPLACEMENTS, render_cue
 
 OUT = Path(__file__).resolve().parents[1] / "assets/foley/yard"
 RATE = 22050
@@ -83,6 +84,10 @@ class Cue:
         return self
 
     def save(self):
+        if self.name in YARD_REPLACEMENTS:
+            # Construct old layers to preserve the unrelated bank's RNG order.
+            render_cue(self.name, OUT / (self.name + ".wav"))
+            return
         audio = pcm(self.a)
         audio[:15] = audio[:15]*np.linspace(0, 1, 15)
         audio[-240:] = audio[-240:]*np.linspace(1, 0, 240)
@@ -235,6 +240,7 @@ if __name__ == "__main__":
     gestures()
     workshop()
     night()
+    render_cue("enemy_off", OUT / "enemy_off.wav")
     loops()
     waterwheel()
     salvage_boat()
