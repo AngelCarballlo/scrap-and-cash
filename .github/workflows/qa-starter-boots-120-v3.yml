@@ -1,0 +1,40 @@
+name: "Scrapyard #120 QA: boots and home discovery (logical only)"
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-one-shot-qa
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: >-
+      github.repository == 'AngelCarballlo/scrap-and-cash' &&
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      github.event.ref == 'nyx/qa-starter-boots-120-v3' &&
+      github.ref == 'refs/heads/nyx/qa-starter-boots-120-v3' &&
+      github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout only the transport and its parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Run one import and the isolated logical probes
+        env:
+          BOOT_KIT_SHA256: 536d192689b53a894ffc7990c609964eace5edc3694c3049b91128fe978cdd7e
+        shell: bash
+        run: bash qa/starter-boots-120-v3/run-once.sh
+      - name: Upload short, sanitized result or failure stage (not a visual test)
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scrapyard-boots-120-v3-logic
+          path: ${{ runner.temp }}/scrapyard-boots-120-v3.json
+          retention-days: 1
+          if-no-files-found: warn
