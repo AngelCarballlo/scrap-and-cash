@@ -2186,7 +2186,7 @@ func _event() -> void:
 		"cleared":
 			receipt_text = "Bahía de recarga" if state.event_part==0 else "Paso abierto"
 			receipt_time = 1.35
-			_play("girder" if state.reduced else "smash")
+			_play("smash",-3. if state.reduced else 0.)
 		"picked":
 			if recipe_part>=0 and state.event_part==recipe_part and state.bag[recipe_part]+state.warehouse[recipe_part]>=recipe_need:
 				recipe_part = -1

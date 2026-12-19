@@ -1,6 +1,7 @@
 """Original, synthesised mono foley for a toy-sized scrapyard. No imports beyond stdlib."""
 from pathlib import Path
 import math, random, struct, wave
+from key_foley import render_cue
 
 RATE = 44100
 DIR = Path(__file__).parent
@@ -35,7 +36,7 @@ render('heavy_pick', .28, lambda t,w: metal(t,305,.27)+metal(t,453,.10,.07)+w*.1
 render('weigh_sale', .48, lambda t,w: metal(t,388,.10) + sum(note(t,f,.16,.085,j*.063) for j,f in enumerate((523.25,659.25,783.99))))
 render('upgrade', .46, lambda t,w: sum(note(t,f,.14,.12,j*.059)+note(t,f*2,.035,.075,j*.059) for j,f in enumerate((392,523.25,659.25,880))))
 render('warning', .43, lambda t,w: note(t,392,.16,.074)+note(t,347,.14,.11,.14)+note(t,523.25,.04,.07,.14))
-render('gate', .24, lambda t,w: note(t,137,.18,.048)+metal(t,430,.18,.06)+w*.085*math.exp(-t/.045))
+render_cue("gate", DIR / "gate.wav")
 
 # Two quick breathy barks; finite pulse envelope without recorded audio or loops.
 def bark(t,w):

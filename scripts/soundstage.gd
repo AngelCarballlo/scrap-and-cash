@@ -11,7 +11,7 @@ const LEGACY := {
 const MAX_VOICES := 8
 const COOLDOWN := {
 	"switch":.14, "refuse":.55, "radio":.35, "bag":.22, "slide":.42, "dog_alert":.76,
-	"socket":.09, "break":.125, "arc":.18, "alarm":.47, "pulse":.093, "swipe":.115,
+	"socket":.09, "break":.125, "enemy_off":.125, "arc":.18, "alarm":.47, "pulse":.093, "swipe":.115,
 	"weld":.35, "girder":.2, "stolen":.4, "low":1., "boss":.85, "charge":.4,
 }
 const VARIATION := [1., .967, 1.046, .989, 1.028, .948, 1.013]
@@ -208,7 +208,7 @@ func _fired(kind: int, tier: int, _a: Vector2, _b: Vector2) -> void:
 
 func _impact(enemy: Dictionary, source: String, damage: int, killed: bool) -> void:
 	if killed:
-		cue("break",1. if enemy.has("boss") else -2.,.7 if enemy.has("boss") else 1.)
+		cue("enemy_off",1. if enemy.has("boss") else -2.,.7 if enemy.has("boss") else 1.)
 	elif damage==0:
 		cue("shield",-2.)
 	elif enemy.state=="breach" and source=="defense":
