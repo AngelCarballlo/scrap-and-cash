@@ -79,6 +79,7 @@ func hush() -> void:
 		voice.stop()
 	next_cue.clear()
 	motor.stop()
+	_seed_vehicle_contacts()
 	_stop_beds()
 	game.pickup_foley.hush()
 	game.biome_audio.hush()
@@ -332,6 +333,13 @@ func _movement() -> void:
 		cue("slide",-3.,1. if mask>gates else .82)
 	gates = mask
 
+# Ignore a contact that the vehicle clock reached without producing sound.
+# Retain the current clock so the first future audible crossing still plays.
+func _seed_vehicle_contacts() -> void:
+	dump = y.shovel.dump_left if y.shovel.occupied else 0.
+	var machine := y.active_machine()
+	hook = machine.remaining if machine else 0.
+
 func _vehicles(dt: float) -> void:
 	if not y.driving:
 		motor.stop()
@@ -455,6 +463,7 @@ func advance(dt: float) -> void:
 		last_boot_at = Vector2.INF
 		# The existing press and spatial dog voices live in the 3D viewport.
 		_quiet_world()
+		_seed_vehicle_contacts()
 		if y.phase=="night":
 			_night(false) # Discard muted trail edges; never replay them on resume.
 		return
@@ -477,6 +486,7 @@ func advance(dt: float) -> void:
 		_shift()
 	else:
 		motor.stop()
+		_seed_vehicle_contacts()
 		foot = -1
 		last_boot_at = Vector2.INF
 		if menu=="" and y.phase=="night":
