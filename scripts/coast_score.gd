@@ -24,6 +24,9 @@ var wanted := -1
 var dwell := 0.0
 var blend := 1.0
 var fade_span := FADE
+# In-memory only: never carry playback between saves or change a new district's opening.
+var interrupted_cue := -1
+var interrupted_at := 0.0
 
 func _ready() -> void:
 	for i in range(2):
@@ -37,6 +40,8 @@ func _ready() -> void:
 func advance(cue: int, dt: float, audible: bool) -> void:
 	if not audible:
 		if active >= 0:
+			interrupted_cue = active_cue
+			interrupted_at = players[active].get_playback_position()
 			for player in players:
 				player.stop()
 			active = -1
@@ -65,7 +70,8 @@ func advance(cue: int, dt: float, audible: bool) -> void:
 				old.stop()
 	if cue != active_cue and blend >= 1 and (active < 0 or dwell >= EDGE_DELAY):
 		var startup := active<0
-		var old_time := 0.0 if startup else players[active].get_playback_position()
+		var old_time := (interrupted_at if interrupted_cue==cue else 0.0) if startup else players[active].get_playback_position()
+		interrupted_cue = -1
 		active = 0 if startup else 1-active
 		outgoing_cue = active_cue
 		active_cue = cue
