@@ -79,7 +79,9 @@ var van_lights: Node3D
 var arms_dock: Node3D
 var arms_broken: Node3D
 var arms_merchant: Node3D
+var loot_root: Node3D
 var loot_nodes: Array[Node3D] = []
+var night_loot_display := preload("res://scripts/night_loot_display.gd").new()
 var van_chassis: Node3D
 var van_wheels: Array[Node3D] = []
 var van_steering: Array[Node3D] = []
@@ -715,12 +717,23 @@ func _update_arms_port(yard: Yard) -> void:
 	arms_merchant.set_meta("visor",yard.visor)
 	var distance := yard.night_clock if yard.phase=="night" else maxf(0.,2.-yard.visit_time)
 	berth_merchant(0. if yard.reduced else distance*2.5)
-	while loot_nodes.size()>yard.night_loot.size():
-		var old: Node3D = loot_nodes.pop_back()
-		old.queue_free()
-	while loot_nodes.size()<yard.night_loot.size():
+
+func _sync_night_loot(yard: Yard) -> void:
+	if yard.phase!="day" or yard.indoors or yard.night_loot.is_empty():
+		if loot_root:
+			loot_root.hide()
+		return
+	var changed := night_loot_display.refresh(yard,yard.position)
+	if not loot_root:
+		loot_root = Node3D.new()
+		loot_root.name = "NightLoot"
+		stage.add_child(loot_root)
+	loot_root.show()
+	if not changed:
+		return
+	while loot_nodes.size()<night_loot_display.points.size():
 		var node := Node3D.new()
-		stage.add_child(node)
+		loot_root.add_child(node)
 		_box(node,Vector3(0,.24,0),Vector3(.65,.48,.52),"#36576b")
 		_box(node,Vector3(0,.49,0),Vector3(.70,.10,.55),"#d9b76e")
 		_box(node,Vector3(0,.31,.28),Vector3(.23,.13,.05),"#85e2d1").material_override = _mat("#85e2d1",true)
@@ -729,9 +742,11 @@ func _update_arms_port(yard: Yard) -> void:
 		token.rotation.x = .55
 		loot_nodes.append(node)
 	for i in loot_nodes.size():
-		var item: Dictionary = yard.night_loot[i]
-		loot_nodes[i].visible = yard.phase=="day"
-		loot_nodes[i].position = Vector3(item.x,0,item.z)
+		var active := i<night_loot_display.points.size()
+		loot_nodes[i].visible = active
+		if active:
+			var at := night_loot_display.points[i]
+			loot_nodes[i].position = Vector3(at.x,0,at.y)
 
 func cue_merchant(line: int) -> void:
 	merchant_cue = line
@@ -2151,6 +2166,7 @@ func update_yard(yard: Yard,dt: float,selection: int,movement: Vector2,charge :=
 	siding.show_result(self,yard,dt,movement)
 	_sync_recovery(yard)
 	_update_arms_port(yard)
+	_sync_night_loot(yard)
 	rows.sync(cam,ticker,yard)
 	pump_apron.update(self,yard,dt,movement)
 	if not sleeping and night_view.previous_night:
