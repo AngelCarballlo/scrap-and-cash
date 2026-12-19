@@ -1,0 +1,24 @@
+--- a/scripts/cinema.gd
++++ b/scripts/cinema.gd
+@@ -147,7 +147,20 @@
+ 	if key!="first_watch":
+ 		w.island.herbs.wind(w.ticker+t)
+ 	match key:
+-		"loader": loader()
++		"loader":
++			loader()
++			# After shot(): catch the worker and bucket with sky bounce, not tracking fill.
++			if t>=5.8:
++				var bounce := 1.-smoothstep(8.85,9.25,t)
++				var anchor := w.loader_root.to_global(Vector3(1.85,1.84,1.94))
++				var tint := Color("#ffce89") if y.phase=="day" else Color("#96caff")
++				# Return the shared fill to its grade() defaults before the game camera comes back.
++				rim.position = rim.position.lerp(anchor,bounce)
++				rim.omni_range = lerpf(5.,2.75,bounce)
++				rim.omni_attenuation = lerpf(1.,1.25,bounce)
++				rim.light_color = tint.lerp(Color.WHITE.lerp(environment.ambient_light_color,.25),bounce)
++				rim.light_energy = lerpf(.84,1.0,bounce)
++				rim.light_specular = lerpf(.5,0.,bounce)
+ 		"port": port()
+ 		"merchant": merchant()
+ 		"voyage": voyage()

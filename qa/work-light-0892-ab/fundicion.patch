@@ -1,0 +1,19 @@
+--- a/scripts/cinema.gd
++++ b/scripts/cinema.gd
+@@ -993,7 +993,15 @@
+ func build_foundry() -> void:
+ 	var base := assemble("foundry","Fundición en marcha",Color("#ff7934"))
+ 	if t>=3.55:
+-		light.light_energy += 1.3*(travel(3.85,4.18)-travel(4.48,5.12))
++		if t>3.55:
++			# Heat belongs to the pour and mould, not the sign or apron.
++			var stream: MeshInstance3D = w.civic_view.additions["foundry"].stream
++			var pour := 0. if y.reduced else travel(3.85,4.18)
++			var leave := 1.-travel(4.40,4.65)
++			light.position = stream.global_position+Vector3(.16,.31,.32)
++			light.omni_range = 1.16
++			light.light_specular = 0.
++			light.light_energy = (.82*travel(3.55,3.98)+.34*pour)*leave
+ 		shot(base+Vector3.UP*1.45,Vector3(3.1,1.2,5.+1.65*travel(3.55,5.6)))
+ 
+ func build_robotics() -> void:

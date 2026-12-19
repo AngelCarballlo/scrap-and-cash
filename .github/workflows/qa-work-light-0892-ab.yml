@@ -1,0 +1,153 @@
+name: Pala and Foundry lighting native A-B (0892)
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-qa-work-light-0892-ab
+  cancel-in-progress: false
+jobs:
+  proof:
+    if: >-
+      ${{ github.repository == 'AngelCarballlo/scrap-and-cash' &&
+          github.event_name == 'create' &&
+          github.event.ref_type == 'branch' &&
+          github.event.ref == 'nyx/qa-work-light-0892-ab' &&
+          github.ref == 'refs/heads/nyx/qa-work-light-0892-ab' &&
+          github.run_attempt == 1 &&
+          github.run_number == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 11
+    steps:
+      - name: Confirm literal creation event
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'AngelCarballlo/scrap-and-cash'
+          test "$GITHUB_EVENT_NAME" = 'create'
+          test "$GITHUB_REF" = 'refs/heads/nyx/qa-work-light-0892-ab'
+          test "$GITHUB_RUN_ATTEMPT" = '1'
+          test "$GITHUB_RUN_NUMBER" = '1'
+          jq -e --arg b 'nyx/qa-work-light-0892-ab' '.ref_type == "branch" and .ref == $b' "$GITHUB_EVENT_PATH" >/dev/null
+      - name: Check out approved payload
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Import once, compare Grid and Grid plus the two disjoint light pilots, and seal
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          LC_ALL: C
+        run: |
+          set -euo pipefail
+          stop() { printf 'WORK_LIGHT_JOB:%s\n' "$1"; exit 1; }
+          base=0892c37496235ba83a2a48fab736502458140db7
+          previous=95231dad552a4c74461027918794de42a076472f
+          workflow=.github/workflows/qa-work-light-0892-ab.yml
+          qa=qa/work-light-0892-ab
+          capture="$qa/capture.gd"
+          seal="$qa/seal.py"
+          a=e1d803b86094f3f9d94f2995b362fc3b62678827
+          b=b193449c80111b1eed44a0b6aee0d1c4fe1a5e95
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || stop HEAD
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA" || stop WORKFLOW_SHA
+          test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/$workflow@$GITHUB_REF" || stop WORKFLOW_REF
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base" || stop ANCHOR
+          test "$(git rev-parse "$base^{tree}")" = '0855d8f0d8d59d568b07e72af41cf5a4a3db806e' || stop ANCHOR
+          test "$(git rev-parse "$previous^{tree}")" = '292952767a2887f4190fa1d82962746bc1b52ade' || stop PREVIOUS
+          after116="$(printf 'M\t%s\n' scripts/cinema.gd)"
+          test "$(git diff --name-status --no-renames "$previous" "$base" | sort)" = "$after116" || stop BASE_DELTA
+          test -z "$(git status --porcelain --untracked-files=all)" || stop DIRTY
+          expected="$(printf 'A\t%s\n' '.github/workflows/qa-work-light-0892-ab.yml' "$capture" "$qa/fundicion.patch" "$qa/pala.patch" "$seal")"
+          test "$(git diff --name-status --no-renames "$base" HEAD | LC_ALL=C sort)" = "$expected" || stop DIFF
+          for p in "$workflow" "$capture" "$qa/fundicion.patch" "$qa/pala.patch" "$seal"; do
+            test "$(git ls-tree HEAD -- "$p" | cut -d' ' -f1,2)" = '100644 blob' && test -f "$p" && test ! -L "$p" || stop MODE
+            test "$(git rev-parse "HEAD:$p")" = "$(git hash-object "$p")" || stop CONTENT_MODE
+          done
+          test "$(git hash-object "$capture")" = '70782bcd2404cc90bee3b0261c53d9f29721100f' || stop HARNESS
+          test "$(git hash-object "$seal")" = 'be10fce10eefca4f3a9fce6ddc8be462170ea1a0' || stop HARNESS
+          test "$(git hash-object scripts/cinema.gd)" = "$a" || stop BASE
+          test "$(git hash-object tests/cinema_playback.gd)" = 0d521a620bc0b85e45cdeb64a640de1870173c4b || stop FIXTURE_BASE
+          test "$(git hash-object tools/test_input.gd)" = 0ff558327da0bce6267b8cf6d02eab793956911e || stop INPUT_BASE
+          test "$(git hash-object scripts/soundstage.gd)" = 9c959a395fbc4f0e94c0ba77a57829111f5026eb || stop BASE_FOLEY
+          test "$(git hash-object tests/vehicle_contact_foley.gd)" = 7614a042a518e3e4d814f443c913d2aca07ebd31 || stop BASE_FOLEY
+          printf '%s  %s\n' 'ba5bd48f309aebd7a8ceb1250964633119f522f1ce129a6f5402b1747609a891' "$qa/pala.patch" | sha256sum --check --status || stop PALA_PIN
+          printf '%s  %s\n' 'a16bf4a23825ab9325cdcd07742c6e25744cb7ea4e3acffb9c591ba7bf66b764' "$qa/fundicion.patch" | sha256sum --check --status || stop FOUNDRY_PIN
+          apply() { git apply --check -- "$1" >/dev/null 2>&1 && git apply -- "$1" >/dev/null 2>&1; }
+
+          transport_tree="$(git rev-parse HEAD^{tree})"
+          printf 'WORK_LIGHT_SOURCE_OK %s %s\n' "$GITHUB_SHA" "$transport_tree"
+
+          umask 077
+          tmp="$(mktemp -d "$RUNNER_TEMP/work-light-ab.XXXXXXXX")"
+          trap 'rm -rf -- "$tmp"' EXIT
+          mkdir "$tmp/private" "$tmp/raw" "$tmp/import-xdg"
+          dest="$RUNNER_TEMP/work-light-ab-closed"
+          test ! -e "$dest" && test ! -L "$dest" || stop DEST
+          zip="$tmp/Godot_v4.8-stable_linux.x86_64.zip"
+          curl --proto '=https' --proto-redir '=https' -fLsS --max-time 60 \
+            'https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip' \
+            -o "$zip" >"$tmp/private/download" 2>&1 || stop ENGINE_DOWNLOAD
+          printf '%s  %s\n' 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893' "$zip" | sha256sum --check --status || stop ENGINE_PIN
+          unzip -q "$zip" -d "$tmp" >"$tmp/private/unzip" 2>&1 || stop ENGINE_UNZIP
+          godot="$tmp/Godot_v4.8-stable_linux.x86_64"
+          test "$("$godot" --version 2>"$tmp/private/version")" = '4.8.stable.official.6b1d9928d' || stop ENGINE_VERSION
+          command -v xvfb-run >/dev/null && command -v xauth >/dev/null || stop X11_TOOLS
+          test ! -e .godot && test ! -L .godot || stop CACHE_PREEXISTING
+          timeout -k 3s 12s python3 -B "$seal" pre-cache . >"$tmp/private/pre-cache" 2>&1 || stop CACHE_PRECHECK
+          XDG_DATA_HOME="$tmp/import-xdg" XDG_CONFIG_HOME="$tmp/import-xdg" XDG_CACHE_HOME="$tmp/import-xdg" \
+            timeout -k 8s 180s "$godot" --headless --path . --editor --import >"$tmp/private/import" 2>&1 || stop IMPORT
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:' "$tmp/private/import"; then stop IMPORT; fi
+          export PYTHONUTF8=1
+          cache_checks=0
+          cache_snapshot() {
+            timeout -k 3s 18s python3 -B "$seal" cache . >"$1" 2>"$tmp/private/cache-error" || stop CACHE_INVENTORY
+          }
+          cache_same() {
+            cache_snapshot "$tmp/private/cache-current.json"
+            cmp -s -- "$tmp/private/cache-baseline.json" "$tmp/private/cache-current.json" || stop CACHE_DRIFT
+            cache_checks=$((cache_checks+1))
+          }
+          cache_snapshot "$tmp/private/cache-baseline.json"
+
+
+          take() {
+            local arm="$1" profile="$2" dimensions="$3" wanted="$4" jobdir trace
+            jobdir="$tmp/private/$arm-$profile"
+            trace="$jobdir/draw"
+            mkdir "$jobdir" "$jobdir/data" "$jobdir/config" "$jobdir/cache" "$tmp/raw/$arm-$profile"
+            test "$(git hash-object scripts/cinema.gd)" = "$wanted" || stop CAPTURE_PIN
+            cache_same
+            XDG_DATA_HOME="$jobdir/data" XDG_CONFIG_HOME="$jobdir/config" XDG_CACHE_HOME="$jobdir/cache" \
+              timeout -k 6s 55s xvfb-run -a -e "$jobdir/xvfb" -s '-screen 0 1280x1024x24' \
+              "$godot" --path . --display-driver x11 --rendering-method gl_compatibility --audio-driver Dummy \
+              --fixed-fps 24 --resolution "$dimensions" --script "res://$capture" -- "$arm" "$profile" "$tmp/raw/$arm-$profile" >"$trace" 2>&1 || stop "DRAW_$arm-$profile"
+            grep -Fxq 'WORK_LIGHT_DRAW:OK' "$trace" || stop "DRAW_$arm-$profile"
+            if grep -Eq 'SCRIPT ERROR:|^ERROR:' "$trace"; then stop "DRAW_$arm-$profile"; fi
+            cache_same
+          }
+          take A H 768x432 "$a"
+          take A V 390x844 "$a"
+          take A R 390x844 "$a"
+          apply "$qa/pala.patch" || stop PALA
+          test "$(git hash-object scripts/cinema.gd)" = 7aa3aa1359743889b060b05439523a048030f88e || stop PALA_PRODUCT
+          apply "$qa/fundicion.patch" || stop FOUNDRY
+          test "$(git hash-object scripts/cinema.gd)" = "$b" || stop BOTH_PRODUCT
+          cache_same
+          take B H 768x432 "$b"
+          take B V 390x844 "$b"
+          take B R 390x844 "$b"
+          timeout -k 5s 32s python3 -B "$seal" "$tmp/raw" "$dest" "$GITHUB_SHA" "$transport_tree" "$tmp/private/cache-baseline.json" "$cache_checks" || stop SEAL
+      - name: Upload sixteen original PNGs and one closed receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scrapyard-pala-fundicion-native-light-ab
+          path: |
+            ${{ runner.temp }}/work-light-ab-closed/*.png
+            ${{ runner.temp }}/work-light-ab-closed/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+          include-hidden-files: false
