@@ -1,0 +1,188 @@
+name: Scrapyard day works native A-B v3 (0892)
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-day-optics-0892-v3
+  cancel-in-progress: false
+jobs:
+  works:
+    if: >-
+      ${{ github.repository == 'AngelCarballlo/scrap-and-cash' &&
+          github.event_name == 'create' &&
+          github.event.ref_type == 'branch' &&
+          github.event.ref == 'nyx/qa-day-optics-0892-v3' &&
+          github.ref == 'refs/heads/nyx/qa-day-optics-0892-v3' &&
+          github.run_attempt == 1 && github.run_number == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Gate exact branch creation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = AngelCarballlo/scrap-and-cash
+          test "$GITHUB_EVENT_NAME" = create
+          test "$GITHUB_REF" = refs/heads/nyx/qa-day-optics-0892-v3
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_RUN_NUMBER" = 1
+          jq -e '.ref_type == "branch" and .ref == "nyx/qa-day-optics-0892-v3"' "$GITHUB_EVENT_PATH" >/dev/null
+      - name: Check out the exact QA commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Seal day-only product, one import, four serial native profiles
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          LC_ALL: C
+        run: |
+          set -euo pipefail
+          stop() { printf 'DAY_OPTICS_JOB:%s\n' "$1"; exit 1; }
+          base=0892c37496235ba83a2a48fab736502458140db7
+          atree=0855d8f0d8d59d568b07e72af41cf5a4a3db806e
+          btree=4723e774522d1068c2e858107eaea28dbfa0032b
+          folder=qa/optics-day-0892-v3
+          workflow=.github/workflows/qa-day-optics-0892-v3.yml
+          paths=("$workflow" "$folder/day_transport.py" "$folder/optics-day/day_work_optics.gd"
+                 "$folder/optics-day/package_plates.py" "$folder/optics-day/seal_sources.py"
+                 "$folder/qa-test114-perimeter-dispatch/effective-blobs.tsv" "$folder/qa-test114-perimeter-dispatch/payload.patch")
+          tree="$(git rev-parse HEAD^{tree})"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || stop CHECKOUT
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base" || stop PARENT
+          test "$(git rev-parse "$base^{tree}")" = "$atree" || stop BASE_TREE
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA" && test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/$workflow@$GITHUB_REF" || stop WORKFLOW_SHA
+          test "$(git diff --name-status --no-renames "$base" HEAD | sort)" = "$(printf 'A\t%s\n' "${paths[@]}" | sort)" || stop ENVELOPE
+          test -z "$(git status --porcelain --untracked-files=all)" || stop DIRTY_ENVELOPE
+          for p in "${paths[@]}"; do
+            test "$(git ls-tree HEAD -- "$p" | cut -d' ' -f1,2)" = '100644 blob' && test -f "$p" && test ! -L "$p" || stop MODE
+            test "$(git rev-parse "HEAD:$p")" = "$(git hash-object "$p")" || stop CONTENT_MODE
+          done
+          printf '%s  %s\n' \
+              '12afec5478908af6fc2fb9c2d5c1671cb4a7897068da3995792ee8be0fb5a267' "$folder/day_transport.py" \
+              '3351314b6372a22efd1e7cc7640ac8726ddaf2c635c50d88994838106a2b418f' "$folder/optics-day/day_work_optics.gd" \
+              '2ea253a08f3df83ad132f0bfdc349e558b63871cd13e0690a8219bd1058ecc97' "$folder/optics-day/package_plates.py" \
+              '2ba7c63079b40efb5db22c927c674e69bcfa3ac1d26516a00befbcf6ad717c5e' "$folder/optics-day/seal_sources.py" \
+              '5cfc7c7372c558466a50211e3984ddaaecd2bd14d9f4d8119db0f1db922c54ff' "$folder/qa-test114-perimeter-dispatch/effective-blobs.tsv" \
+              '144dbef059fcb98b19b9608a7204b5797b61af238b800b6bcd665162ae076a2e' "$folder/qa-test114-perimeter-dispatch/payload.patch" \
+            | sha256sum --check --status || stop ENVELOPE_BYTES
+          printf 'DAY_OPTICS_ENVELOPE_OK %s %s\n' "$GITHUB_SHA" "$tree"
+          command -v xvfb-run >/dev/null && command -v xauth >/dev/null || stop NATIVE_TOOL
+          umask 077
+          tmp="$RUNNER_TEMP/day-optics-0892-v3"
+          test ! -e "$tmp" && test ! -L "$tmp" || stop STALE_DIR
+          mkdir -p "$tmp/private" "$tmp/raw" "$tmp/proof"
+          py=/usr/bin/python3
+          deps="$tmp/private/deps.log"
+          if ! "$py" -B -c 'from PIL import Image, ImageDraw' >"$deps" 2>&1; then
+            sudo -n env DEBIAN_FRONTEND=noninteractive timeout -k 3s 45s apt-get -o Acquire::Retries=0 -o Acquire::https::Timeout=15 -o Acquire::http::Timeout=15 \
+              install -y --no-install-recommends python3-pil >>"$deps" 2>&1 || stop PILLOW_INSTALL
+          fi
+          "$py" -B -c 'from PIL import Image, ImageDraw; from PIL import __version__; print("Pillow", __version__)' >>"$deps" 2>&1 || stop PILLOW
+          kit="$PWD/$folder"
+          stage="$tmp/stage"
+          effective="$kit/qa-test114-perimeter-dispatch/effective-blobs.tsv"
+          patch="$kit/qa-test114-perimeter-dispatch/payload.patch"
+          fixture=tools/day_work_optics.gd
+          git worktree add --detach "$stage" "$base" >"$tmp/private/worktree.log" 2>&1 || stop WORKTREE
+          cp "$kit/optics-day/day_work_optics.gd" "$stage/$fixture"
+          fixture_blob="$(git hash-object "$kit/optics-day/day_work_optics.gd")"
+          apply_b() {
+            local patch_log="$tmp/private/patch.log"
+            git -C "$stage" apply --check --index -- "$patch" >"$patch_log" 2>&1 || stop PATCH_CONTEXT
+            git -C "$stage" apply --index -- "$patch" >>"$patch_log" 2>&1 || stop PATCH
+            git -C "$stage" diff --cached --check >>"$patch_log" 2>&1 || stop PATCH_WHITESPACE
+          }
+          certify_source() {
+            local arm="$1"
+            "$py" -B "$kit/day_transport.py" attest "$stage" "$arm" >"$tmp/private/source-$arm.log" 2>&1 || stop "SOURCE_${arm}_ATTEST"
+            printf 'DAY_OPTICS_SOURCE_%s_ATTEST_OK\n' "$arm"
+            "$py" -B "$kit/day_transport.py" source "$stage" "$arm" >"$tmp/private/$arm.json" 2>>"$tmp/private/source-$arm.log" || stop "SOURCE_${arm}_INDEX"
+            printf 'DAY_OPTICS_SOURCE_%s_INDEX_OK\n' "$arm"
+          }
+          certify_source A
+          apply_b
+          certify_source B
+          "$py" -B "$kit/day_transport.py" reuse "$stage" >"$tmp/private/reuse.log" 2>&1 || stop REUSE_SURFACE
+          printf 'DAY_OPTICS_REUSE_SURFACE_OK\n'
+          git -C "$stage" apply --reverse --index -- "$patch" >>"$tmp/private/patch.log" 2>&1 || stop REVERT_DRY_STAGE
+          "$py" -B "$kit/day_transport.py" attest "$stage" A >>"$tmp/private/source-A.log" 2>&1 || stop BASE_RESTORE_ATTEST
+          "$py" -B "$kit/day_transport.py" source "$stage" A 2>>"$tmp/private/source-A.log" | cmp -s - "$tmp/private/A.json" || stop BASE_RESTORE_INDEX
+          printf 'DAY_OPTICS_PRODUCTS_OK %s %s\n' "$atree" "$btree"
+
+          archive="$tmp/Godot_v4.8-stable_linux.x86_64.zip"
+          timeout -k 4s 64s curl --proto '=https' --proto-redir '=https' -fLsS --max-time 58 \
+            https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip \
+            -o "$archive" >"$tmp/private/download.log" 2>&1 || stop ENGINE_DOWNLOAD
+          printf '%s  %s\n' df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893 "$archive" | sha256sum --check --status || stop ENGINE_PIN
+          unzip -q "$archive" -d "$tmp" >"$tmp/private/unzip.log" 2>&1 || stop ENGINE_ZIP
+          godot="$tmp/Godot_v4.8-stable_linux.x86_64"
+          test "$(timeout -k 2s 5s "$godot" --version 2>"$tmp/private/version.log")" = 4.8.stable.official.6b1d9928d || stop ENGINE_VERSION
+
+          xdg() {
+            local dir="$tmp/private/$1"
+            mkdir -p "$dir/data" "$dir/config" "$dir/cache"
+            export XDG_DATA_HOME="$dir/data" XDG_CONFIG_HOME="$dir/config" XDG_CACHE_HOME="$dir/cache"
+          }
+          errors() { grep -Eiq 'SCRIPT ERROR:|Parse Error:|^[[:space:]]*ERROR:|Failed (loading|to load)|Resource not found' "$1"; }
+          source_is() {
+            test "$(git -C "$stage" write-tree)" = "$1" || stop CURRENT_TREE
+            git -C "$stage" diff --exit-code --quiet || stop DIRTY_PRODUCT
+            test "$(git -C "$stage" hash-object "$fixture")" = "$fixture_blob" || stop CURRENT_FIXTURE
+            test "$(git -C "$stage" hash-object scripts/cinema.gd)" = e1d803b86094f3f9d94f2995b362fc3b62678827 || stop CURRENT_CINEMA
+          }
+          cache_same() {
+            "$py" -B "$kit/day_transport.py" cache "$stage" 2>>"$tmp/private/cache.log" | cmp -s - "$tmp/private/import-inventory.json" || stop CACHE_DRIFT
+          }
+          xdg import
+          test ! -e "$stage/.godot" && test ! -L "$stage/.godot" || stop STALE_IMPORT
+          log="$tmp/private/import.log"
+          if ! timeout -k 4s 210s "$godot" --headless --audio-driver Dummy --path "$stage" --editor --import >"$log" 2>&1 || errors "$log"; then
+            stop IMPORT
+          fi
+          source_is "$atree"
+          "$py" -B "$kit/day_transport.py" cache "$stage" >"$tmp/private/import-inventory.json" 2>>"$tmp/private/cache.log" || stop IMPORT_INVENTORY
+
+          capture() {
+            local arm=$1 orient=$2 expected_tree=$3 size=$4 out="$tmp/raw/$1-$2" log="$tmp/private/$1-$2.log"
+            source_is "$expected_tree"
+            cache_same
+            mkdir "$out"
+            xdg "$arm-$orient"
+            if ! timeout -k 4s 43s xvfb-run -a -e "$tmp/private/$arm-$orient-xvfb.log" -s '-screen 0 1280x1024x24' \
+              "$godot" --path "$stage" --audio-driver Dummy --rendering-method gl_compatibility --rendering-driver opengl3 \
+              --resolution "$size" --script "res://$fixture" -- "$arm" "$orient" "$out" >"$log" 2>&1 || errors "$log"; then
+                stop "CAPTURE_$arm-$orient"
+            fi
+            test "$(grep -Fxc "DAY_WORK_OPTICS_OK $arm $orient" "$log")" = 1 || stop "MARKER_$arm-$orient"
+            source_is "$expected_tree"
+            cache_same
+            printf 'DAY_WORK_OPTICS_OK %s %s\n' "$arm" "$orient"
+          }
+          capture A H "$atree" 1056x594
+          capture A V "$atree" 390x844
+          apply_b
+          source_is "$btree"
+          cache_same
+          printf 'DAY_OPTICS_PAD_IMPORTS_OK sealed_SVG_source_and_texture\n'
+          printf 'DAY_OPTICS_IMPORT_REUSE_OK unchanged_imported_files_and_uid_map\n'
+          capture B H "$btree" 1056x594
+          capture B V "$btree" 390x844
+          "$py" -B "$kit/day_transport.py" pack "$tmp/raw" "$tmp/proof/Scrapyard-obras-117-AB.zip" \
+            "$tmp/private/A.json" "$tmp/private/B.json" "$tmp/private/import-inventory.json" "$GITHUB_SHA" "$tree" \
+            >"$tmp/private/pack.log" 2>&1 || stop PACK
+          grep -Ex 'DAY_OPTICS_ZIP_OK [0-9]+ [0-9a-f]{64}' "$tmp/private/pack.log" || stop PACK_MARKER
+          printf 'DAY_OPTICS_JOB:AB_DAY_ONLY_PASS\n'
+      - name: Upload the single checked day-only ZIP
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scrapyard-works-117-native-ab-v3
+          path: ${{ runner.temp }}/day-optics-0892-v3/proof/Scrapyard-obras-117-AB.zip
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          include-hidden-files: false
