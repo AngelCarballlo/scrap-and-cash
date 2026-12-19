@@ -1,0 +1,123 @@
+diff --git a/scripts/cinema_audio.gd b/scripts/cinema_audio.gd
+index dd90355..43c73ec 100644
+--- a/scripts/cinema_audio.gd
++++ b/scripts/cinema_audio.gd
+@@ -29,15 +29,19 @@ const MUSIC = {
+ 	"build_ramp":[[0.,"islas",15.,-4.]]
+ }
+ 
++const PRIMER_SOL_PATH := "res://assets/music/cinema/intro_primer_sol.ogg"
++
++var primer_sol: AudioStreamOggVorbis
++var playing_primer_sol := false
+ var score: AudioStreamPlayer
+ var effects: AudioStreamPlayer
+ var phrases: Array
+ var current := -1
+ 
+-func player(parent: Node, path: String, db: float, offset := 0.) -> AudioStreamPlayer:
++func player(parent: Node, stream: AudioStream, db: float, offset := 0.) -> AudioStreamPlayer:
+ 	var voice := AudioStreamPlayer.new()
+ 	voice.playback_type = AudioServer.PLAYBACK_TYPE_STREAM
+-	voice.stream = load(path+".ogg")
++	voice.stream = stream
+ 	voice.volume_db = db
+ 	parent.add_child(voice)
+ 	voice.play(offset)
+@@ -45,23 +49,42 @@ func player(parent: Node, path: String, db: float, offset := 0.) -> AudioStreamP
+ 
+ func start(film: Node) -> void:
+ 	if not film.y.muted:
+-		effects = player(film,"res://assets/foley/cinema/"+film.key,0.)
++		effects = player(film,load("res://assets/foley/cinema/"+film.key+".ogg"),0.)
+ 	if not film.y.music_muted:
+ 		phrases = MUSIC[film.key]
++		if film.key=="intro" and ResourceLoader.exists(PRIMER_SOL_PATH):
++			var stem := load(PRIMER_SOL_PATH) as AudioStreamOggVorbis
++			if stem and not stem.loop and absf(stem.get_length()-29.)<=.025:
++				primer_sol = stem
++
++func clear_score() -> void:
++	if score:
++		score.stop()
++		score.queue_free()
++		score = null
+ 
+ func mix(film: Node, time: float, duration: float) -> void:
+ 	if phrases.is_empty():
+ 		return
++	if primer_sol and time>=60. and time<89.:
++		if not playing_primer_sol:
++			clear_score()
++			# The original score-only stem already has both fades and the cue duck.
++			score = player(film,primer_sol,0.,time-60.)
++			playing_primer_sol = true
++		return
++	if playing_primer_sol:
++		clear_score()
++		playing_primer_sol = false
++		# Resume the legacy table at its original source position and gain.
++		current = -1
+ 	if current+1<phrases.size() and time>=phrases[current+1][0]:
+ 		while current+1<phrases.size() and time>=phrases[current+1][0]:
+ 			current += 1
+-		if score:
+-			score.stop()
+-			score.queue_free()
+-			score = null
++		clear_score()
+ 		var cue: Array = phrases[current]
+ 		if cue[1]!="":
+-			score = player(film,"res://assets/music/"+cue[1],-70.,cue[2]+time-cue[0])
++			score = player(film,load("res://assets/music/"+cue[1]+".ogg"),-70.,cue[2]+time-cue[0])
+ 	if score:
+ 		var end: float = phrases[current+1][0] if current+1<phrases.size() else duration
+ 		var gain := smoothstep(0.,.72,time-phrases[current][0])*smoothstep(0.,.86,end-time)
+diff --git a/tests/cinema_audio.gd b/tests/cinema_audio.gd
+index 670f804..c032109 100644
+--- a/tests/cinema_audio.gd
++++ b/tests/cinema_audio.gd
+@@ -2,6 +2,7 @@ extends SceneTree
+ 
+ const Cinema = preload("res://scripts/cinema.gd")
+ const Soundtrack = preload("res://scripts/cinema_audio.gd")
++const STEM := "res://assets/music/cinema/intro_primer_sol.ogg"
+ 
+ class AudioHost extends Node:
+ 	var key := "intro"
+@@ -25,6 +26,12 @@ func run() -> void:
+ 			if cue[1]!="":
+ 				var music := load("res://assets/music/"+cue[1]+".ogg") as AudioStreamOggVorbis
+ 				assert(cue[2]+end-cue[0]<=music.get_length()+.01,key)
++	# Missing optional stem keeps the stock gap; a real stem carries the authored
++	# silent passage at 65 on the same player, verified as PCM by the capture fixture.
++	var primer: AudioStreamOggVorbis
++	if ResourceLoader.exists(STEM):
++		primer = load(STEM) as AudioStreamOggVorbis
++	var uses_primer: bool = primer!=null and not primer.loop and absf(primer.get_length()-29.)<=.025
+ 	for effects_off in [false,true]:
+ 		for music_off in [false,true]:
+ 			var film := AudioHost.new()
+@@ -40,10 +47,21 @@ func run() -> void:
+ 				track.pause(paused)
+ 				for player in film.get_children():
+ 					assert(player.stream_paused==paused)
++			var fx = track.effects
+ 			track.mix(film,65.,96.)
+-			assert(not track.score)
++			if uses_primer and not music_off:
++				assert(track.score and track.score.stream.resource_path==STEM and is_zero_approx(track.score.volume_db))
++			else:
++				assert(not track.score)
+ 			track.mix(film,81.,96.)
+ 			assert(is_instance_valid(track.score)!=music_off)
++			if not music_off:
++				var active := STEM if uses_primer else "res://assets/music/darsena.ogg"
++				assert(track.score.stream.resource_path==active)
++			track.mix(film,89.,96.)
++			if not music_off:
++				assert(track.score.stream.resource_path=="res://assets/music/darsena.ogg")
++			assert(fx==track.effects)
+ 			track.stop()
+ 			for player in film.get_children():
+ 				assert(not player.playing)

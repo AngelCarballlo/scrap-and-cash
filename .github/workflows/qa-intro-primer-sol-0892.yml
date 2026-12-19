@@ -1,0 +1,88 @@
+name: Intro Primer sol seam Master (0892)
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-qa-intro-primer-sol-0892
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: >-
+      ${{ github.repository == 'AngelCarballlo/scrap-and-cash' &&
+          github.event_name == 'create' &&
+          github.event.ref_type == 'branch' &&
+          github.event.ref == 'nyx/qa-intro-primer-sol-0892' &&
+          github.ref == 'refs/heads/nyx/qa-intro-primer-sol-0892' &&
+          github.run_attempt == 1 &&
+          github.run_number == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Require this branch creation and first attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'AngelCarballlo/scrap-and-cash'
+          test "$GITHUB_EVENT_NAME" = 'create'
+          test "$GITHUB_REF" = 'refs/heads/nyx/qa-intro-primer-sol-0892'
+          test "$GITHUB_RUN_ATTEMPT" = '1'
+          test "$GITHUB_RUN_NUMBER" = '1'
+          jq -e --arg b 'nyx/qa-intro-primer-sol-0892' '(.ref_type == "branch") and (.ref == $b)' "$GITHUB_EVENT_PATH" >/dev/null
+          df -Pk "$RUNNER_TEMP" | awk 'NR==2 {ok=$4>=3145728} END {exit !ok}'
+      - name: Check out the exact event commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Verify payload and capture two native score-only seams
+        shell: bash
+        env:
+          LC_ALL: C
+        run: |
+          set -euo pipefail
+          stop() { printf 'PRIMER_SOL_TRANSPORT:%s\n' "$1"; exit 1; }
+          base=0892c37496235ba83a2a48fab736502458140db7
+          previous=95231dad552a4c74461027918794de42a076472f
+          yml=.github/workflows/qa-intro-primer-sol-0892.yml
+          qa=qa/intro-primer-sol-0892
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" && test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA" || stop ANCHOR
+          test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/$yml@$GITHUB_REF" || stop WORKFLOW_REF
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base" || stop PARENT
+          test "$(git rev-parse "$base^{tree}")" = '0855d8f0d8d59d568b07e72af41cf5a4a3db806e' || stop BASE_TREE
+          test "$(git rev-parse "$previous^{tree}")" = '292952767a2887f4190fa1d82962746bc1b52ade' || stop PREVIOUS_TREE
+          test "$(git diff --name-status --no-renames "$previous" "$base")" = "$(printf 'M\tscripts/cinema.gd')" || stop BASE_DELTA
+          test -z "$(git status --porcelain=v1 --untracked-files=all)" || stop DIRTY
+          payload=(candidate.patch primer_sol_native.gd run-native.sh score.b64 seal_pcm.py v2.patch v3.patch verify_master.py)
+          want="$(for p in "$yml" "${payload[@]/#/$qa/}"; do printf 'A\t%s\n' "$p"; done | sort)"
+          test "$(git diff --name-status --no-renames "$base" HEAD | sort)" = "$want" || stop DELTA
+          for p in "$yml" "${payload[@]/#/$qa/}"; do
+            test ! -L "$p" && test -f "$p" &&
+              test "$(git ls-tree HEAD -- "$p" | cut -d' ' -f1,2)" = '100644 blob' &&
+              test "$(git rev-parse "HEAD:$p")" = "$(git hash-object --no-filters "$p")" || stop MODE_CONTENT
+          done
+          pin() { printf '%s  %s\n' "$1" "$qa/$2" | sha256sum --check --status; }
+          pin fc5ead7b83c96b92122f90ff7bdd8b72812d91800d79aab8c81d38d9edacc4a1 candidate.patch || stop AUDIO_PATCH
+          pin e746241f522cb6b7f9a60ec677661961a1662346d564a83aaa66a426d8ef7a40 primer_sol_native.gd || stop FIXTURE
+          pin 4324fb66a17e2d599a1edab5ccbffe095f50fd07f4e29dc11d15aba56e8497a7 run-native.sh || stop RUN_SCRIPT
+          pin 0155a2432f6e8c14f67cbff544cd4800fa477340ef88772108b41bb79978ae7a score.b64 || stop SCORE_BASE64
+          pin 50a1fe164abe570c9194547197f263c8e34cf2ef83335765b34d0f042d511cab seal_pcm.py || stop SEALER
+          pin d4765c0efa6ef2bd1a7661396f95140414dafafcf3294cf15bedfb2a794375c5 v2.patch || stop V2
+          pin 008ae14b6c4dbbb36734dacda0f929342e58412f881a327d40d55bf8071fc78b v3.patch || stop V3
+          pin 577f6ac08d1b5571b5d4acbcfcff3b8800edc07db8cf05cac69c0f93d0a2a04f verify_master.py || stop PCM_VERIFIER
+          tree="$(git rev-parse HEAD^{tree})"
+          printf 'PRIMER_SOL_SOURCE_OK %s %s\n' "$GITHUB_SHA" "$tree"
+          bash "$qa/run-native.sh" "$GITHUB_SHA" "$tree"
+      - name: Upload the two original WAVs and one closed receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scrapyard-primer-sol-0892-master-seams
+          path: |
+            ${{ runner.temp }}/intro-primer-sol-closed/primer-sol-entry-master.wav
+            ${{ runner.temp }}/intro-primer-sol-closed/primer-sol-exit-master.wav
+            ${{ runner.temp }}/intro-primer-sol-closed/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+          include-hidden-files: false
