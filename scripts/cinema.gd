@@ -90,6 +90,10 @@ func finish() -> void:
 		w.night_view.story = -1.
 		y.watch.told = true
 	if key=="intro":
+		w.helmet_charge.show()
+		w.status_beacon.show()
+		# update_yard picks the right clip again after our locked-off winter shot.
+		w.anim = ""
 		w.gait.head.transform = head_rest
 		w.sun.light_energy = sunlight
 		w.env.background_color = sky
@@ -492,6 +496,7 @@ const Art = preload("res://scripts/cinema_art.gd")
 var skyline: Node3D
 var rail: Node3D
 var solar_heads: Array[Node3D] = []
+var solar_indicators: Array[Node3D] = []
 var ship: Node3D
 var jets: Array[Node3D] = []
 var solar: Array[Node3D] = []
@@ -548,7 +553,10 @@ func build_launch() -> void:
 		var animation := bot.find_child("AnimationPlayer",true,false) as AnimationPlayer
 		animation.pause()
 		solar.append(bot)
-		solar_heads.append(bot.find_child("Head",true,false))
+		var head := bot.find_child("Head",true,false) as Node3D
+		solar_heads.append(head)
+		for source: Node3D in [w.helmet_charge,w.status_beacon]:
+			solar_indicators.append(head.get_child(source.get_index()))
 
 func intro() -> void:
 	if not ship:
@@ -565,6 +573,12 @@ func intro() -> void:
 	rail.position.x = -16.+4.*t
 	rim.light_energy = .84*(1.-eclipse)
 
+	if previous<60.6 and t>=60.6:
+		w.mover.pause()
+	var sag := travel(61.,63.8)*(1.-travel(85.1,88.4))
+	if t>=60.6:
+		w.gait.head.rotation = head_rest.basis.get_euler()+Vector3(.57*sag,.14*travel(87.,89.)*(1.-travel(91.,93.)),.08*sag)
+	var actor_axes := w.worker.basis.orthonormalized()
 	var plant := w.district_effects.coil.global_position
 	ship.visible = t>=38. and t<54.
 	if (previous<38. and t>=38.) or (previous<54. and t>=54.):
@@ -573,7 +587,7 @@ func intro() -> void:
 			if ship.visible:
 				plume.restart()
 	for bot in solar:
-		bot.visible = t>=54. and t<65.
+		bot.visible = t>=54. and t<60.6
 	if t<10.:
 		caption.text = "Antes del silencio, la isla fabricaba de todo." if t>2. else ""
 		if t<6.4:
@@ -642,6 +656,8 @@ func intro() -> void:
 			var off := smoothstep(55.+i*2.,56.6+i*2.,t)
 			head.rotation.x = -.16+.91*off
 			head.rotation.z = .14*off
+			solar_indicators[2*i].visible = off<.91
+			solar_indicators[2*i+1].visible = off<.91
 			for source in w.eyes:
 				var led := head.get_child(source.get_index()) as MeshInstance3D
 				led.visible = off<.91
@@ -651,39 +667,52 @@ func intro() -> void:
 			var scan := travel(54.,60.6)
 			shot(solar_heads[0].global_position.lerp(solar_heads[2].global_position,scan),Vector3(-.65,.18,2.9))
 		else:
-			var still := travel(60.6,64.5)
-			shot(solar[1].position+Vector3.UP,Vector3(-1.,1.+2.*still,6.+4.*still),48.)
+			# Cut to the real salvage robot while its eyes are still on.
+			var face := (w.eyes[0].global_position+w.eyes[1].global_position)*.5
+			shot(face,actor_axes*Vector3(.58,.42,2.4),40.)
 	elif t<78.:
-		caption.text = "Pasaron los años." if t<73. else "Hasta que una mañana…"
-		if t<71.:
-			shot(w.worker.position+Vector3.UP*.8,Vector3(10.-.6*(t-65.),16.-1.05*(t-65.),12.-.6*(t-65.)))
-		else:
-			var wake := smoothstep(71.,78.,t)
-			light.light_color = Color("#ffcf83")
-			light.position = w.worker.position+Vector3(-2.+2.5*wake,2.6,.6)
-			light.light_energy = 2.*wake
-			shot(w.worker.position+Vector3.UP*.94,Vector3(-3.+wake*2.,4.7-wake*2.,5.))
+		# Same lens and position as the end of the shutdown: winters pass, not nights.
+		caption.text = "Pasó un invierno. Y otro." if t>=68. and t<73. else ""
+		var face := (w.eyes[0].global_position+w.eyes[1].global_position)*.5
+		shot(face,actor_axes*Vector3(.58,.42,2.4),40.)
+		var winter := (travel(65.5,66.8)-travel(68.,69.2))+(travel(69.7,70.8)-travel(72.3,73.5))
+		environment.fog_light_color = environment.fog_light_color.lerp(Color("#a2b9c3"),winter*.72)
+		environment.fog_density += winter*.025
+		var frost := w._mat("#bfccd1")
+		for i in sparks.size():
+			var flake := sparks[i]
+			var fall := fposmod(t*.62+.618*i,1.)
+			flake.visible = not y.reduced and winter>.005 and fall>.01 and fall<.99
+			if not flake.visible:
+				continue
+			flake.material_override = frost
+			flake.position = face+actor_axes*Vector3(-1.+fposmod(i*.347,1.)*2.+fall*.24,.88-1.6*fall,.13+.74*fposmod(i*.233,1.))
+			flake.scale = Vector3(1.,.6,.18)*winter*sin(PI*fall)
 	else:
 		caption.text = ""
-		var stir := travel(85.,87.)-travel(89.5,92.)
-		w.gait.head.rotation = head_rest.basis.get_euler()+Vector3(-.15*stir,.32*stir*sin((t-85.)*1.25),.09*stir)
 		var face := (w.eyes[0].global_position+w.eyes[1].global_position)*.5
 		var front := w.worker.basis.z.normalized()
-		light.position = face+Vector3.UP*1.6+front*.85
+		# Warm light reaches the helmet, then its gauge, before the eyes can open.
+		light.position = w.helmet_charge.global_position+Vector3.UP*.52+front*.38
 		light.light_color = Color("#ffde94")
-		light.light_energy = 2.4*smoothstep(78.,85.,t)*(1.-smoothstep(89.,94.,t))
+		light.light_energy = 2.4*travel(78.,82.)*(1.-travel(89.,94.))
 		if t<85.:
-			var approach := travel(77.,85.)
-			shot(face,front*(5.1-3.64*approach)+Vector3.UP*(2.7-2.45*approach))
+			var approach := travel(78.,85.)
+			shot(face,actor_axes*Vector3(.58*(1.-approach),.42-.35*approach,2.4-1.05*approach),40.)
 		elif t<91.:
-			shot(face,front*(.98-.041*(t-85.))+Vector3.UP*.04)
+			shot(face,actor_axes*Vector3(0.,.07,1.35-.25*travel(85.,91.)),40.)
 		else:
-			var rise := smoothstep(91.,96.,t)
-			shot(face,front*(1.+3.*rise)+Vector3.UP*(.16+rise*3.))
+			var rise := travel(91.,96.)
+			shot(face,actor_axes*Vector3(0.,.07+rise*3.,1.1+3.*rise),40.)
 			lens.transform = lens.transform.interpolate_with(w.cam.transform,rise)
+	w.helmet_charge.visible = t<62.4 or t>=82.
+	w.status_beacon.visible = t<63.1 or t>=84.4
 	for eye in w.eyes:
-		eye.visible = t>=85.
-		eye.scale.y = .06+.94*smoothstep(85.,86.,t)*(1.-.96*exp(-pow((t-88.)/.12,2.)))
+		eye.visible = t<63.8 or t>=85.
+		eye.scale.y = maxf(.04,1.-travel(61.6,63.8)+travel(85.,86.))
+	if t>=78. and previous<78.:
+		for flake in sparks:
+			flake.hide()
 	w.district_effects.sync(lens,t,y.reduced,y)
 
 func first_watch() -> void:

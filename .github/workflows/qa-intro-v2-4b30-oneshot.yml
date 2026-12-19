@@ -1,0 +1,70 @@
+name: Intro V2 native verification (4b30)
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-qa-intro-v2-4b30-oneshot
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: >-
+      ${{ github.repository == 'AngelCarballlo/scrap-and-cash' &&
+          github.event_name == 'create' &&
+          github.event.ref_type == 'branch' &&
+          github.event.ref == 'nyx/qa-intro-v2-4b30-oneshot' &&
+          github.ref == 'refs/heads/nyx/qa-intro-v2-4b30-oneshot' &&
+          github.run_attempt == 1 &&
+          github.run_number == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Verify the exact creation event
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'AngelCarballlo/scrap-and-cash'
+          test "$GITHUB_EVENT_NAME" = 'create'
+          test "$GITHUB_REF" = 'refs/heads/nyx/qa-intro-v2-4b30-oneshot'
+          test "$GITHUB_RUN_ATTEMPT" = '1'
+          test "$GITHUB_RUN_NUMBER" = '1'
+          jq -e --arg branch 'nyx/qa-intro-v2-4b30-oneshot' '.ref_type == "branch" and .ref == $branch' "$GITHUB_EVENT_PATH" >/dev/null
+      - name: Check out the exact candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Verify the reviewed candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          parent=4b30e962257d9d765fe1ca300ef987d7cdd56c6b
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $parent"
+          test "$(git rev-parse "$parent^{tree}")" = '93e4965ea559d7aa8ea1435f820b949e3efcb156'
+          expected="$(printf '%s\n' '.github/workflows/qa-intro-v2-4b30-oneshot.yml' 'scripts/cinema.gd' 'tests/intro_solar_power.gd')"
+          test "$(git diff --name-only --no-renames "$parent" HEAD | LC_ALL=C sort)" = "$expected"
+          test "$(git rev-parse HEAD:scripts/cinema.gd)" = '6d0d897c97eedbe5800042f4dfa34ee3b5061b15'
+          test "$(git rev-parse HEAD:tests/intro_solar_power.gd)" = '42c81ca92059d816405c5ffe4f4fbc274c8fabfd'
+          git log -1 --format='Candidate %H; tree %T'
+      - name: Run only the intro solar power regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/Godot_v4.8-stable_linux.x86_64.zip"
+          curl --proto '=https' -fLsS --retry 2 --max-time 60 --retry-max-time 75 \
+            'https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip' \
+            -o "$archive"
+          printf '%s  %s\n' 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893' "$archive" | sha256sum --check
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          godot="$RUNNER_TEMP/Godot_v4.8-stable_linux.x86_64"
+          version="$("$godot" --version)"
+          echo "Godot $version"
+          test "$version" = '4.8.stable.official.6b1d9928d'
+
+          timeout -k 10s 300s "$godot" --headless --path . --editor --import 2>&1 | tee "$RUNNER_TEMP/intro-import.log"
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:' "$RUNNER_TEMP/intro-import.log"; then exit 1; fi
+          timeout -k 10s 90s "$godot" --headless --fixed-fps 24 --path . --script res://tests/intro_solar_power.gd 2>&1 | tee "$RUNNER_TEMP/intro-test.log"
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:' "$RUNNER_TEMP/intro-test.log"; then exit 1; fi
+          echo 'PASS: res://tests/intro_solar_power.gd'
