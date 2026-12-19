@@ -824,13 +824,15 @@ func boss_king() -> void:
 func grid() -> void:
 	var plant := w.district_effects.coil
 	var peak := plant.position
+	var charge := t>=4.3 and t<8. and not y.reduced
+	# Keep the arc's cool fill in its own shot; later shots use grade()'s fill.
+	rim.light_color = Color("#99dfff" if charge else ("#ffce89" if y.phase=="day" else "#96caff"))
+	rim.light_energy = 1.+1.8*exp(-3.*(t-4.3)) if charge else .84
 	if t<4.3:
 		shot(peak+Vector3(-2.69,-3.+2.9*travel(.1,4.3),0),Vector3(-3.2,.7,5.))
 	elif t<8.:
 		var current := travel(4.3,7.7)
 		shot(peak,Vector3(1.6-3.1*current,.65+.34*sin(PI*current),5.2),41.)
-		rim.light_color = Color("#99dfff")
-		rim.light_energy = 1.+1.8*exp(-3.*(t-4.3))
 	elif t<11.:
 		var restore := travel(8.,11.)
 		shot(peak-Vector3.UP*(1.+restore),Vector3(-6.-restore,2.+3.*restore,8.+3.*restore))
@@ -842,8 +844,8 @@ func grid() -> void:
 		w.siding.remaining = 0.
 		w.siding.reveal = -1
 	w.district_effects.sync(lens,t,y.reduced,y)
-	if t<8.:
-		plant.visible = t>=4.3
+	if t<8. and not y.reduced:
+		plant.visible = charge
 		if plant.visible:
 			w.district_effects.tesla.redraw(lens.position-peak)
 			w.district_effects.flash.light_energy = 2.+.55*sin(t*9.)
