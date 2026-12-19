@@ -1,0 +1,124 @@
+name: Perimeter and dispatch integrated input checks (7836)
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-qa-perimeter-dispatch-7836
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: >-
+      ${{ github.repository == 'AngelCarballlo/scrap-and-cash' &&
+          github.event_name == 'create' &&
+          github.event.ref_type == 'branch' &&
+          github.event.ref == 'nyx/qa-perimeter-dispatch-7836' &&
+          github.ref == 'refs/heads/nyx/qa-perimeter-dispatch-7836' &&
+          github.run_attempt == 1 &&
+          github.run_number == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Gate exact branch creation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'AngelCarballlo/scrap-and-cash'
+          test "$GITHUB_EVENT_NAME" = 'create'
+          test "$GITHUB_REF" = 'refs/heads/nyx/qa-perimeter-dispatch-7836'
+          test "$GITHUB_RUN_ATTEMPT" = '1'
+          test "$GITHUB_RUN_NUMBER" = '1'
+          jq -e --arg b 'nyx/qa-perimeter-dispatch-7836' '.ref_type == "branch" and .ref == $b' "$GITHUB_EVENT_PATH" >/dev/null
+      - name: Check out the exact QA commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Verify the exact parent, envelope and effective product
+        shell: bash
+        run: |
+          set -euo pipefail
+          stop() { printf 'PERIMETER_QA:%s\n' "$1"; exit 1; }
+          base=78368d6a4d4f804b3e33fa2aeb51399337830a6d
+          qa=qa/perimeter-dispatch-7836
+          patch="$qa/payload.patch"
+          before="$qa/preimage-blobs.tsv"
+          effective="$qa/effective-blobs.tsv"
+          workflow=.github/workflows/qa-perimeter-dispatch-7836.yml
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base" || stop PARENT
+          test "$(git rev-parse "$base^{tree}")" = '36cc496255f348ce19833010a2a2ce2d7d86b7c2' || stop BASE_TREE
+          envelope="$(printf 'A\t%s\n' "$workflow" "$patch" "$before" "$effective" | LC_ALL=C sort)"
+          test "$(git diff --name-status --no-renames "$base" HEAD | LC_ALL=C sort)" = "$envelope" || stop ENVELOPE
+          printf '%s  %s\n' \
+            '144dbef059fcb98b19b9608a7204b5797b61af238b800b6bcd665162ae076a2e' "$patch" \
+            '638e9f55cca8b273da75f4d033fee8ad2de687c98ee4fee97000d6e94f85575e' "$before" \
+            '5cfc7c7372c558466a50211e3984ddaaecd2bd14d9f4d8119db0f1db922c54ff' "$effective" \
+            | sha256sum --check --status || stop ENVELOPE_BYTES
+          while IFS=$'\t' read -r wanted file; do
+            test "$(git hash-object "$file")" = "$wanted" || stop "PREIMAGE:$file"
+          done < "$before"
+          git apply --check --index -- "$patch" || stop PATCH_CONTEXT
+          git apply --index -- "$patch" || stop PATCH
+          git diff --cached --check || stop PATCH_WHITESPACE
+          test "$(git diff --cached --name-status --no-renames HEAD | LC_ALL=C sort)" = "$(cut -f1,3 "$effective" | LC_ALL=C sort)" || stop PRODUCT_PATHS
+          test -z "$(git diff --name-only)" || stop WORKTREE
+          while IFS=$'\t' read -r status wanted file; do
+            test "$(git rev-parse ":$file")" = "$wanted" || stop "INDEX:$file"
+            test "$(git hash-object "$file")" = "$wanted" || stop "PRODUCT:$file"
+            test -f "$file" && test ! -L "$file" || stop "FILE_TYPE:$file"
+          done < "$effective"
+          test "$(git hash-object scripts/soundstage.gd)" = '8ba1640f70bd11eaf12646ae97316b9254a423cc' || stop FOLEY_BASE
+          test "$(git hash-object scripts/cinema.gd)" = '0f6f071d6326b2dad69bc23824040f61a2083ab6' || stop CINEMA_UNCHANGED
+          test "$(git hash-object scripts/watch_view.gd)" = 'e0f0360548d4bb2b25b912d98112c8fb180a971b' || stop WATCH_VIEW_UNCHANGED
+          test "$(git hash-object scripts/fence_finish.gd)" = '590b72570f5e7ce0c4a55087a5954a012ba14224' || stop FENCE_FINISH_UNCHANGED
+          printf 'PERIMETER_QA_PAYLOAD_OK %s %s\n' "$GITHUB_SHA" "$(git write-tree)"
+      - name: Import once and run five serial headless profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          stop() { printf 'PERIMETER_QA:%s\n' "$1"; exit 1; }
+          tmp="$RUNNER_TEMP/perimeter-dispatch-7836"
+          mkdir -p "$tmp"
+          zip="$tmp/Godot_v4.8-stable_linux.x86_64.zip"
+          timeout -k 2s 62s curl --proto '=https' --proto-redir '=https' -fLsS --retry 1 --max-time 50 --retry-max-time 57 \
+            'https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip' \
+            -o "$zip" || stop ENGINE_DOWNLOAD
+          printf '%s  %s\n' 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893' "$zip" | sha256sum --check --status || stop ENGINE_PIN
+          unzip -q "$zip" -d "$tmp" || stop ENGINE_UNZIP
+          godot="$tmp/Godot_v4.8-stable_linux.x86_64"
+          test "$(timeout -k 2s 5s "$godot" --version)" = '4.8.stable.official.6b1d9928d' || stop ENGINE_VERSION
+          set_xdg() {
+            local scratch="$tmp/$1"
+            mkdir -p "$scratch/config" "$scratch/data" "$scratch/cache"
+            export XDG_CONFIG_HOME="$scratch/config" XDG_DATA_HOME="$scratch/data" XDG_CACHE_HOME="$scratch/cache"
+          }
+          error_in_log() { grep -Eq 'SCRIPT ERROR:|Parse Error:|^[[:space:]]*ERROR:' "$1"; }
+          set_xdg import
+          import_log="$tmp/import.log"
+          if ! timeout -k 5s 195s "$godot" --headless --audio-driver Dummy --path . --editor --import >"$import_log" 2>&1 || error_in_log "$import_log"; then
+            tail -80 "$import_log"
+            stop IMPORT
+          fi
+          run_profile() {
+            local id="$1" test_path="$2" marker="$3" trace
+            shift 3
+            trace="$tmp/$id.log"
+            set_xdg "$id"
+            if ! timeout -k 3s 30s "$godot" --headless --audio-driver Dummy --path . --fixed-fps 60 --script "res://$test_path" -- "$@" >"$trace" 2>&1; then
+              tail -80 "$trace"
+              stop "EXIT:$id"
+            fi
+            if ! grep -Fxq "$marker" "$trace" || error_in_log "$trace"; then
+              tail -80 "$trace"
+              stop "MARKER_OR_ERRORS:$id"
+            fi
+            printf 'PERIMETER_QA_PROFILE %s: %s\n' "$id" "$marker"
+          }
+          run_profile legacy-restore tests/perimeter_ready.gd 'Perimeter lifecycle PASS'
+          run_profile first-watch-count tests/first_watch_spawn_guard.gd 'First watch cadence PASS'
+          run_profile touch-portrait tests/direct_work_targets.gd 'Direct work targets (390, 844) PASS' portrait
+          run_profile touch-wide tests/direct_work_targets.gd 'Direct work targets (1056, 594) PASS' wide
+          run_profile dispatch-wide tests/construction_discovery.gd 'Construction discovery (1056, 594) PASS' wide
+          echo 'PERIMETER_QA_ALL_FIVE_OK'
