@@ -1,0 +1,39 @@
+name: "Scrapyard #120 one-shot dock repair RED proof"
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-one-shot-qa
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: >-
+      github.repository == 'AngelCarballlo/scrap-and-cash' &&
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      github.event.ref == 'nyx/qa-port-repair-red-120-v1' &&
+      github.ref == 'refs/heads/nyx/qa-port-repair-red-120-v1' &&
+      github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Checkout pinned transport and parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Import tracked game once and confirm exact odd-day dock RED
+        shell: bash
+        env:
+          PORT_RED_KIT_SHA256: 70517e6a7eacd9085e9d487807a93aa0368c61e919d43d4e6232623996c8e0ad
+        run: bash qa/port-repair-red-120-v1/run-once.sh
+      - name: Seal one small validated receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scrapyard-port-repair-red-120-v1
+          path: ${{ runner.temp }}/port-repair-red-120-v1-verified.json
+          retention-days: 1
+          if-no-files-found: error

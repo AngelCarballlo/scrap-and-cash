@@ -1,0 +1,53 @@
+--- a/tests/port_mission.gd
++++ b/tests/port_mission.gd
+@@ -13,7 +13,7 @@
+ 
+ func exercise() -> void:
+ 	var game = (load("res://main.tscn") as PackedScene).instantiate()
+-	game.save_path = "user://port-mission-%d.json" % Time.get_ticks_usec()
++	game.save_path = "user://qa-port-mission-%d-%d.json" % [OS.get_process_id(),Time.get_ticks_usec()]
+ 	root.size = Vector2i(390,844)
+ 	root.add_child(game)
+ 	await process_frame
+@@ -95,9 +95,41 @@
+ 	game._start_action("arms_port")
+ 	check(not dialogue_contains(game,"arreglado tú el puerto"),"The unrepaired variant still sounds natural")
+ 	check(y.requirement("zone")!="Repara primero el puerto","Already unlocked saves are not relocked")
++	verify_dock_calendar(game)
+ 	game.queue_free()
+ 	await process_frame
+ 	quit(int(failures>0))
++
++# Use the actual dock interaction/payment, not a call to Yard.repair_arms_port().
++func verify_dock_calendar(game) -> void:
++	var y: Yard = game.state
++	for d in [2,3,4,5]:
++		game._close()
++		y.zone = 0
++		y.day = d
++		y.day_clock = 0.
++		y.energy = 100
++		y.cash = Yard.ARMS_PORT_PRICE + Yard.COST_ZONE[1]
++		y.arms_port_day = 0
++		y.merchant_intro_seen = false
++		y.position = Yard.ARMS_PORT
++		y.visit_time = 3.
++		if d%2==1:
++			for time in [0.,2.5]:
++				y.visit_time = time
++				check(not game._available_objects().has("arms_port"),"No dock action during manoeuvring on day %d" % d)
++			y.visit_time = 3.
++		check(game._available_objects().has("arms_port"),"Dock interaction exists on day %d" % d)
++		check(y.requirement("zone")=="Repara primero el puerto","West still requires the dock on day %d" % d)
++		game._start_action("arms_port")
++		var repair: Button = game.overlay.find_child("RepairPort",true,false) if is_instance_valid(game.overlay) else null
++		var enabled := is_instance_valid(repair) and not repair.disabled
++		check(enabled,"PORT_REPAIR_UNAVAILABLE day=%d" % d)
++		if not enabled:
++			continue
++		repair.pressed.emit()
++		check(y.arms_port_day==d and y.cash==Yard.COST_ZONE[1] and not y.merchant_intro_seen,"Dock paid once without skipping visit on day %d" % d)
++		check(y.requirement("zone").is_empty(),"West requirements now satisfied on day %d" % d)
+ 
+ func dialogue_contains(game, fragment: String) -> bool:
+ 	for label in game.overlay.find_children("*","Label",true,false):
