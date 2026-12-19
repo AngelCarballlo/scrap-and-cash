@@ -1,0 +1,119 @@
+name: Intro V3 functional handoff (9523)
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-qa-intro-v3-9523-functional
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: >-
+      ${{ github.repository == 'AngelCarballlo/scrap-and-cash' &&
+          github.event_name == 'create' &&
+          github.event.ref_type == 'branch' &&
+          github.event.ref == 'nyx/qa-intro-v3-9523-functional' &&
+          github.ref == 'refs/heads/nyx/qa-intro-v3-9523-functional' &&
+          github.run_attempt == 1 &&
+          github.run_number == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Require this branch creation and first attempt
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'AngelCarballlo/scrap-and-cash'
+          test "$GITHUB_EVENT_NAME" = 'create'
+          test "$GITHUB_REF" = 'refs/heads/nyx/qa-intro-v3-9523-functional'
+          test "$GITHUB_RUN_ATTEMPT" = '1'
+          test "$GITHUB_RUN_NUMBER" = '1'
+          jq -e --arg b 'nyx/qa-intro-v3-9523-functional' '(.ref_type == "branch") and (.ref == $b)' "$GITHUB_EVENT_PATH" >/dev/null
+      - name: Check out the exact event commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Apply exact overlays, import once and verify four handoffs
+        shell: bash
+        env:
+          LC_ALL: C
+        run: |
+          set -euo pipefail
+          stop() { printf 'INTRO_V3_FUNCTIONAL_JOB:%s\n' "$1"; exit 1; }
+          base=95231dad552a4c74461027918794de42a076472f
+          tree=292952767a2887f4190fa1d82962746bc1b52ade
+          qa=qa/intro-v3-9523-functional
+          product=scripts/cinema.gd
+          fixture=tests/intro_v3_handoff.gd
+          yml=.github/workflows/qa-intro-v3-9523-functional.yml
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || stop ANCHOR
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base" || stop ANCHOR
+          test "$(git rev-parse "$base^{tree}")" = "$tree" || stop ANCHOR
+          test -z "$(git status --porcelain=v1 --untracked-files=all)" || stop DIRTY
+          expected="$(printf 'A\t%s\n' "$yml" "$qa/functional.patch" "$qa/v2.patch" "$qa/v3.patch")"
+          test "$(git diff --name-status --no-renames "$base" HEAD | sort)" = "$expected" || stop TRANSPORT_DELTA
+          for p in "$yml" "$qa/functional.patch" "$qa/v2.patch" "$qa/v3.patch"; do
+            test ! -L "$p" && test "$(git ls-tree HEAD -- "$p" | cut -d' ' -f1)" = 100644 || stop MODE
+          done
+          blob() { test ! -L "$2" && test "$(git hash-object --no-filters "$2")" = "$1"; }
+          pin() { printf '%s  %s\n' "$1" "$2" | sha256sum --check --status; }
+          blob 1ff1ebf1fddb3015ea50b3c7e4fd09f580d6bf94 "$product" || stop BASE_CINEMA
+          blob 3a3f433bc755f2be28cfdfea73c91271c182b35b main.tscn || stop BASE_MAIN
+          blob 3bb11ca64c8a76d63aaacef5ef7a2efec4264c4b project.godot || stop BASE_PROJECT
+          blob 25f564d5dcb771574ff40f0a7e10c9b9008ab4a2 scripts/main.gd || stop BASE_MAIN
+          blob 7abd72b4f6b0c2a093c54ce92427197c07a26e60 scripts/yard.gd || stop BASE_YARD
+          blob a8ac041b69cad40da801c6165f4c358abd6e5e87 scripts/world.gd || stop BASE_WORLD
+          blob 9c959a395fbc4f0e94c0ba77a57829111f5026eb scripts/soundstage.gd || stop BASE_FOLEY
+          blob 7614a042a518e3e4d814f443c913d2aca07ebd31 tests/vehicle_contact_foley.gd || stop BASE_FOLEY
+          blob 0ff558327da0bce6267b8cf6d02eab793956911e tools/test_input.gd || stop BASE_INPUT
+          pin d4765c0efa6ef2bd1a7661396f95140414dafafcf3294cf15bedfb2a794375c5 "$qa/v2.patch" || stop PATCH_V2
+          pin 008ae14b6c4dbbb36734dacda0f929342e58412f881a327d40d55bf8071fc78b "$qa/v3.patch" || stop PATCH_V3
+          pin bef221f5af1015dc2f846714d3f27691f39b52885319b7e4e91ceb74cf8750e9 "$qa/functional.patch" || stop PATCH_FUNCTIONAL
+          apply() {
+            git apply --check --whitespace=error-all -- "$1" >/dev/null 2>&1 &&
+              git apply --whitespace=error-all -- "$1" >/dev/null 2>&1
+          }
+          apply "$qa/v2.patch" || stop APPLY_V2
+          blob e3e3e9857a280c7245a1657af86348f35d432ac0 "$product" || stop V2_PRODUCT
+          blob 42c81ca92059d816405c5ffe4f4fbc274c8fabfd tests/intro_solar_power.gd || stop V2_TEST
+          apply "$qa/v3.patch" || stop APPLY_V3
+          blob ebb291eb8c5ff0cf689c6a39b7c057d76da56a0d "$product" || stop V3_PRODUCT
+          blob 59108b6dd86c2f6a2522d33a83a752b95927e426 tests/intro_wake_framing.gd || stop V3_TEST
+          apply "$qa/functional.patch" || stop APPLY_FUNCTIONAL
+          blob 22d68664c7642f22bba8b980e102675ecf9bbb8b "$fixture" || stop FUNCTIONAL_TEST
+          blob ebb291eb8c5ff0cf689c6a39b7c057d76da56a0d "$product" || stop V3_PRODUCT
+          pin dae5339da2255ce394aa3ad7860ae0e3e64e8c53dd8c668c666aac34a66c9f05 "$product" || stop V3_PRODUCT
+          overlays="$(printf '%s\n' ' M scripts/cinema.gd' '?? tests/intro_solar_power.gd' '?? tests/intro_v3_handoff.gd' '?? tests/intro_wake_framing.gd')"
+          test "$(git status --porcelain=v1 --untracked-files=all | sort)" = "$overlays" || stop OVERLAY_DELTA
+
+          umask 077
+          tmp="$(mktemp -d "$RUNNER_TEMP/intro-v3-functional.XXXXXXXX")"
+          trap 'rm -rf -- "$tmp"' EXIT
+          archive="$tmp/Godot_v4.8-stable_linux.x86_64.zip"
+          curl --proto '=https' --proto-redir '=https' -fLsS --max-time 60 \
+            'https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip' \
+            -o "$archive" >"$tmp/download.log" 2>&1 || stop ENGINE_DOWNLOAD
+          pin df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893 "$archive" || stop ENGINE_PIN
+          unzip -q "$archive" -d "$tmp" >"$tmp/unzip.log" 2>&1 || stop ENGINE_UNZIP
+          godot="$tmp/Godot_v4.8-stable_linux.x86_64"
+          test -x "$godot" && test "$("$godot" --version 2>"$tmp/version.log")" = '4.8.stable.official.6b1d9928d' || stop ENGINE_VERSION
+
+          export HOME="$tmp/home" XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
+          mkdir "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+          has_errors() { grep -Eiq 'SCRIPT ERROR:|^ERROR:|Parse Error|Failed (loading|to load)|Resource not found' "$1"; }
+          timeout -k 8s 180s "$godot" --headless --path . --audio-driver Dummy --editor --import >"$tmp/import.log" 2>&1 || stop IMPORT
+          if has_errors "$tmp/import.log"; then stop IMPORT_ERRORS; fi
+          timeout -k 8s 120s "$godot" --headless --path . --audio-driver Dummy --fixed-fps 24 --script "res://$fixture" >"$tmp/check.log" 2>&1 || stop TEST
+          if has_errors "$tmp/check.log"; then stop TEST_ERRORS; fi
+          wanted="$(printf '%s\n' \
+            'INTRO_V3_CASE: (1056, 594) touch at 86.25' \
+            'INTRO_V3_CASE: (1056, 594) natural at 96' \
+            'INTRO_V3_CASE: (390, 844) touch at 86.25' \
+            'INTRO_V3_CASE: (390, 844) natural at 96' \
+            'INTRO_V3_HANDOFF:PASS 4/4')"
+          actual="$(grep -E '^INTRO_V3_(CASE|HANDOFF):' "$tmp/check.log")" || stop MARKERS
+          test "$actual" = "$wanted" || stop MARKERS
+          printf '%s\n' "$actual"

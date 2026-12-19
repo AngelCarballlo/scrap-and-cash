@@ -1,0 +1,127 @@
+diff --git a/tests/intro_v3_handoff.gd b/tests/intro_v3_handoff.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..22d68664c7642f22bba8b980e102675ecf9bbb8b
+--- /dev/null
++++ b/tests/intro_v3_handoff.gd
+@@ -0,0 +1,121 @@
++# Functional only: 4.8 headless, dummy audio, synthetic save and 24 Hz simulated time.
++extends "res://tools/test_input.gd"
++
++const Cinema = preload("res://scripts/cinema.gd")
++const V3_SHA := "dae5339da2255ce394aa3ad7860ae0e3e64e8c53dd8c668c666aac34a66c9f05"
++const FPS := 24
++const WAKE_TICK := 2070 # 86.25 s; battery, beacon and eyes have all switched on.
++const END_TICK := 2304 # 96 s.
++var runs := 0
++
++func exercise() -> void:
++	if not str(Engine.get_version_info()["hash"]).begins_with("6b1d9928d") or FileAccess.get_sha256("res://scripts/cinema.gd")!=V3_SHA:
++		printerr("Intro handoff needs official 4.8 and the exact V3 product, without lighting or score overlays.")
++		quit(1)
++		return
++	TranslationServer.set_locale("es")
++	for canvas: Vector2i in [Vector2i(1056,594),Vector2i(390,844)]:
++		root.size = canvas
++		var path := "user://intro-v3-handoff-%d-%d.json"%[Time.get_ticks_usec(),canvas.x]
++		game = load("res://main.tscn").instantiate()
++		game.save_path = path
++		game.play_cutscenes = true # The headless default is false; exercise real _ready() entry.
++		game.state.reduced = false
++		game.state.muted = true
++		game.state.music_muted = true
++		root.add_child(game) # Actual new-game entry calls _show_opening() in _ready().
++		game.set_process(false) # All game ticks below are explicit, not wall-clock.
++		game.size = Vector2(canvas) # Same aspect fixture as the V3 frustum test.
++		await frames(2)
++		check(game.play_cutscenes and not game.state.reduced and game.overlay_name=="" and game.pause_reasons==0,"normal-motion new-game fixture is ready")
++		check(absf(Vector2(game.world.viewport.size).aspect()-Vector2(canvas).aspect())<.005,"the cinema SubViewport actually uses the requested aspect")
++		if not failed:
++			await exercise_exit(true,"%s touch at 86.25"%canvas)
++		if not failed:
++			game._screen("intro")
++			await frames(1)
++			await exercise_exit(false,"%s natural at 96"%canvas)
++		game.queue_free()
++		await frames(2)
++		for suffix in ["",".bak",".tmp"]:
++			DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
++		if failed:
++			break
++	check(runs==4,"expected both exits in both aspects")
++	print("INTRO_V3_HANDOFF:", "FAIL" if failed else "PASS", " ", runs, "/4")
++	quit(int(failed))
++
++func exercise_exit(skip: bool,label: String) -> void:
++	var y: Yard = game.state
++	var film: Cinema = game.cinema
++	var world = game.world
++	var movie := game.opening_layer as TextureRect
++	check(film!=null and movie!=null and film.key=="intro" and film.t==0. and world.viewport.get_camera_3d()==film.lens,label+" entry uses a live intro at zero")
++	if failed:
++		return
++	var before := yard_snapshot(y)
++	var at: Vector2 = game.size*.5
++	var last := WAKE_TICK if skip else END_TICK-1
++	for tick in range(1,last+1):
++		var time := float(tick)/FPS
++		game._process(time-film.t)
++		if game.cinema!=film or absf(film.t-time)>.0000001:
++			check(false,label+" premature close or stalled at tick %d"%tick)
++			return
++		if tick==WAKE_TICK:
++			check(world.viewport.get_camera_3d()==film.lens and instruments_live(),label+" the wake beat really started on its own lens")
++			touch(at,6,true)
++			check(game.move_finger==-2 and game.movement==Vector2.ZERO and game.purchase_pointers.has(6),label+" the film consumes gameplay touch without losing pointer tracking")
++			touch(at,6,false)
++			check(not game.purchase_pointers.has(6) and game.cinema==film,label+" center touch neither skipped the film nor stuck")
++	check(yard_snapshot(y)==before,label+" the film never moves the robot or advances the day, phase, charge, cash or tutorial")
++	if skip:
++		var button := movie.get_node_or_null("Skip") as Button
++		check(button!=null and button.text=="Saltar" and button.is_visible_in_tree() and not button.disabled,label+" a visible, enabled Saltar exists")
++		if failed:
++			return
++		var hit := button.get_global_rect()
++		check(hit.has_area() and game.get_global_rect().encloses(hit),label+" the actual tap target fits the game canvas")
++		await _touch_button(button) # Reuse actual screen touch + the emulated mouse edge for native GUI.
++	else:
++		check(game.opening_layer==movie and is_equal_approx(film.t,95.+23./24.),label+" intro still owns the screen one tick before 96")
++		game._process(96.-film.t) # No finish hook: production dispatcher owns the boundary.
++		check(film.t==96.,label+" exact natural-end clock")
++		await frames(2)
++	check(not is_instance_valid(movie) and game.opening_layer==null and game.cinema==null and not is_instance_valid(film),label+" closed and removed movie, layer and rig")
++	check(world.viewport.get_camera_3d()==world.cam and world.cam.current and world.mover.is_playing() and instruments_live(),label+" returned camera, animation and instruments")
++	check(game.overlay_name=="" and game.move_finger==-2 and game.combat_finger==-2 and game.movement==Vector2.ZERO and game.purchase_pointers.is_empty(),label+" no modal or old pointer on return")
++	check(yard_snapshot(y)==before,label+" exit itself does not move, recharge or progress the player or shift")
++	if failed:
++		return
++	# Independent of World.ground_direction(): use the restored camera before input.
++	var camera_right: Vector3 = world.cam.global_transform.basis.x
++	var screen_right := Vector2(camera_right.x,camera_right.z).normalized()
++	touch(at,7,true)
++	var drag := InputEventScreenDrag.new()
++	drag.index = 7
++	drag.position = at+Vector2(45.,0.)
++	root.push_input(drag,true)
++	check(game.move_finger==7 and game.movement.x>.9,label+" new touchscreen motion reaches the real gameplay handler")
++	var start: Vector2 = before.position
++	for _step in 3: # A short drag walks east across the open initial yard.
++		game._process(1./FPS)
++	var movement := y.position-start
++	check(movement.dot(screen_right)>.20,label+" the actual Yard robot walks in the requested direction")
++	check(y.elapsed>before.elapsed and y.day_clock==before.day_clock and y.day==before.day and y.phase==before.phase and game.opening_layer==null,
++		label+" gameplay resumes without skipping the first-day tutorial clock lock or changing the day/phase")
++	touch(drag.position,7,false)
++	check(game.move_finger==-2 and game.movement==Vector2.ZERO and not game.purchase_pointers.has(7),label+" released gameplay touch clears normally")
++	if not failed:
++		runs += 1
++		print("INTRO_V3_CASE: ",label)
++
++func yard_snapshot(y: Yard) -> Dictionary:
++	return {
++		"position":y.position,"elapsed":y.elapsed,"day_clock":y.day_clock,"day":y.day,"phase":y.phase,
++		"energy":y.energy,"cash":y.cash,"intro_step":y.intro_step,
++	}
++
++func instruments_live() -> bool:
++	var w = game.world
++	return w.eyes[0].is_visible_in_tree() and w.eyes[1].is_visible_in_tree() and w.status_beacon.is_visible_in_tree() and w.helmet_charge.is_visible_in_tree()

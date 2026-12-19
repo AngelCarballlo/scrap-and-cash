@@ -1,0 +1,103 @@
+--- a/scripts/cinema.gd
++++ b/scripts/cinema.gd
+@@ -696,14 +696,22 @@
+ 		light.position = w.helmet_charge.global_position+Vector3.UP*.52+front*.38
+ 		light.light_color = Color("#ffde94")
+ 		light.light_energy = 2.4*travel(78.,82.)*(1.-travel(89.,94.))
++		# Preserve the dolly and lighting. Open the portrait crop around the brim
++		# and raise the horizontal sightline enough to read the gauge and beacon.
++		var wide := smoothstep(.74,1.36,w.size.aspect())
++		var room := travel(78.,82.3)*(1.-travel(91.,96.))
++		var field := 40.+room*(lerpf(10.,4.,wide)+lerpf(5.,2.,wide)*travel(84.4,91.))
++		var rise := travel(91.,96.)
+ 		if t<85.:
+ 			var approach := travel(78.,85.)
+-			shot(face,actor_axes*Vector3(.58*(1.-approach),.42-.35*approach,2.4-1.05*approach),40.)
++			shot(face,actor_axes*Vector3(.58*(1.-approach),.42-.35*approach,2.4-1.05*approach),field)
+ 		elif t<91.:
+-			shot(face,actor_axes*Vector3(0.,.07,1.35-.25*travel(85.,91.)),40.)
++			shot(face,actor_axes*Vector3(0.,.07,1.35-.25*travel(85.,91.)),field)
+ 		else:
+-			var rise := travel(91.,96.)
+-			shot(face,actor_axes*Vector3(0.,.07+rise*3.,1.1+3.*rise),40.)
++			shot(face,actor_axes*Vector3(0.,.07+rise*3.,1.1+3.*rise),field)
++		if room*wide>0.:
++			lens.look_at(face+Vector3.UP*(.105*room*wide),Vector3.UP)
++		if rise>0.:
+ 			lens.transform = lens.transform.interpolate_with(w.cam.transform,rise)
+ 	w.helmet_charge.visible = t<62.4 or t>=82.
+ 	w.status_beacon.visible = t<63.1 or t>=84.4
+--- /dev/null
++++ b/tests/intro_wake_framing.gd
+@@ -0,0 +1,71 @@
++# godot --headless --fixed-fps 24 -s tests/intro_wake_framing.gd
++extends "res://tools/test_input.gd"
++
++const TICKS := [1620,1992,2028,2040,2070,2136,2183] # 67.5, 83, 84.5, 85, 86.25, 89, 90.958 s.
++
++func exercise() -> void:
++	game = load("res://main.tscn").instantiate()
++	game.play_cutscenes = false
++	game.save_path = "user://intro-wake-framing-%d.json"%Time.get_ticks_usec()
++	root.add_child(game)
++	await frames(2)
++	game.set_process(false)
++	game.play_cutscenes = true
++	var w = game.world
++	for size in [Vector2i(768,432),Vector2i(390,844),Vector2i(320,568)]:
++		root.size = size
++		game.size = Vector2(size)
++		await frames(2)
++		check(absf(Vector2(w.viewport.size).aspect()-Vector2(size).aspect())<.005,"actual shot aspect ratio")
++		game._screen("intro")
++		var film = game.cinema
++		check(film!=null and film.key=="intro","intro fixture opened")
++		if not film:
++			break
++		var brow: MeshInstance3D
++		for child in w.gait.head.get_children():
++			var mesh := child as MeshInstance3D
++			if mesh and mesh.mesh.get_aabb().size.is_equal_approx(Vector3(.69,.083,.32)):
++				brow = mesh
++				break
++		check(brow!=null,"find actual outer rim of the visor")
++		for tick in TICKS:
++			film.advance(float(tick)/24.-film.t)
++			var lens := film.lens as Camera3D
++			var measured := Vector2(w.viewport.size)
++			check(lens.current and absf(film.t-float(tick)/24.)<.0002,"sampling the intended live lens and tick")
++			if tick==1620:
++				check(is_equal_approx(lens.fov,40.),"leave the winter framing unchanged")
++				continue
++			var bar_count := 0
++			for bar: MeshInstance3D in w.helmet_bars:
++				if bar.is_visible_in_tree():
++					bar_count += 1
++					var bounds := mesh_pixels(lens,bar,measured,Vector2(size))
++					check(bounds.position.y>=24.,"the battery fully clears the top at %s %d"%[size,tick])
++					check(bounds.position.x>=6. and bounds.end.x<=size.x-6. and bounds.end.y<=size.y,"the battery fits at %s %d"%[size,tick])
++			check(bar_count>0,"battery is lit in the wake-up shot")
++			if brow and size.x<size.y:
++				var outline := mesh_pixels(lens,brow,measured,Vector2(size))
++				check(outline.position.x>=6. and outline.end.x<=size.x-6.,"portrait rim keeps both ends at %s %d"%[size,tick])
++			if w.status_beacon.visible:
++				var beacon := mesh_pixels(lens,w.status_beacon,measured,Vector2(size))
++				check(beacon.position.y>=4.,"beacon ignition has headroom at %s %d"%[size,tick])
++		game._finish_opening()
++		await frames(1)
++	var path: String = game.save_path
++	game.queue_free()
++	await frames(2)
++	for suffix in ["",".bak"]:
++		DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
++	print("Intro wake framing ", "FAIL" if failed else "PASS")
++	quit(int(failed))
++
++func mesh_pixels(lens: Camera3D,mesh: MeshInstance3D,measured: Vector2,output: Vector2) -> Rect2:
++	var sample := mesh.mesh.get_aabb()
++	var result := Rect2()
++	for i in 8:
++		var point := mesh.to_global(sample.get_endpoint(i))
++		var pixel := lens.unproject_position(point)*output/measured
++		result = Rect2(pixel,Vector2.ZERO) if i==0 else result.expand(pixel)
++	return result
