@@ -98,6 +98,12 @@ func start(id: String) -> void:
 	game.world.update_yard(y,1.,-1,Vector2.ZERO)
 	if id=="first_watch":
 		game._flush_event()
+	elif id=="biome_0":
+		# Home already has its intro. Keep exercising the archived panorama itself.
+		game._check_films()
+		check(game.cinema==null,label+" home must not auto-premiere")
+		if not failed:
+			game._screen(id)
 	elif id in BOSSES or id.begins_with("biome_") or id in ["merchant","voyage","grid","drain"]:
 		game._check_films()
 	else:
