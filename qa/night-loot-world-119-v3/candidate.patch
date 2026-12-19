@@ -1,0 +1,370 @@
+--- a/scripts/yard.gd
++++ b/scripts/yard.gd
+@@ -291,7 +291,14 @@
+ var watch_modules: Array[int] = [0,0,0]
+ var vibration := true
+ var show_blood := true
++const NIGHT_LOOT_REACH := 1.25
++const NIGHT_LOOT_MIN := Vector2(-14.,3.)
++const NIGHT_LOOT_MAX := Vector2(14.,13.)
+ var night_loot: Array[Dictionary] = []
++var night_loot_revision := 0
++var _last_loot_scan := Vector2.INF
++var _last_loot_scan_count := -1
++var _last_loot_scan_revision := -1
+ 
+ func near_arms_port() -> bool:
+ 	return phase=="day" and not indoors and not driving and position.distance_to(ARMS_PORT)<2.45
+@@ -383,11 +390,15 @@
+ 	return true
+ 
+ func collect_night_loot() -> void:
+-	if phase!="day" or indoors or driving:
++	if phase!="day" or indoors or driving or night_loot.is_empty():
+ 		return
+-	for i in range(night_loot.size()-1,-1,-1):
++	var edge := position.clamp(NIGHT_LOOT_MIN,NIGHT_LOOT_MAX)
++	if position.distance_to(edge)>NIGHT_LOOT_REACH or (position==_last_loot_scan and night_loot.size()==_last_loot_scan_count and night_loot_revision==_last_loot_scan_revision):
++		return
++	var previous_size := night_loot.size()
++	for i in range(previous_size-1,-1,-1):
+ 		var item: Dictionary = night_loot[i]
+-		if position.distance_to(Vector2(item.x,item.z))>1.25:
++		if position.distance_to(Vector2(item.x,item.z))>NIGHT_LOOT_REACH:
+ 			continue
+ 		var kind: int = item.kind
+ 		if kind<3:
+@@ -395,6 +406,11 @@
+ 		var earned := _credit(int(item.cash))
+ 		night_loot.remove_at(i)
+ 		_emit("salvage",earned)
++	if night_loot.size()!=previous_size:
++		night_loot_revision += 1
++	_last_loot_scan = position
++	_last_loot_scan_count = night_loot.size()
++	_last_loot_scan_revision = night_loot_revision
+ 
+ var vending := false
+ var dog := false
+@@ -1386,6 +1402,8 @@
+ 				item.x = clampf(item.x,-12.8,12.8)
+ 				item.z = clampf(item.z,4.2,11.8)
+ 				night_loot.append(item)
++			if not watch.boss_rewards.is_empty():
++				night_loot_revision += 1
+ 			last_shift = {"shift":day,"kg":day_mass,"stolen":watch.lost,"repelled":watch.stopped,"gaps":watch.gaps(),"crossed":watch.entered}
+ 			if watch.blocked_cash>0:
+ 				last_shift.protected = watch.blocked_cash
+@@ -2769,13 +2787,13 @@
+ 		return false
+ 	var saved_modules: Variant = data.get("watch_modules",[0,0,0])
+ 	var saved_loot: Variant = data.get("night_loot",[])
+-	if not _int(saved_port_day,0,int(data.day)) or not saved_modules is Array or saved_modules.size()!=3 or not saved_loot is Array or saved_loot.size()>100:
++	if not _int(saved_port_day,0,int(data.day)) or not saved_modules is Array or saved_modules.size()!=3 or not saved_loot is Array: # Legitimate unclaimed drops are limited by the save envelope, not by an arbitrary count.
+ 		return false
+ 	for n in saved_modules:
+ 		if not _int(n,0,3):
+ 			return false
+ 	for item in saved_loot:
+-		if not item is Dictionary or not _int(item.get("kind"),0,3) or not _int(item.get("cash"),0,10000) or not _finite(item.get("x")) or not _finite(item.get("z")) or absf(item.x)>14. or item.z<3. or item.z>13.:
++		if not item is Dictionary or not _int(item.get("kind"),0,3) or not _int(item.get("cash"),0,10000) or not _finite(item.get("x")) or not _finite(item.get("z")) or item.x<NIGHT_LOOT_MIN.x or item.x>NIGHT_LOOT_MAX.x or item.z<NIGHT_LOOT_MIN.y or item.z>NIGHT_LOOT_MAX.y:
+ 			return false
+ 	var saved_watch := Raids.new()
+ 	if data.has("watch") and (not data.watch is Dictionary or not saved_watch.unpack(data.watch,int(data.cash))):
+@@ -2826,6 +2844,7 @@
+ 	show_blood = data.get("show_blood",true) if data.get("show_blood",true) is bool else true
+ 	watch_modules.assign(saved_modules)
+ 	night_loot.assign(saved_loot)
++	night_loot_revision += 1
+ 	vibration = data.get("vibration",true)
+ 	dog = data.get("dog",false)
+ 	battery_tier = int(saved_battery)
+--- a/scripts/world.gd
++++ b/scripts/world.gd
+@@ -79,7 +79,9 @@
+ var arms_dock: Node3D
+ var arms_broken: Node3D
+ var arms_merchant: Node3D
++var loot_root: Node3D
+ var loot_nodes: Array[Node3D] = []
++var night_loot_display := preload("res://scripts/night_loot_display.gd").new()
+ var van_chassis: Node3D
+ var van_wheels: Array[Node3D] = []
+ var van_steering: Array[Node3D] = []
+@@ -715,12 +717,23 @@
+ 	arms_merchant.set_meta("visor",yard.visor)
+ 	var distance := yard.night_clock if yard.phase=="night" else maxf(0.,2.-yard.visit_time)
+ 	berth_merchant(0. if yard.reduced else distance*2.5)
+-	while loot_nodes.size()>yard.night_loot.size():
+-		var old: Node3D = loot_nodes.pop_back()
+-		old.queue_free()
+-	while loot_nodes.size()<yard.night_loot.size():
++
++func _sync_night_loot(yard: Yard) -> void:
++	if yard.phase!="day" or yard.indoors or yard.night_loot.is_empty():
++		if loot_root:
++			loot_root.hide()
++		return
++	var changed := night_loot_display.refresh(yard,yard.position)
++	if not loot_root:
++		loot_root = Node3D.new()
++		loot_root.name = "NightLoot"
++		stage.add_child(loot_root)
++	loot_root.show()
++	if not changed:
++		return
++	while loot_nodes.size()<night_loot_display.points.size():
+ 		var node := Node3D.new()
+-		stage.add_child(node)
++		loot_root.add_child(node)
+ 		_box(node,Vector3(0,.24,0),Vector3(.65,.48,.52),"#36576b")
+ 		_box(node,Vector3(0,.49,0),Vector3(.70,.10,.55),"#d9b76e")
+ 		_box(node,Vector3(0,.31,.28),Vector3(.23,.13,.05),"#85e2d1").material_override = _mat("#85e2d1",true)
+@@ -729,9 +742,11 @@
+ 		token.rotation.x = .55
+ 		loot_nodes.append(node)
+ 	for i in loot_nodes.size():
+-		var item: Dictionary = yard.night_loot[i]
+-		loot_nodes[i].visible = yard.phase=="day"
+-		loot_nodes[i].position = Vector3(item.x,0,item.z)
++		var active := i<night_loot_display.points.size()
++		loot_nodes[i].visible = active
++		if active:
++			var at := night_loot_display.points[i]
++			loot_nodes[i].position = Vector3(at.x,0,at.y)
+ 
+ func cue_merchant(line: int) -> void:
+ 	merchant_cue = line
+@@ -2151,6 +2166,7 @@
+ 	siding.show_result(self,yard,dt,movement)
+ 	_sync_recovery(yard)
+ 	_update_arms_port(yard)
++	_sync_night_loot(yard)
+ 	rows.sync(cam,ticker,yard)
+ 	pump_apron.update(self,yard,dt,movement)
+ 	if not sleeping and night_view.previous_night:
+--- /dev/null
++++ b/scripts/night_loot_display.gd
+@@ -0,0 +1,81 @@
++extends RefCounted
++
++# A marker stands for crates whose footprints overlap; it never changes the
++# pickup positions or entitlements stored by Yard. Nearby markers outrank distant ones.
++const CELL_SIZE := .6
++const VISIBLE_LIMIT := 64
++const VIEW_RADIUS := 24.
++var points := PackedVector2Array()
++var _groups := {}
++var _active: Array[Vector2i] = []
++var _owner := 0
++var _revision := -1
++var _count := -1
++var _focus := Vector2i.MAX
++var _last_position := Vector2.INF
++
++static func cell(at: Vector2) -> Vector2i:
++	return Vector2i((at/CELL_SIZE).floor())
++
++static func _mid(key: Vector2i) -> Vector2:
++	return (Vector2(key)+Vector2(.5,.5))*CELL_SIZE
++
++func refresh(yard, at: Vector2) -> bool:
++	var owner: int = yard.get_instance_id()
++	var revision: int = yard.night_loot_revision
++	var count: int = yard.night_loot.size()
++	var dirty := owner!=_owner or revision!=_revision or count!=_count
++	if not dirty and at==_last_position:
++		return false
++	_last_position = at
++	if dirty:
++		_owner = owner
++		_revision = revision
++		_count = count
++		_groups.clear()
++		for reward: Dictionary in yard.night_loot:
++			var where := Vector2(reward.x,reward.z)
++			var key := cell(where)
++			if not _groups.has(key):
++				_groups[key] = {}
++			_groups[key][where] = true # Exact duplicates cannot require another model.
++	var focus := cell(at)
++	if dirty or focus!=_focus:
++		_focus = focus
++		var anchor := _mid(focus)
++		_active.clear()
++		for key: Vector2i in _groups:
++			if anchor.distance_squared_to(_mid(key))<=VIEW_RADIUS*VIEW_RADIUS:
++				_active.append(key)
++		_active.sort_custom(func(a: Vector2i,b: Vector2i) -> bool:
++			var da := anchor.distance_squared_to(_mid(a))
++			var db := anchor.distance_squared_to(_mid(b))
++			return (a.y<b.y if a.x==b.x else a.x<b.x) if da==db else da<db)
++		if _active.size()>VISIBLE_LIMIT:
++			_active.resize(VISIBLE_LIMIT)
++	var next := PackedVector2Array()
++	for key in _active:
++		next.append(_point_in_group(key,at,yard.NIGHT_LOOT_REACH))
++	if next==points:
++		return false
++	points = next
++	return true
++
++func _point_in_group(key: Vector2i, at: Vector2, reach: float) -> Vector2:
++	var group: Dictionary = _groups[key]
++	var first: Vector2 = group.find_key(true)
++	var reach_sq := reach*reach
++	var low := Vector2(key)*CELL_SIZE
++	var closest_on_cell := at.clamp(low,low+Vector2.ONE*CELL_SIZE)
++	# If the original marker is outside of pickup range, look only in a tile
++	# intersecting the pickup circle. Use an actual reachable record if one exists.
++	if group.size()==1 or at.distance_squared_to(first)<=reach_sq or at.distance_squared_to(closest_on_cell)>reach_sq:
++		return first
++	var best := first
++	var best_dist := at.distance_squared_to(first)
++	for p: Vector2 in group:
++		var dist := at.distance_squared_to(p)
++		if dist<best_dist:
++			best = p
++			best_dist = dist
++	return best
+--- /dev/null
++++ b/tests/night_reward_backlog.gd
+@@ -0,0 +1,44 @@
++extends SceneTree
++const Yard = preload("res://scripts/yard.gd")
++const Save = preload("res://scripts/local_save.gd")
++var failures := 0
++
++func check(ok: bool, label_: String) -> void:
++	print(("PASS " if ok else "FAIL "),label_)
++	if not ok:
++		failures += 1
++
++func _initialize() -> void:
++	var y := Yard.new()
++	y.day = 505
++	y.phase = "night"
++	y.watch.begin(y)
++	for i in 100:
++		y.night_loot.append({"kind":3,"cash":75,"x":5.,"z":9.})
++	var old = Yard.new()
++	check(old.restore(JSON.parse_string(JSON.stringify(y.snapshot()))), "100 previous pickups load")
++	var boss: Dictionary = y.watch.enemies[-1]
++	boss.state="breach"
++	boss.panel=3
++	boss.at=Vector2(5.,9.)
++	y.watch._hurt(boss,999,"defense")
++	y.tick(42.)
++	check(y.phase=="day" and y.night_loot.size()==101, "actual boss drop crosses 100 at dawn")
++	var data := y.snapshot()
++	var payload := Save._encode_browser_snapshot(y)
++	check(payload.to_utf8_buffer().size() < Save.MAX_BYTES and not payload.is_empty(), "ordinary web envelope is within byte cap")
++	print("bytes=",payload.to_utf8_buffer().size()," drops=", y.night_loot.size())
++	var fresh := Yard.new()
++	check(Save._read_browser_payload(payload,fresh)==Save.BrowserRead.OK, "101 pending awards reopen from the browser save")
++	if fresh.night_loot.size()==101:
++		var before := fresh.cash+fresh.cash_claim
++		fresh.position=Vector2(5.,9.)
++		fresh.collect_night_loot()
++		check(fresh.watch_modules[1]==1 and fresh.night_loot.is_empty() and fresh.cash+fresh.cash_claim-before==8000,"collect every coin, one boss module, leave no duplicate")
++		fresh.collect_night_loot()
++		var again := Yard.new()
++		check(Save._read_browser_payload(Save._encode_browser_snapshot(fresh),again)==Save.BrowserRead.OK and again.cash+again.cash_claim-before==8000 and again.watch_modules[1]==1, "second load and touch do not duplicate")
++	var bad: Dictionary = data.duplicate(true)
++	bad.night_loot[100].kind=4
++	check(not Yard.new().restore(bad),"invalid 101st reward is still rejected")
++	quit(1 if failures>0 else 0)
+--- /dev/null
++++ b/tests/night_reward_display.gd
+@@ -0,0 +1,91 @@
++extends SceneTree
++
++const Yard = preload("res://scripts/yard.gd")
++const Save = preload("res://scripts/local_save.gd")
++const Display = preload("res://scripts/night_loot_display.gd")
++var failures := 0
++
++func check(ok: bool, label_: String) -> void:
++	print(("PASS " if ok else "FAIL "),label_)
++	if not ok:
++		failures += 1
++
++func item(at: Vector2, kind := 3) -> Dictionary:
++	return {"kind":kind,"cash":75 if kind==3 else 400+100*kind,"x":at.x,"z":at.y}
++
++func _initialize() -> void:
++	var y := Yard.new()
++	y.day = 901
++	var cluster := Vector2(-9.75,10.)
++	for i in 400:
++		y.night_loot.append(item(cluster))
++	y.night_loot.append(item(cluster,1))
++	# Positions scattered across the court. No malformed rewards or synthetic unlimited stacks.
++	for i in 1200:
++		y.night_loot.append(item(Vector2(-12.5+float(i%90)*.25,4.25+floorf(float(i)/90.)*.5)))
++	var stored := Save._encode_browser_snapshot(y)
++	check(not stored.is_empty() and stored.to_utf8_buffer().size()<Save.MAX_BYTES,"Large legitimate grouped/dispersed backlog still fits the save envelope")
++	var reloaded := Yard.new()
++	check(Save._read_browser_payload(stored,reloaded)==Save.BrowserRead.OK and reloaded.night_loot.size()==1601,"Reopen all 1,601 grouped/dispersed rewards")
++	if reloaded.night_loot.size()!=1601:
++		quit(1)
++		return
++
++	var display := Display.new()
++	var picked_budget := 0
++	var seen := {}
++	var visits := [Vector2(-12.5,4.25),Vector2(-9.5,6.25),Vector2(-6.,8.75),Vector2(4.,8.75),cluster]
++	for origin: Vector2 in visits:
++		display.refresh(reloaded,origin)
++		check(display.points.size()<=Display.VISIBLE_LIMIT,"Bound draw-list at "+str(origin))
++		check(not display.refresh(reloaded,origin),"Idle frame does not resort or resync")
++		for at in display.points:
++			seen[at] = true
++		for i: Dictionary in reloaded.night_loot:
++			var at := Vector2(i.x,i.z)
++			if origin.distance_to(at)<=Yard.NIGHT_LOOT_REACH:
++				picked_budget += int(i.cash)
++				var found := false
++				for p in display.points:
++					if Display.cell(p)==Display.cell(at) and origin.distance_to(p)<=Yard.NIGHT_LOOT_REACH:
++						found = true
++						break
++				if not found:
++					check(false,"Reachable occupied cell uses a reachable real representative: "+str(at))
++		reloaded.position = origin
++		reloaded.collect_night_loot()
++
++	check(seen.size()>Display.VISIBLE_LIMIT,"Moving reveals a different part of a backlog larger than the pool")
++	var allowed_points := {}
++	for i: Dictionary in reloaded.night_loot:
++		allowed_points[Vector2(i.x,i.z)] = true
++	display.refresh(reloaded,cluster)
++	var draws_only_live := true
++	for visible in display.points:
++		draws_only_live = draws_only_live and allowed_points.has(visible)
++	check(draws_only_live,"Pickup invalidates stale scene markers")
++	check(reloaded.night_loot.size()>0 and reloaded.night_loot.size()<1200 and reloaded.watch_modules[1]==1,"Partial route takes the stacked boss module and leaves distant rewards")
++	check(reloaded.cash+reloaded.cash_claim==picked_budget,"Every in-range drop pays exactly once, including overflow")
++	var second := Yard.new()
++	check(Save._read_browser_payload(Save._encode_browser_snapshot(reloaded),second)==Save.BrowserRead.OK,"Partially picked backlog saves and reopens")
++	second.position = cluster
++	second.collect_night_loot()
++	check(second.cash+second.cash_claim==picked_budget and second.watch_modules[1]==1 and second.night_loot.size()==reloaded.night_loot.size(),"Load and revisit cannot duplicate the group")
++	check(second.night_loot==reloaded.night_loot,"Exact residual order and coordinates survive")
++
++	var edge := Yard.new()
++	edge.night_loot.assign([item(Vector2(1.74,5.)),item(Vector2(1.21,5.))])
++	var edge_display := Display.new()
++	edge_display.refresh(edge,Vector2(0.,5.))
++	check(edge_display.points==PackedVector2Array([Vector2(1.21,5.)]),"Cluster icon uses a real in-range point instead of an unreachable point within the same tile")
++	edge_display.refresh(edge,Vector2(.58,5.))
++	check(edge_display.points.size()==1,"Sub-cell movement preserves one icon at the reachable crate group")
++	var fixture := edge.snapshot()
++	fixture.night_loot[0].x = -2.
++	fixture.night_loot[1].x = -2.
++	check(edge.restore(JSON.parse_string(JSON.stringify(fixture))),"Accept valid replacement snapshot with same count")
++	edge_display.refresh(edge,Vector2(.58,5.))
++	check(edge_display.points==PackedVector2Array([Vector2(-2,5.)]),"Same-size restore uses current real coordinates, not cached markers")
++
++	print("Night reward display: ","FAIL" if failures>0 else "PASS")
++	quit(1 if failures>0 else 0)
