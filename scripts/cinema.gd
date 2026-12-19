@@ -305,9 +305,13 @@ func loader() -> void:
 		w.bucket.position.y = .16+lift*.69+.046*exp(-7.*absf(t-8.42))
 		w.bucket.rotation.x = -.3*lift
 		w._align_pistons()
-		var bucket := w.bucket.global_position
-		var follow := travel(6.45,7.6)-travel(8.35,9.7)
-		shot((rig.position+Vector3.UP).lerp(bucket,.34*follow),rig.basis*Vector3(3.7,1.+1.8*travel(6.,9.4),3.8))
+		# Frame the worker and bucket as a pair, not the vehicle pivot behind them.
+		var follow := 0. if y.reduced else travel(6.45,7.6)-travel(8.35,9.7)
+		var rise := .5 if y.reduced else travel(6.,9.4)
+		var at := rig.to_global(Vector3(.29,.97+.10*follow,.80+.10*follow))
+		var aspect := w.size.x/maxf(1.,w.size.y)
+		var room := 1.+.12*(1.-smoothstep(.72,1.05,aspect))
+		shot(at,rig.basis*Vector3(3.5,1.5+1.15*rise,4.4)*room)
 
 func port() -> void:
 	var dock := w.arms_dock
@@ -324,8 +328,12 @@ func port() -> void:
 	if t<1.35:
 		shot(beam-Vector3.UP*.5,dock.basis*Vector3(1.9,1.23,1.48))
 	elif t<4.4:
-		var build := travel(1.35,4.4)
-		shot(dock.to_global(Vector3(0,.25,1.+1.5*build)),dock.basis*Vector3(3.2,3.8,1.6-3.*build))
+		var build := .5 if y.reduced else travel(1.35,4.4)
+		var portrait := 1.-smoothstep(.62,1.08,w.size.x/maxf(1.,w.size.y))
+		# Keep all seven planks and both end posts visible during the rebuild.
+		var at := Vector3(0,.25,1.+1.5*build).lerp(Vector3(.03,.42,1.50+.32*build),portrait)
+		var offset := Vector3(3.2,3.8,1.6-3.*build).lerp(Vector3(1.62,4.65,2.42-.56*build),portrait)
+		shot(dock.to_global(at),dock.basis*offset,43.+11.*portrait)
 	else:
 		if t<5.94:
 			shot(beam+dock.basis.x*(t-5.1),dock.basis*Vector3(.34,1.18,1.32))
@@ -888,8 +896,16 @@ func vista(id: int, focus: Vector3, start_at: Vector3, end_at: Vector3) -> void:
 		2: # Reveal the height of the live coil before retreating.
 			var coil := w.district_effects.coil.global_position
 			shot(focus.lerp(coil,travel(0.,2.3)-travel(2.3,5.2)),offset,45.+6.*travel(2.3,5.))
-		3: # Skim the waterline before the wrecks open up.
-			shot(focus,Vector3(offset.x,1.35+6.*travel(1.6,5.3),offset.z),52.)
+		3: # Keep the whole wreck in portrait by looking further down the hull.
+			var aspect := w.size.x/maxf(1.,w.size.y)
+			var portrait := 1.-smoothstep(.62,1.08,aspect)
+			var rise := .74 if y.reduced else travel(1.6,5.3)
+			var wide := Vector3(offset.x,1.35+6.*rise,offset.z)
+			if y.reduced:
+				wide = start_at.lerp(end_at,.65)
+				wide.y = 5.8
+			var narrow := Vector3(-17.+(.65 if y.reduced else progress),4.2+5.*rise,13.)
+			shot(focus+Vector3(-.35,.37,-.35)*portrait,wide.lerp(narrow,portrait),52.+2.*portrait)
 		4: # Approach along the slope.
 			shot(focus+Vector3.UP*2.*(1.-progress),offset+Vector3.UP*sin(PI*progress),51.-9.*progress)
 	if previous<0.:
@@ -907,7 +923,7 @@ func vista(id: int, focus: Vector3, start_at: Vector3, end_at: Vector3) -> void:
 	caption.text = Yard.Arch.PORTS[id][0]
 	caption.modulate.a = smoothstep(.3,1.3,t)*(1.-smoothstep(4.,5.4,t))
 	w.rows.sync(lens,w.ticker+t,y)
-	w.district_effects.sync(lens,w.ticker+t,false,y)
+	w.district_effects.sync(lens,w.ticker+t,id==3 and y.reduced,y)
 
 func biome_0() -> void:
 	vista(0,Vector3(-2.,1.,6.),Vector3(-11.,10.,15.),Vector3(4.,6.,11.))
