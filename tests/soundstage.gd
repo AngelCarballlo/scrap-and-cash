@@ -107,6 +107,15 @@ func exercise() -> void:
 	f.advance(.1)
 	assert(f.beds.has("wind") and f.beds["wind"].playing)
 	y.position = Vector2(-21.7,30.9)
+	# A partially repaired sluice still has stationary paddles.
+	var reed: int = y.Siding.REED
+	y.circuits[reed] = 101
+	f.advance(.1)
+	if f.beds.has("wheel") and f.beds["wheel"].playing:
+		printerr("Reed paddles sound before the sluice opens")
+		quit(1)
+		return
+	y.circuits[reed] = y.Siding.COMPLETE
 	f.advance(.1)
 	assert(f.beds.has("wheel") and f.beds["wheel"].playing)
 	assert(absf(f.beds["wheel"].stream.get_length()-20.*TAU/(16.*.932))<.001)

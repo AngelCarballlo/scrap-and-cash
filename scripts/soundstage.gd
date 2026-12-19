@@ -400,7 +400,7 @@ func _weather(dt: float) -> void:
 		wind = maxf(wind,mill*(.61+.16*cos(sails*6.)))
 	_bed("wind",wind,dt)
 	var wheel := 1.-smoothstep(2.,11.,y.position.distance_to(Vector2(-21.7,30.9)))
-	_bed("wheel",wheel*.8,dt)
+	_bed("wheel",wheel*.8 if y.station_open(Yard.Siding.REED) else 0.,dt)
 	var forge := 1.-smoothstep(4.,17.,y.position.distance_to(Vector2(30.,-50.1)))
 	_bed("forge",forge,dt)
 	# Diegetic accents on the same clock as the forge, steam jets and beacon.
@@ -429,7 +429,8 @@ func _crew() -> void:
 		previous_load[i] = amount
 
 func _shift() -> void:
-	var energy := y.energy_percent()
+	# Display rounding can show 0% at 1/280. Only real depletion is empty.
+	var energy := maxi(1,y.energy_percent()) if y.energy>0 else 0
 	if y.shovel.occupied:
 		energy = ceili(y.shovel.charge)
 	if previous_energy>0 and (energy==0 or (previous_energy>15 and energy<=15)):
