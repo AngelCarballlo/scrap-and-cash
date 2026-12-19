@@ -291,7 +291,14 @@ var films_seen := {}
 var watch_modules: Array[int] = [0,0,0]
 var vibration := true
 var show_blood := true
+const NIGHT_LOOT_REACH := 1.25
+const NIGHT_LOOT_MIN := Vector2(-14.,3.)
+const NIGHT_LOOT_MAX := Vector2(14.,13.)
 var night_loot: Array[Dictionary] = []
+var night_loot_revision := 0
+var _last_loot_scan := Vector2.INF
+var _last_loot_scan_count := -1
+var _last_loot_scan_revision := -1
 
 func near_arms_port() -> bool:
 	return phase=="day" and not indoors and not driving and position.distance_to(ARMS_PORT)<2.45
@@ -383,11 +390,15 @@ func buy_weapon(kind: int,expected_level := -1) -> bool:
 	return true
 
 func collect_night_loot() -> void:
-	if phase!="day" or indoors or driving:
+	if phase!="day" or indoors or driving or night_loot.is_empty():
 		return
-	for i in range(night_loot.size()-1,-1,-1):
+	var edge := position.clamp(NIGHT_LOOT_MIN,NIGHT_LOOT_MAX)
+	if position.distance_to(edge)>NIGHT_LOOT_REACH or (position==_last_loot_scan and night_loot.size()==_last_loot_scan_count and night_loot_revision==_last_loot_scan_revision):
+		return
+	var previous_size := night_loot.size()
+	for i in range(previous_size-1,-1,-1):
 		var item: Dictionary = night_loot[i]
-		if position.distance_to(Vector2(item.x,item.z))>1.25:
+		if position.distance_to(Vector2(item.x,item.z))>NIGHT_LOOT_REACH:
 			continue
 		var kind: int = item.kind
 		if kind<3:
@@ -395,6 +406,11 @@ func collect_night_loot() -> void:
 		var earned := _credit(int(item.cash))
 		night_loot.remove_at(i)
 		_emit("salvage",earned)
+	if night_loot.size()!=previous_size:
+		night_loot_revision += 1
+	_last_loot_scan = position
+	_last_loot_scan_count = night_loot.size()
+	_last_loot_scan_revision = night_loot_revision
 
 var vending := false
 var dog := false
@@ -1386,6 +1402,8 @@ func tick(dt: float) -> void:
 				item.x = clampf(item.x,-12.8,12.8)
 				item.z = clampf(item.z,4.2,11.8)
 				night_loot.append(item)
+			if not watch.boss_rewards.is_empty():
+				night_loot_revision += 1
 			last_shift = {"shift":day,"kg":day_mass,"stolen":watch.lost,"repelled":watch.stopped,"gaps":watch.gaps(),"crossed":watch.entered}
 			if watch.blocked_cash>0:
 				last_shift.protected = watch.blocked_cash
@@ -2769,13 +2787,13 @@ func restore(data: Dictionary) -> bool:
 		return false
 	var saved_modules: Variant = data.get("watch_modules",[0,0,0])
 	var saved_loot: Variant = data.get("night_loot",[])
-	if not _int(saved_port_day,0,int(data.day)) or not saved_modules is Array or saved_modules.size()!=3 or not saved_loot is Array or saved_loot.size()>100:
+	if not _int(saved_port_day,0,int(data.day)) or not saved_modules is Array or saved_modules.size()!=3 or not saved_loot is Array: # Legitimate unclaimed drops are limited by the save envelope, not by an arbitrary count.
 		return false
 	for n in saved_modules:
 		if not _int(n,0,3):
 			return false
 	for item in saved_loot:
-		if not item is Dictionary or not _int(item.get("kind"),0,3) or not _int(item.get("cash"),0,10000) or not _finite(item.get("x")) or not _finite(item.get("z")) or absf(item.x)>14. or item.z<3. or item.z>13.:
+		if not item is Dictionary or not _int(item.get("kind"),0,3) or not _int(item.get("cash"),0,10000) or not _finite(item.get("x")) or not _finite(item.get("z")) or item.x<NIGHT_LOOT_MIN.x or item.x>NIGHT_LOOT_MAX.x or item.z<NIGHT_LOOT_MIN.y or item.z>NIGHT_LOOT_MAX.y:
 			return false
 	var saved_watch := Raids.new()
 	if data.has("watch") and (not data.watch is Dictionary or not saved_watch.unpack(data.watch,int(data.cash))):
@@ -2826,6 +2844,7 @@ func restore(data: Dictionary) -> bool:
 	show_blood = data.get("show_blood",true) if data.get("show_blood",true) is bool else true
 	watch_modules.assign(saved_modules)
 	night_loot.assign(saved_loot)
+	night_loot_revision += 1
 	vibration = data.get("vibration",true)
 	dog = data.get("dog",false)
 	battery_tier = int(saved_battery)
