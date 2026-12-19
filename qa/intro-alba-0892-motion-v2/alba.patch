@@ -1,0 +1,125 @@
+--- a/scripts/cinema.gd
++++ b/scripts/cinema.gd
+@@ -691,11 +691,13 @@
+ 	else:
+ 		caption.text = ""
+ 		var face := (w.eyes[0].global_position+w.eyes[1].global_position)*.5
+-		var front := w.worker.basis.z.normalized()
+-		# Warm light reaches the helmet, then its gauge, before the eyes can open.
+-		light.position = w.helmet_charge.global_position+Vector3.UP*.52+front*.38
+-		light.light_color = Color("#ffde94")
+-		light.light_energy = 2.4*travel(78.,82.)*(1.-travel(89.,94.))
++		# A narrow warm grazing key, not another scene-wide sun.
++		light.position = w.helmet_charge.global_position+actor_axes*Vector3(-.57,.29,.12)
++		light.light_color = Color("#ffd5a9")
++		light.omni_range = .96
++		light.omni_attenuation = 1.58
++		light.light_specular = .34
++		light.light_energy = 1.04*travel(78.,80.45)*(1.-travel(85.7,91.))
+ 		# Preserve the dolly and lighting. Open the portrait crop around the brim
+ 		# and raise the horizontal sightline enough to read the gauge and beacon.
+ 		var wide := smoothstep(.74,1.36,w.size.aspect())
+@@ -721,8 +723,25 @@
+ 	if t>=78. and previous<78.:
+ 		for flake in sparks:
+ 			flake.hide()
++	if t>=60.6:
++		intro_dawn_grade()
+ 	w.district_effects.sync(lens,t,y.reduced,y)
+ 
++func intro_dawn_grade() -> void:
++	# Leave the broad daylight suppressed until after the first light has
++	# reached the helmet and the gauge responds. The environment is lens-local.
++	var overcast := travel(60.6,64.2)*(1.-travel(82.65,91.))
++	w.sun.light_energy *= 1.-.78*overcast
++	environment.background_energy_multiplier = w.env.background_energy_multiplier*(1.-.43*overcast)
++	environment.ambient_light_color = w.env.ambient_light_color.lerp(Color("#a4b4c7"),overcast)
++	environment.ambient_light_energy *= 1.-.14*overcast
++	environment.fog_light_color = environment.fog_light_color.lerp(Color("#637280"),.42*overcast)
++	environment.fog_light_energy = w.env.fog_light_energy*(1.-.31*overcast)
++	rim.light_color = (Color("#ffce89") if y.phase=="day" else Color("#96caff")).lerp(Color("#a9c1d9"),overcast)
++	rim.light_energy = lerpf(rim.light_energy,.08,overcast)
++	rim.omni_range = lerpf(5.,2.7,overcast)
++
++
+ func first_watch() -> void:
+ 	var clock := minf(15.99,t*4./3.)
+ 	w.night_view.story = clock
+--- /dev/null
++++ b/tests/intro_dawn_lighting.gd
+@@ -0,0 +1,75 @@
++# godot --headless --fixed-fps 24 -s tests/intro_dawn_lighting.gd
++extends "res://tools/test_input.gd"
++
++const Cinema = preload("res://scripts/cinema.gd")
++
++func exercise() -> void:
++	game = load("res://main.tscn").instantiate()
++	game.play_cutscenes = false
++	game.save_path = "user://intro-dawn-lighting-%d.json"%Time.get_ticks_usec()
++	root.add_child(game)
++	await frames(2)
++	game.set_process(false)
++	game.play_cutscenes = true
++	for reduced in [false,true]:
++		await check_dawn(reduced)
++	var path: String = game.save_path
++	game.queue_free()
++	await frames(2)
++	for suffix in ["",".bak"]:
++		DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
++	print("Intro dawn lighting ", "FAIL" if failed else "PASS")
++	quit(int(failed))
++
++func check_dawn(reduced: bool) -> void:
++	game.state.reduced = reduced
++	game._screen("intro")
++	var film: Cinema = game.cinema
++	check(film!=null and film.key=="intro","opening started")
++	if not film:
++		return
++	var w = game.world
++	var room := game_ambient()
++	var initial_sun := film.sunlight
++	to_time(film,67.5)
++	check(not w.eyes[0].visible and not w.status_beacon.visible and not w.helmet_charge.visible,"no LED falsely wakes in the eclipse")
++	check(w.sun.light_energy/film.sunlight<.04 and film.light.light_energy==0.,"overcast with no warm key")
++	check(film.environment.background_energy_multiplier<w.env.background_energy_multiplier*.7,"background remains subdued through winter")
++	check(film.environment.ambient_light_energy>=w.env.ambient_light_energy*.30,"ambient still has a base")
++	to_time(film,79.5)
++	var key := film.light
++	check(key.light_energy>.5 and key.light_energy<1.10,"warm cue is clear without a large light boost")
++	check(w.sun.light_energy/film.sunlight<.16 and not w.helmet_charge.visible and not w.eyes[0].visible,"local key precedes daylight and both indicators")
++	check(key.global_position.distance_to(w.helmet_charge.global_position)<key.omni_range,"key reaches the helmet")
++	# Scrapyard's ground mesh is the flat y=0 walking plane.
++	check(absf(key.global_position.y)>key.omni_range and not key.shadow_enabled,"no ground-plane splash or new shadow cost")
++	check(is_skippable(film),"unchanged accessible Skip control")
++	to_time(film,83.)
++	check(w.helmet_charge.visible and not w.status_beacon.visible and not w.eyes[0].visible,"battery precedes beacon and eyes")
++	if reduced:
++		await _touch_button(game.opening_layer.get_node("Skip") as Button)
++	else:
++		to_time(film,84.5)
++		check(w.status_beacon.visible and not w.eyes[0].visible,"beacon precedes eyes")
++		to_time(film,85.1)
++		check(w.eyes[0].visible,"original eye cue")
++		to_time(film,89.)
++		check(w.sun.light_energy/film.sunlight>.85 and key.light_energy<.40,"broader daylight replaces the close key")
++		to_time(film,91.1)
++		check(is_equal_approx(w.sun.light_energy,film.sunlight) and is_zero_approx(key.light_energy),"recover gameplay sunlight and release the close key")
++		to_time(film,95.99)
++		game._process(.03)
++	check(game.cinema==null and w.cam.current,"return camera on finish or skip")
++	check(game_ambient()==room and is_equal_approx(w.sun.light_energy,initial_sun),"no lens grading escapes into gameplay")
++	await frames(1)
++
++func to_time(film: Cinema,t: float) -> void:
++	film.advance(t-film.t)
++
++func game_ambient() -> Array:
++	var env: Environment = game.world.env
++	return [env.ambient_light_color,env.ambient_light_energy,env.background_energy_multiplier,env.fog_light_energy]
++
++func is_skippable(film: Cinema) -> bool:
++	var button := film.fade.get_parent().get_node("Skip") as Button
++	return button.visible and not button.disabled and button.text=="Saltar" and button.get_global_rect().size.x>=48.

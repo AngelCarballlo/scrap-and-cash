@@ -1,0 +1,199 @@
+name: Intro V3 Alba B native V motion V2 (0892)
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-qa-intro-alba-0892-motion-v2
+  cancel-in-progress: false
+jobs:
+  proof:
+    if: >-
+      ${{ github.repository == 'AngelCarballlo/scrap-and-cash' &&
+          github.event_name == 'create' &&
+          github.event.ref_type == 'branch' &&
+          github.event.ref == 'nyx/qa-intro-alba-0892-motion-v2' &&
+          github.ref == 'refs/heads/nyx/qa-intro-alba-0892-motion-v2' &&
+          github.run_attempt == 1 &&
+          github.run_number == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Confirm literal creation event
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'AngelCarballlo/scrap-and-cash'
+          test "$GITHUB_EVENT_NAME" = 'create'
+          test "$GITHUB_REF" = 'refs/heads/nyx/qa-intro-alba-0892-motion-v2'
+          test "$GITHUB_RUN_ATTEMPT" = '1'
+          test "$GITHUB_RUN_NUMBER" = '1'
+          jq -e --arg b 'nyx/qa-intro-alba-0892-motion-v2' '.ref_type == "branch" and .ref == $b' "$GITHUB_EVENT_PATH" >/dev/null
+      - name: Check out approved payload
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Import once, draw only Alba B vertical, and seal
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          LC_ALL: C
+        run: |
+          set -euo pipefail
+          stop() { printf 'INTRO_ALBA_MOTION_V2_JOB:%s\n' "$1"; exit 1; }
+          base=0892c37496235ba83a2a48fab736502458140db7
+          previous=95231dad552a4c74461027918794de42a076472f
+          workflow=.github/workflows/qa-intro-alba-0892-motion-v2.yml
+          qa=qa/intro-alba-0892-motion-v2
+          capture="$qa/capture.gd"
+          seal="$qa/seal_clip.py"
+          a=a46d2ac5825e2278b6854628b059ab32e1e0d687
+          b=597b92bbb19942825d1364d82593d0e0560b94fd
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || stop HEAD
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA" || stop WORKFLOW_SHA
+          test "$GITHUB_WORKFLOW_REF" = "$GITHUB_REPOSITORY/$workflow@$GITHUB_REF" || stop WORKFLOW_REF
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base" || stop ANCHOR
+          test "$(git rev-parse "$base^{tree}")" = '0855d8f0d8d59d568b07e72af41cf5a4a3db806e' || stop ANCHOR
+          test "$(git rev-parse "$previous^{tree}")" = '292952767a2887f4190fa1d82962746bc1b52ade' || stop PREVIOUS
+          after115="$(printf 'M\t%s\n' scripts/cinema.gd)"
+          test "$(git diff --name-status --no-renames "$previous" "$base" | sort)" = "$after115" || stop BASE_DELTA
+          test -z "$(git status --porcelain --untracked-files=all)" || stop DIRTY
+          expected="$(printf 'A\t%s\n' '.github/workflows/qa-intro-alba-0892-motion-v2.yml' "$qa/alba.patch" "$capture" "$seal" "$qa/v2.patch" "$qa/v3.patch")"
+          test "$(git diff --name-status --no-renames "$base" HEAD | LC_ALL=C sort)" = "$expected" || stop DIFF
+          for p in "$workflow" "$capture" "$seal" "$qa/alba.patch" "$qa/v2.patch" "$qa/v3.patch"; do
+            test "$(git ls-tree HEAD -- "$p" | cut -d' ' -f1,2)" = '100644 blob' && test -f "$p" && test ! -L "$p" || stop MODE
+            test "$(git rev-parse "HEAD:$p")" = "$(git hash-object "$p")" || stop CONTENT_MODE
+          done
+          test "$(git hash-object "$capture")" = '90d62526c174a7ad07853311fda195bef1aefbff' || stop HARNESS
+          test "$(git hash-object "$seal")" = '50af69118265410af14edd04fd755996ab64d566' || stop HARNESS
+          test "$(git hash-object scripts/cinema.gd)" = e1d803b86094f3f9d94f2995b362fc3b62678827 || stop BASE
+          test "$(git hash-object scripts/soundstage.gd)" = 9c959a395fbc4f0e94c0ba77a57829111f5026eb || stop BASE_FOLEY
+          test "$(git hash-object tests/vehicle_contact_foley.gd)" = 7614a042a518e3e4d814f443c913d2aca07ebd31 || stop BASE_FOLEY
+          printf '%s  %s\n' 'd4765c0efa6ef2bd1a7661396f95140414dafafcf3294cf15bedfb2a794375c5' "$qa/v2.patch" | sha256sum --check --status || stop V2_PIN
+          printf '%s  %s\n' '008ae14b6c4dbbb36734dacda0f929342e58412f881a327d40d55bf8071fc78b' "$qa/v3.patch" | sha256sum --check --status || stop V3_PIN
+          printf '%s  %s\n' '5e38c1635aa8bfc41af4d5b893f7493a2efbe6fb365a3864dd9fc94aac3a2fb6' "$qa/alba.patch" | sha256sum --check --status || stop LIGHT_PIN
+          apply() { git apply --check -- "$1" >/dev/null 2>&1 && git apply -- "$1" >/dev/null 2>&1; }
+          apply "$qa/v2.patch" || stop V2
+          test "$(git hash-object scripts/cinema.gd)" = 00e7a6380f2dfe0aa362706fa16d75c95d9b5f6e || stop V2
+          test "$(git hash-object tests/intro_solar_power.gd)" = 42c81ca92059d816405c5ffe4f4fbc274c8fabfd || stop V2_TEST
+          apply "$qa/v3.patch" || stop V3
+          test "$(git hash-object scripts/cinema.gd)" = "$a" || stop V3
+          test "$(git hash-object tests/intro_wake_framing.gd)" = 59108b6dd86c2f6a2522d33a83a752b95927e426 || stop V3_TEST
+
+          apply "$qa/alba.patch" || stop ALBA
+          test "$(git hash-object scripts/cinema.gd)" = "$b" || stop ALBA
+          test "$(git hash-object tests/intro_dawn_lighting.gd)" = 783fc93858d847acb307085aa8cdebb93a4b0877 || stop ALBA_TEST
+          overlays="$(printf ' M scripts/cinema.gd\n?? tests/intro_dawn_lighting.gd\n?? tests/intro_solar_power.gd\n?? tests/intro_wake_framing.gd')"
+          test "$(git status --porcelain --untracked-files=all | LC_ALL=C sort)" = "$overlays" || stop OVERLAY_SCOPE
+
+          transport_tree="$(git rev-parse HEAD^{tree})"
+          printf 'INTRO_ALBA_MOTION_V2_SOURCE_OK %s %s\n' "$GITHUB_SHA" "$transport_tree"
+
+          umask 077
+          tmp="$(mktemp -d "$RUNNER_TEMP/intro-alba-motion-117-v2.XXXXXXXX")"
+          trap 'rm -rf -- "$tmp"' EXIT
+          # Let the distro's _apt sandbox traverse these two non-sensitive directories.
+          chmod 755 "$tmp"
+          install -d -m 755 "$tmp/apt-lists"
+          mkdir "$tmp/private" "$tmp/raw" "$tmp/xdg-data" "$tmp/xdg-config" "$tmp/xdg-cache" "$tmp/import-xdg"
+          export XDG_DATA_HOME="$tmp/xdg-data" XDG_CONFIG_HOME="$tmp/xdg-config" XDG_CACHE_HOME="$tmp/xdg-cache"
+          dest="$RUNNER_TEMP/intro-alba-motion-117-v2-closed"
+          test ! -e "$dest" && test ! -L "$dest" || stop DEST
+          grep -Fxq 'VERSION_CODENAME=noble' /etc/os-release && test "$(dpkg --print-architecture)" = amd64 || stop NOBLE
+          test -r /usr/share/keyrings/ubuntu-archive-keyring.gpg || stop APT_KEYRING
+          apt_sources="$tmp/noble.list"
+          printf '%s\n' \
+            'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble main universe' \
+            'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://archive.ubuntu.com/ubuntu noble-updates main universe' \
+            'deb [arch=amd64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://security.ubuntu.com/ubuntu noble-security main universe' >"$apt_sources"
+          chmod 644 "$apt_sources"
+          apt_options=(-o "Dir::Etc::sourcelist=$apt_sources" -o 'Dir::Etc::sourceparts=-'
+                       -o "Dir::State::Lists=$tmp/apt-lists" -o 'Acquire::AllowInsecureRepositories=false'
+                       -o 'APT::Get::AllowUnauthenticated=false' -o 'APT::Update::Error-Mode=any')
+          sudo timeout -k 5s 65s apt-get "${apt_options[@]}" update >"$tmp/private/apt-update" 2>&1 || stop APT_UPDATE
+          apt-cache "${apt_options[@]}" policy ffmpeg >"$tmp/private/apt-policy" 2>&1 || stop APT_POLICY
+          candidate="$(sed -n 's/^  Candidate: //p' "$tmp/private/apt-policy")"
+          [[ "$candidate" =~ ^7:6\.1\.1-3ubuntu5(\.[0-9]+)?$ ]] || stop APT_CANDIDATE
+          dpkg_ver="${candidate#*:}"
+          # Even a preinstalled same-version package must be present in official indices.
+          apt-cache "${apt_options[@]}" madison ffmpeg | awk -F'|' -v v="$candidate" '
+            { gsub(/^ +| +$/, "", $2) }
+            $2==v && $3 ~ /https:\/\/(archive|security)\.ubuntu\.com\/ubuntu noble(-updates|-security)?\/universe amd64/ { published=1 }
+            END { exit !published }
+          ' || stop APT_ORIGIN
+          sudo timeout -k 5s 90s apt-get "${apt_options[@]}" install -y --no-install-recommends "ffmpeg=$candidate" >"$tmp/private/apt-install" 2>&1 || stop APT_INSTALL
+          test "$(dpkg-query -W -f='${Version}' ffmpeg)" = "$candidate" || stop APT_VERSION
+          test "$(dpkg-query -S /usr/bin/ffmpeg)" = 'ffmpeg: /usr/bin/ffmpeg' || stop FFMPEG_OWNER
+          test "$(dpkg-query -S /usr/bin/ffprobe)" = 'ffmpeg: /usr/bin/ffprobe' || stop FFMPEG_OWNER
+          test -f /usr/bin/ffmpeg && test ! -L /usr/bin/ffmpeg && test -f /usr/bin/ffprobe && test ! -L /usr/bin/ffprobe || stop FFMPEG_PATH
+          dpkg --verify ffmpeg >"$tmp/private/apt-files" 2>&1 && test ! -s "$tmp/private/apt-files" || stop FFMPEG_INTEGRITY
+          /usr/bin/ffmpeg -version >"$tmp/private/ffmpeg-version" 2>&1 || stop FFMPEG_VERSION
+          /usr/bin/ffprobe -version >"$tmp/private/ffprobe-version" 2>&1 || stop FFMPEG_VERSION
+          grep -Fq "ffmpeg version $dpkg_ver " "$tmp/private/ffmpeg-version" &&
+            grep -Fq "ffprobe version $dpkg_ver " "$tmp/private/ffprobe-version" || stop FFMPEG_VERSION
+          /usr/bin/ffmpeg -hide_banner -encoders >"$tmp/private/ffmpeg-encoders" 2>&1 || stop X264
+          grep -Eq '^ V[.A-Z]{5} libx264 ' "$tmp/private/ffmpeg-encoders" || stop X264
+
+          command -v xvfb-run >/dev/null && command -v xauth >/dev/null || stop X11_TOOLS
+          zip="$tmp/Godot_v4.8-stable_linux.x86_64.zip"
+          curl --proto '=https' --proto-redir '=https' -fLsS --max-time 60 \
+            'https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip' \
+            -o "$zip" >"$tmp/private/download" 2>&1 || stop ENGINE_DOWNLOAD
+          printf '%s  %s\n' 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893' "$zip" | sha256sum --check --status || stop ENGINE_PIN
+          unzip -q "$zip" -d "$tmp" >"$tmp/private/unzip" 2>&1 || stop ENGINE_UNZIP
+          godot="$tmp/Godot_v4.8-stable_linux.x86_64"
+          test "$("$godot" --version 2>"$tmp/private/version")" = '4.8.stable.official.6b1d9928d' || stop ENGINE_VERSION
+          XDG_DATA_HOME="$tmp/import-xdg" XDG_CONFIG_HOME="$tmp/import-xdg" XDG_CACHE_HOME="$tmp/import-xdg" \
+            timeout -k 8s 180s "$godot" --headless --path . --editor --import >"$tmp/private/import" 2>&1 || stop IMPORT
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:' "$tmp/private/import"; then stop IMPORT; fi
+          diagnose_draw() {
+            local rc="$1" log="$2" marker
+            printf 'INTRO_ALBA_MOTION_V2_DRAW_EXIT %d\n' "$rc"
+            if grep -Eq 'SCRIPT ERROR:|Parse Error:|^[[:space:]]*ERROR:' "$log"; then
+              printf '%s\n' 'INTRO_ALBA_MOTION_V2_DRAW_ENGINE_ERROR'
+            fi
+            # Only exact finite public markers; no echo/cat of raw logs.
+            for marker in 'ENTRY' 'PREROLL_OK 1835' 'FRAME 1836 1' 'FRAME 1908 73' \
+                          'FRAME 2039 204' 'FRAME 2070 235' 'FRAME 2087 252'; do
+              if grep -Fxq "INTRO_ALBA_MOTION_V2:$marker" "$log"; then
+                printf 'INTRO_ALBA_MOTION_V2_DRAW_%s\n' "$marker"
+              fi
+            done
+            grep -Ex 'INTRO_ALBA_MOTION_V2:FAIL (ARGS|OUTPUT|PRODUCT|MASTER|SIZE|ENTRY|BACKEND|RUNTIME|VISOR|SEED|TICK|TICK_RUNTIME|EARLY_DRAW|DRAW_RUNTIME|CANVAS|PIXELS|SOURCE|COMPOSITE|STILL_POSE|BUDGET|STORE|META) [0-9]{1,4} [0-9]{1,3}' "$log" | tail -n 1 || true
+          }
+          printf '%s\n' 'INTRO_ALBA_MOTION_V2_DRAW_START'
+          draw_rc=0
+          timeout -k 8s 212s xvfb-run -a -e "$tmp/private/xvfb" -s '-screen 0 1280x1024x24' \
+            "$godot" --path . --display-driver x11 --rendering-method gl_compatibility --audio-driver Dummy \
+            --fixed-fps 24 --resolution 390x844 --script "res://$capture" -- "$tmp/raw" >"$tmp/private/draw" 2>&1 || draw_rc=$?
+          diagnose_draw "$draw_rc" "$tmp/private/draw"
+          case "$draw_rc" in
+            0) ;;
+            124) stop DRAW_TIMEOUT ;;
+            137) stop DRAW_KILLED ;;
+            *) stop DRAW_NONZERO ;;
+          esac
+          if grep -Eq 'SCRIPT ERROR:|Parse Error:|^[[:space:]]*ERROR:' "$tmp/private/draw"; then stop DRAW_ENGINE; fi
+          for marker in 'ENTRY' 'PREROLL_OK 1835' 'FRAME 1836 1' 'FRAME 1908 73' \
+                        'FRAME 2039 204' 'FRAME 2070 235' 'FRAME 2087 252' 'OK'; do
+            test "$(grep -Fxc "INTRO_ALBA_MOTION_V2:$marker" "$tmp/private/draw")" = 1 || stop DRAW_PROGRESS
+          done
+          printf '%s\n' 'INTRO_ALBA_MOTION_V2_SEAL_START'
+          seal_rc=0
+          timeout -k 8s 90s python3 -B "$seal" "$tmp" "$dest" "$candidate" "$GITHUB_SHA" "$transport_tree" >"$tmp/private/seal" 2>&1 || seal_rc=$?
+          printf 'INTRO_ALBA_MOTION_V2_SEAL_EXIT %d\n' "$seal_rc"
+          grep -Ex 'INTRO_ALBA_MOTION_V2_SEAL:(OK|ARGS|TRANSPORT|UBUNTU_FFMPEG|FILES|SPOOL|DEFLATE|DRAW_META|MARKS|COMPOSITE|PREROLL|BACKEND|RUNTIME|MUTE|LIGHT|STILL_POSE|STILL_COMPOSITE|STILL_SIZE|STILL_PIXELS|STREAM|DURATION|FRAMES|PTS|FLAT|ENCODER|STALE|DECODE|FINAL_BUDGET|INVALID)' "$tmp/private/seal" | tail -n 1 || true
+          test "$seal_rc" = 0 && grep -Fxq 'INTRO_ALBA_MOTION_V2_SEAL:OK' "$tmp/private/seal" || stop SEAL
+      - name: Upload the silent native clip and closed receipt only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scrapyard-intro-alba-B-vertical-motion-v2-117
+          path: |
+            ${{ runner.temp }}/intro-alba-motion-117-v2-closed/intro-alba-B-V-v2.mp4
+            ${{ runner.temp }}/intro-alba-motion-117-v2-closed/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+          include-hidden-files: false
