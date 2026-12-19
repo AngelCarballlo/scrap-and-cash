@@ -1,0 +1,362 @@
+--- a/scripts/main.gd
++++ b/scripts/main.gd
+@@ -315,13 +315,26 @@
+ 			_fit_merchant_dialogue(card,center,safe_top,safe_bottom,safe_right)
+ 		elif overlay_name=="arms_port" and world.merchant_scene:
+ 			var compact := .78 if not wide else minf(1.,(size.y-safe_top-safe_bottom)/723.)
++			var back := card.get_node_or_null("PortBack") as Button
++			if is_instance_valid(back):
++				compact = minf(compact,_dock_card_scale())
+ 			card.scale = Vector2.ONE*compact
+ 			if wide:
+ 				card.position = Vector2(size.x-safe_right-390.*compact-14.,(size.y-844.*compact)*.5)
+ 			else:
+ 				card.position = Vector2(center-195.*compact,size.y-safe_bottom-24.-634.*compact)
++			if is_instance_valid(back):
++				_fit_dock_action(card,back,623.,48.)
+ 			_fit_modal_header(card)
++			if is_instance_valid(back):
++				var panel := card.get_node("ModalPanel") as Panel
++				var panel_rect := panel.get_rect()
++				var bottom_y := notice_safe.end.y-12./notice_pixels-panel_rect.end.y*compact
++				var centered_y := notice_safe.get_center().y-panel_rect.get_center().y*compact
++				card.position.y = minf(centered_y,bottom_y) if wide else bottom_y
+ 			_fit_merchant_purchase_notice(card)
++		elif overlay_name=="arms_port" and card.has_node("RepairPort"):
++			_fit_dock_repair_sheet(card)
+ 		elif overlay_name=="dynamo" and card.has_node("DynamoMenu"):
+ 			card.get_node("DynamoMenu").fit_sheet(center,safe_top,safe_bottom)
+ 		elif overlay_name=="cargo":
+@@ -1930,8 +1943,12 @@
+ 		"dispatch": jobs()
+ 		"mend": _mend(state.nearby_panel())
+ 
+-func arms_port_menu() -> void:
++func arms_port_menu(open_trade := false) -> void:
+ 	var present := state.merchant_present()
++	var manoeuvring := state.merchant_state() in ["approaching","mooring"]
++	if state.arms_port_day==0 and not manoeuvring and not open_trade:
++		_arms_port_repair_sheet(present)
++		return
+ 	var talking := present and not state.merchant_intro_seen
+ 	if present and state.visor=="neutral":
+ 		state.react("unsure")
+@@ -1963,19 +1980,10 @@
+ 		return
+ 	if present:
+ 		_fit()
+-	if state.merchant_state() in ["approaching","mooring"]:
++	if manoeuvring:
+ 		_label(sheet,"Lancha en maniobra de amarre",Rect2(31,250,328,55),19)
+ 	elif not present:
+-		var remaining := maxi(0,3-state.day) if state.day<3 else (1 if state.day%2==0 else 2)
+-		_label(sheet,"Próxima visita en %d noches" % remaining,Rect2(31,231,328,55),20)
+-		if state.arms_port_day==0:
+-			var can_start := state.day>=2 and state.intro_step==Yard.Intro.DONE
+-			var hint := "Vuelve el día 2." if state.day<2 else ("Primero, las botas." if not can_start else "Repara el muelle para abrir paso al oeste.")
+-			_help_text(sheet,hint,Rect2(31,286,328,72),17)
+-			var ready := can_start and state.cash>=Yard.ARMS_PORT_PRICE
+-			var repair := _button(sheet,"Reparar · %s" % Yard.money(Yard.ARMS_PORT_PRICE),Rect2(31,370,328,54),_repair_arms_port,ready)
+-			repair.name = "RepairPort"
+-			repair.disabled = not ready
++		_label(sheet,_port_visit_copy(),Rect2(31,231,328,55),20)
+ 	else:
+ 		for i in 3:
+ 			var yy := 218+130*i
+@@ -1990,6 +1998,58 @@
+ 			var b := _button(row,"Máximo" if price<0 else ("Comprar" if level==0 else "Mejorar")+" · %s" % Yard.money(price),Rect2(14,77,304,35),_buy_arm.bind(i,level),price>=0 and state.cash>=price,15)
+ 			b.disabled = price<0
+ 			b.button_down.connect(state.react.bind("unsure"))
++		if state.arms_port_day==0:
++			_button(sheet,"Volver al muelle",Rect2(29,623,332,48),arms_port_menu).name = "PortBack"
++			_fit()
++
++func _port_visit_copy() -> String:
++	var remaining := maxi(0,3-state.day) if state.day<3 else (1 if state.day%2==0 else 2)
++	return "Próxima visita en %d noches" % remaining
++
++func _arms_port_repair_sheet(present: bool) -> void:
++	var sheet := _sheet("arms_port","Puerto","Embarcadero del Desguace")
++	if not present:
++		_label(sheet,_port_visit_copy(),Rect2(31,231,328,55),20)
++	var can_start := state.day>=2 and state.intro_step==Yard.Intro.DONE
++	var hint := "Vuelve el día 2." if state.day<2 else ("Primero, las botas." if not can_start else "Repara el muelle para abrir paso al oeste.")
++	_help_text(sheet,hint,Rect2(31,286,328,72),17)
++	var ready := can_start and state.cash>=Yard.ARMS_PORT_PRICE
++	var repair := _button(sheet,"Reparar · %s" % Yard.money(Yard.ARMS_PORT_PRICE),Rect2(31,370,328,54),_repair_arms_port,ready)
++	repair.name = "RepairPort"
++	repair.disabled = not ready
++	if present:
++		var title := "Ver armas" if state.merchant_intro_seen else "Hablar"
++		var trade := _button(sheet,title,Rect2(31,445,328,54),arms_port_menu.bind(true))
++		trade.name = "PortTrade"
++		trade.accessibility_name = title if state.merchant_intro_seen else "Hablar con el contrabandista"
++	_fit()
++
++func _dock_card_scale() -> float:
++	# Only the unrepaired dock's repair sheet/return action uses this scale.
++	return clampf(minf((notice_safe.size.x-24./notice_pixels)/390.,(notice_safe.size.y-24./notice_pixels)/690.),.35,1.)
++
++func _fit_dock_action(card: Control,button: Button,y: float,minimum_height: float) -> float:
++	var pixels := maxf(.08,notice_pixels*card.scale.y)
++	var hit := maxf(minimum_height,ceilf(44./pixels))
++	var rect := button.get_rect()
++	_merchant_control_rect(button,Rect2(rect.position.x,y,rect.size.x,hit),maxi(17,ceili(14./pixels)))
++	return y+hit
++
++func _fit_dock_repair_sheet(card: Control) -> void:
++	var scale_ := _dock_card_scale()
++	card.scale = Vector2.ONE*scale_
++	var repair := card.get_node("RepairPort") as Button
++	var bottom_y := _fit_dock_action(card,repair,370.,54.)
++	var trade := card.get_node_or_null("PortTrade") as Button
++	if is_instance_valid(trade):
++		bottom_y = _fit_dock_action(card,trade,maxf(445.,bottom_y+14.),54.)
++	_fit_modal_header(card)
++	var panel := card.get_node("ModalPanel") as Panel
++	panel.size.y = bottom_y+22.-panel.position.y
++	var safe_center := notice_safe.get_center()
++	var center_y := safe_center.y-panel.get_rect().get_center().y*scale_
++	var max_y := notice_safe.end.y-12./notice_pixels-panel.get_rect().end.y*scale_
++	card.position = Vector2(safe_center.x-195.*scale_,minf(center_y,max_y))
+ 
+ func _merchant_line_copy() -> String:
+ 	return MERCHANT_BROKEN_GREETING if merchant_line==0 and state.arms_port_day==0 else MERCHANT_LINES[merchant_line]
+@@ -2075,7 +2135,7 @@
+ 		state.merchant_intro_seen = true
+ 		_save()
+ 		state.react("happy")
+-		arms_port_menu()
++		arms_port_menu(true)
+ 		world.cue_merchant(MERCHANT_LINES.size())
+ 		return
+ 	state.react("angry" if merchant_line==1 else "unsure")
+@@ -2091,6 +2151,8 @@
+ 
+ func _repair_arms_port() -> void:
+ 	if state.repair_arms_port():
++		if not state.merchant_intro_seen:
++			merchant_line = 0
+ 		if state.zone==0:
+ 			west = DockCue.new()
+ 		_flush_event()
+@@ -2117,7 +2179,7 @@
+ func _buy_arm(kind: int,level: int) -> void:
+ 	if state.buy_weapon(kind,level):
+ 		_flush_event()
+-		arms_port_menu()
++		arms_port_menu(true)
+ 	elif state.merchant_present():
+ 		var price := state.watch.arm_price(kind)
+ 		if price>state.cash:
+@@ -2484,7 +2546,8 @@
+ 	panel.position.y = minf(101.0,header_y-6.0)
+ 	var panel_bottom := 807.
+ 	if overlay_name=="arms_port" and world.merchant_scene:
+-		panel_bottom = 627.
++		var back := card.get_node_or_null("PortBack") as Button
++		panel_bottom = back.get_rect().end.y+13. if is_instance_valid(back) else 627.
+ 	panel.size.y = panel_bottom-panel.position.y
+ 	close.set_meta("fit_box",Vector2.ONE*hit)
+ 	close.set_meta("fit_font",roundi(hit*.59))
+--- a/tests/port_mission.gd
++++ b/tests/port_mission.gd
+@@ -13,7 +13,7 @@
+ 
+ func exercise() -> void:
+ 	var game = (load("res://main.tscn") as PackedScene).instantiate()
+-	game.save_path = "user://port-mission-%d.json" % Time.get_ticks_usec()
++	game.save_path = "user://qa-port-mission-%d-%d.json" % [OS.get_process_id(),Time.get_ticks_usec()]
+ 	root.size = Vector2i(390,844)
+ 	root.add_child(game)
+ 	await process_frame
+@@ -92,12 +92,186 @@
+ 	game._close()
+ 	y.merchant_intro_seen = false
+ 	y.arms_port_day = 0
+-	game._start_action("arms_port")
+-	check(not dialogue_contains(game,"arreglado tú el puerto"),"The unrepaired variant still sounds natural")
++	y.reduced = true
++	await verify_unrepaired_trade(game)
+ 	check(y.requirement("zone")!="Repara primero el puerto","Already unlocked saves are not relocked")
++	verify_partial_dock_repair(game)
++	verify_dock_calendar(game)
++	await verify_dock_reload(game)
++	quit(int(failures>0))
++
++# Activate the actual connected buttons. This tests UI routes, not physical touch.
++func verify_unrepaired_trade(game) -> void:
++	var y: Yard = game.state
++	game._start_action("arms_port")
++	await verify_dock_action_geometry(game,["RepairPort","PortTrade"])
++	var talk := port_button(game,"PortTrade")
++	check(can_activate(talk) and talk.text.begins_with("Hablar"),"Unrepaired port lets a first visitor start dialogue independently")
++	if not can_activate(talk):
++		return
++	talk.pressed.emit()
++	check(dialogue_contains(game,"Casi me voy al agua") and not dialogue_contains(game,"arreglado tú el puerto"),"The unrepaired variant still sounds natural")
++	for _i in 4:
++		var next := port_button(game,"MerchantNext")
++		check(can_activate(next),"Unrepaired greeting can advance to trade")
++		if not can_activate(next):
++			return
++		next.pressed.emit()
++	var back := port_button(game,"PortBack")
++	check(y.merchant_intro_seen and can_activate(back),"Unrepaired greeting opens trade and allows returning to dock")
++	if not can_activate(back):
++		return
++	var panel: Panel = game.overlay.get_node("Card/ModalPanel")
++	check(panel.get_rect().encloses(back.get_rect()),"Return button fits in the trade card beneath all weapon rows")
++	await verify_dock_action_geometry(game,["PortBack"])
++	var offer := first_trade_offer(game)
++	check(can_activate(offer),"Unrepaired trader still exposes the weapon offer")
++	if not can_activate(offer):
++		return
++	y.cash = 0
++	var tier: int = y.watch.arsenal[0]
++	var price := y.watch.arm_price(0)
++	offer.pressed.emit()
++	check(y.cash==0 and y.watch.arsenal[0]==tier and game.overlay.find_child("MerchantFundsCopy",true,false)!=null,"Unaffordable weapon is refused and keeps its existing notice")
++	y.cash = price
++	offer.pressed.emit()
++	back = port_button(game,"PortBack")
++	check(y.cash==0 and y.watch.arsenal[0]==tier+1 and can_activate(back),"Paid weapon opens the refreshed shop without taking away dock navigation")
++	if not can_activate(back):
++		return
++	back.pressed.emit()
++	var repair := port_button(game,"RepairPort")
++	var trade := port_button(game,"PortTrade")
++	check(is_instance_valid(repair) and can_activate(trade) and trade.text=="Ver armas","Returning to the dock keeps repair available and won't restart the greeting")
++
++# Require that the Window/GUI actually use each requested profile; never claim a physical tap.
++func verify_dock_action_geometry(game,button_names: Array) -> void:
++	var old_size := root.size
++	for shape: Vector2i in [Vector2i(320,568),Vector2i(568,320)]:
++		root.size = shape
++		await process_frame
++		game._fit()
++		var physical: Vector2i = game.get_window().size
++		var rect: Rect2 = game.notice_safe
++		var pixels: float = game.notice_pixels
++		check(physical==shape and (game.size.x>game.size.y)==(shape.x>shape.y),"PORT_UI_WINDOW_PROFILE " + str(shape))
++		for key: String in button_names:
++			var b := port_button(game,key)
++			check(is_instance_valid(b),"PORT_UI_ACTION %s %s" % [key,shape])
++			if is_instance_valid(b):
++				var target := b.get_global_rect()
++				check(rect.encloses(target) and target.size.x*pixels>=43.99 and target.size.y*pixels>=43.99,
++					"PORT_UI_44PX_SAFE %s %s" % [key,shape])
++	root.size = old_size
++	await process_frame
++	game._fit()
++
++func verify_partial_dock_repair(game) -> void:
++	var y: Yard = game.state
++	game._close()
++	y.zone = 0
++	y.day = 3
++	y.day_clock = 0.
++	y.visit_time = 3.
++	y.cash = Yard.ARMS_PORT_PRICE + Yard.COST_ZONE[1]
++	y.position = Yard.ARMS_PORT
++	y.arms_port_day = 0
++	y.merchant_intro_seen = false
++	game._start_action("arms_port")
++	var talk := port_button(game,"PortTrade")
++	check(can_activate(talk),"A partial greeting can be started without a repaired dock")
++	if not can_activate(talk):
++		return
++	talk.pressed.emit()
++	var next := port_button(game,"MerchantNext")
++	check(can_activate(next),"Incomplete greeting can advance to its second line")
++	if not can_activate(next):
++		return
++	next.pressed.emit()
++	var close := port_button(game,"CloseModal")
++	check(can_activate(close) and game.merchant_line==1 and not y.merchant_intro_seen,"Leaving the second line does not complete the encounter")
++	if not can_activate(close):
++		return
++	close.pressed.emit()
++	game._start_action("arms_port")
++	var repair := port_button(game,"RepairPort")
++	check(can_activate(repair),"Closing the partial greeting still leaves the dock repairable")
++	if not can_activate(repair):
++		return
++	repair.pressed.emit()
++	check(y.cash==Yard.COST_ZONE[1] and y.arms_port_day==3 and not y.merchant_intro_seen and game.merchant_line==0,
++		"Paying once clears the interrupted greeting index, not its completed flag")
++	check(is_instance_valid(game.overlay) and dialogue_contains(game,"arreglado tú el puerto"),"The restarted first line now acknowledges the paid repair")
++
++func port_button(game,id: String) -> Button:
++	return game.overlay.find_child(id,true,false) as Button if is_instance_valid(game.overlay) else null
++
++func can_activate(button: Button) -> bool:
++	return is_instance_valid(button) and button.is_visible_in_tree() and not button.disabled
++
++func first_trade_offer(game) -> Button:
++	if not is_instance_valid(game.overlay):
++		return null
++	for node in game.overlay.find_children("*","Button",true,false):
++		var button := node as Button
++		if button.text.begins_with("Comprar") or button.text.begins_with("Mejorar"):
++			return button
++	return null
++
++func verify_dock_reload(game) -> void:
++	var path: String = game.save_path
++	game._close()
++	game._save()
++	check(game.good_save,"Late port repair writes a synthetic save")
+ 	game.queue_free()
+ 	await process_frame
+-	quit(int(failures>0))
++	var reloaded = (load("res://main.tscn") as PackedScene).instantiate()
++	reloaded.play_cutscenes = false
++	reloaded.save_path = path
++	root.add_child(reloaded)
++	var late: Yard = reloaded.state
++	check(late.day==5 and late.arms_port_day==5 and not late.merchant_intro_seen and late.cash==Yard.COST_ZONE[1],"The day-5 save retains paid dock, money, and unread greeting")
++	late.tick(3.)
++	check(reloaded._available_objects().has("arms_port"),"Late first visit is available after reloading the paid dock")
++	reloaded._start_action("arms_port")
++	check(is_instance_valid(reloaded.overlay) and dialogue_contains(reloaded,"arreglado tú el puerto"),"Late first contact reads the repaired-dock greeting after real reload")
++	reloaded.queue_free()
++	await process_frame
++	if path.begins_with("user://qa-port-mission-"):
++		for suffix in ["",".bak",".tmp",".bak.tmp",".recovered",".recovered.tmp"]:
++			if FileAccess.file_exists(path+suffix):
++				DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
++
++# Use the actual dock interaction/payment, not a call to Yard.repair_arms_port().
++func verify_dock_calendar(game) -> void:
++	var y: Yard = game.state
++	for d in [2,3,4,5]:
++		game._close()
++		y.zone = 0
++		y.day = d
++		y.day_clock = 0.
++		y.energy = 100
++		y.cash = Yard.ARMS_PORT_PRICE + Yard.COST_ZONE[1]
++		y.arms_port_day = 0
++		y.merchant_intro_seen = false
++		y.position = Yard.ARMS_PORT
++		y.visit_time = 3.
++		if d%2==1:
++			for time in [0.,2.5]:
++				y.visit_time = time
++				check(not game._available_objects().has("arms_port"),"No dock action during manoeuvring on day %d" % d)
++			y.visit_time = 3.
++		check(game._available_objects().has("arms_port"),"Dock interaction exists on day %d" % d)
++		check(y.requirement("zone")=="Repara primero el puerto","West still requires the dock on day %d" % d)
++		game._start_action("arms_port")
++		var repair: Button = game.overlay.find_child("RepairPort",true,false) if is_instance_valid(game.overlay) else null
++		var enabled := is_instance_valid(repair) and not repair.disabled
++		check(enabled,"PORT_REPAIR_UNAVAILABLE day=%d" % d)
++		if not enabled:
++			continue
++		repair.pressed.emit()
++		check(y.arms_port_day==d and y.cash==Yard.COST_ZONE[1] and not y.merchant_intro_seen,"Dock paid once without skipping visit on day %d" % d)
++		check(y.requirement("zone").is_empty(),"West requirements now satisfied on day %d" % d)
+ 
+ func dialogue_contains(game, fragment: String) -> bool:
+ 	for label in game.overlay.find_children("*","Label",true,false):
