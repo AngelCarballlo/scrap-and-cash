@@ -1,0 +1,48 @@
+name: "Scrapyard #122 signs-only daytime A/B"
+"on": create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-one-shot-qa
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: >-
+      github.repository == 'AngelCarballlo/scrap-and-cash' &&
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      github.event.ref == 'nyx/qa-signs-day-122-v4' &&
+      github.ref == 'refs/heads/nyx/qa-signs-day-122-v4' &&
+      github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - name: Checkout pinned transport and parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Seal serial native daytime shots and physically fund both works
+        id: optics
+        shell: bash
+        env:
+          SIGNS_KIT_SHA256: a881d05fde168d2917692cc29914592f2a560a2f3f6bb453a8b2afbae8ad1daf
+        run: bash qa/signs-day-122-v4/run-once.sh
+      - name: Upload only the two verified sheets and reduced receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scrapyard-signs-day-122-v4
+          path: ${{ runner.temp }}/signs-day-122-v4-verified.zip
+          retention-days: 1
+          if-no-files-found: error
+      - name: Upload sealed horizontal review only if later checks fail
+        if: ${{ failure() && steps.optics.outcome == 'failure' && steps.optics.outputs.partial_ready == 'H_REVIEW_ONLY' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scrapyard-signs-day-122-v4-PARTIAL-H-REVIEW-NOT-DELIVERY
+          path: ${{ runner.temp }}/signs-day-122-v4-partial-H-review.zip
+          retention-days: 1
+          if-no-files-found: error
