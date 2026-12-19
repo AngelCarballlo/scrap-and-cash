@@ -1,0 +1,109 @@
+--- a/tests/first_watch_wall_anchor.gd
++++ b/tests/first_watch_wall_anchor.gd
+@@ -2,6 +2,7 @@
+ extends "res://tools/test_input.gd"
+ 
+ const Cinema = preload("res://scripts/cinema.gd")
++const STORY_STEP := 1./24.
+ 
+ func wall_bay(expanded: bool) -> Node3D:
+ 	if not expanded:
+@@ -14,8 +15,14 @@
+ func exercise() -> void:
+ 	game = load("res://main.tscn").instantiate()
+ 	game.play_cutscenes = false
++	# Geometry/timing only. The technical runner may reuse an import cache
++	# without the film Foley/score; this fixture does not test playback audio.
++	game.state.muted = true
++	game.state.music_muted = true
+ 	game.save_path = "user://first-watch-wall-%d.json"%Time.get_ticks_usec()
+ 	root.add_child(game)
++	game.state.muted = true
++	game.state.music_muted = true
+ 	await process_frame
+ 	game.set_process(false)
+ 	for expanded in [false,true]:
+@@ -27,6 +34,7 @@
+ 			for reduced in [false,true]:
+ 				await film_case(expanded,reduced)
+ 			await fallback_skip(expanded)
++			await fallback_break(expanded)
+ 	var path: String = game.save_path
+ 	game.queue_free()
+ 	await frames(2)
+@@ -94,8 +102,9 @@
+ func fallback_skip(expanded: bool) -> void:
+ 	reset_night(expanded,true)
+ 	var y: Yard = game.state
+-	game._story_frame(6.14) # Native reduced-motion entry, not a forced film replay.
+-	game.world.update_yard(y,0.,-1,Vector2.ZERO)
++	game._process(STORY_STEP) # Production entry, no forced call to _screen.
++	game.tale_time = 6.12
++	game._process(STORY_STEP)
+ 	var bay := wall_bay(expanded)
+ 	check(not game.cinema and game._story_open(),"reduced-motion uses the original fallback")
+ 	check(bay!=null and bay.is_visible_in_tree(),"fallback shows the actual bay intact before the break")
+@@ -109,3 +118,63 @@
+ 	check(y.watch.told and not game._story_open(),"escaping the fallback returns to the real night")
+ 	check(bay!=null and bay.visible==(y.watch.panels[1]>0),"skipping before the break cannot leave an intact ghost")
+ 	await frames(1)
++
++# Reduced-mode replay of the actual 16 s orthographic path. In the 12 s
++# film_case, reduced is forced only to exercise the scene's alternate styling.
++func fallback_break(expanded: bool) -> void:
++	reset_night(expanded,true)
++	var y: Yard = game.state
++	var world = game.world
++	var view = world.night_view
++	var camera: Camera3D = world.cam
++	var combat_hp: Array = y.watch.panels.duplicate()
++	var clock: float = y.night_clock
++	var breach: Vector2 = y.civic_ports()[1]
++	var marker := Vector3(breach.x,.72,breach.y)
++	check(combat_hp[1]==0,"night has its normal underlying breach before the story")
++	world.update_yard(y,0.,-1,Vector2.ZERO)
++	var gameplay_camera := camera.global_transform
++	var gameplay_size := camera.size
++
++	game._process(STORY_STEP)
++	check(game.play_cutscenes and y.reduced and not game.cinema and not game.opening_layer and game._story_open() and is_equal_approx(view.story,STORY_STEP),
++		"first production frame advances the reduced fallback with cinematics enabled")
++	# Skip the quiet section in a fixture; cross the cut itself in real
++	# 24 Hz _process steps so world sync sees both sides of 6.20 s.
++	game.tale_time = 6.12
++	game._process(STORY_STEP)
++	var bay := wall_bay(expanded)
++	check(view.story<6.20 and bay!=null and bay.is_visible_in_tree() and not view.story_debris.visible,"intact real bay just before the fallback beat")
++	check(camera.current and camera.projection==Camera3D.PROJECTION_ORTHOGONAL and camera.size<gameplay_size and camera.is_position_in_frustum(marker),"the orthographic story camera shows its actual bay")
++	check(view.legacy_fence.visible!=expanded,"no legacy fence ghost with the new perimeter")
++
++	game._process(STORY_STEP)
++	check(view.story>6.20 and bay!=null and not bay.is_visible_in_tree() and view.story_debris.is_visible_in_tree(),"actual bay breaks at 6.20 in the reduced fallback")
++	check(camera.current and camera.projection==Camera3D.PROJECTION_ORTHOGONAL and camera.is_position_in_frustum(marker),"ortho camera still holds the breach after impact")
++	var rubble: Array[Node3D] = []
++	var grounded: Array[Transform3D] = []
++	for child in view.story_debris.get_children():
++		var shard := child as Node3D
++		rubble.append(shard)
++		grounded.append(shard.global_transform)
++		var point := shard.global_position
++		check(shard.is_visible_in_tree() and absf(point.y-.09)<.001 and Vector2(point.x,point.z).distance_to(breach)<.65,
++			"all visible rubble rests on the actual bay's ground")
++	check(rubble.size()==12,"audit every rendered shard")
++	for i in 8:
++		game._process(STORY_STEP)
++		for j in rubble.size():
++			check(rubble[j].global_transform.is_equal_approx(grounded[j]),"no reduced rubble translates or rotates after impact")
++	check(view.story<7.8 and view.story_debris.visible and y.watch.panels==combat_hp and y.night_clock==clock,"narration changes only the presentation")
++
++	# Land one step before the normal 16 s outro and let _process close it.
++	game.tale_time = 16.-STORY_STEP*.5
++	game._process(STORY_STEP)
++	check(y.watch.told and not game._story_open() and not game.cinema and not game.opening_layer and view.story<0.,"the reduced fallback ends naturally, without a film")
++	check(bay!=null and bay.visible==(combat_hp[1]>0) and not view.story_debris.visible and not view.actor[0].visible and y.watch.panels==combat_hp,
++		"return to real wall HP and clear story-only actors/debris")
++	check(camera.current and camera.projection==Camera3D.PROJECTION_ORTHOGONAL and camera.global_transform.is_equal_approx(gameplay_camera) and is_equal_approx(camera.size,gameplay_size),
++		"restore the exact playable overhead camera")
++	game._process(STORY_STEP)
++	check(y.night_clock>clock,"the real night resumes after the fallback")
++	await frames(1)

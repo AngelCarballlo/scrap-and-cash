@@ -1,0 +1,177 @@
+--- a/scripts/cinema.gd
++++ b/scripts/cinema.gd
+@@ -706,13 +706,11 @@
+ 		light.light_energy = 2.4*impact
+ 		shot(gate+Vector3.LEFT*(1.-travel(3.,5.)),Vector3(-2.8,1.3+.095*impact,4.-1.25*travel(3.,4.65)+.7*travel(4.65,5.1)))
+ 	elif t<9.:
+-		caption.text = "Van a por la caja. La Fundición permitirá reforzar la defensa."
+-		var safe := w.vault_body.position+Vector3.UP*.65
+-		light.position = safe+Vector3(0,1.4,1.2)
+-		light.light_color = Color("#ffc36a")
+-		light.light_energy = .6+1.35*travel(6.4,6.65)-.8*travel(6.65,7.6)
+-		shot(safe,Vector3(2.2,1.95,4.-1.65*travel(6.,8.75)))
++		watch_vault()
+ 	else:
++		if watch_swipe:
++			watch_swipe.hide()
++			watch_contact.hide()
+ 		caption.text = "Desliza sobre los ladrones para usar la cuchilla."
+ 		shot(gate+Vector3.RIGHT*(.6+(t-9.)*1.25),Vector3(3.,2.+4.8*travel(9.,11.7),4.))
+ 	for i in sparks.size():
+@@ -724,6 +722,65 @@
+ 			drop.rotation = Vector3(1.57,0,-.08)
+ 			drop.material_override = w._mat("#83a5bc",true)
+ 
++var watch_swipe: Line2D
++var watch_contact: Line2D
++
++func watch_vault() -> void:
++	caption.text = "Van a por la caja."
++	var safe := w.vault_body.global_position+Vector3.UP*.65
++	# Reuse the film actor. The real night enemies and vault are untouched.
++	var actor_model := w.night_view.actor[0] as Node3D
++	actor_model.show()
++	var approach := 1. if y.reduced else travel(6.15,7.72)
++	actor_model.global_position = w.vault_body.global_position+Vector3(-2.20+.97*approach,.04,.55)
++	actor_model.rotation.y = PI*.5
++	w.night_view._pose_agent(w.night_view.actor,t,"sneak" if approach<.99 else "idle",y.reduced)
++	light.position = safe+Vector3(0,1.4,1.2)
++	light.light_color = Color("#ffc36a")
++	light.light_energy = .6+1.35*travel(6.4,6.65)-.8*travel(6.65,7.6)
++	var at := safe.lerp(actor_model.global_position+Vector3.UP*1.19,.47)
++	var push := 0. if y.reduced else travel(6.,8.)
++	# Keep the edge of the safe and the incoming raider in the tighter phone crop.
++	var framing := lerpf(1.43,1.,smoothstep(.48,.92,w.size.aspect()))
++	shot(at,Vector3(1.45-.18*push,1.47-.26*push,4.35-.48*push)*framing,41.)
++	var body := w.night_view.actor[1].body as Node3D
++	if t>=8.04:
++		watch_gesture(body.global_position+Vector3.UP*.27)
++
++func watch_gesture(at: Vector3) -> void:
++	# Overlay demonstration only: neither this mark nor the actor handles touch.
++	if not watch_swipe:
++		watch_swipe = Line2D.new()
++		watch_swipe.name = "WatchSwipe"
++		watch_swipe.width = 3.5
++		watch_swipe.antialiased = true
++		watch_swipe.begin_cap_mode = Line2D.LINE_CAP_ROUND
++		watch_swipe.end_cap_mode = Line2D.LINE_CAP_ROUND
++		fade.add_child(watch_swipe)
++		watch_contact = Line2D.new()
++		watch_contact.name = "WatchContact"
++		watch_contact.width = 2.
++		watch_contact.antialiased = true
++		watch_contact.closed = true
++		var ring := PackedVector2Array()
++		for i in 16:
++			ring.append(Vector2.from_angle(i*TAU/16.)*9.)
++		watch_contact.points = ring
++		fade.add_child(watch_contact)
++	var center := lens.unproject_position(at)*w.size/Vector2(w.viewport.size)
++	var span := minf(46.,w.size.x*.12)
++	var direction := Vector2(1.,-.37)
++	var start := center-direction*span
++	var progress := 1. if y.reduced else travel(8.17,8.69)
++	var cursor := start+direction*2.*span*progress
++	var opacity := .90 if y.reduced else travel(8.04,8.17)*(1.-travel(8.72,8.99))
++	watch_swipe.visible = progress>.005
++	watch_swipe.points = PackedVector2Array([start,cursor])
++	watch_swipe.default_color = Color(.39,.91,.89,.82*opacity)
++	watch_contact.default_color = Color(.86,1.,.98,opacity)
++	watch_contact.position = cursor
++
++
+ var boss_start: Vector3
+ var boss: Node3D
+ var actor: Array
+--- /dev/null
++++ b/tests/first_watch_vault.gd
+@@ -0,0 +1,88 @@
++# godot --headless --fixed-fps 24 -s tests/first_watch_vault.gd
++extends "res://tools/test_input.gd"
++
++const Cinema = preload("res://scripts/cinema.gd")
++
++func exercise() -> void:
++	game = load("res://main.tscn").instantiate()
++	game.play_cutscenes = false
++	game.save_path = "user://first-watch-vault-%d.json"%Time.get_ticks_usec()
++	root.add_child(game)
++	await process_frame
++	game.set_process(false)
++	for size in [Vector2(1056,594),Vector2(390,844)]:
++		root.size = Vector2i(size)
++		game.size = size
++		await frames(2)
++		for reduced in [false,true]:
++			await vault_case(reduced,reduced and size.x<size.y)
++	var path: String = game.save_path
++	game.queue_free()
++	await frames(2)
++	for suffix in ["",".bak"]:
++		DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
++	print("First watch vault cue ", "FAIL" if failed else "PASS")
++	quit(int(failed))
++
++func vault_case(reduced: bool,skip: bool) -> void:
++	var y: Yard = game.state
++	y.reduced = reduced
++	y.central_awake = true
++	y.watch.told = false
++	y._open_night(false)
++	var before := [y.cash,y.night_clock,y.watch.time,y.watch.entered,y.watch.stopped]
++	game.play_cutscenes = true
++	game._screen("first_watch") # Also exercise a direct film replay in reduced mode.
++	var film: Cinema = game.cinema
++	var logical_size: Vector2 = game.size
++	check(is_equal_approx(Vector2(game.world.viewport.size).aspect(),logical_size.aspect()),"the viewport actually uses the requested aspect")
++	check(film!=null and film.key=="first_watch","night film started")
++	if not film:
++		return
++	film.advance(6.65)
++	var safe: Node3D = game.world.vault_body
++	var raider: Node3D = game.world.night_view.actor[0]
++	check(film.caption.text=="Van a por la caja.","only one objective in this beat")
++	check(film.light.light_energy>1.8,"vault signal remains on cue")
++	check(raider.visible and raid_framed(film,safe,raider),"vault and identifiable intruder share the shot")
++	film.advance(1.9) # 8.55: visible touch demo, no generated touch event.
++	var trail := film.fade.find_child("WatchSwipe",false,false) as Line2D
++	var ring := film.fade.find_child("WatchContact",false,false) as Line2D
++	check(trail!=null and trail.visible and ring!=null and ring.visible,"touch gesture visibly crosses the threat")
++	var mark := game.world.night_view.actor[1].body as Node3D
++	if trail and ring:
++		var center := film.lens.unproject_position(mark.global_position+Vector3.UP*.27)*game.world.size/Vector2(game.world.viewport.size)
++		check(trail.points[0].x<center.x and ring.position.x>center.x,"swipe crosses the intruder's screen position")
++	check(raid_framed(film,safe,raider),"remain composed during the touch cue")
++	if reduced and ring:
++		var p := ring.position
++		film.advance(.1)
++		check(ring.position.is_equal_approx(p),"reduced-motion cue is a static diagram")
++	check([y.cash,y.night_clock,y.watch.time,y.watch.entered,y.watch.stopped]==before,"no combat or clock advance inside the film")
++	if skip:
++		await _touch_button(game.opening_layer.get_node("Skip") as Button)
++	else:
++		film.advance(9.01-film.t)
++		check(film.caption.text=="Desliza sobre los ladrones para usar la cuchilla.","keep touch instruction on cue")
++		check((not trail or not trail.visible) and (not ring or not ring.visible),"touch hint retired before the next shot")
++		check(not film.advance(11.99-film.t),"keep 12 s duration")
++		game._process(.03) # Production path completes the film naturally.
++	check(not game.cinema and y.watch.told and game.world.cam.current,"return to a real night on exit")
++	await frames(2)
++	check(not is_instance_valid(trail) and not is_instance_valid(ring),"no cue remains after exit")
++	game.play_cutscenes = false
++	game._process(.04)
++	check(y.night_clock>before[1],"the real night clock resumes")
++	var at := logical_size*.5
++	touch(at,7,true)
++	check(game.combat_finger==7,"the first combat touch is not swallowed")
++	var release := InputEventScreenTouch.new()
++	release.position = at
++	release.index = 7
++	release.canceled = true
++	root.push_input(release,true)
++	check(game.combat_finger==-2,"combat touch releases normally")
++	await frames(1)
++
++func raid_framed(film: Cinema,safe: Node3D,raider: Node3D) -> bool:
++	return film.lens.is_position_in_frustum(safe.global_position+Vector3.UP*.60) and film.lens.is_position_in_frustum(raider.global_position+Vector3.UP*1.35)

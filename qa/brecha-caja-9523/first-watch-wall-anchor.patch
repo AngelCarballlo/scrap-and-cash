@@ -1,0 +1,245 @@
+--- a/scripts/cinema.gd
++++ b/scripts/cinema.gd
+@@ -690,7 +690,8 @@
+ 	var clock := minf(15.99,t*4./3.)
+ 	w.night_view.story = clock
+ 	w.update_yard(y,maxf(0.,t-maxf(0.,previous)),-1,Vector2.ZERO)
+-	var gate := Vector3(-14.45,.88,9.)
++	var breach: Vector2 = y.civic_ports()[1]
++	var gate := Vector3(breach.x,.88,breach.y)
+ 	rim.light_color = Color("#84abef")
+ 	rim.light_energy = 1.15
+ 	environment.fog_light_color = Color("#354360")
+--- a/scripts/watch_view.gd
++++ b/scripts/watch_view.gd
+@@ -516,12 +516,11 @@
+ 		if not active or not expanded or entry[0]<watch.time or y.reduced:
+ 			entry[1].queue_free()
+ 			civic_effects.erase(key)
++	var max_hp: int = watch.fence_hp()
++	var story_clock := story if active and y.day==1 else -1.
+ 	for i in panels.size():
+-		var hp: int = watch.panels[i]
+-		# The intro stages the same two scripted starting breaches before play begins.
+-		if active and y.day==1 and story>=0 and i in [1,4]:
+-			hp = watch.fence_hp() if story<6.2 else 0
+-		var max_hp: int = watch.fence_hp()
++		var base_hp: int = watch.panels[i]
++		var hp := FENCE.story_panel_hp(i,base_hp,max_hp,story_clock)
+ 		var section: Array = panels[i]
+ 		section[0].visible = hp>0
+ 		section[0].scale.y = .58+.42*float(hp)/max_hp
+@@ -611,13 +610,14 @@
+ 	story_debris.visible = story>=6.2 and story<7.8
+ 	if story_debris.visible:
+ 		var elapsed := story-6.2
+-		var origin := _at(Raid.PORTS[1],.72)
++		var origin := _at(y.civic_ports()[1],.72)
+ 		for i in story_debris.get_child_count():
+ 			var shard := story_debris.get_child(i) as Node3D
+ 			var direction := Vector3(cos(i*2.39),0,sin(i*2.39))
+-			shard.position = origin+direction*elapsed*(.8+.12*i)
+-			shard.position.y = maxf(.08,.72+elapsed*(2.+.12*i)-2.9*elapsed*elapsed)
+-			shard.rotation.x = elapsed*(4.+i*.2)
++			var spread := .26 if y.reduced else elapsed
++			shard.position = origin+direction*spread*(.8+.12*i)
++			shard.position.y = .09 if y.reduced else maxf(.08,.72+elapsed*(2.+.12*i)-2.9*elapsed*elapsed)
++			shard.rotation.x = .18*i if y.reduced else elapsed*(4.+i*.2)
+ 	_update_story(y)
+ 
+ func _update_story(y) -> void:
+@@ -630,7 +630,7 @@
+ 		a[3].hide()
+ 	if story<4 or (story>=8 and story<12):
+ 		return
+-	var gate: Vector2 = Raid.PORTS[1]
++	var gate: Vector2 = y.civic_ports()[1]
+ 	var model: Node3D = actor[0]
+ 	model.rotation.y = PI*.5
+ 	var action := "sneak"
+--- a/scripts/civic_view.gd
++++ b/scripts/civic_view.gd
+@@ -210,7 +210,7 @@
+ 	for node in ground_meshes:
+ 		node.material_override = ground_meshes[node][int(on)]
+ 
+-func sync(y,dt: float) -> void:
++func sync(y,dt: float,story_clock := -1.) -> void:
+ 	var enabled: bool = y.civic.enabled
+ 	var expanded: bool = enabled and y.civic.has("expansion")
+ 	visible = enabled
+@@ -256,10 +256,12 @@
+ 			_fence_skin(section,displayed_fence_tier)
+ 		for id: int in gates:
+ 			_gate_skin(id,gates[id],displayed_fence_tier)
++	var full_hp: int = y.watch.fence_hp()
+ 	for section in walls:
+-		var hp: int = y.watch.fence_hp() if section.id<0 else y.watch.panels[section.id]
++		var base_hp: int = full_hp if section.id<0 else y.watch.panels[section.id]
++		var hp := FENCE.story_panel_hp(section.id,base_hp,full_hp,story_clock)
+ 		section.plinth.visible = hp>0
+-		section.cap.scale.y = .58+.42*float(hp)/y.watch.fence_hp()
++		section.cap.scale.y = .58+.42*float(hp)/full_hp
+ 	for id in gates:
+ 		var gate: Dictionary = gates[id]
+ 		var open: bool = y.phase=="day" and y.automatic_gate_open(id)
+@@ -268,5 +270,7 @@
+ 		var angle := smoothstep(0.,1.,gate.progress)*1.61
+ 		gate.leaves[0].rotation.y = angle
+ 		gate.leaves[1].rotation.y = -angle
++		var base_hp: int = full_hp if id<0 else y.watch.panels[id]
++		var leaves_visible := FENCE.story_panel_hp(id,base_hp,full_hp,story_clock)>0
+ 		for leaf in gate.leaves:
+-			leaf.visible = id<0 or y.watch.panels[id]>0
++			leaf.visible = leaves_visible
+--- a/scripts/world.gd
++++ b/scripts/world.gd
+@@ -2113,7 +2113,9 @@
+ 	if night_view.story>=0:
+ 		var t: float = night_view.story
+ 		var shot := mini(3,int(t/4.))
+-		target = [Vector3(2.75,.8,11.),Vector3(-15.9+smoothstep(4.,7.5,t)*1.5,.9,9.),vault_body.position+Vector3.UP*.65,Vector3(-12.4,.7,9.)][shot]
++		var breach: Vector2 = yard.civic_ports()[1]
++		target = [Vector3(2.75,.8,11.),Vector3(breach.x-1.45+smoothstep(4.,7.5,t)*1.5,.9,breach.y),
++			vault_body.position+Vector3.UP*.65,Vector3(breach.x+2.05,.7,breach.y)][shot]
+ 		offset = [Vector3(3,6,9),Vector3(-5,3.4,6.6),Vector3(-4,4,7),Vector3(3,5,5)][shot]
+ 		cam.size = maxf(3.3,(4.5)/aspect)*(1. if yard.reduced else 1.06-fmod(t,4.)*.041)
+ 		target.y -= .18
+@@ -2125,7 +2127,7 @@
+ 	current_interaction_yard = yard
+ 	if not is_setup:
+ 		return
+-	civic_view.sync(yard,dt)
++	civic_view.sync(yard,dt,night_view.story if yard.day==1 and yard.phase=="night" else -1.)
+ 	old_quay.visible = not (yard.civic.enabled and yard.civic.has("expansion"))
+ 	_sync_ground_drops(yard)
+ 	ticker += dt
+--- a/scripts/fence_finish.gd
++++ b/scripts/fence_finish.gd
+@@ -5,6 +5,12 @@
+ const WIRE := preload("res://assets/parts/wire.gdshader")
+ const BAY_SPAN := 2.95
+ 
++# Visual override shared by the legacy fence and the civic perimeter.
++static func story_panel_hp(index: int,hp: int,full_hp: int,story_clock: float) -> int:
++	if story_clock>=0. and (index==1 or index==4):
++		return full_hp if story_clock<6.2 else 0
++	return hp
++
+ static func posts(w,root: Node3D,length: float,divisions: int) -> void:
+ 	for i in divisions+1:
+ 		var x := length*(float(i)/divisions-.5)
+--- /dev/null
++++ b/tests/first_watch_wall_anchor.gd
+@@ -0,0 +1,111 @@
++# godot --headless --fixed-fps 24 -s tests/first_watch_wall_anchor.gd
++extends "res://tools/test_input.gd"
++
++const Cinema = preload("res://scripts/cinema.gd")
++
++func wall_bay(expanded: bool) -> Node3D:
++	if not expanded:
++		return game.world.night_view.panels[1][0]
++	for section: Dictionary in game.world.civic_view.walls:
++		if section.id==1:
++			return section.plinth
++	return null
++
++func exercise() -> void:
++	game = load("res://main.tscn").instantiate()
++	game.play_cutscenes = false
++	game.save_path = "user://first-watch-wall-%d.json"%Time.get_ticks_usec()
++	root.add_child(game)
++	await process_frame
++	game.set_process(false)
++	for expanded in [false,true]:
++		for size in [Vector2(1056,594),Vector2(390,844)]:
++			root.size = Vector2i(size)
++			game.size = size
++			await frames(2)
++			check(is_equal_approx(Vector2(game.world.viewport.size).aspect(),size.aspect()),"the viewport actually uses the requested aspect")
++			for reduced in [false,true]:
++				await film_case(expanded,reduced)
++			await fallback_skip(expanded)
++	var path: String = game.save_path
++	game.queue_free()
++	await frames(2)
++	for suffix in ["",".bak"]:
++		DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
++	print("First watch live wall anchor ", "FAIL" if failed else "PASS")
++	quit(int(failed))
++
++func reset_night(expanded: bool,reduced: bool) -> void:
++	var y: Yard = game.state
++	var expansion := 1<<y.Civic.IDS.find("expansion")
++	y.civic.enabled = true
++	y.civic._built = expansion if expanded else 0
++	y.reduced = reduced
++	y.central_awake = true
++	y.watch.told = false
++	y._open_night(false)
++	game.tale_time = 0.
++	game.play_cutscenes = true
++
++func film_case(expanded: bool,reduced: bool) -> void:
++	reset_night(expanded,reduced)
++	var y: Yard = game.state
++	var combat_hp: Array = y.watch.panels.duplicate()
++	var expected: Vector2 = y.civic_ports()[1]
++	var marker := Vector3(expected.x,.72,expected.y)
++	game._screen("first_watch")
++	var film: Cinema = game.cinema
++	check(film!=null and film.key=="first_watch","first watch film started")
++	if not film:
++		return
++	film.advance(4.60)
++	var bay := wall_bay(expanded)
++	var view = game.world.night_view
++	check(view.story<6.2,"clock before the scripted break")
++	check(bay!=null and bay.is_visible_in_tree(),"the live wall bay is intact before the beat")
++	if bay:
++		check(Vector2(bay.global_position.x,bay.global_position.z).distance_to(expected)<.01,"the bay sits at the live perimeter coordinate")
++	check(view.legacy_fence.visible!=expanded,"no legacy fence ghost with the new perimeter")
++	check(film.lens.is_position_in_frustum(marker),"the active bay is in the actual frame")
++	check(not view.story_debris.visible,"no debris before the beat")
++	film.advance(.06)
++	check(view.story>6.2,"clock after the scripted break")
++	check(bay!=null and not bay.is_visible_in_tree(),"the live bay visually breaks on cue")
++	var shard := view.story_debris.get_child(0) as Node3D
++	check(view.story_debris.visible,"the rubble is visible at the active bay")
++	if reduced:
++		var rest := shard.global_position
++		check(Vector2(rest.x,rest.z).distance_to(expected)<.5 and rest.y<.12,"reduced rubble is already on the ground")
++		film.advance(.19)
++		check(shard.global_position.is_equal_approx(rest),"reduced rubble does not fly or bounce")
++	else:
++		check(shard.global_position.distance_to(marker)<.15,"animated debris originates at the actual bay")
++	check(view.actor[0].global_position.distance_to(Vector3(expected.x,0.,expected.y))<1.,"the film intruder pries at the actual bay")
++	check(y.watch.panels==combat_hp,"the film did not change panel health")
++	if reduced:
++		await _touch_button(game.opening_layer.get_node("Skip") as Button)
++	else:
++		check(not film.advance(11.98-film.t),"first watch is still active before 12 s")
++		game._process(.03)
++	check(not game.cinema and y.watch.told and game.world.cam.current and not view.story_debris.visible,"both exits restore the playable camera and retire debris")
++	check(bay!=null and bay.visible==(combat_hp[1]>0),"return of wall art to gameplay HP")
++	await frames(1)
++
++func fallback_skip(expanded: bool) -> void:
++	reset_night(expanded,true)
++	var y: Yard = game.state
++	game._story_frame(6.14) # Native reduced-motion entry, not a forced film replay.
++	game.world.update_yard(y,0.,-1,Vector2.ZERO)
++	var bay := wall_bay(expanded)
++	check(not game.cinema and game._story_open(),"reduced-motion uses the original fallback")
++	check(bay!=null and bay.is_visible_in_tree(),"fallback shows the actual bay intact before the break")
++	var key := InputEventKey.new()
++	key.keycode = KEY_ESCAPE
++	key.pressed = true
++	root.push_input(key,true)
++	key.pressed = false
++	root.push_input(key,true)
++	game.world.update_yard(y,0.,-1,Vector2.ZERO)
++	check(y.watch.told and not game._story_open(),"escaping the fallback returns to the real night")
++	check(bay!=null and bay.visible==(y.watch.panels[1]>0),"skipping before the break cannot leave an intact ghost")
++	await frames(1)

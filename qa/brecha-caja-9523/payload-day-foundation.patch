@@ -1,0 +1,1589 @@
+--- a/scripts/civic_progress.gd
++++ b/scripts/civic_progress.gd
+@@ -1,18 +1,20 @@
+ extends RefCounted
+ 
++# Indices are serialized; slot 1 is the perimeter layout, not a recipe.
++const PERIMETER_BIT := 1 << 1
+ const IDS := ["warehouse","expansion","foundry","robotics","ramp","tower","mortar","coil","collector_1","collector_2","flak"]
+-const TITLES := ["Almacén","Ampliar perímetro","Fundición","Taller de robótica","Rampa","Torre","Mortero","Bobina","Minirobot 1","Minirobot 2","Torre antiaérea"]
++const TITLES := ["Almacén","","Fundición","Taller de robótica","Rampa","Torre","Mortero","Bobina","Minirobot 1","Minirobot 2","Torre antiaérea"]
+ const WAREHOUSE := Vector2(-9.73,5.23)
+-const SHOP := Vector2(-6.24,5.03) # Optional perimeter work is ordered in Guardia.
++const SHOP := Vector2(-6.24,5.03)
+ const FOUNDRY := Vector2(5.35,3.35)
+ const ROBOTICS := Vector2(11.25,3.35)
+ const RAMP := Vector2(9.2,18.75)
+ const WORKSHOP_HALF := Vector2(1.83,1.26)
+ const DOOR_OFFSET := Vector2(0,2.)
+-const SITES := [WAREHOUSE,SHOP,FOUNDRY,ROBOTICS,RAMP,FOUNDRY,FOUNDRY,FOUNDRY,ROBOTICS,ROBOTICS,FOUNDRY]
++const SITES := [WAREHOUSE,Vector2.INF,FOUNDRY,ROBOTICS,RAMP,FOUNDRY,FOUNDRY,FOUNDRY,ROBOTICS,ROBOTICS,FOUNDRY]
+ # Stable Yard.PARTS indexes. All starter projects use only starter scrap.
+ const RECIPES := [
+-	{1:1,2:1,11:1}, {2:2,11:2}, {2:1,11:2,12:1}, {1:2,11:2,13:1},
++	{1:1,2:1,11:1}, {}, {2:1,11:2,12:1}, {1:2,11:2,13:1},
+ 	{2:2,11:2}, {2:1,11:1,13:2}, {3:1,11:2,15:1}, {1:2,12:2,13:2},
+ 	{1:2,11:2,15:1}, {2:2,16:1,18:1}, {2:2,12:1,16:1},
+ ]
+@@ -21,11 +23,19 @@
+ 
+ func start_new() -> void:
+ 	enabled = true
+-	_built = 0
++	_built = PERIMETER_BIT
+ 
+ func legacy() -> void:
+ 	enabled = true
+ 	_built = 1
++
++func ensure_perimeter() -> bool:
++	if has("expansion"):
++		return false
++	if not enabled:
++		legacy() # An old disabled district already had a usable warehouse.
++	_built |= PERIMETER_BIT
++	return true
+ 
+ func has(id: String) -> bool:
+ 	var index := IDS.find(id)
+@@ -48,10 +58,9 @@
+ 		return false
+ 	match id:
+ 		"warehouse","foundry","robotics","ramp": return true
+-		"expansion": return y.day>=2
+-		"tower": return has("foundry") and has("expansion")
++		"tower": return y.day>=2 and has("foundry") and has("expansion")
+ 		"mortar": return has("foundry") and has("expansion") and y.zone>=1
+-		"coil": return has("foundry") and has("expansion") and has("ramp")
++		"coil": return y.day>=2 and has("foundry") and has("expansion") and has("ramp")
+ 		"flak": return has("foundry") and has("expansion") and y.zone>=2
+ 		"collector_1": return has("robotics") and has("warehouse") and has("expansion") and y.zone>=1 and y.workers==0
+ 		"collector_2": return has("robotics") and has("warehouse") and has("expansion") and y.zone>=2 and y.workers==1
+@@ -84,7 +93,7 @@
+ func pack() -> Dictionary:
+ 	return {"enabled":enabled,"built":_built}
+ 
+-func unpack(_y,row: Variant,restored_worker_count: int,restored_day: int,restored_zone: int) -> bool:
++func unpack(_y,row: Variant,restored_worker_count: int,_restored_day: int,restored_zone: int) -> bool:
+ 	if row==null:
+ 		legacy()
+ 		return true
+@@ -98,8 +107,6 @@
+ 		return false
+ 	var mask := int(bits)
+ 	if not active and mask!=0:
+-		return false
+-	if (mask & 2) and restored_day<2:
+ 		return false
+ 	if (mask & (224|1024)) and (mask & 6)!=6: # expanded wall and foundry
+ 		return false
+--- a/scripts/civic_view.gd
++++ b/scripts/civic_view.gd
+@@ -17,7 +17,6 @@
+ var ruins := {}
+ var displayed_civic
+ var repairs: Node3D
+-var sites := {}
+ var gates := {}
+ var walls: Array[Dictionary] = []
+ var armor_meshes := {}
+@@ -39,18 +38,7 @@
+ 	for i in 3:
+ 		var board: MeshInstance3D = w._box(repairs,Vector3(-9.72,1.00+.225*i,4.35),Vector3(.99,.16,.09),"#876046")
+ 		board.rotation.z = .07*(i-1)
+-	for id in ANCHORS:
+-		var station: Vector2 = y.Civic.site(id)
+-		var base := Node3D.new()
+-		base.name = str(id).capitalize()+"Site"
+-		base.position = _at(station)
+-		add_child(base)
+-		var tint := "#64c4c0" if id in ["robotics","ramp"] else "#dda760"
+-		w._box(base,Vector3(0,.35,0),Vector3(.12,.7,.13),"#354955")
+-		w._box(base,Vector3(0,.78,0),Vector3(.60,.28,.18),"#354955")
+-		w._box(base,Vector3(0,.79,.099),Vector3(.43,.11,.022),tint).material_override = w._mat(tint,true)
+-		w._register_meshes("civic_"+id,base)
+-		sites[id]=base
++		w.register_interaction_mesh("stockroom",board)
+ 	hide()
+ 
+ func _at(p: Vector2,y := 0.) -> Vector3:
+@@ -66,6 +54,9 @@
+ 		var at := Vector3(door.x,0,Slip.BANK_Z) if id=="ramp" else _at(door-y.Civic.DOOR_OFFSET)
+ 		ruins[id] = Ruin.new()
+ 		ruins[id].mount(w,district,id,at)
++		if id in ANCHORS:
++			w._register_meshes("civic_"+id,ruins[id].site)
++			w._register_meshes("civic_"+id,ruins[id].debris)
+ 
+ func _create_shops() -> void:
+ 	additions.foundry = Workshops.mount(w,"foundry",ruins.foundry.site.position)
+@@ -78,7 +69,6 @@
+ 			w._register_meshes("dynamo",additions[id])
+ 		else:
+ 			w._register_meshes("civic_"+id,additions[id])
+-			w._register_meshes("civic_"+id,ruins[id].site)
+ 	additions.ramp = Slip.new().build(w,district,ruins.ramp.site.position.x)
+ 
+ func _create_perimeter(y) -> void:
+@@ -215,8 +205,6 @@
+ 	var expanded: bool = enabled and y.civic.has("expansion")
+ 	visible = enabled
+ 	repairs.visible = not y.civic.has("warehouse")
+-	for id in ANCHORS:
+-		sites[id].visible = y.civic._unlocked(y,id) and not y.civic.has(id)
+ 	if enabled and district==null:
+ 		_create_district(y)
+ 	if enabled and additions.is_empty() and (expanded or ANCHORS.any(func(id): return y.civic.has(id))):
+@@ -228,7 +216,7 @@
+ 		perimeter.visible = expanded
+ 	var animate: bool = displayed_civic==y.civic and y.phase=="day" and not y.reduced
+ 	for id in ruins:
+-		# The expansion repairs the booth. Only an installed rotor powers it.
++		# The perimeter includes the booth. Only an installed rotor powers it.
+ 		var built: bool = expanded if id=="dynamo" else enabled and y.civic.has(id)
+ 		ruins[id].show_state(additions.get(id),built,animate,dt)
+ 	displayed_civic = y.civic
+--- a/scripts/dynamo.gd
++++ b/scripts/dynamo.gd
+@@ -10,8 +10,11 @@
+ var gain := 0 # Transient receipt for the last accepted batch only.
+ var reason := ""
+ 
++func counter_unlocked(y) -> bool:
++	return y.civic.has("expansion") and y.intro_step==y.Intro.DONE and y.day>=2
++
+ func at_counter(y) -> bool:
+-	return y.civic.has("expansion") and y.phase=="day" and not y.indoors and not y.driving and y.near(FRONT)
++	return counter_unlocked(y) and y.phase=="day" and not y.indoors and not y.driving and y.near(FRONT)
+ 
+ func recipe(stage: int) -> Dictionary:
+ 	var needs := {}
+--- a/scripts/main.gd
++++ b/scripts/main.gd
+@@ -52,11 +52,7 @@
+ var save_path := "user://scrap-yard-v1.json"
+ var cash_label: Label
+ var vault_note: Label
+-var gate_card: Panel
+ var gate_skip: Button
+-var gate_name: Label
+-var gate_cost: Label
+-var gate_hint: Label
+ 
+ var recipe_part := -1
+ var recipe_need := 0
+@@ -322,6 +318,8 @@
+ 				card.position = Vector2(center-195.*compact,size.y-safe_bottom-24.-634.*compact)
+ 			_fit_modal_header(card)
+ 			_fit_merchant_purchase_notice(card)
++		elif overlay_name in ["work_gate","work_dispatch"] and card.has_node("GateBuild"):
++			_fit_work_gate(card,center)
+ 		elif overlay_name=="dynamo" and card.has_node("DynamoMenu"):
+ 			card.get_node("DynamoMenu").fit_sheet(center,safe_top,safe_bottom)
+ 		elif overlay_name=="cargo":
+@@ -413,16 +411,9 @@
+ 	receipt = _notice_label(gain_pill)
+ 	_night_hud()
+ 
+-	gate_card = _notice_panel(self,Color("#a58d61"))
+-	gate_card.name = "FieldGate"
+-	gate_card.visible = false
+ 	gate_skip = _button(bottom,"Saltar",Rect2(151,778,88,48),_start_action.bind("gate"))
+ 	gate_skip.name = "GateSkip"
+ 	gate_skip.hide()
+-	gate_name = _notice_label(gate_card,Color("#ffcf83"),true)
+-	gate_cost = _notice_label(gate_card,Color("#ffcf83"),true)
+-	gate_cost.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+-	gate_hint = _notice_label(gate_card)
+ 
+ func _icon(parent: Control, texture: Texture2D, rect: Rect2) -> TextureRect:
+ 	var img := TextureRect.new()
+@@ -1221,35 +1212,80 @@
+ 	return prefix+("Descarga en el Cementerio" if boat.cargo>0 else "Busca los aros amarillos")
+ 
+ func _hud_gate() -> void:
+-	var available: bool = not state.indoors and world.freight_shot<0 and overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate()
+-	gate_card.visible = available and state.construction<=0.
+-	gate_skip.visible = available and state.construction>0.
+-	if not gate_card.visible:
+-		return
+-	var edge: Vector2 = _combat_screen(Yard.Road.GATES[state.zone])
+-	gate_name.text = Yard.WORKS[state.zone]
+-	gate_cost.text = Yard.money(state.price("zone")).replace(" "," ")
++	gate_skip.visible = not state.indoors and world.freight_shot<0 and overlay_name=="" and state.phase=="day" and state.energy>0 and not state.driving and state.at_gate() and state.construction>0.
++
++func _work_gate_menu() -> void:
++	if not state.at_gate():
++		return
++	if state.construction>0.:
++		_unlock_gate()
++		return
+ 	var requirement := state.requirement("zone")
+-	gate_hint.text = ("Reparar compuerta y subestación" if state.zone==1 else "Toca para construir") if requirement.is_empty() else requirement.replace("Palanca N","Palanca N")
++	var copy := ("Repara la compuerta y la subestación." if state.zone==1 else "Construye para abrir el paso.") if requirement.is_empty() else requirement.replace("Palanca N","Palanca N")
++	_work_quote("work_gate",Yard.WORKS[state.zone],copy,state.price("zone"),requirement.is_empty(),"Construir",_confirm_work_gate)
++
++func _dispatch_work_menu() -> void:
++	if not state.at_dispatch_site():
++		return
++	var cost := Project.price("dispatch")
++	var copy := Project.description("dispatch")
++	if state.cash<cost:
++		copy += "\nFaltan "+Yard.money(cost-state.cash).replace(" "," ")+"."
++	_work_quote("work_dispatch",Project.title("dispatch"),copy,cost,Project.can_install("dispatch",state),"Instalar",_confirm_dispatch_work)
++
++func _work_quote(page: String,heading: String,copy: String,cost: int,ready: bool,action: String,confirm_action: Callable) -> void:
++	var sheet := _sheet(page,heading,"",true)
++	var title := sheet.get_node("ModalTitle") as Label
++	fitted_text.erase(title)
++	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
++	title.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
++	var price := Yard.money(cost).replace(" "," ")
++	var info := _notice_label(sheet)
++	info.name = "GateRequirement"
++	info.text = copy
++	var fee := _notice_label(sheet,YELLOW,true)
++	fee.name = "GatePrice"
++	fee.text = price
++	var confirm := _button(sheet,action,Rect2(),confirm_action,ready,16)
++	confirm.name = "GateBuild"
++	confirm.accessibility_name = action+" por "+price
++	confirm.disabled = not ready
++	_fit()
++
++func _fit_work_gate(card: Control, center: float) -> void:
++	var inset := 14.
++	var width := minf(448.,notice_safe.size.x-2.*inset)
++	var hit := maxf(48.,ceilf(44./notice_pixels))
+ 	var point := _notice_point(15.)
+-	var cost_width := maxf(76.,_notice_single_width(gate_cost,point)+4.)
+-	var name_width := _notice_single_width(gate_name,point+1)+4.
+-	var width := minf(maxf(410.,name_width+cost_width+34.),notice_safe.size.x-30.)
+-	var stacked := name_width>width-cost_width-34. or cost_width>width-24.
+-	var name_height := _notice_text(gate_name,Vector2(12,8),width-24. if stacked else width-cost_width-34.,point+1)
+-	var cost_y := 9.+name_height if stacked else 8.
+-	cost_width = minf(cost_width,width-24.)
+-	var cost_height := _notice_text(gate_cost,Vector2(width-cost_width-12.,cost_y),cost_width,point)
+-	var hint_y := 1.+maxf(8.+name_height,cost_y+cost_height)
+-	gate_card.size = Vector2(width,hint_y+_notice_text(gate_hint,Vector2(12,hint_y),width-24.,point)+9.)
+-	var left := clampf(edge.x-width*.5,notice_safe.position.x+14.,notice_safe.end.x-width-14.)
+-	var high := notice_safe.end.y-gate_card.size.y-16.
+-	var low := minf(high,top.position.y+(notice_rail_end+12.)*top.scale.y)
+-	var yy := clampf(edge.y-gate_card.size.y-18.,low,high)
+-	# If the clamp would cover the projected object, put the notice below it.
+-	if yy+gate_card.size.y>edge.y-8. and edge.y+18.<=high:
+-		yy = maxf(low,edge.y+18.)
+-	gate_card.position = Vector2(left,yy)
++	var title := card.get_node("ModalTitle") as Label
++	var title_h := _notice_text(title,Vector2(inset,inset),width-hit-3.*inset,point+2)
++	var close := card.get_node("CloseModal") as Button
++	_merchant_control_rect(close,Rect2(width-hit-inset,inset,hit,hit),roundi(.55*hit))
++	var row := inset+maxf(hit,title_h)+8.
++	var info := card.get_node("GateRequirement") as Label
++	row += _notice_text(info,Vector2(inset,row),width-2.*inset,point)+4.
++	var fee := card.get_node("GatePrice") as Label
++	row += _notice_text(fee,Vector2(inset,row),width-2.*inset,point)+8.
++	_merchant_control_rect(card.get_node("GateBuild"),Rect2(inset,row,width-2.*inset,hit),point)
++	var height := row+hit+inset
++	var panel := card.get_node("ModalPanel") as Panel
++	panel.position = Vector2.ZERO
++	panel.size = Vector2(width,height)
++	var left := clampf(center-width*.5,notice_safe.position.x+inset,notice_safe.end.x-width-inset)
++	card.position = Vector2(left,notice_safe.get_center().y-height*.5)
++
++func _confirm_work_gate() -> void:
++	if overlay_name!="work_gate":
++		return
++	_close()
++	_unlock_gate()
++
++func _confirm_dispatch_work() -> void:
++	if overlay_name!="work_dispatch" or not state.at_dispatch_site() or not state.install_project("dispatch"):
++		return
++	state.settle_cash_claim(false)
++	_flush_event()
++	_close()
+ 
+ func _unlock_gate() -> void:
+ 	if not state.advance_work(Yard.BUILD_SECONDS):
+@@ -1493,7 +1529,7 @@
+ 		result.append("crane")
+ 	if state.near(Yard.SHOP):
+ 		result.append("shop")
+-	if state.at_dispatch():
++	if state.at_dispatch() or state.at_dispatch_site():
+ 		result.append("dispatch")
+ 	if state.nearby_cache()>=0:
+ 		result.append("cache")
+@@ -1508,8 +1544,6 @@
+ 	return "" if nearby.is_empty() else nearby[0]
+ 
+ func _object_at(at: Vector2) -> String:
+-	if gate_card.visible and gate_card.get_global_rect().has_point(at):
+-		return "gate"
+ 	var pixel := (at-world.global_position)*Vector2(world.viewport.size)/world.size
+ 	if state.phase=="day" and not state.indoors and not state.driving and state.workers>0:
+ 		var collector: int = world.collector_at_screen(pixel)
+@@ -1880,7 +1914,7 @@
+ 			route.cancel()
+ 			if state.recover()>=0:
+ 				_flush_event()
+-		"gate": _unlock_gate()
++		"gate": _work_gate_menu()
+ 		"wreck":
+ 			route.cancel()
+ 			if state.dismantle_wreck():
+@@ -1927,7 +1961,11 @@
+ 			else:
+ 				_open_cargo(true)
+ 		"shop": shop()
+-		"dispatch": jobs()
++		"dispatch":
++			if state.at_dispatch():
++				jobs()
++			else:
++				_dispatch_work_menu()
+ 		"mend": _mend(state.nearby_panel())
+ 
+ func arms_port_menu() -> void:
+@@ -2176,7 +2214,7 @@
+ 			var inlet := "Dínamo" if state.state_event=="fed" else "Segunda entrada"
+ 			receipt_text = inlet+" · +%d energía" % state.dynamo.gain
+ 			receipt_time = 1.55
+-		"fed","freight_waiting" when state.civic.has("expansion") and not state.dynamo.reason.is_empty():
++		"fed","freight_waiting" when state.dynamo.counter_unlocked(state) and not state.dynamo.reason.is_empty():
+ 			receipt_text = ("2ª · " if state.state_event=="freight_waiting" else "")+state.dynamo.reason
+ 			receipt_time = 1.9
+ 		"freight_waiting":
+@@ -2340,7 +2378,7 @@
+ 		return false
+ 	if id=="warehouse":
+ 		return state.near_stockroom()
+-	if id in ["ramp","expansion"] and state.civic.has(id):
++	if id=="ramp" and state.civic.has(id):
+ 		return false
+ 	return state.civic._unlocked(state,id) and state.near(Yard.Civic.site(id))
+ 
+@@ -2349,7 +2387,6 @@
+ 		return
+ 	var areas := {
+ 		"warehouse":"Reúne las piezas para reabrir el almacén.",
+-		"expansion":"Amplía la valla y recupera lo invertido en los puestos antiguos.",
+ 		"foundry":"Monta defensas para la guardia nocturna.",
+ 		"robotics":"Construye recolectores y asigna sus órdenes.",
+ 		"ramp":"Abre el varadero sur. De noche pueden entrar por el agua.",
+@@ -2359,7 +2396,7 @@
+ 	var sheet := _sheet("civic_"+id,Yard.Civic.title(id),"Perímetro del desguace")
+ 	_help_text(sheet,areas[id],Rect2(31,204,328,52),16)
+ 	if not state.civic.has(id):
+-		_civic_recipe(sheet,id,270,"Ampliar" if id=="expansion" else "Reparar",id)
++		_civic_recipe(sheet,id,270,"Reparar",id)
+ 		return
+ 	if id=="foundry":
+ 		for i in 4:
+@@ -2388,13 +2425,10 @@
+ 	var ready: bool = state.civic.can_build(state,id)
+ 	var done: bool = state.civic.has(id)
+ 	var locked := {"mortar":"Explora el Vertedero","coil":"Construye la rampa","flak":"Explora la Central eléctrica","collector_1":"Abre otra zona","collector_2":"Abre una tercera zona"}
+-	if compact and not state.civic.has("expansion"):
+-		locked[id] = "Amplía la valla en Guardia"
+-	elif id in ["collector_1","collector_2"]:
+-		if not state.civic.has("warehouse"):
+-			locked[id] = "Repara el Almacén para que el robot pueda descargar"
+-		elif not state.civic.has("expansion"):
+-			locked[id] = "Amplía la valla en Guardia"
++	if id in ["tower","coil"] and state.day<2:
++		locked[id] = "Completa la primera noche"
++	if id in ["collector_1","collector_2"] and not state.civic.has("warehouse"):
++		locked[id] = "Repara el Almacén para que el robot pueda descargar"
+ 	var copy: String = "Terminado" if done else (locked.get(id,action) if not state.civic._unlocked(state,id) else action)
+ 	var action_rect := Rect2(11,85,312,35) if compact else Rect2(11,168,312,47)
+ 	var button := _button(row,copy,action_rect,_build_civic.bind(id,station),ready,14)
+@@ -2411,7 +2445,7 @@
+ 		return
+ 	if id=="warehouse":
+ 		_open_cargo(true)
+-	elif id in ["expansion","ramp"]:
++	elif id=="ramp":
+ 		_close()
+ 	else:
+ 		_civic_menu(station)
+@@ -2648,16 +2682,8 @@
+ 	_panel(sheet,Rect2(30,350,330,94),SHEET,LINE,9)
+ 	_icon(sheet,GLYPHS.shield,Rect2(41,362,22,22)).modulate = YELLOW
+ 	_label(sheet,"Defensas automáticas",Rect2(72,359,266,26),16)
+-	if _near_civic("expansion"):
+-		var expand := _button(sheet,"Ampliar perímetro",Rect2(43,392,304,38),_civic_menu.bind("expansion"),true,14)
+-		expand.name = "CivicExpandPerimeter"
+-	else:
+-		var hint := "Repara la Fundición para fabricar defensas con chatarra."
+-		if state.civic.has("foundry"):
+-			hint = "Fabrica defensas con chatarra en la Fundición."
+-		if state.civic.enabled and not state.civic.has("expansion"):
+-			hint = "Desde el día 2 puedes ampliar la valla para montar defensas."
+-		_help_text(sheet,hint,Rect2(43,388,304,52),14,MUTED)
++	var hint := "Fabrica defensas con chatarra en la Fundición." if state.civic.has("foundry") else "Repara la Fundición para fabricar defensas con chatarra."
++	_help_text(sheet,hint,Rect2(43,388,304,52),14,MUTED)
+ 	_panel(sheet,Rect2(30,455,330,81),SHEET,LINE,9)
+ 	_icon(sheet,GLYPHS.paw,Rect2(41,469,22,22)).modulate = Color("#74e2ce")
+ 	_label(sheet,"Tuerca",Rect2(72,467,160,26),16)
+@@ -3281,11 +3307,11 @@
+ 		["hit","Ataca con el dedo","Desliza el dedo sobre los intrusos para cortar con la cuchilla. La batería nocturna se regenera. El puerto vende nuevas armas cada dos noches."],
+ 		["deter","Aurora de la Central","Desde el día 3, con la Central abierta, toca con la cuchilla para enlazar hasta tres. Toca la Luciérnaga al abrir las alas para frenarlos."],
+ 		["repair","Vallas","Repara pagando dinero en la tienda o tocando un tramo dañado. Mejora a acero y blindada: aguantan más, pero reparar cuesta más."],
+-		["shield","Fundición","Puedes reparar la Fundición por separado. Amplía la valla desde Guardia a partir del día 2 para montar sus defensas."]]],
++		["shield","Fundición","Toca la Fundición en ruinas para repararla. A partir del día 2 podrás fabricar defensas para la valla."]]],
+ 	["helmet","Expansión y ayudas","Haz crecer el desguace",[
+ 		["lock","Nuevas zonas","Toca la puerta iluminada. Necesitas dinero, palanca y chatarra procesada. La propia puerta muestra los requisitos."],
+ 		["helmet","Recolectores","Contrata robots en Patio cuando abras el Taller. Recogen y venden por su cuenta. El segundo ayuda al primero."],
+-		["jobs","Encargos y obras","Consulta los encargos en Planta. En Dársena compra obras y repara la grúa con dinero."],
++		["jobs","Encargos y obras","Consulta los encargos en Planta. En Dársena toca el muelle o la grúa para ver el coste de sus obras."],
+ 		["chart","Costa y atajos","Busca cofres y tócalos al iluminarse. Cada cofre da una mejora permanente. Cuatro de esas mejoras llevan además los repuestos de la grúa. La maza abre atajos."]]]
+ ]
+ 
+--- a/scripts/world.gd
++++ b/scripts/world.gd
+@@ -95,6 +95,7 @@
+ var van_velocity := 0.0
+ var van_last := Vector2.INF
+ var dispatch_siding: Node3D
++var dispatch_repair: Node3D
+ var maritime := preload("res://scripts/offshore_view.gd").new()
+ var hoist_eye := preload("res://scripts/hoist_eye.gd").new()
+ var mooring: Node3D
+@@ -368,6 +369,7 @@
+ 	_build_barge()
+ 	_build_dispatch()
+ 	_register_meshes("dispatch",dispatch_siding)
++	_register_meshes("dispatch",dispatch_repair)
+ 	_build_shelter()
+ 	_build_vendor()
+ 	_register_meshes("drink",vendor_body)
+@@ -600,7 +602,7 @@
+ 	_box(north_yard,Vector3(-13.33,2.89,4.42),Vector3(3.61,.20,.14),"#cc9259")
+ 	_box(north_yard,Vector3(-6.73,2.33,3.46),Vector3(9.80,.14,2.10),"#4c6469").rotation.x = .065
+ 	_box(north_yard,Vector3(-6.73,2.20,4.50),Vector3(9.80,.16,.13),"#c69b63")
+-	_shop_facade(north_yard,Vector3(-9.73,2.19,4.585),"ALMACÉN",1.94)
++	_shop_facade(north_yard,Vector3(-9.73,2.19,4.585),"ALMACÉN",1.94,"stockroom")
+ 	# Zinc vent housings echo the press bay ribs and break up the shared roof.
+ 	for x in [-8.67,-7.42,-6.17]:
+ 		_box(north_yard,Vector3(x,2.46,3.55),Vector3(.83,.13,.61),"#344e56")
+@@ -1303,6 +1305,27 @@
+ 	_box(barge_spares,Vector3(0,.36,.33),Vector3(.16,.12,.038),"#e0b172")
+ 
+ func _build_dispatch() -> void:
++	# The unmounted scale lives in the same service recess as the working one.
++	# Nothing new collides with boots or wheels and there is no separate sign.
++	dispatch_repair = Node3D.new()
++	dispatch_repair.name = "DispatchRepair"
++	dispatch_repair.position = Vector3(Shore.DISPATCH.x,0,Shore.DISPATCH.y)
++	dispatch_repair.hide()
++	stage.add_child(dispatch_repair)
++	_box(dispatch_repair,Vector3(0,.026,0),Vector3(1.78,.052,1.42),"#53594e").name = "ScaleFoundation"
++	for edge: float in [-1.,1.]:
++		_box(dispatch_repair,Vector3(edge*.79,.058,0),Vector3(.158,.069,1.35),IRON)
++		_box(dispatch_repair,Vector3(-.263,.059,edge*.58),Vector3(.884,.047,.145),"#8a6148")
++		for x: float in [-.67,.17]:
++			_cyl(dispatch_repair,Vector3(x,.083,edge*.56),.052,.045,"#b08254",6)
++	var seat := _cyl(dispatch_repair,Vector3(-.255,.083,0),.434,.036,"#384039",8)
++	seat.scale.z = 1.095
++	for i in 3:
++		_box(dispatch_repair,Vector3(-.28,.116,(i-1)*.178),Vector3(.47,.032,.072),"#687166").rotation.y = .16*i
++	_box(dispatch_repair,Vector3(.54,.124,-.24),Vector3(.43,.198,.39),"#874c37").rotation.z = -.16
++	_cyl(dispatch_repair,Vector3(.54,.212,-.24),.146,.035,"#414e4e",8)
++	_box(dispatch_repair,Vector3(.60,.105,.27),Vector3(.43,.14,.29),IRON).rotation.y = .10
++
+ 	dispatch_siding = Node3D.new()
+ 	dispatch_siding.position = Vector3(Shore.DISPATCH.x,0,Shore.DISPATCH.y)
+ 	dispatch_siding.hide()
+@@ -1434,8 +1457,10 @@
+ 	label.position=at+Vector3(0,.01,.129)
+ 	parent.add_child(label)
+ 
+-func _shop_facade(parent: Node3D,at: Vector3,title: String,width: float) -> void:
+-	_box(parent,at,Vector3(width,.29,.12),"#283f3a")
++func _shop_facade(parent: Node3D,at: Vector3,title: String,width: float,key := "") -> void:
++	var fascia := _box(parent,at,Vector3(width,.29,.12),"#283f3a")
++	if not key.is_empty():
++		register_interaction_mesh(key,fascia)
+ 	var label := Label3D.new()
+ 	label.text = title
+ 	label.font = preload("res://assets/fonts/SpaceGrotesk_400Regular.ttf")
+@@ -2383,6 +2408,7 @@
+ 	if sleeping:
+ 		_overhead(yard)
+ 	dispatch_siding.visible = yard.zone==3 and yard.projects["dispatch"]
++	dispatch_repair.visible = yard.zone==3 and not yard.projects["dispatch"]
+ 	if field_layout_revision!=yard.field.layout_revision:
+ 		field_layout_revision = yard.field.layout_revision
+ 		for i in site_visuals.size():
+--- a/scripts/yard.gd
++++ b/scripts/yard.gd
+@@ -1390,6 +1390,10 @@
+ 			if watch.blocked_cash>0:
+ 				last_shift.protected = watch.blocked_cash
+ 			phase = "day"
++			# Historical nights replay against their original perimeter until dawn.
++			if civic.ensure_perimeter():
++				_register_civic_solids()
++				field.clear_civic_paths(self)
+ 			day += 1
+ 			visit_time = 0.
+ 			night_clock = 0.
+@@ -2178,7 +2182,8 @@
+ 	return true
+ 
+ func install_project(id: String) -> bool:
+-	if not near(SHOP) or phase != "day" or energy <= 0 or not Projects.install(id,self):
++	var onsite := id=="dispatch" and at_dispatch_site()
++	if (not near(SHOP) and not onsite) or phase!="day" or energy<=0 or not Projects.install(id,self):
+ 		return false
+ 	_emit("upgrade")
+ 	return true
+@@ -2188,6 +2193,9 @@
+ 
+ func _can_use_warehouse() -> bool:
+ 	return (not civic.enabled or civic.has("warehouse")) and phase=="day" and energy>0 and near(SHOP)
++
++func at_dispatch_site() -> bool:
++	return zone==3 and not projects["dispatch"] and phase=="day" and energy>0 and not indoors and not driving and near(COAST.DISPATCH)
+ 
+ func at_dispatch() -> bool:
+ 	return zone==3 and projects["dispatch"] and phase=="day" and energy>0 and near(COAST.DISPATCH)
+@@ -2812,6 +2820,8 @@
+ 	barge_state = int(saved_barge)
+ 	watch = saved_watch
+ 	civic = saved_civic
++	if data.phase=="day":
++		civic.ensure_perimeter()
+ 	dynamo = saved_dynamo
+ 	_register_civic_solids()
+ 	_fence_mask = -1
+@@ -3064,10 +3074,6 @@
+ 			stock[i] = mini(limit,stock[i]+ceili(limit*.5))
+ func _emit(event: String,value := 0,part := -1) -> void:
+ 	if event=="civic_built":
+-		if Civic.IDS[value]=="expansion":
+-			_credit(watch.retire_posts())
+-			watch.panels.fill(watch.fence_hp())
+-			field.clear_civic_paths(self)
+ 		_register_civic_solids()
+ 	match event:
+ 		"picked","cache_opened","fed","car_boarded","loader_boarded","car_exited","machine":
+--- a/scripts/yard_raids.gd
++++ b/scripts/yard_raids.gd
+@@ -545,25 +545,28 @@
+ 	for i in PORTS.size():
+ 		var entry: Vector2 = raid_ports[i]-normal(i)*.52
+ 		lanes.append(_path(entry,y.VAULT+Vector2(0,.91)))
++	# The tutorial keeps its original five intruders and wave rhythm on day one,
++	# independently of the already-built perimeter that supplies the geometry.
++	var expanded_waves: bool = is_expanded and y.day>1
+ 	var count := 5+mini(7,y.day-1+y.zone)
+-	if is_expanded:
++	if expanded_waves:
+ 		count = 10+mini(2,y.zone)
+ 	var assigned_sapper := false
+ 	for i in count:
+ 		var group := mini(2,floori(i*3./count))
+ 		var tough := i==count-1 or (group==2 and i%3==0)
+ 		var kind := "brute" if tough else "runner"
+-		if (y.zone>=1 if is_expanded else y.day>=2) and not tough and i%3==1:
++		if (y.zone>=1 if expanded_waves else y.day>=2) and not tough and i%3==1:
+ 			kind = "dasher"
+-		if (y.zone>=2 if is_expanded else y.day>=3) and not tough and i%4==2:
++		if (y.zone>=2 if expanded_waves else y.day>=3) and not tough and i%4==2:
+ 			kind = "sapper"
+-		if (y.zone>=3 if is_expanded else y.day>=4) and not tough and i%5==3:
++		if (y.zone>=3 if expanded_waves else y.day>=4) and not tough and i%5==3:
+ 			kind = "shield"
+ 		if aurora_online and i==5:
+ 			kind = "firefly"
+ 			firefly_index = i
+ 		var hp := (5 if tough else 3)+mini(9,int((y.day-1)*.86))+(3 if kind=="shield" else 0)
+-		enemies.append({"spawn":1.+group*5.7+(i-ceili(group*count/3.))*(.67 if is_expanded else (1.85 if y.day<=3 else .96)),
++		enemies.append({"spawn":1.+group*5.7+(i-ceili(group*count/3.))*(.67 if expanded_waves else (1.85 if y.day<=3 else .96)),
+ 			"wave":group+1,"hp":hp,"max":hp,"big":tough,"kind":kind,"dash_clock":0.,"dash":0.,"shield":2 if kind=="shield" else 0,"panel":-1,"at":Vector2.ZERO,
+ 			"state":"waiting","next":0,"delay":0.,"flash":0.,"slow":0.,"speed":(1.95 if tough else 2.4) if y.day<=3 else (2.35 if tough else 3.2)})
+ 		# After reaching the shipyard two shield escorts peel off onto the
+@@ -578,7 +581,7 @@
+ 		var life: int = 20+mini(30,y.day)
+ 		enemies.append({"spawn":16.,"wave":3,"hp":life,"max":life,"big":true,"kind":["boss_hammer","boss_spider","boss_king"][boss],"boss":boss,"dash_clock":0.,"dash":0.,"shield":6 if boss==2 else 0,"panel":-1,"at":Vector2.ZERO,"state":"waiting","next":0,"delay":0.,"flash":0.,"slow":0.,"speed":[1.45,3.8,1.9][boss]})
+ 
+-	if is_expanded and y.zone>=1 and y.civic.has("ramp"):
++	if expanded_waves and y.zone>=1 and y.civic.has("ramp"):
+ 		for i in 3:
+ 			var hp: int = 6+mini(7,y.zone*2)
+ 			# One tide per wave, rather than announcing wave three at t=5.49.
+@@ -588,7 +591,7 @@
+ 				"dash_clock":0.,"dash":0.,"shield":0,"panel":-1,"at":Vector2.ZERO,"state":"waiting",
+ 				"next":0,"delay":0.,"flash":0.,"slow":0.,"speed":2.65})
+ 
+-	if is_expanded and y.zone>=2:
++	if expanded_waves and y.zone>=2:
+ 		for i in 2:
+ 			var hp: int = 6+y.zone
+ 			enemies.append({"spawn":8.4+5.1*i,"wave":i+2,"hp":hp,"max":hp,
+--- a/tests/bridge_camera.gd
++++ b/tests/bridge_camera.gd
+@@ -7,11 +7,35 @@
+ 	var pixel: Vector2 = w.cam.unproject_position(at)
+ 	var screen := Rect2(Vector2.ZERO,Vector2(w.viewport.size))
+ 	check(node.is_visible_in_tree() and not w.cam.is_position_behind(at) and screen.grow(-10.).has_point(pixel),name_+": active work in portrait frame")
+-	check(not game.gate_card.visible and not game.top.visible and not game.cargo_button.is_visible_in_tree(),name_+": no price or progress over the work")
++	check(game.overlay_name!="work_gate" and not game.top.visible and not game.cargo_button.is_visible_in_tree(),name_+": no price or progress over the work")
++
++func begin_at_structure(i: int) -> void:
++	var w = game.world
++	var tap_at := Vector2.INF
++	for mesh: MeshInstance3D in w.interact_meshes.get("gate_%d"%i,[]):
++		var screen: Vector2 = w.cam.unproject_position(mesh.global_transform*mesh.get_aabb().get_center())
++		var at: Vector2 = screen*w.size/Vector2(w.viewport.size)+w.global_position
++		if root.get_visible_rect().has_point(at) and game._object_at(at)=="gate":
++			tap_at = at
++			break
++	check(tap_at.is_finite(),"Construction "+str(i)+": actual barrier has a visible hit target")
++	if not tap_at.is_finite():
++		return
++	var before: int = game.state.cash
++	touch(tap_at,2,true)
++	touch(tap_at,2,false)
++	check(game.overlay_name=="work_gate" and game.state.cash==before,"Construction "+str(i)+": tapping the barrier shows a quote without paying")
++	if game.overlay_name!="work_gate":
++		return
++	var confirm := game.overlay.find_child("GateBuild",true,false) as Button
++	check(confirm!=null and not confirm.disabled,"Construction "+str(i)+": existing costs permit repair")
++	if confirm:
++		await _touch_button(confirm)
+ 
+ func exercise() -> void:
+ 	root.size = Vector2i(390,844)
+ 	game = (load("res://main.tscn") as PackedScene).instantiate()
++	game.play_cutscenes = false
+ 	game.save_path = "user://bridge-camera-%d.json" % Time.get_ticks_usec()
+ 	root.add_child(game)
+ 	await frames(5)
+@@ -30,10 +54,7 @@
+ 		await frames(6)
+ 		var ordinary: Vector3 = w.cam.position
+ 		var walking_yaw: Vector2 = w.ground_direction(Vector2.RIGHT)
+-		check(game.gate_card.visible,name_+": repair available")
+-		var action: Vector2 = game.gate_card.get_global_rect().get_center()
+-		touch(action,2,true)
+-		touch(action,2,false)
++		await begin_at_structure(i)
+ 		check(y.construction>0. and y.zone==i and y.cash==10,name_+": one debit starts construction")
+ 		await frames(52)
+ 		var site: Node3D = w.island.cranes.get(i,w.island.rigs[i])
+@@ -87,7 +108,7 @@
+ 	y.cash = y.price("zone")+10
+ 	w.snap_camera_next = true
+ 	await frames(6)
+-	game._start_action("gate")
++	await begin_at_structure(2)
+ 	await frames(145)
+ 	check(w.showing_outer and game.gate_skip.is_visible_in_tree(),"Can skip the remote link")
+ 	await _touch_button(game.gate_skip)
+@@ -99,7 +120,7 @@
+ 	y.cash = 9000
+ 	w.snap_camera_next = true
+ 	await frames(6)
+-	game._start_action("gate")
++	await begin_at_structure(2)
+ 	await frames(75)
+ 	game.movement = Vector2.RIGHT
+ 	var before_move: Vector2 = y.position
+@@ -119,7 +140,7 @@
+ 	w.snap_camera_next = true
+ 	await frames(6)
+ 	var ordinary: Vector3 = w.cam.position
+-	game._start_action("gate")
++	await begin_at_structure(2)
+ 	await frames(70)
+ 	check(y.construction>0. and w.cam.position.distance_to(ordinary)<.06,"Reduced motion keeps the original camera")
+ 	y.reduced = false
+--- a/tests/civic_integration.gd
++++ b/tests/civic_integration.gd
+@@ -25,7 +25,7 @@
+ 	check(y.civic.build(y,"warehouse") and y.civic.has("warehouse"),"Repair opens warehouse")
+ 	y.bag[1] = 1
+ 	check(y.move_warehouse_piece(1,true),"The repaired warehouse accepts physical inventory")
+-	y.position = y.Civic.site("expansion")
++	y.position = Yard.SHOP
+ 	y.day = 2
+ 	y.bag[2] = 2
+ 	y.warehouse[11] = 2
+@@ -34,6 +34,7 @@
+ 	y.cash_claim = 12
+ 	y.watch.panels[1] = 0
+ 	var old_save: Dictionary = JSON.parse_string(JSON.stringify(y.snapshot()))
++	old_save.civic.built = 1 # Actual old file: warehouse only, pre-expansion.
+ 	old_save.watch.posts = [1,1,2,3,0]
+ 	old_save.watch.disabled_posts = 4
+ 	var prior_funds := y.cash+y.cash_claim
+@@ -44,8 +45,8 @@
+ 	check(y.watch.towers.count(0)==5 and y.watch.disabled_posts==0 and y.watch.panels[1]==0,"Retire the posts without repairing damage for free")
+ 	var migrated: Dictionary = JSON.parse_string(JSON.stringify(y.snapshot()))
+ 	check(y.restore(migrated) and y.cash+y.cash_claim==prior_funds+refund,"Reload cannot pay twice")
+-	check(y.civic.build(y,"expansion"),"Build perimeter using a combined recipe")
+-	check(y.cash+y.cash_claim==prior_funds+refund,"Expanding the perimeter cannot pay again")
++	check(y.civic.has("expansion") and not y.civic.build(y,"expansion"),"Restored perimeter is already open and has no recipe")
++	check(y.cash+y.cash_claim==prior_funds+refund,"Automatic migration cannot pay again")
+ 	check(y.civic_ports()[0].is_equal_approx(Vector2(-18.3,6.35)),"Expanded perimeter moves the porton west")
+ 	check(y.fence_walls().any(func(r: Rect2): return r.has_point(Vector2(18.1,9.2))),"East fence is closed")
+ 	y.position = Vector2(9.2,15.)
+@@ -81,6 +82,6 @@
+ 	check(restored.civic.has("tower") and restored.civic.has("coil") and restored.cash+restored.cash_claim==prior_funds+refund,"Retain crafted defenses and migrated balance")
+ 	snapshot.erase("civic")
+ 	var legacy := Yard.new()
+-	check(legacy.restore(snapshot) and legacy.civic.has("warehouse") and legacy.workers==1 and not legacy.civic.has("expansion"),"Old saves keep warehouse and workers without forced expansion")
++	check(legacy.restore(snapshot) and legacy.civic.has("warehouse") and legacy.workers==1 and legacy.civic.has("expansion"),"Old saves keep warehouse and workers under the new layout")
+ 	print("Civic integration: ", "PASS" if failures==0 else "FAIL")
+ 	quit(int(failures>0))
+--- a/tests/civic_progress.gd
++++ b/tests/civic_progress.gd
+@@ -43,15 +43,10 @@
+ 	y.intro_step = y.Intro.DONE
+ 	assert(civic.build(y,"warehouse") and civic.has("warehouse"))
+ 	assert(y.bag[11]==0 and y.warehouse[11]==9 and not civic.build(y,"warehouse"))
+-	y.position = Civic.site("expansion")
+-	y.bag[2] = 1
+-	y.warehouse[2] = 1
+-	assert(not civic.can_build(y,"expansion"))
++	assert(civic.has("expansion") and civic.recipe("expansion").is_empty())
+ 	y.day = 2
+-	y.position = Vector2.ZERO
+-	assert(not civic.can_build(y,"expansion"))
+-	y.position = Civic.site("expansion")
+-	assert(civic.build(y,"expansion") and y.bag[2]==0 and y.warehouse[2]==0 and y.warehouse[11]==7)
++	y.position = Civic.SHOP
++	assert(not civic.build(y,"expansion") and y.events.size()==1)
+ 	y.position = Civic.site("coil")
+ 	assert(not civic.can_build(y,"coil"))
+ 	for part in y.warehouse.size():
+@@ -69,7 +64,7 @@
+ 	y.zone = 2
+ 	assert(civic.build(y,"collector_2") and y.workers==2)
+ 	y.position = Civic.site("flak")
+-	assert(civic.build(y,"flak") and y.events.size()==11)
++	assert(civic.build(y,"flak") and y.events.size()==10)
+ 	var saved := Civic.new()
+ 	assert(saved.unpack(y,JSON.parse_string(JSON.stringify(civic.pack())),y.workers,y.day,y.zone))
+ 	for id in Civic.IDS:
+--- a/tests/civic_repair_order.gd
++++ b/tests/civic_repair_order.gd
+@@ -29,9 +29,9 @@
+ 		load_recipe(y,id)
+ 		check(y.kg()<=y.capacity(),"Existing recipe fits the player's purchased capacity")
+ 		await sync_scene(y)
+-		var repair_site: Node3D = w.civic_view.sites[id]
+-		check(repair_site.visible and "civic_"+id in game._available_objects(),"Repair "+id+" available at its own site, before expansion or warehouse")
+-		if not repair_site.visible or not await tap_site("civic_"+id):
++		var repair_site: Node3D = w.civic_view.ruins[id].site
++		check(repair_site.visible and "civic_"+id in game._available_objects(),"Repair "+id+" available at its own site without a warehouse")
++		if not repair_site.visible or not await tap_site("civic_"+id,[w.civic_view.ruins[id].site,w.civic_view.ruins[id].debris]):
+ 			continue
+ 		check(game.overlay_name=="civic_"+id,"Real world tap opens recipe for "+id)
+ 		if game.overlay_name!="civic_"+id:
+@@ -43,14 +43,14 @@
+ 			continue
+ 		var cash := y.cash
+ 		await _touch_button(button)
+-		check(y.civic.has(id) and not y.civic.has("warehouse") and not y.civic.has("expansion"),"Repair "+id+" does not complete either unrelated project")
++		check(y.civic.has(id) and not y.civic.has("warehouse") and y.civic.has("expansion"),"Repair "+id+" leaves the warehouse and perimeter state unchanged")
+ 		check(y.bag.all(func(n: int): return n==0) and y.cash==cash,"The repair only takes its original pieces")
+ 		check(not y.civic.build(y,id),"No repeat charges for "+id)
+ 		if not game.overlay_name.is_empty():
+ 			game._close()
+ 		await sync_scene(y)
+ 		check(w.civic_view.additions.get(id)!=null and w.civic_view.additions[id].visible and not w.civic_view.ruins[id].site.visible,"Early repair displays the finished "+id+" model instead of ruins")
+-		check(w.civic_view.perimeter==null and not w.civic_view.ground_marked and w.old_quay.visible,"Repair does not silently expand the district")
++		check(w.civic_view.perimeter.visible and w.civic_view.ground_marked and not w.old_quay.visible,"Repair leaves the existing expanded district unchanged")
+ 		check(not blocking_door(y,id),"Clear approach and retreat at the repaired "+id+" site")
+ 	test_models_in_other_order()
+ 	y.day = 2
+@@ -65,19 +65,7 @@
+ 	if tab:
+ 		await _touch_button(tab)
+ 	var expand := game.overlay.find_child("CivicExpandPerimeter",true,false) as Button if game.overlay_name=="shop" else null
+-	check(expand!=null and not expand.disabled,"Optional perimeter is available in Guardia from day 2 without a warehouse")
+-	if expand:
+-		await _touch_button(expand)
+-		check(game.overlay_name=="civic_expansion","Shop access opens the existing recipe")
+-		var confirm := game.overlay.find_child("CivicBuild_expansion",true,false) as Button
+-		check(confirm!=null and not confirm.disabled,"Expansion recipe available with bag pieces")
+-		if confirm:
+-			await _touch_button(confirm)
+-		check(game.overlay_name.is_empty() and y.civic.has("expansion") and not y.civic.has("warehouse"),"Optional expansion builds once and closes its sheet without repairing the warehouse")
+-		await sync_scene(y)
+-		check(w.civic_view.perimeter!=null and w.civic_view.ground_marked and not w.old_quay.visible,"Real expanded fence and roads are still built")
+-		var reloaded := Yard.new()
+-		check(reloaded.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and reloaded.civic.has("expansion") and not reloaded.civic.has("warehouse"),"The new independent expansion survives reload")
++	check(expand==null,"Guardia does not offer a perimeter recipe")
+ 	game.queue_free()
+ 	await frames(2)
+ 	print("Independent workshop repairs: ","FAIL" if failed else "PASS")
+@@ -89,9 +77,9 @@
+ 	w.update_yard(y,.01,-1,Vector2.ZERO)
+ 	await frames(2)
+ 
+-func tap_site(key: String) -> bool:
++func tap_site(key: String, candidates: Array = []) -> bool:
+ 	var w = game.world
+-	for mesh: MeshInstance3D in w.interact_meshes.get(key,[]):
++	for mesh: MeshInstance3D in (w.interact_meshes.get(key,[]) if candidates.is_empty() else candidates):
+ 		var screen: Vector2 = w.cam.unproject_position(mesh.global_transform*mesh.get_aabb().get_center())
+ 		var at: Vector2 = screen*w.size/Vector2(w.viewport.size)+w.global_position
+ 		if root.get_visible_rect().has_point(at) and game._object_at(at)==key:
+@@ -144,15 +132,14 @@
+ 		y.position = Yard.Civic.site(id)
+ 		check(y.civic.build(y,id),"Alternate repair order at "+id)
+ 		var restored := Yard.new()
+-		check(restored.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and restored.civic.has(id) and not restored.civic.has("warehouse") and not restored.civic.has("expansion"),"Restore a day 1 repair without its former prerequisites: "+id)
++		check(restored.restore(JSON.parse_string(JSON.stringify(y.snapshot()))) and restored.civic.has(id) and not restored.civic.has("warehouse") and restored.civic.has("expansion"),"Restore a day 1 repair next to the fixed perimeter: "+id)
+ 		var old := Yard.Civic.new()
+ 		check(old.unpack(y,{"enabled":true,"built":31},0,2,0) and old.has("warehouse") and old.has("expansion") and old.has("ramp"),"Existing expanded save masks still load unchanged")
++	y.position = Yard.Civic.site("tower")
+ 	load_recipe(y,"tower")
+-	check(not y.civic.can_build(y,"tower"),"A new tower cannot be built onto a wall that does not exist")
++	check(not y.civic.can_build(y,"tower"),"Automatic perimeter does not unlock a tower before the first night")
+ 	y.day = 2
+-	y.position = Yard.SHOP
+-	load_recipe(y,"expansion")
+-	check(y.civic.build(y,"expansion"),"Build perimeter without warehouses even after other repairs")
++	check(y.civic.can_build(y,"tower"),"An existing wall can mount defenses made in the repaired Foundry")
+ 	y.zone = 1
+ 	load_recipe(y,"collector_1")
+ 	y.position = Yard.Civic.site("collector_1")
+--- a/tests/civic_visual_fixture.gd
++++ b/tests/civic_visual_fixture.gd
+@@ -23,10 +23,10 @@
+ 	root.add_child(view)
+ 	view.setup(yard)
+ 	var civic = view.civic_view
+-	check(view.old_quay.visible and view.night_view.legacy_fence.visible and not view.night_view.workshop_span.visible,"Original walls terminate at the workshops")
+-	check(civic.district.visible and civic.perimeter==null and not civic.ground_marked and civic.gates.is_empty(),"Ruins precede the expanded fence, gates and roads")
++	check(not view.old_quay.visible and not view.night_view.legacy_fence.visible,"The initial yard is drawn with the expanded walls")
++	check(civic.district.visible and civic.perimeter.visible and civic.ground_marked and civic.gates.size()==3,"Expanded fence, gate roads and ruins render on the first frame")
+ 	var anchors := {}
+-	for id in ["foundry","robotics","ramp","dynamo"]:
++	for id in REPAIRS:
+ 		var site: MeshInstance3D = civic.ruins[id].site
+ 		anchors[id] = site.global_transform
+ 		check(site.is_visible_in_tree() and site.mesh.get_surface_count()==1 and civic.ruins[id].debris.is_visible_in_tree(),"Baked ruined shell and debris visible for "+id)
+@@ -36,31 +36,29 @@
+ 	check_access(yard)
+ 	check_save(yard,civic)
+ 	for id in REPAIRS:
+-		check(not civic.sites[id].visible,"No early repair at "+id+" during the introduction")
++		check(not yard.civic._unlocked(yard,id),"No early repair at "+id+" during the introduction")
+ 	yard.intro_step = Yard.Intro.DONE
+ 	view.update_yard(yard,.05,-1,Vector2.ZERO)
+ 	for id in REPAIRS:
+ 		yard.position = Yard.Civic.site(id)
+ 		for part in yard.civic.recipe(id):
+ 			yard.bag[part] = yard.civic.recipe(id)[part]
+-		check(yard.civic.can_build(yard,id) and civic.sites[id].visible,"Repair available at "+id+" without expanding")
++		check(yard.civic.can_build(yard,id) and civic.ruins[id].site in view.interact_meshes["civic_"+id],"Repair available at the real ruined shell of "+id)
+ 		yard.bag.fill(0)
+ 	yard.position = Yard.Dynamo.FRONT
+-	check(not yard.dynamo.at_counter(yard) and not view.interact_meshes.has("dynamo"),"No early dynamo counter")
+-	check(civic.repairs.visible and not civic.sites.has("expansion"),"Warehouse initially boarded; no expansion sign")
++	check(not yard.dynamo.at_counter(yard) and yard.dynamo.level==0,"No early dynamo access or rotor")
++	check(civic.repairs.visible and not view.interact_meshes.has("civic_expansion"),"Warehouse initially boarded; no expansion sign")
+ 	var native := hash(view.island.road_mask.get_image().get_data())
+ 	yard.day=2
+ 	build(yard,"warehouse")
+ 	view.update_yard(yard,.05,-1,Vector2.ZERO)
+-	check(not civic.repairs.visible and not civic.sites.has("expansion"),"Warehouse boards removed without placing an expansion sign")
+-	build(yard,"expansion")
+-	view.update_yard(yard,.05,-1,Vector2.ZERO)
++	check(not civic.repairs.visible and not view.interact_meshes.has("civic_expansion"),"Warehouse boards removed without placing an expansion sign")
+ 	check(not view.old_quay.visible and not view.night_view.legacy_fence.visible and civic.perimeter.visible,"Expanded district replaces legacy walls without removing raid view")
+ 	check(not civic.ruins.dynamo.site.visible and civic.additions.dynamo.visible and yard.dynamo.level==0,"Expansion fixes the booth without granting a rotor")
+ 	for id in REPAIRS:
+-		check(civic.ruins[id].site.is_visible_in_tree() and civic.sites[id].visible and not civic.additions[id].visible,"Repair remains available at the same ruin for "+id)
++		check(civic.ruins[id].site.is_visible_in_tree() and not civic.additions[id].visible,"Repair remains available at the same ruin for "+id)
+ 		check(civic.ruins[id].site.global_transform==anchors[id],"Expansion keeps the anchor for "+id)
+-	check(yard.field.masks==masks and yard.solids==solids,"Expansion preserves inventory and foundation collisions")
++	check(yard.field.masks==masks and yard.solids==solids,"Warehouse repair preserves field counts and foundation collisions")
+ 	check_save(yard,civic)
+ 	var original_signature := fence_signature(civic)
+ 	var initial_hp: int = yard.watch.fence_hp()
+@@ -104,15 +102,14 @@
+ 	yard.phase="night"
+ 	view.update_yard(yard,.05,-1,Vector2.ZERO)
+ 	check(civic.gates[0].progress==0. and view.night_view.night_only.visible,"Gates close at night and normal combat effects remain")
+-	yard.phase="day"
+-	yard.civic._built=1
++	yard.civic._built=1 # Simulate the visual state of a historical night replay.
+ 	view.update_yard(yard,.05,-1,Vector2.ZERO)
+ 	check(native==hash(view.island.road_mask.get_image().get_data()) and view.old_quay.visible and not civic.ground_marked,"Original road texture/trim restored when displaying an unexpanded game")
+ 	check(not civic.perimeter.visible and civic.ruins.dynamo.site.visible and not civic.additions.dynamo.visible,"Showing an earlier game restores the booth ruin and hides expanded walls")
+-	yard.field.clear_civic_paths(yard)
++	yard.phase="day"
++	yard.civic.ensure_perimeter()
+ 	var local := yard.field.points.duplicate(true)
+ 	check(masks==yard.field.masks and local.all(func(pile): return Array(pile).all(func(p): return not civic.Roads.reserved(p))),"New roads and aprons stay clear without deleting any pieces")
+-	yard.civic._built=3
+ 	var field := preload("res://scripts/scatter.gd").new()
+ 	field.seed_value = yard.field.seed_value
+ 	field.saved_masks.assign(masks)
+--- /dev/null
++++ b/tests/construction_discovery.gd
+@@ -0,0 +1,199 @@
++extends "res://tools/test_input.gd"
++
++const Project := preload("res://scripts/yard_projects.gd")
++const Save := preload("res://scripts/local_save.gd")
++
++func at_point(point: Vector3) -> Vector2:
++	var w = game.world
++	return w.cam.unproject_position(point)*w.size/Vector2(w.viewport.size)+w.global_position
++
++func click(at: Vector2) -> void:
++	touch(at,1,true)
++	await frames(1)
++	touch(at,1,false)
++	await frames(2)
++
++func inspect_world(y: Yard) -> void:
++	game.world.snap_camera_next = true
++	game.world.update_yard(y,.01,-1,Vector2.ZERO)
++	await frames(2)
++
++func verify_target(point: Vector3,expected: String,reason: String) -> void:
++	var pixel := at_point(point)
++	check(root.get_visible_rect().has_point(pixel),reason+" (in-frame)")
++	check(game._object_at(pixel)==expected,reason+" (ray to physical geometry)")
++
++func exercise() -> void:
++	root.size = Vector2i(1056,594) if "wide" in OS.get_cmdline_user_args() else Vector2i(390,844)
++	game = (load("res://main.tscn") as PackedScene).instantiate()
++	game.play_cutscenes = false
++	game.save_path = "user://construction-discovery-%d.json"%Time.get_ticks_usec()
++	root.add_child(game)
++	await frames(2)
++	game.set_process(false)
++	var y: Yard = game.state
++	var w = game.world
++	y.day = 4
++	y.intro_step = Yard.Intro.DONE
++	y.position = Yard.STOCKROOM+Vector2.DOWN*.42
++	await inspect_world(y)
++	check(not y.civic.has("warehouse"),"Warehouse test starts before construction")
++	for board: MeshInstance3D in w.civic_view.repairs.get_children():
++		check(board in w.interact_meshes.get("stockroom",[]),"Physical boards are registered as part of the warehouse, not as a substitute")
++		for sign_: float in [-1.,1.]:
++			var point := board.to_global(Vector3(sign_*.435,0.,.042))
++			verify_target(point,"stockroom","Both physical ends of each closure plank")
++	var shutter := Vector3(Yard.STOCKROOM.x,.89,Yard.STOCKROOM.y-.972)
++	verify_target(shutter,"stockroom","The actual metal shutter opens the warehouse repair")
++	var caption := Vector3(Yard.STOCKROOM.x,2.19,4.659)
++	verify_target(caption,"stockroom","A facing plaque belongs to the warehouse facade, not a standalone action")
++	verify_target(Vector3(Yard.STOCKROOM.x,.01,Yard.STOCKROOM.y+1.32),"","Open forecourt floor is not the warehouse")
++	await click(at_point(shutter))
++	check(game.overlay_name=="civic_warehouse" and not y.civic.has("warehouse"),"Real screen touch opens the unbuilt warehouse recipe")
++	game._close()
++
++	var ramp := Yard.Civic.RAMP
++	y.position = ramp+Vector2(1.9,.61)
++	check(y.land(y.position,false) and y.position.y>ramp.y and not y.near(ramp),"Approach starts on dry ground just south and outside the Ramp radius")
++	var to := ramp+Vector2(0.,.40)
++	for step in 90:
++		if y.near(ramp) and y.position.distance_to(to)<.45:
++			break
++		y.walk(y.position.direction_to(to),1./60.)
++	check(y.near(ramp) and y.position.y>ramp.y and not y.civic.has("ramp"),"Ramp is reachable from south with the real walk and no debug placement inside its reach")
++	await inspect_world(y)
++	var ramp_ruin: MeshInstance3D = w.civic_view.ruins.ramp.site
++	var threshold := ramp_ruin.to_global(Vector3(.15,.01,-.33))
++	var broken_rail := ramp_ruin.to_global(Vector3(1.11,.31,.19))
++	verify_target(threshold,"civic_ramp","Real unfinished ramp threshold")
++	verify_target(broken_rail,"civic_ramp","Real broken rail")
++	verify_target(Vector3(ramp.x,.79,ramp.y),"","Where the independent site post stood is not a target")
++	verify_target(Vector3(ramp.x+1.9,-.08,20.72),"","Water beside the ramp has no construction hit")
++	await click(at_point(threshold))
++	check(game.overlay_name=="civic_ramp" and not y.civic.has("ramp"),"Actual touch opens the unfinished ramp")
++	game._close()
++
++	y.zone = 2
++	y.tool = 3
++	y.arms_port_day = 2
++	y.position = Yard.COAST.DISPATCH+Vector2.DOWN*.68
++	await inspect_world(y)
++	check(not "dispatch" in game._available_objects(),"Una zona anterior no puede instalar Dársena")
++	y.zone = 3
++	var price := Project.price("dispatch")
++	check(price==3235,"The current project really costs 3,235 coins")
++	y.cash = price-1
++	await inspect_world(y)
++	var old_claim := y.cash_claim
++	y.bag[0] = 1
++	var cargo_mass := y.kg()
++	var cargo_value := int(Yard.PARTS[0][2])
++	var before_mass := y.mass_total
++	check(cargo_mass>0 and cargo_mass<=y.capacity() and cargo_value>0,"Fixture carries real saleable scrap")
++	check(not y.projects.dispatch and not y.at_dispatch() and y.stash_all()==0 and y.bag[0]==1 and y.cash==price-1 and y.mass_total==before_mass,"Unfinished Dársena refuses a nonempty cargo without changing it")
++	var work := w.stage.find_child("DispatchRepair",true,false) as Node3D
++	check(work!=null and work.is_visible_in_tree() and not w.dispatch_siding.visible,"Dársena has a visible broken fixed structure, not the finished plate")
++	if work==null:
++		check(false,"No tappable unfinished Dispatch fixture")
++		await finish()
++		return
++	var near_slab := work.to_global(Vector3(0.,.06,0.))
++	var free_ground := work.to_global(Vector3(1.2,0.,.65))
++	verify_target(near_slab,"dispatch","Physical foundations are the pre-installation target")
++	verify_target(free_ground,"","Adjacent ground cannot build the dock")
++	# South of Dársena and east of the bridge: genuine water, not merely a
++	# closed dry path. Verify the projection and a real pointer on that pixel.
++	var sea := Vector2(3.4,-20.3)
++	check(Yard.Road.region(sea)==-1 and not y.land(sea,false),"Water fixture actually sits outside island and bridge geometry")
++	var water := Vector3(sea.x,-.1,sea.y)
++	verify_target(water,"","Water beside Dársena cannot build the dock")
++	var sea_serial := y.serial
++	await click(at_point(water))
++	check(game.overlay_name=="" and y.serial==sea_serial and y.cash==price-1,"Water pointer neither opens the quote nor emits a payment")
++	await click(at_point(near_slab))
++	check(game.overlay_name=="work_dispatch" and y.cash==price-1 and not y.projects.dispatch,"First site tap opens an unpaid quote")
++	var card := game.overlay.get_node_or_null("Card") as Control if game.overlay_name=="work_dispatch" else null
++	var confirm := card.get_node_or_null("GateBuild") as Button if card else null
++	check(confirm!=null and confirm.disabled and (card.get_node("GatePrice") as Label).text==Yard.money(price).replace(" "," "),"Exact existing cash cost; can't install short by one")
++	game._close()
++	check(not y.install_project("sorter") and not y.install_project("reinforce"),"Dársena isn't a new remote location to buy other upgrades")
++	check(y.cash==price-1 and y.cash_claim==old_claim,"Cancellation and locked work do not debit or settle funds")
++	var before := y.snapshot()
++	y.cash = price
++	await click(at_point(near_slab))
++	confirm = game.overlay.find_child("GateBuild",true,false) as Button if game.overlay_name=="work_dispatch" else null
++	check(confirm!=null and not confirm.disabled,"Exact funds enable the physical installation")
++	var pay_serial := y.serial
++	if confirm:
++		await _touch_button(confirm)
++	check(y.projects.dispatch and y.cash==0 and y.serial==pay_serial+1 and y.state_event=="upgrade","Physical installation costs exactly 3,235 and emits one normal upgrade")
++	if game.overlay_name!="":
++		game._close()
++	await inspect_world(y)
++	check(not work.visible and w.dispatch_siding.visible and y.at_dispatch(),"The exact old finished model and sale point replace the ruin")
++	var copy := Yard.new()
++	var path: String = game.save_path
++	check(game.good_save and FileAccess.file_exists(path) and Save.read(path,copy) and copy.projects.dispatch and copy.cash==0 and copy.bag[0]==1,"Read the paid upgrade and untouched cargo from the actual game save")
++	var reload_serial := copy.serial
++	copy.cash = price
++	copy.position = Yard.SHOP
++	check(not copy.install_project("dispatch") and copy.cash==price and copy.serial==reload_serial,"After disk reload even a funded shop retry cannot pay or emit again")
++
++	# Primary timeline: physical installation, then genuinely funded shop retry.
++	y.position = Yard.SHOP
++	y.cash = price
++	var physical_serial := y.serial
++	game.shop_tab = "projects"
++	game.shop()
++	var installed := _find_button("Instalado")
++	check(installed!=null and installed.disabled,"After the physical purchase, Obras identifies the installation as already paid")
++	if installed:
++		await _touch_button(installed)
++	check(y.cash==price and y.serial==physical_serial,"Revisiting the shop with money neither charges nor emits a duplicate")
++	game._close()
++
++	y.position = Yard.COAST.DISPATCH+Vector2.DOWN*.68
++	await inspect_world(y)
++	var pan: Vector3 = w.dispatch_siding.to_global(Vector3(-.25,.075,0.))
++	await click(at_point(pan))
++	check(game.overlay_name=="jobs","The physical working scale opens the original expedition sales UI")
++	var sell := _find_button("Vender carga · %d kg"%cargo_mass) if game.overlay_name=="jobs" else null
++	check(sell!=null and not sell.disabled,"Working station enables the previously refused valid cargo")
++	var sale_serial := y.serial
++	if sell:
++		await _touch_button(sell)
++	check(y.cash==price+cargo_value and y.bag[0]==0 and y.mass_total==before_mass+cargo_mass and y.serial==sale_serial+1 and y.state_event=="stored","Real sale pays the exact price once and removes the cargo on the normal event path")
++	if game.overlay_name!="":
++		game._close()
++
++	# Isolated second timeline: same old project paid from Obras. Restoring this
++	# pre-purchase in-memory branch is only setup, not the persistence test.
++	before.cash = price
++	check(y.restore(before),"Restore pre-work branch to test legacy shop as an alternate input")
++	y.position = Yard.SHOP
++	game.shop_tab = "projects"
++	game.shop()
++	# The shop renders the currency as an icon, not part of Button.text.
++	var alternate := _find_button("Instalar "+Yard.money(price).trim_prefix("● "))
++	check(alternate!=null and not alternate.disabled and alternate.icon!=null,"The existing shop route remains an accessibility alternative")
++	var alternate_serial := y.serial
++	if alternate:
++		await _touch_button(alternate)
++	check(y.projects.dispatch and y.cash==0 and y.serial==alternate_serial+1 and y.state_event=="upgrade","Shop alternative executes the same payment and saves once")
++	var shop_copy := Yard.new()
++	check(game.good_save and Save.read(path,shop_copy) and shop_copy.projects.dispatch and shop_copy.cash==0,"Shop purchase also survives real disk reload")
++	game._close()
++	y.cash = price
++	y.position = Yard.COAST.DISPATCH+Vector2.DOWN*.68
++	await inspect_world(y)
++	var shop_serial := y.serial
++	await click(at_point(pan))
++	check(game.overlay_name=="jobs" and y.cash==price and y.serial==shop_serial and not y.install_project("dispatch"),"A funded physical retry after the shop purchase offers only sale, never construction or another debit")
++	game._close()
++	await finish()
++
++func finish() -> void:
++	game.queue_free()
++	await frames(2)
++	print("Construction discovery ",root.size," ","FAIL" if failed else "PASS")
++	quit(int(failed))
+--- /dev/null
++++ b/tests/direct_work_targets.gd
+@@ -0,0 +1,171 @@
++extends "res://tools/test_input.gd"
++
++const BUILDINGS := ["warehouse","foundry","robotics","ramp"]
++
++func exercise() -> void:
++	root.size = Vector2i(1056,594) if "wide" in OS.get_cmdline_user_args() else Vector2i(390,844)
++	game = (load("res://main.tscn") as PackedScene).instantiate()
++	game.play_cutscenes = false
++	game.save_path = "user://direct-works-%s.json" % Time.get_ticks_usec()
++	root.add_child(game)
++	await frames(2)
++	game.set_process(false)
++	var y: Yard = game.state
++	var w = game.world
++	check(y.civic.has("expansion") and w.civic_view.perimeter!=null and w.civic_view.perimeter.visible and not w.old_quay.visible, "VISUAL: first frame has the expanded perimeter")
++	for id: String in ["FoundrySite","RoboticsSite","RampSite","ExpansionSite"]:
++		check(w.civic_view.find_child(id,true,false)==null, "VISUAL: no independent work sign "+id)
++	y.position = Yard.Dynamo.FRONT
++	check(not y.dynamo.at_counter(y), "DYNAMO: no access during the introduction")
++	y.intro_step = Yard.Intro.DONE
++	check(not y.dynamo.at_counter(y), "DYNAMO: expansion does not open the counter on day one")
++	y.tool = 1
++	y.day = 2
++	check(y.dynamo.at_counter(y) and y.dynamo.level==0, "DYNAMO: existing day two access, no free rotor")
++	y.position = Yard.SHOP
++	await sync_scene(y)
++	var shop_nodes: Array = w.interact_meshes.get("shop",[])
++	check(await tap_meshes(shop_nodes,"shop"), "TOUCH: existing shop still opens")
++	if game.overlay_name=="shop":
++		var guard := _find_button("Guardia")
++		check(guard!=null, "Guardia tab stays")
++		if guard!=null:
++			await _touch_button(guard)
++			check(game.overlay.find_child("CivicExpandPerimeter",true,false)==null, "UI: Guardia has no expansion action")
++		game._close()
++
++	for id: String in BUILDINGS:
++		y.position = Yard.Civic.site(id)+Vector2.DOWN*.35
++		y.bag.fill(0)
++		var materials := y.civic.recipe(id)
++		for part: int in materials:
++			y.bag[part] = materials[part]
++		await sync_scene(y)
++		var key := "stockroom" if id=="warehouse" else "civic_"+id
++		var candidate: Array = []
++		if id=="warehouse":
++			candidate.assign(w.interact_meshes.get(key,[]))
++		else:
++			candidate.assign([w.civic_view.ruins[id].site,w.civic_view.ruins[id].debris])
++		check(await tap_meshes(candidate,key), "TOUCH: tap the real structure, not the sign: "+id)
++		check(game.overlay_name=="civic_"+id, "UI: own recipe for "+id)
++		if game.overlay_name!="civic_"+id:
++			continue
++		var button := game.overlay.find_child("CivicBuild_"+id,true,false) as Button
++		check(button!=null and not button.disabled, "RECIPE: existing materials enable repair of "+id)
++		if button:
++			var money := y.cash
++			await _touch_button(button)
++			check(y.civic.has(id) and y.cash==money and y.bag.all(func(n: int): return n==0), "RECIPE: spend only the existing exact pieces for "+id)
++		if game.overlay_name!="":
++			game._close()
++		await sync_scene(y)
++		if id=="warehouse":
++			check(not w.civic_view.repairs.visible, "MODEL: warehouse door is unboarded")
++		else:
++			check(not w.civic_view.ruins[id].site.visible and w.civic_view.additions[id].visible, "MODEL: finished structure replaces ruined one: "+id)
++
++	for i in 4:
++		y.zone = i
++		y.position = Yard.Road.GATES[i]-Yard.Road.OUT[i]*.8
++		await sync_scene(y)
++		game._hud_gate()
++		var marker := game.find_child("FieldGate",true,false) as Control
++		check(marker==null or not marker.visible, "VISUAL: no floating banner at crossing "+str(i))
++		var before := y.cash
++		if await tap_meshes(w.interact_meshes.get("gate_%d"%i,[]),"gate"):
++			check(game.overlay_name=="work_gate" and y.cash==before and y.construction==0., "TOUCH: physical crossing preflight without a spend "+str(i))
++		else:
++			check(false, "TOUCH: physical crossing has a usable target "+str(i))
++		if game.overlay_name!="":
++			await key(KEY_ESCAPE)
++			check(game.overlay_name=="" and y.cash==before, "KEYBOARD: Escape cancels the quote without spending "+str(i))
++
++	y.zone = 0
++	y.position = Yard.Road.GATES[0]-Yard.Road.OUT[0]*.8
++	await sync_scene(y)
++	await key(KEY_SPACE)
++	check(game.overlay_name=="work_gate", "KEYBOARD: Space opens the same crossing work menu in reach")
++	if game.overlay_name=="work_gate":
++		var locked := game.overlay.find_child("GateBuild",true,false) as Button
++		check(locked!=null and locked.disabled, "RECIPE: port gating blocks the work with its price still shown")
++		game._close()
++
++	y.arms_port_day = y.day
++	y.mass_total = 20
++	var price := y.price("zone")
++	y.cash = price
++	y.reduced = true
++	await sync_scene(y)
++	if "wide" in OS.get_cmdline_user_args():
++		await key(KEY_SPACE)
++	else:
++		await tap_meshes(w.interact_meshes.get("gate_%d"%y.zone,[]),"gate")
++	if game.overlay_name=="work_gate":
++		var card := game.overlay.get_node("Card") as Control
++		var confirm := card.get_node("GateBuild") as Button
++		var fee := card.get_node("GatePrice") as Label
++		check(not confirm.disabled and Yard.money(price).replace(" "," ") in fee.text, "RECIPE: crossing shows the actual existing cost")
++		var actual := minf(root.size.x/game.size.x,root.size.y/game.size.y)
++		for button: Button in [confirm,card.get_node("CloseModal")]:
++			var bounds := button.get_global_rect()
++			check(game.notice_safe.encloses(bounds) and minf(bounds.size.x,bounds.size.y)*actual>=44., "VISUAL: safe, large action "+str(button.name))
++		if not confirm.disabled:
++			if "wide" in OS.get_cmdline_user_args():
++				for i in 6:
++					if confirm.has_focus():
++						break
++					await key(KEY_TAB)
++				check(confirm.has_focus(), "KEYBOARD: confirm can receive Tab focus")
++				if confirm.has_focus():
++					await key(KEY_ENTER)
++			else:
++				await _touch_button(confirm)
++			check(y.cash==0 and y.construction>0. and game.overlay_name=="", "RECIPE: confirm alone pays once and starts the original work")
++			game._hud_gate()
++			check(game.gate_skip.visible, "VISUAL: Skip is offered only for the running animation")
++			if game.gate_skip.visible:
++				await _touch_button(game.gate_skip)
++				game._hud_gate()
++				check(y.zone==1 and y.construction==0. and not game.gate_skip.visible, "PROGRESSION: original completion, no Skip afterwards")
++		else:
++			check(false, "Missing touchable confirm button for a funded crossing")
++	else:
++		check(false, "Funded physical crossing no longer opens the work")
++	game.queue_free()
++	await frames(2)
++	print("Direct work targets ",root.size," ","FAIL" if failed else "PASS")
++	quit(int(failed))
++
++func key(code: int) -> void:
++	var event := InputEventKey.new()
++	event.physical_keycode = code
++	event.keycode = code
++	event.pressed = true
++	root.push_input(event,true)
++	await frames(1)
++	event.pressed = false
++	root.push_input(event,true)
++	await frames(1)
++
++func sync_scene(y: Yard) -> void:
++	game.world.snap_camera_next = true
++	game.world.update_yard(y,.01,-1,Vector2.ZERO)
++	await frames(2)
++
++func tap_meshes(meshes: Array,key: String) -> bool:
++	var w = game.world
++	for mesh: MeshInstance3D in meshes:
++		if not mesh.is_visible_in_tree() or mesh.mesh==null:
++			continue
++		var bounds := mesh.get_aabb()
++		for offset: Vector3 in [Vector3.ZERO,Vector3.UP*.17,Vector3.RIGHT*.21,Vector3.LEFT*.21]:
++			var screen: Vector2 = w.cam.unproject_position(mesh.global_transform*(bounds.get_center()+offset*bounds.size))
++			var at: Vector2 = screen*w.size/Vector2(w.viewport.size)+w.global_position
++			if root.get_visible_rect().has_point(at) and game._object_at(at)==key:
++				touch(at,1,true)
++				await frames(1)
++				touch(at,1,false)
++				await frames(2)
++				return true
++	return false
+--- a/tests/expansion_touch.gd
++++ b/tests/expansion_touch.gd
+@@ -61,6 +61,7 @@
+ func exercise() -> void:
+ 	root.size = Vector2i(390,844)
+ 	game = (load("res://main.tscn") as PackedScene).instantiate()
++	game.play_cutscenes = false
+ 	game.save_path = "user://touch-expansion-%d.json" % Time.get_ticks_usec()
+ 	root.add_child(game)
+ 	await settle()
+@@ -73,7 +74,19 @@
+ 	y.position = Yard.Road.GATES[0]+Vector2.RIGHT*.8
+ 	y.cash = 1000
+ 	await tap("gate")
+-	check(y.construction>0. and y.zone==0,"Touch begins work")
++	check(game.overlay_name=="work_gate" and y.construction==0. and y.cash==1000,"Physical touch opens the quote without spending")
++	if game.overlay_name=="work_gate":
++		var confirm := game.overlay.find_child("GateBuild",true,false) as Button
++		check(confirm!=null and not confirm.disabled,"The work confirmation remains enabled")
++		if confirm:
++			for held in [true,false]:
++				var click := InputEventMouseButton.new()
++				click.button_index = MOUSE_BUTTON_LEFT
++				click.position = confirm.get_global_rect().get_center()
++				click.pressed = held
++				root.push_input(click,true)
++				await process_frame
++	check(y.construction>0. and y.zone==0,"Confirm begins work exactly once")
+ 	await tap("gate",true)
+ 	check(y.zone==1 and y.cash==785,"Mouse skips without second debit")
+ 	y.zone = 2 # The loader is parked in the Central, beyond the second crossing.
+--- /dev/null
++++ b/tests/first_watch_spawn_guard.gd
+@@ -0,0 +1,45 @@
++extends SceneTree
++
++const Yard := preload("res://scripts/yard.gd")
++var failures := 0
++
++func arrivals(y: Yard) -> Array:
++	var result := []
++	for enemy: Dictionary in y.watch.enemies:
++		result.append([enemy.spawn,enemy.wave,enemy.kind,enemy.hp])
++	return result
++
++func check(result: bool, issue: String) -> void:
++	if not result:
++		failures += 1
++		printerr(issue)
++
++func prepare_day(shift: int,expanded: bool) -> Yard:
++	var y := Yard.new()
++	y.begin_intro()
++	y.central_awake = true
++	y.intro_step = Yard.Intro.DONE
++	y.day = shift
++	y.civic._built = Yard.Civic.PERIMETER_BIT if expanded else 0
++	y._open_night(false)
++	return y
++
++func _initialize() -> void:
++	var historic := prepare_day(1,false)
++	var first := prepare_day(1,true)
++	check(first.watch.is_expanded and first.watch.raid_ports==Yard.CIVIC_PORTS, "DAY 1: the night uses the expanded fence geometry")
++	check(first.watch.enemies.size()==5 and arrivals(first)==arrivals(historic), "DAY 1: preserve all five tutorial enemy slots, wave timestamps, roles and HP")
++	check(first.watch.panels==historic.watch.panels and first.watch.civic_shots.is_empty(), "DAY 1: preserve original holes; no free mounts")
++	var day_two_old := prepare_day(2,false)
++	var day_two_wide := prepare_day(2,true)
++	check(day_two_old.watch.enemies.size()==6 and day_two_wide.watch.enemies.size()==10, "DAY 2: preserve legacy or expanded schedule according to the existing layout")
++	var defense := Yard.new()
++	defense.begin_intro()
++	defense.central_awake = true
++	defense.intro_step = Yard.Intro.DONE
++	defense.day = 2
++	defense.civic._built |= (1<<Yard.Civic.IDS.find("foundry")) | (1<<Yard.Civic.IDS.find("tower"))
++	defense._open_night(false)
++	check(arrivals(defense)==arrivals(day_two_wide) and defense.watch._civic_mounts.has("tower"), "DAY 2: actual built defense preserved without changing the timetable")
++	print("First watch cadence ", "PASS" if failures==0 else "FAIL")
++	quit(int(failures>0))
+--- a/tests/freight_touch.gd
++++ b/tests/freight_touch.gd
+@@ -18,6 +18,7 @@
+ func exercise() -> void:
+ 	root.size = Vector2i(390,844)
+ 	game = (load("res://main.tscn") as PackedScene).instantiate()
++	game.play_cutscenes = false
+ 	game.save_path = "user://freight-touch-%d.json" % Time.get_ticks_usec()
+ 	root.add_child(game)
+ 	await frames(5)
+@@ -35,7 +36,7 @@
+ 	game._start_action("freight_0")
+ 	check(y.cash==680 and y.freight.building==0 and w.freight_shot==0,"One charge starts the build and its camera")
+ 	await frames(50)
+-	check(not game.status_panel.visible and not game.top.visible and not game.gate_card.visible
++	check(not game.status_panel.visible and not game.top.visible and game.overlay_name!="work_gate" and not game.gate_skip.visible
+ 		and not game.intro_card.visible and not game.gain_pill.visible,
+ 		"The freight shot shows no progress, construction text or HUD over the scene")
+ 	var early:Vector3=w.cam.position
+--- a/tests/harbor_slip.gd
++++ b/tests/harbor_slip.gd
+@@ -28,25 +28,30 @@
+ 	w.update_yard(y,.05,-1,Vector2.ZERO)
+ 	await frames(1)
+ 	var civic=w.civic_view
+-	check(civic.sites.ramp.visible and not civic.additions.ramp.visible,"The site precedes construction")
++	check(civic.ruins.ramp.site.visible and not civic.additions.ramp.visible,"The ruined ramp precedes construction")
+ 	var original:=hash([y.solids,y.field.points,y.field.masks])
+-	var pixel:Vector2=w.cam.unproject_position(Vector3(y.position.x,.78,y.position.y))
+-	var at:Vector2=pixel*w.size/Vector2(w.viewport.size)
+-	check(w.interaction_at(pixel,game._available_objects())=="civic_ramp","Only the build sign needs a target")
+-	touch(at,1,true)
+-	touch(at,1,false)
+-	await frames(2)
+-	var button:Button=game.overlay.find_child("CivicBuild_ramp",true,false)
+-	check(button!=null and not button.disabled,"The sign opens the recipe on a phone-sized viewport")
++	var at := Vector2.INF
++	for ruin: MeshInstance3D in [civic.ruins.ramp.site,civic.ruins.ramp.debris]:
++		var pixel: Vector2 = w.cam.unproject_position(ruin.global_transform*ruin.get_aabb().get_center())
++		if w.interaction_at(pixel,game._available_objects())=="civic_ramp":
++			at = pixel*w.size/Vector2(w.viewport.size)+w.global_position
++			break
++	check(at.is_finite(),"The ruined slipway, not a sign, takes the tap")
++	if at.is_finite():
++		touch(at,1,true)
++		touch(at,1,false)
++		await frames(2)
++	var button := game.overlay.find_child("CivicBuild_ramp",true,false) as Button if game.overlay_name=="civic_ramp" else null
++	check(button!=null and not button.disabled,"The structure opens the recipe on a phone-sized viewport")
+ 	if button:
+-		button.pressed.emit()
++		await _touch_button(button)
+ 	w.update_yard(y,.05,-1,Vector2.ZERO)
+ 	await frames(2)
+ 	check(y.civic.has("ramp") and y.bag[2]==0 and y.bag[11]==0 and not y.civic.can_build(y,"ramp"),"Build and charge once")
+ 	check(game.overlay_name.is_empty(),"No dead sheet left after building")
+ 	if not game.overlay_name.is_empty():
+ 		game._close()
+-	check(not civic.sites.ramp.visible and civic.additions.ramp.visible,"Installed ramp replaces the sign")
++	check(not civic.ruins.ramp.site.visible and civic.additions.ramp.visible,"Installed ramp replaces the damaged model")
+ 	check("civic_ramp" not in game._available_objects(),"No inactive dock highlight")
+ 	var deckpixel:Vector2=w.cam.unproject_position(Vector3(9.2,.12,20.0))
+ 	check(w.interaction_at(deckpixel,game._available_objects())=="","Do not intercept a floor tap")
+--- a/tests/notice_readability.gd
++++ b/tests/notice_readability.gd
+@@ -168,12 +168,29 @@
+ 	yard.zone=1
+ 	yard.position=yard.Road.GATES[1]
+ 	await wait_hud()
+-	measure(game.gate_name,game.gate_card,"object-anchored gate name")
+-	measure(game.gate_hint,game.gate_card,"object-anchored gate lock",15.)
+-	measure(game.gate_cost,game.gate_card,"object-anchored gate cost",15.)
+-	check("Palanca N2" in game.gate_hint.text,"Gate keeps the tool and tier as one unit")
+-	check(Yard.money(yard.price("zone")).replace(" "," ") in game.gate_cost.text,"Gate price keeps its currency symbol and number together")
+-	check(not game.gate_name.get_global_rect().intersects(game.gate_cost.get_global_rect()),"Gate price never overlaps its title")
++	check(game.find_child("FieldGate",true,false)==null,"No floating card replaces the crossing’s physical target")
++	game._start_action("gate")
++	if game.overlay_name=="work_gate":
++		var card := game.overlay.get_node("Card") as Control
++		var panel := card.get_node("ModalPanel") as Panel
++		var title := card.get_node("ModalTitle") as Label
++		var info := card.get_node("GateRequirement") as Label
++		var fee := card.get_node("GatePrice") as Label
++		await frames(2)
++		measure(title,panel,"crossing title")
++		measure(info,panel,"crossing requirement",15.)
++		measure(fee,panel,"crossing price",15.)
++		check("Palanca N2" in info.text,"Crossing keeps the tool and tier as one unit")
++		check(Yard.money(yard.price("zone")).replace(" "," ") in fee.text,"Crossing price keeps its currency symbol and number together")
++		check(not title.get_global_rect().intersects(fee.get_global_rect()),"Crossing price never overlaps its title")
++		var actual := minf(root.size.x/game.size.x,root.size.y/game.size.y)
++		for key: String in ["CloseModal","GateBuild"]:
++			var button := card.get_node(key) as Button
++			var rect := button.get_global_rect()
++			check(game.notice_safe.encloses(rect) and minf(rect.size.x,rect.size.y)*actual>=44.,"Crossing action inside the safe area with a 44px touch target: "+key)
++		game._close()
++	else:
++		check(false,"The work context opens a readable crossing quote")
+ 
+ 	yard.arms_port_day=2
+ 	yard.cash=0
+--- /dev/null
++++ b/tests/perimeter_ready.gd
+@@ -0,0 +1,87 @@
++extends SceneTree
++
++const Yard := preload("res://scripts/yard.gd")
++var failures := 0
++
++func check(result: bool, issue: String) -> void:
++	if not result:
++		failures += 1
++		printerr(issue)
++
++func save_copy(y: Yard) -> Dictionary:
++	return JSON.parse_string(JSON.stringify(y.snapshot()))
++
++func _initialize() -> void:
++	var fresh := Yard.new()
++	fresh.begin_intro()
++	check(fresh.day==1 and fresh.civic.has("expansion"), "FRESH: day one is already expanded")
++	check(fresh.civic_ports()==Yard.CIVIC_PORTS and fresh.civic_fence_spans().size()>0, "FRESH: expanded interaction and collision geometry")
++	check(fresh.civic_fence_spans().any(func(span): return is_equal_approx(span[0].x,18.1) and is_equal_approx(span[1].x,18.1)), "FRESH: east boundary is in its final location")
++	check(not fresh.civic.has("warehouse") and not fresh.civic.has("foundry") and not fresh.civic.has("robotics") and not fresh.civic.has("ramp"), "FRESH: don't grant any repairs")
++	check(fresh.dynamo.level==0, "FRESH: no dynamo upgrade")
++	fresh.intro_step = Yard.Intro.DONE
++	fresh.day = 2
++	fresh.position = Yard.SHOP
++	fresh.bag[2] = 2
++	fresh.bag[11] = 2
++	var prior := fresh.bag.duplicate()
++	check(not fresh.civic.build(fresh,"expansion") and fresh.bag==prior, "FRESH: no second-day expansion action or cost")
++
++	var old := Yard.new()
++	old.begin_intro()
++	old.day = 3
++	old.position = Yard.HOME
++	old.watch.fence_tier = 1
++	old.watch.panels[1] = 0
++	old.watch.panels[4] = 1
++	old.cash = 134
++	old.bag[11] = 2
++	var row := save_copy(old)
++	row.civic.built = 13 # Warehouse + foundry + robotics; no purchased perimeter.
++	var restored := Yard.new()
++	check(restored.restore(row), "MIGRATION: unexpanded day save reads")
++	check(restored.civic.has("expansion") and restored.civic.has("warehouse") and restored.civic.has("foundry") and restored.civic.has("robotics"), "MIGRATION: expand without losing structures")
++	check(not restored.civic.has("ramp") and not restored.civic.has("tower"), "MIGRATION: don't complete unrelated structures")
++	check(restored.watch.fence_tier==1 and restored.watch.panels==old.watch.panels, "MIGRATION: preserve exact tier and all seven damage slots")
++	check(restored.cash==old.cash and restored.bag==old.bag and restored.cash_claim==0, "MIGRATION: no new charge or payout")
++	restored.position = Vector2(9.2,15.)
++	check(restored.automatic_gate_open(4), "MIGRATION: southern gate opens on approach")
++	restored.phase = "night"
++	check(not restored.automatic_gate_open(4), "MIGRATION: southern gate stays shut at night")
++	restored.phase = "day"
++	var once := save_copy(restored)
++	check(restored.restore(once) and save_copy(restored)==once, "MIGRATION: repeated day save is idempotent")
++
++	row.civic.built = 47 # The same structures, expanded and with a tower.
++	check(restored.restore(row) and restored.civic.has("tower") and restored.watch.panels==old.watch.panels, "MIGRATION: existing purchased expansion/defense survives unchanged")
++	row.erase("civic")
++	check(restored.restore(row) and restored.civic.has("warehouse") and restored.civic.has("expansion") and not restored.civic.has("foundry"), "MIGRATION: legacy save before civic bitset")
++
++	old.civic._built = 13
++	old.intro_step = Yard.Intro.DONE
++	old.central_awake = true
++	old.watch.told = true
++	old.watch.towers.assign([1,1,2,0,0])
++	old.watch.disabled_posts = 4
++	old._open_night(false)
++	for i in 180:
++		old.tick(1./60.)
++	check(old.watch.fire(0,Vector2(-10.,7.),Vector2(-8.,7.)), "FIXTURE: meaningful swipe during an active unexpanded raid")
++	for i in 90:
++		old.tick(1./60.)
++	var dusk := save_copy(old)
++	var reference := Yard.new()
++	check(reference.restore(dusk) and restored.restore(dusk) and restored.phase=="night" and not restored.civic.has("expansion"), "MIGRATION: original geography for an active historical raid")
++	var resumed := save_copy(restored)
++	check(resumed.watch==dusk.watch and resumed.night==dusk.night and resumed.cash==dusk.cash, "MIGRATION: preserve moves, posts, timer and theft budget before replay")
++	check(restored.restore(resumed) and not restored.civic.has("expansion"), "MIGRATION: suspend the old night a second time without switching geometry")
++	check(reference.watch.advance(reference,Yard.Raids.LIMIT,reference.night_clock), "FIXTURE: finish the reference raid without switching layouts")
++	var reference_balance := reference.cash+reference.cash_claim-reference.watch.lost+reference.watch.retire_posts()
++	restored.tick(Yard.Raids.LIMIT)
++	check(restored.phase=="day" and restored.day==4 and restored.civic.has("expansion") and restored.civic.has("foundry"), "MIGRATION: finish expanding at dawn without a player action")
++	check(restored.watch.panels==reference.watch.panels and restored.last_shift.stolen==reference.watch.lost and restored.last_shift.repelled==reference.watch.stopped and restored.last_shift.crossed==reference.watch.entered, "MIGRATION: identical wall damage, losses and kills at dawn")
++	check(restored.cash+restored.cash_claim==reference_balance, "MIGRATION: preserve losses and refund legacy posts exactly once")
++	once = save_copy(restored)
++	check(restored.restore(once) and restored.cash+restored.cash_claim==reference_balance, "MIGRATION: no repeated payment after saving the first migrated day")
++	print("Perimeter lifecycle ", "PASS" if failures==0 else "FAIL")
++	quit(int(failures>0))
+--- a/tools/civic_ruins_preview.gd
++++ b/tools/civic_ruins_preview.gd
+@@ -23,8 +23,7 @@
+ 	y.intro_step = Yard.Intro.DONE
+ 	y.day=2
+ 	build("warehouse")
+-	build("expansion")
+-	await capture("02-ampliacion")
++	await capture("02-almacen")
+ 	for id in ["foundry","robotics","ramp"]:
+ 		build(id)
+ 	await capture("03-reparacion")
