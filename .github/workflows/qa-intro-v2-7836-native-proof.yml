@@ -1,0 +1,100 @@
+name: Intro V2 native A-B stills (7836)
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-qa-intro-v2-7836-native-proof
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: >-
+      ${{ github.repository == 'AngelCarballlo/scrap-and-cash' &&
+          github.event_name == 'create' &&
+          github.event.ref_type == 'branch' &&
+          github.event.ref == 'nyx/qa-intro-v2-7836-native-proof' &&
+          github.ref == 'refs/heads/nyx/qa-intro-v2-7836-native-proof' &&
+          github.run_attempt == 1 &&
+          github.run_number == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Confirm literal creation event
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'AngelCarballlo/scrap-and-cash'
+          test "$GITHUB_EVENT_NAME" = 'create'
+          test "$GITHUB_REF" = 'refs/heads/nyx/qa-intro-v2-7836-native-proof'
+          test "$GITHUB_RUN_ATTEMPT" = '1'
+          test "$GITHUB_RUN_NUMBER" = '1'
+          jq -e --arg b 'nyx/qa-intro-v2-7836-native-proof' '.ref_type == "branch" and .ref == $b' "$GITHUB_EVENT_PATH" >/dev/null
+      - name: Check out approved payload
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Import once, capture A-H A-V B-H B-V, and seal the exact outputs
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          set -euo pipefail
+          stop() { printf 'INTRO_AB_JOB:%s\n' "$1"; exit 1; }
+          base=78368d6a4d4f804b3e33fa2aeb51399337830a6d
+          a=0f6f071d6326b2dad69bc23824040f61a2083ab6
+          b=6d0d897c97eedbe5800042f4dfa34ee3b5061b15
+          patch=qa/intro-v2-7836/intro-solar.patch
+          fixture=qa/intro-v2-7836/capture.gd
+          sealer=qa/intro-v2-7836/seal.py
+          expected="$(printf '%s\n' '.github/workflows/qa-intro-v2-7836-native-proof.yml' "$fixture" "$patch" "$sealer")"
+          test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $base" || stop ANCHOR
+          test "$(git rev-parse "$base^{tree}")" = '36cc496255f348ce19833010a2a2ce2d7d86b7c2' || stop ANCHOR
+          test "$(git diff --name-only --no-renames "$base" HEAD | LC_ALL=C sort)" = "$expected" || stop DIFF
+          test "$(git hash-object scripts/cinema.gd)" = "$a" || stop BASE_BLOB
+          test "$(git hash-object "$fixture")" = 'f96dbc73b8579b94d4d9e8331bf35af7ca60a6b1' || stop FIXTURE_BLOB
+          test "$(git hash-object "$sealer")" = 'a1d0df3ef5cb1a86d50c480ecb8269316c5b3fe8' || stop SEAL_BLOB
+          printf '%s  %s\n' 'd4765c0efa6ef2bd1a7661396f95140414dafafcf3294cf15bedfb2a794375c5' "$patch" | sha256sum --check --status || stop PATCH_PIN
+          git apply --check -- "$patch" >/dev/null 2>&1 || stop PATCH_CONTEXT
+          tmp="$RUNNER_TEMP/intro-v2-ab"
+          mkdir -p "$tmp/private" "$tmp/raw" "$tmp/xdg-data" "$tmp/xdg-config" "$tmp/xdg-cache"
+          export XDG_DATA_HOME="$tmp/xdg-data" XDG_CONFIG_HOME="$tmp/xdg-config" XDG_CACHE_HOME="$tmp/xdg-cache"
+          zip="$tmp/Godot_v4.8-stable_linux.x86_64.zip"
+          curl --proto '=https' -fLsS --retry 2 --max-time 60 --retry-max-time 75 \
+            'https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip' \
+            -o "$zip" >"$tmp/private/install" 2>&1 || stop ENGINE_DOWNLOAD
+          printf '%s  %s\n' 'df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893' "$zip" | sha256sum --check --status || stop ENGINE_PIN
+          unzip -q "$zip" -d "$tmp" >"$tmp/private/unzip" 2>&1 || stop ENGINE_UNZIP
+          godot="$tmp/Godot_v4.8-stable_linux.x86_64"
+          test "$("$godot" --version 2>"$tmp/private/version")" = '4.8.stable.official.6b1d9928d' || stop ENGINE_VERSION
+          command -v xvfb-run >/dev/null && command -v xauth >/dev/null || stop NATIVE_TOOL
+          timeout -k 8s 240s "$godot" --headless --path . --editor --import >"$tmp/private/import" 2>&1 || stop IMPORT
+          if grep -Eq 'SCRIPT ERROR:|^ERROR:' "$tmp/private/import"; then stop IMPORT; fi
+          capture() {
+            local edition="$1" orientation="$2" dimensions="$3" wanted="$4" trace
+            test "$(git hash-object scripts/cinema.gd)" = "$wanted" || stop CAPTURE_BLOB
+            trace="$tmp/private/$edition-$orientation"
+            timeout -k 8s 75s xvfb-run -a -e "$tmp/private/xvfb" -s '-screen 0 1280x1024x24' \
+              "$godot" --path . --rendering-method gl_compatibility --audio-driver Dummy --fixed-fps 24 --resolution "$dimensions" \
+              --script "res://$fixture" -- "$edition" "$orientation" "$tmp/raw" >"$trace" 2>&1 || stop "CAPTURE_${edition}_${orientation}"
+            grep -Fxq 'INTRO_AB_FIXTURE:OK' "$trace" || stop "CAPTURE_${edition}_${orientation}"
+            if grep -Eq 'SCRIPT ERROR:|^ERROR:' "$trace"; then stop "CAPTURE_${edition}_${orientation}"; fi
+          }
+          capture A H 768x432 "$a"
+          capture A V 390x844 "$a"
+          git apply -- "$patch" >/dev/null 2>&1 || stop PATCH
+          test "$(git hash-object scripts/cinema.gd)" = "$b" || stop PRODUCT_BLOB
+          test "$(git hash-object tests/intro_solar_power.gd)" = '42c81ca92059d816405c5ffe4f4fbc274c8fabfd' || stop REGRESSION_BLOB
+          capture B H 768x432 "$b"
+          capture B V 390x844 "$b"
+          python3 -B "$sealer" "$tmp/raw" "$tmp/validated"
+      - name: Upload only twelve sealed PNGs and receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scrapyard-intro-v2-native-ab
+          path: ${{ runner.temp }}/intro-v2-ab/validated/
+          if-no-files-found: error
+          retention-days: 1
+          include-hidden-files: false
