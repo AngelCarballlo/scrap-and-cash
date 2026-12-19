@@ -1,0 +1,39 @@
+name: "Scrapyard #120 one-shot dock repair GREEN X11 proof"
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-one-shot-qa
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: >-
+      github.repository == 'AngelCarballlo/scrap-and-cash' &&
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      github.event.ref == 'nyx/qa-port-repair-green-120-v2-x11-diag' &&
+      github.ref == 'refs/heads/nyx/qa-port-repair-green-120-v2-x11-diag' &&
+      github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Checkout pinned transport and parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Import one exact product and verify both dock layouts in one X11 run
+        shell: bash
+        env:
+          PORT_GREEN_KIT_SHA256: a2effae23a5410ee236eeaf7d187077e46baf5162b40c6427716b147ab73c3f1
+        run: bash qa/port-repair-green-120-v2-x11-diag/run-once.sh
+      - name: Seal one small validated receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scrapyard-port-repair-green-120-v2-x11-diag
+          path: ${{ runner.temp }}/port-repair-green-120-v2-x11-diag-verified.json
+          retention-days: 1
+          if-no-files-found: error
