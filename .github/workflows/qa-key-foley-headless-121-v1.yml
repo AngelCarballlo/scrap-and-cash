@@ -1,0 +1,39 @@
+name: "Scrapyard #121 one-shot key foley headless proof"
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-one-shot-qa
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: >-
+      github.repository == 'AngelCarballlo/scrap-and-cash' &&
+      github.event_name == 'create' &&
+      github.event.ref_type == 'branch' &&
+      github.event.ref == 'nyx/qa-key-foley-headless-121-v1' &&
+      github.ref == 'refs/heads/nyx/qa-key-foley-headless-121-v1' &&
+      github.run_attempt == 1 && github.run_number == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Checkout pinned transport and parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Import tracked game once and verify key foley routes headless
+        shell: bash
+        env:
+          KEY_FOLEY_KIT_SHA256: 3f8cc06c7960ea28d0c4f0355449779fb064729018849531ea95948f745a2f23
+        run: bash qa/key-foley-headless-121-v1/run-once.sh
+      - name: Publish only a validated fixed-schema receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scrapyard-key-foley-headless-121-v1
+          path: ${{ runner.temp }}/key-foley-headless-121-v1-verified.json
+          retention-days: 1
+          if-no-files-found: error
