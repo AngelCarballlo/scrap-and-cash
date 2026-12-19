@@ -1,0 +1,45 @@
+name: "Scrapyard #120 dock optical comparison (not functional GREEN)"
+on: create
+permissions:
+  contents: read
+concurrency:
+  group: scrapyard-one-shot-qa
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: >-
+      ${{ github.repository == 'AngelCarballlo/scrap-and-cash' &&
+          github.event_name == 'create' &&
+          github.event.ref_type == 'branch' &&
+          github.event.ref == 'nyx/qa-port-optics-120-split-v2-x11' &&
+          github.ref == 'refs/heads/nyx/qa-port-optics-120-split-v2-x11' &&
+          github.run_attempt == 1 && github.run_number == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout the exact transport and parent
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: One import and four native X11 dock captures
+        shell: bash
+        env:
+          PORT_OPTICS_KIT_SHA256: d91266fac3ce5218e51dde7d35f7834bdce04f8c27f3bdd8eb2672b5ce6cbf4d
+        run: bash qa/port-optics-120-split-v2-x11/run-optics.sh
+      - name: Upload only the four original PNGs and one closed receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: scrapyard-port-optics-120-split-v2-x11
+          path: |
+            ${{ runner.temp }}/port-optics-120-split-v2-x11-verified/dock-A-H.png
+            ${{ runner.temp }}/port-optics-120-split-v2-x11-verified/dock-A-V.png
+            ${{ runner.temp }}/port-optics-120-split-v2-x11-verified/dock-B-H.png
+            ${{ runner.temp }}/port-optics-120-split-v2-x11-verified/dock-B-V.png
+            ${{ runner.temp }}/port-optics-120-split-v2-x11-verified/receipt.json
+          retention-days: 1
+          if-no-files-found: error
+          include-hidden-files: false
